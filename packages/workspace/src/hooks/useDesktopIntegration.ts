@@ -115,8 +115,10 @@ export function useDesktopIntegration({
   }, [hasDesktopSettingsBridge, setDesktopSettingsMode, setIsDesktopSettingsOpen]);
 
   const isMacDesktop = standalone && runtimeConfig.isDesktop && typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
-  const hasNativeFileMenuBridge = isMacDesktop && typeof window !== 'undefined' && typeof getDesktopBridge()?.fileMenu?.onCommand === 'function';
-  const shouldShowReactFileMenu = !isMacDesktop; // macOS desktop uses the native application menu.
+  const fileMenuBridge = getDesktopBridge()?.fileMenu;
+  const isWindowsNativeMenu = standalone && runtimeConfig.isDesktop && fileMenuBridge?.isNativeWindowsMenu === true && typeof fileMenuBridge.onCommand === 'function';
+  const usesNativeFileMenu = isMacDesktop || isWindowsNativeMenu;
+  const hasNativeFileMenuBridge = usesNativeFileMenu && typeof fileMenuBridge?.onCommand === 'function';
   const leadingRailJustificationClass = isMacDesktop ? 'justify-center' : 'justify-start'; // Center the macOS filename without moving the cross-platform menu.
   const topControlRailStyle: CSSProperties = isMacDesktop
     ? { paddingLeft: '86px', paddingRight: FLOATING_EDGE_CONTROL_SIDE_OFFSET }
@@ -203,7 +205,8 @@ export function useDesktopIntegration({
     openDesktopSettings,
     openDesktopAppIcon,
     isMacDesktop,
-    shouldShowReactFileMenu,
+    usesNativeFileMenu,
+    showTitleBarMenu: isWindowsNativeMenu ? fileMenuBridge.showTitleBarMenu : undefined,
     leadingRailJustificationClass,
     topControlRailStyle,
     windowDragRegionStyle,

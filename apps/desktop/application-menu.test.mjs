@@ -184,8 +184,9 @@ describe('application menu template', () => {
 });
 
 describe('Windows and Linux application menu template', () => {
-  const buildStandardTemplate = (platform, handlers = buildHandlers()) => buildApplicationMenuTemplate({
+  const buildStandardTemplate = (platform, osVersion, handlers = buildHandlers()) => buildApplicationMenuTemplate({
     platform,
+    osVersion,
     appName: 'The Institute',
     fileMenuState: {
       autosaveEnabled: true,
@@ -196,8 +197,12 @@ describe('Windows and Linux application menu template', () => {
     handlers,
   });
 
-  it.each(['win32', 'linux'])('uses a menu bar without the macOS app menu on %s', (platform) => {
-    expect(buildStandardTemplate(platform).map(item => item.label ?? item.role)).toEqual([
+  it.each([
+    ['win32', 'Windows 8.1 Pro'],
+    ['win32', 'Windows Server 2025 Standard'],
+    ['linux', 'Windows 11 Pro'],
+  ])('keeps the standard menu on %s (%s)', (platform, osVersion) => {
+    expect(buildStandardTemplate(platform, osVersion).map(item => item.label ?? item.role)).toEqual([
       'File',
       'editMenu',
       'View',
@@ -206,23 +211,48 @@ describe('Windows and Linux application menu template', () => {
     ]);
   });
 
-  it('keeps snapshot actions in the in-app file menu instead of duplicating them', () => {
-    const fileMenu = buildStandardTemplate('win32').find(item => item.label === 'File');
+  it('keeps snapshot actions in the in-app file menu on other Windows versions', () => {
+    const fileMenu = buildStandardTemplate('win32', 'Windows 8.1 Pro').find(item => item.label === 'File');
 
     expect(fileMenu.submenu).toEqual([{ role: 'quit', label: 'Exit' }]);
   });
 
   it('omits macOS-only roles and native checkbox items', () => {
-    const template = buildStandardTemplate('win32');
+    const template = buildStandardTemplate('win32', 'Windows 8.1 Pro');
     const items = template.flatMap(item => [item, ...(item.submenu ?? [])]);
 
     expect(items.some(item => ['services', 'hide', 'hideOthers', 'unhide'].includes(item.role))).toBe(false);
     expect(items.some(item => item.type === 'checkbox')).toBe(false);
   });
 
+  it.each(['Windows 10 Home', 'Windows 11 Pro'])('wires the native File, View, and Help menus on %s', (osVersion) => {
+    const handlers = buildHandlers();
+    const template = buildStandardTemplate('win32', osVersion, handlers);
+    expect(template.map(item => item.label ?? item.role)).toEqual(['File', 'editMenu', 'View', 'History', 'windowMenu', 'Help']);
+    const commands = [
+      ['File', 'Import Snapshot...', 'importSnapshot'],
+      ['File', 'Export Snapshot...', 'exportSnapshot'],
+      ['File', 'Backups...', 'openBackups'],
+      ['File', 'Autosave', 'toggleAutosave', true],
+      ['File', 'Debug Log', 'openDebugLog'],
+      ['File', 'Jimeng Canvas Setup...', 'openJimengCanvasSetup'],
+      ['View', 'Show File Name', 'toggleFileName', true],
+      ['View', 'Display Zoom Level', 'toggleZoomLevelBadge', true],
+      ['View', 'Trackpad Mode', 'toggleTrackpadMode', false],
+      ['Help', 'Manage Keys...', 'openManageKeys'],
+      ['Help', 'Change Icon...', 'openChangeIcon'],
+    ];
+    for (const [menu, label, command, checked] of commands) {
+      const item = template.find(entry => entry.label === menu).submenu.find(entry => entry.label === label);
+      if (checked !== undefined) expect(item).toMatchObject({ type: 'checkbox', checked });
+      item.click();
+      expect(handlers[command]).toHaveBeenCalledOnce();
+    }
+  });
+
   it('keeps Clear Chat History reachable from the History menu', () => {
     const handlers = buildHandlers();
-    const historyMenu = buildStandardTemplate('win32', handlers).find(item => item.label === 'History');
+    const historyMenu = buildStandardTemplate('win32', 'Windows 11 Pro', handlers).find(item => item.label === 'History');
 
     historyMenu.submenu.find(item => item.label === 'Clear Chat History...').click();
 
@@ -230,7 +260,7 @@ describe('Windows and Linux application menu template', () => {
   });
 
   it('includes reload, developer tools, zoom, and full screen roles under View', () => {
-    const viewMenu = buildStandardTemplate('win32').find(item => item.label === 'View');
+    const viewMenu = buildStandardTemplate('win32', 'Windows 11 Pro').find(item => item.label === 'View');
 
     expect(viewMenu.submenu.filter(item => item.role).map(item => item.role)).toEqual([
       'reload',

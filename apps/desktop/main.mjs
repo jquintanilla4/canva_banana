@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerMonitor, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, nativeImage, powerMonitor, protocol, session, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -75,7 +75,7 @@ import {
   isFileUrlInsideDirectory,
 } from './security.mjs';
 import { createDesktopTrialGate } from './desktop-trial-gate.mjs';
-import { getPythonBackendExecutableName, isMac, isWindows } from './platform.mjs';
+import { getPythonBackendExecutableName, isMac, isWindows, isWindows10Or11 } from './platform.mjs';
 import { terminateProcessTree } from './process-tree.mjs';
 import { WINDOWS_APP_USER_MODEL_ID, handleSquirrelStartupEvent } from './squirrel-startup.mjs';
 
@@ -166,6 +166,10 @@ const getAppIconRuntimeContext = () => ({
 }); // Runtime paths differ between dev assets and packaged resources.
 
 const getAppIconPath = () => getAppIconPreferencePath(app.getPath('userData')); // Persist only the selected registry id.
+
+const nativeWindowsMenu = isWindows10Or11();
+const windowsTitleBarHeight = 32;
+const windowsTitleBarMenus = ['File', 'Edit', 'View', 'History', 'Window', 'Help'];
 
 const supportsDockIcon = () => isMac() && typeof app.dock?.setIcon === 'function';
 
@@ -896,9 +900,9 @@ const buildSettingsStatus = () => {
   };
 };
 
-const loadDockIconImage = (iconId) => {
-  if (!supportsDockIcon()) {
-    return null; // Non-macOS builds can keep the preference without applying it.
+const loadAppIconImage = (iconId) => {
+  if (!supportsDockIcon() && !nativeWindowsMenu) {
+    return null;
   }
   const selectedIconId = assertKnownAppIconId(iconId);
   const option = getRuntimeAppIconOptions(getAppIconRuntimeContext()).find(candidate => candidate.id === selectedIconId);
@@ -919,16 +923,28 @@ const applyDockIconImage = (image) => {
 
 const applySavedDockIcon = async () => {
   try {
-    applyDockIconImage(loadDockIconImage(await getSelectedAppIconId()));
+    applyDockIconImage(loadAppIconImage(await getSelectedAppIconId()));
   } catch (error) {
-    console.warn(error instanceof Error ? error.message : String(error)); // Startup should continue if an icon asset is missing.
+    console.warn(error instanceof Error ? error.message : String(error));
   }
 };
 
-const buildCurrentAppIconState = async () => buildAppIconState({
-  selectedIconId: await getSelectedAppIconId(),
-  supportsDockIcon: supportsDockIcon(),
-  runtimeContext: getAppIconRuntimeContext(),
+const loadSavedWindowsIconImage = async () => {
+  try {
+    return loadAppIconImage(await getSelectedAppIconId());
+  } catch (error) {
+    console.warn(error instanceof Error ? error.message : String(error));
+    return null;
+  }
+};
+
+const buildCurrentAppIconState = async () => ({
+  ...await buildAppIconState({
+    selectedIconId: await getSelectedAppIconId(),
+    supportsDockIcon: supportsDockIcon(),
+    runtimeContext: getAppIconRuntimeContext(),
+  }),
+  ...(nativeWindowsMenu ? { supportsWindowIcon: true } : {}),
 });
 
 const refreshRuntimeConfig = (serviceUrls) => {
@@ -1344,7 +1360,7 @@ const sendFileMenuCommand = async (command) => {
 };
 
 const updateFileMenuItems = () => {
-  if (!isMac()) {
+  if (!isMac() && !nativeWindowsMenu) {
     return;
   }
   const menu = Menu.getApplicationMenu();
@@ -1416,6 +1432,7 @@ const installApplicationMenu = () => {
 };
 
 const createMainWindow = async () => {
+  const icon = nativeWindowsMenu ? await loadSavedWindowsIconImage() : null;
   const createdWindow = new BrowserWindow({
     width: 1440,
     height: 960,
@@ -1427,15 +1444,24 @@ const createMainWindow = async () => {
       titleBarStyle: 'hidden',
       trafficLightPosition: { x: 18, y: 18 },
     } : {}),
-    ...(isWindows() ? { autoHideMenuBar: true } : {}),
+    ...(isWindows() ? { autoHideMenuBar: !nativeWindowsMenu } : {}),
+    ...(nativeWindowsMenu ? {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#202020', symbolColor: '#f4f4f5', height: windowsTitleBarHeight },
+    } : {}),
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: preloadPath,
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
-      additionalArguments: [encodeRuntimeConfigArgument()],
+      additionalArguments: [
+        encodeRuntimeConfigArgument(),
+        ...(nativeWindowsMenu ? ['--canva-banana-native-windows-menu'] : []),
+      ],
     },
   });
+  if (nativeWindowsMenu) createdWindow.setMenuBarVisibility(false);
   mainWindow = createdWindow;
   const rendererOwnerId = createdWindow.webContents.id;
 
@@ -1551,7 +1577,7 @@ const startDesktopApp = async () => {
     callback(webContents === mainWindow?.webContents && isAllowedAudioPermissionRequest(permission, details)); // Trust only the app window's microphone requests.
   });
 
-  await applySavedDockIcon();
+  if (!nativeWindowsMenu) await applySavedDockIcon();
   if (!await desktopTrialGate.check()) return;
   const serviceUrls = await managedServiceLifecycle.start();
   if (!serviceUrls || managedServiceLifecycle.isShutdownRequested() || !await desktopTrialGate.check()) return;
@@ -1589,6 +1615,60 @@ ipcMain.on('canva-banana:get-runtime-config', event => {
 });
 
 ipcMain.handle('canva-banana:get-service-status', () => getServiceStatusSnapshot());
+
+const trackTitleBarMenuSelection = (source, markSelected) => {
+  const menu = new Menu();
+  for (const item of source.items) {
+    const copy = new MenuItem({
+      label: item.label,
+      role: item.role ?? undefined,
+      type: item.type,
+      enabled: item.enabled,
+      visible: item.visible,
+      checked: item.checked,
+      accelerator: item.accelerator ?? undefined,
+      submenu: item.submenu ? trackTitleBarMenuSelection(item.submenu, markSelected) : undefined,
+    });
+    if (!item.submenu && item.type !== 'separator') {
+      copy.click = (event, window, contents) => {
+        markSelected();
+        item.click(event, window, contents);
+      };
+    }
+    menu.append(copy);
+  }
+  return menu;
+};
+
+ipcMain.handle('canva-banana:show-title-bar-menu', (event, label, x, overflowFrom, keyboard) => {
+  const window = mainWindow;
+  if (!nativeWindowsMenu || !window || window.isDestroyed() || event.sender !== window.webContents
+    || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isAllowedNavigationUrl(event.senderFrame.url)
+    || !Number.isFinite(x)) return;
+  const anchor = Math.round(x * window.webContents.getZoomFactor());
+  if (anchor < 0 || anchor >= window.getContentBounds().width) return;
+  const items = Menu.getApplicationMenu()?.items;
+  if (!items) return;
+  let submenu;
+  if (label === 'More') {
+    if (!Number.isInteger(overflowFrom) || overflowFrom < 0 || overflowFrom >= windowsTitleBarMenus.length) return;
+    const overflowLabels = windowsTitleBarMenus.slice(overflowFrom);
+    submenu = Menu.buildFromTemplate(items
+      .filter(item => overflowLabels.includes(item.label) && item.submenu)
+      .map(item => ({ label: item.label, submenu: item.submenu })));
+  } else if (windowsTitleBarMenus.includes(label)) {
+    submenu = items.find(item => item.label === label)?.submenu;
+  }
+  if (!submenu) return;
+  let selected = false;
+  const popup = keyboard === true ? trackTitleBarMenuSelection(submenu, () => { selected = true; }) : submenu;
+  return new Promise(resolve => popup.popup({
+    window,
+    x: anchor,
+    y: windowsTitleBarHeight,
+    callback: () => setImmediate(() => resolve(keyboard === true && !selected)),
+  }));
+});
 
 ipcMain.handle('canva-banana:file-menu-set-state', (event, nextState) => {
   fileMenuState = {
@@ -1835,11 +1915,16 @@ ipcMain.handle('canva-banana:clipboard-write-text', (_event, text) => writeClipb
 
 ipcMain.handle('canva-banana:app-icon-get-state', () => buildCurrentAppIconState());
 
-ipcMain.handle('canva-banana:app-icon-set-selected', async (_event, iconId) => {
+ipcMain.handle('canva-banana:app-icon-set-selected', async (event, iconId) => {
   const selectedIconId = assertKnownAppIconId(iconId);
-  const nextImage = loadDockIconImage(selectedIconId);
+  const nextImage = loadAppIconImage(selectedIconId);
   await writeSelectedAppIconId(getAppIconPath(), selectedIconId);
-  applyDockIconImage(nextImage);
+  if (nativeWindowsMenu) {
+    const targetWindow = BrowserWindow.fromWebContents(event.sender);
+    if (nextImage && targetWindow && !targetWindow.isDestroyed()) targetWindow.setIcon(nextImage);
+  } else {
+    applyDockIconImage(nextImage);
+  }
   return buildCurrentAppIconState();
 });
 

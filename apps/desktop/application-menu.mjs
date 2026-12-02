@@ -1,4 +1,4 @@
-import { isMac } from './platform.mjs';
+import { isMac, isWindows10Or11 } from './platform.mjs';
 
 export const FILE_MENU_COMMANDS = Object.freeze({
   IMPORT_SNAPSHOT: 'importSnapshot',
@@ -28,30 +28,83 @@ const buildHistoryMenu = (handlers) => ({
   ],
 });
 
-const buildStandardApplicationMenuTemplate = ({ handlers }) => [
+const buildViewRoles = () => [
+  { role: 'reload' },
+  { role: 'forceReload' },
+  { role: 'toggleDevTools' },
+  { type: 'separator' },
+  { role: 'resetZoom' },
+  { role: 'zoomIn' },
+  { role: 'zoomOut' },
+  { type: 'separator' },
+  { role: 'togglefullscreen' },
+];
+
+const buildSnapshotFileItems = ({ fileMenuState, handlers }) => [
+  { label: 'Import Snapshot...', click: handlers.importSnapshot },
+  { label: 'Export Snapshot...', click: handlers.exportSnapshot },
+  { label: 'Backups...', click: handlers.openBackups },
+  { type: 'separator' },
+  {
+    id: APPLICATION_MENU_ITEM_IDS.AUTOSAVE,
+    label: 'Autosave',
+    type: 'checkbox',
+    checked: fileMenuState.autosaveEnabled,
+    click: handlers.toggleAutosave,
+  },
+  { type: 'separator' },
+  { label: 'Debug Log', click: handlers.openDebugLog },
+  { label: 'Jimeng Canvas Setup...', click: handlers.openJimengCanvasSetup },
+];
+
+const buildViewMenu = ({ fileMenuState, handlers }) => ({
+  label: 'View',
+  submenu: [
+    {
+      id: APPLICATION_MENU_ITEM_IDS.FILE_NAME,
+      label: 'Show File Name',
+      type: 'checkbox',
+      checked: fileMenuState.showFileName,
+      click: handlers.toggleFileName,
+    },
+    {
+      id: APPLICATION_MENU_ITEM_IDS.ZOOM_LEVEL_BADGE,
+      label: 'Display Zoom Level',
+      type: 'checkbox',
+      checked: fileMenuState.showZoomLevelBadge,
+      click: handlers.toggleZoomLevelBadge,
+    },
+    {
+      id: APPLICATION_MENU_ITEM_IDS.TRACKPAD_MODE,
+      label: 'Trackpad Mode',
+      type: 'checkbox',
+      checked: fileMenuState.trackpadMode,
+      click: handlers.toggleTrackpadMode,
+    },
+    { type: 'separator' },
+    ...buildViewRoles(),
+  ],
+});
+
+const buildStandardApplicationMenuTemplate = ({ fileMenuState, handlers, nativeWindowsMenu }) => [
   {
     label: 'File',
     submenu: [
+      ...(nativeWindowsMenu ? [...buildSnapshotFileItems({ fileMenuState, handlers }), { type: 'separator' }] : []),
       { role: 'quit', label: 'Exit' },
     ],
   },
   { role: 'editMenu' },
-  {
-    label: 'View',
-    submenu: [
-      { role: 'reload' },
-      { role: 'forceReload' },
-      { role: 'toggleDevTools' },
-      { type: 'separator' },
-      { role: 'resetZoom' },
-      { role: 'zoomIn' },
-      { role: 'zoomOut' },
-      { type: 'separator' },
-      { role: 'togglefullscreen' },
-    ],
-  },
+  nativeWindowsMenu ? buildViewMenu({ fileMenuState, handlers }) : { label: 'View', submenu: buildViewRoles() },
   buildHistoryMenu(handlers),
   { role: 'windowMenu' },
+  ...(nativeWindowsMenu ? [{
+    label: 'Help',
+    submenu: [
+      { label: 'Manage Keys...', click: handlers.openManageKeys },
+      { label: 'Change Icon...', click: handlers.openChangeIcon },
+    ],
+  }] : []),
 ];
 
 const buildMacApplicationMenuTemplate = ({
@@ -74,66 +127,15 @@ const buildMacApplicationMenuTemplate = ({
       { role: 'quit' },
     ],
   },
-  {
-    label: 'File',
-    submenu: [
-      { label: 'Import Snapshot...', click: handlers.importSnapshot },
-      { label: 'Export Snapshot...', click: handlers.exportSnapshot },
-      { label: 'Backups...', click: handlers.openBackups },
-      { type: 'separator' },
-      {
-        id: APPLICATION_MENU_ITEM_IDS.AUTOSAVE,
-        label: 'Autosave',
-        type: 'checkbox',
-        checked: fileMenuState.autosaveEnabled,
-        click: handlers.toggleAutosave,
-      },
-      { type: 'separator' },
-      { label: 'Debug Log', click: handlers.openDebugLog },
-      { label: 'Jimeng Canvas Setup...', click: handlers.openJimengCanvasSetup },
-    ],
-  },
+  { label: 'File', submenu: buildSnapshotFileItems({ fileMenuState, handlers }) },
   { role: 'editMenu' },
-  {
-    label: 'View',
-    submenu: [
-      {
-        id: APPLICATION_MENU_ITEM_IDS.FILE_NAME,
-        label: 'Show File Name',
-        type: 'checkbox',
-        checked: fileMenuState.showFileName,
-        click: handlers.toggleFileName,
-      },
-      {
-        id: APPLICATION_MENU_ITEM_IDS.ZOOM_LEVEL_BADGE,
-        label: 'Display Zoom Level',
-        type: 'checkbox',
-        checked: fileMenuState.showZoomLevelBadge,
-        click: handlers.toggleZoomLevelBadge,
-      },
-      {
-        id: APPLICATION_MENU_ITEM_IDS.TRACKPAD_MODE,
-        label: 'Trackpad Mode',
-        type: 'checkbox',
-        checked: fileMenuState.trackpadMode,
-        click: handlers.toggleTrackpadMode,
-      },
-      { type: 'separator' },
-      { role: 'reload' },
-      { role: 'forceReload' },
-      { role: 'toggleDevTools' },
-      { type: 'separator' },
-      { role: 'resetZoom' },
-      { role: 'zoomIn' },
-      { role: 'zoomOut' },
-      { type: 'separator' },
-      { role: 'togglefullscreen' },
-    ],
-  },
+  buildViewMenu({ fileMenuState, handlers }),
   buildHistoryMenu(handlers),
   { role: 'windowMenu' },
 ];
 
-export const buildApplicationMenuTemplate = ({ platform = 'darwin', ...options }) => (
-  isMac(platform) ? buildMacApplicationMenuTemplate(options) : buildStandardApplicationMenuTemplate(options)
+export const buildApplicationMenuTemplate = ({ platform = 'darwin', osVersion, ...options }) => (
+  isMac(platform)
+    ? buildMacApplicationMenuTemplate(options)
+    : buildStandardApplicationMenuTemplate({ ...options, nativeWindowsMenu: isWindows10Or11(platform, osVersion) })
 );

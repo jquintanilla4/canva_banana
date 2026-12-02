@@ -39,7 +39,7 @@ Read `git log dev..feat/windows` for the full list. In summary:
 | Secure backend | Direct-run check compares file URLs correctly on Windows | `apps/secure-backend/src/server.mjs` |
 | File replacement | Retry, move-aside, no-clobber restore, per-target lock, journal, startup sweep | `apps/desktop/replace-file.mjs`, `stale-replaced-files.mjs`, `file-target-lock.mjs`, `replace-journal.mjs` |
 | Processes | Backend spawned with `windowsHide`; shutdown kills the process tree with `taskkill /T /F` | `apps/desktop/process-tree.mjs`, `main.mjs`, `scripts/dev.mjs` |
-| Window and menu | Windows menu (File, Edit, View, History, Window) hidden until Alt is pressed; native frame | `apps/desktop/application-menu.mjs`, `main.mjs` |
+| Window and menu | Visible native menu bar on Windows 10 and 11 with File, Edit, View, History, Window and Help | `apps/desktop/application-menu.mjs`, `main.mjs` |
 | Security | Renderer navigation check uses `fileURLToPath` and a case-insensitive comparison on Windows | `apps/desktop/security.mjs` |
 | Installer | Squirrel startup events handled before the single-instance lock; AppUserModelId `com.squirrel.TheInstitute.TheInstitute` | `apps/desktop/squirrel-startup.mjs` |
 | Packaging | Squirrel and zip makers, `icon.ico`, `package:win` and `make:win`, post-package verification | `apps/desktop/forge.config.mjs`, `scripts/package-win-app.mjs`, `scripts/verify-win-app.mjs` |
@@ -51,7 +51,7 @@ Decisions already made, which you should not change without asking:
 - Builds are unsigned.
 - Only x64 is supported.
 - The window uses the native Windows frame.
-- The React File menu stays the main menu on Windows.
+- Windows 10 and 11 use the native menu bar for snapshot and desktop commands.
 - Trial builds are macOS only.
 
 ## Phase 0: Environment
@@ -181,7 +181,7 @@ Some steps here need a person to click through the app. Do the command-line chec
 
 ### Interface
 
-- [ ] The window uses the native frame. The menu bar is hidden until Alt is pressed, and Alt then History then Clear Chat History works.
+- [ ] On Windows 10 and 11, the menus and native window controls share one row at launch, the canvas hamburger is hidden, and History > Clear Chat History works. Verify the File and View commands and Help > Manage Keys and Change Icon.
 - [ ] Alt-modified canvas interactions still work and do not leave keyboard focus stuck in the menu bar. Check the interactions in `useCanvasInteractions.ts`, `useKeyboardShortcuts.ts`, `PromptBarPicker.tsx`, and `useBlindTestMode.ts`.
 - [ ] Ctrl+Enter generates, Ctrl+Shift+P works, and Ctrl-click multi-selects.
 - [ ] The text context menu offers spellcheck suggestions, and copying to the clipboard works.

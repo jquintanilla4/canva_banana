@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+import { WindowsTitleBar } from '../components/WindowsTitleBar';
 import { getJimengCanvasCatalog } from '../services/jimengCanvasService';
 import { SEEDREAM_55_MODEL_ID, SEEDREAM_55_VOLCENGINE_MODEL_ID } from '../services/seedream55Config';
 import type { DesktopAppIconState, DesktopFileMenuCommand, DesktopSettingsKey, DesktopSettingsStatus } from '../services/runtimeConfig';
@@ -1064,6 +1065,86 @@ describe('App video prompt area gating', () => {
     toolbarSlot = screen.getByTestId('top-control-rail-toolbar');
     expect(toolbarSlot.classList.contains('invisible')).toBe(false);
     expect(toolbarSlot.hasAttribute('inert')).toBe(false);
+  });
+
+  it.each([true, false])('uses the Windows native menu when the bridge advertises it (%s)', async (isNativeWindowsMenu) => {
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
+    mockState.runtimeConfig.isDesktop = true;
+    mockState.activeSnapshotFileName = 'windows-scene.bcsnap';
+    let menuCommand: ((command: DesktopFileMenuCommand) => void) | undefined;
+    const onCommand = vi.fn((callback: (command: DesktopFileMenuCommand) => void) => {
+      menuCommand = callback;
+      return vi.fn();
+    });
+    const setState = vi.fn();
+    const showTitleBarMenu = vi.fn(async (): Promise<boolean | void> => {});
+    window.canvaBananaDesktop = { fileMenu: { isNativeWindowsMenu, onCommand, setState, showTitleBarMenu } };
+
+    render(<><textarea aria-label="Edit target" /><App /></>);
+
+    if (isNativeWindowsMenu) {
+      const titleBar = screen.getByRole('navigation', { name: 'Application menus' });
+      expect(Array.from(titleBar.querySelectorAll('button'), button => button.textContent)).toEqual(['File', 'Edit', 'View', 'History', 'Window', 'Help']);
+      fireEvent.click(screen.getByRole('button', { name: 'File' }));
+      await waitFor(() => expect(showTitleBarMenu).toHaveBeenCalledWith('File', 0));
+      const editor = screen.getByRole('textbox', { name: 'Edit target' });
+      const edit = screen.getByRole('button', { name: 'Edit' });
+      act(() => {
+        editor.focus();
+        screen.getByRole('button', { name: 'File' }).focus();
+        edit.focus();
+      });
+      showTitleBarMenu.mockResolvedValueOnce(true);
+      fireEvent.keyDown(edit, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(editor);
+      expect(showTitleBarMenu).toHaveBeenCalledWith('Edit', 0, undefined, true);
+      await waitFor(() => expect(document.activeElement).toBe(edit));
+      showTitleBarMenu.mockResolvedValueOnce(false);
+      fireEvent.keyDown(edit, { key: 'ArrowDown' });
+      await waitFor(() => expect(edit.getAttribute('aria-expanded')).toBe('false'));
+      expect(document.activeElement).toBe(editor);
+      act(() => screen.getByRole('button', { name: 'File' }).focus());
+      expect(fireEvent.mouseDown(edit)).toBe(false);
+      fireEvent.click(edit);
+      expect(document.activeElement).toBe(editor);
+      await waitFor(() => expect(showTitleBarMenu).toHaveBeenCalledTimes(4));
+      expect(screen.queryByLabelText('Snapshot menu')).toBeNull();
+      expect(screen.getByLabelText('Current snapshot file: windows-scene.bcsnap')).toBeTruthy();
+      act(() => menuCommand?.('toggleFileName'));
+      expect(screen.queryByTestId('snapshot-file-name')).toBeNull();
+      await waitFor(() => expect(setState).toHaveBeenCalledWith(expect.objectContaining({ showFileName: false })));
+    } else {
+      expect(screen.queryByRole('navigation', { name: 'Application menus' })).toBeNull();
+      expect(screen.getByLabelText('Snapshot menu')).toBeTruthy();
+      expect(onCommand).not.toHaveBeenCalled();
+    }
+  });
+
+  it('moves menus into the Windows title-bar overflow and restores them when space returns', async () => {
+    let available = 160;
+    let resize: (() => void) | undefined;
+    const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => available);
+    const bounds = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 48, 32));
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      const showMenu = vi.fn(async () => {});
+      render(<WindowsTitleBar showMenu={showMenu} hideMenus={false} />);
+      expect(screen.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['File', 'Edit', 'More menus']);
+      fireEvent.click(screen.getByRole('button', { name: 'More menus' }));
+      await waitFor(() => expect(showMenu).toHaveBeenCalledWith('More', 0, 2));
+      available = 400;
+      act(() => resize?.());
+      expect(screen.queryByRole('button', { name: 'More menus' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Help' })).toBeTruthy();
+    } finally {
+      clientWidth.mockRestore();
+      bounds.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('handles persisted View menu toggles and shows the active trackpad status beside zoom', async () => {
