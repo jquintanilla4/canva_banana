@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { normalizeTimestamp } from './build-variant.mjs';
+import { replaceFile } from './replace-file.mjs';
 
 export const TRIAL_STATE_SCHEMA_VERSION = 1;
 export const TRIAL_CLOCK_ROLLBACK_TOLERANCE_MS = 5 * 60 * 1000;
@@ -42,7 +43,7 @@ export const writeTrialStateAtomic = async (statePath, maxSeenAtMs) => {
   await mkdir(dirname(statePath), { recursive: true });
   try {
     await writeFile(tempPath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-    await rename(tempPath, statePath); // Rename keeps readers from observing a partial clock record.
+    await replaceFile(tempPath, statePath);
   } catch (error) {
     await rm(tempPath, { force: true }).catch(() => undefined);
     throw error;

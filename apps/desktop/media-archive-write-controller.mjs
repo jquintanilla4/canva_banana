@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, open, rename, rm } from 'node:fs/promises';
+import { mkdir, open, rm } from 'node:fs/promises';
 import { basename, dirname, join, posix, win32 } from 'node:path';
+import { isWindows, sanitizeWindowsFileName } from './platform.mjs';
+import { replaceFile } from './replace-file.mjs';
 
 export const MAX_MEDIA_ARCHIVE_CHUNK_BYTES = 4 * 1024 * 1024; // Bound each renderer-to-main message without limiting archive size.
 
@@ -19,14 +21,18 @@ const toBuffer = (data) => {
     : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
 };
 
-export const sanitizeMediaArchiveFileName = (value) => {
+export const sanitizeMediaArchiveFileName = (value, platform = process.platform) => {
   const trimmed = typeof value === 'string' ? value.trim() : '';
   const posixName = posix.basename(trimmed);
   const fileName = win32.basename(posixName);
   if (!fileName || fileName !== trimmed || fileName === '.' || fileName === '..' || fileName.includes('\0')) {
     return 'canvas-media.zip';
   }
-  return fileName.toLowerCase().endsWith('.zip') ? fileName : `${fileName}.zip`;
+  const safeName = isWindows(platform) ? sanitizeWindowsFileName(fileName) : fileName;
+  if (!safeName) {
+    return 'canvas-media.zip';
+  }
+  return safeName.toLowerCase().endsWith('.zip') ? safeName : `${safeName}.zip`;
 };
 
 export const createMediaArchiveWriteController = ({
@@ -141,7 +147,7 @@ export const createMediaArchiveWriteController = ({
         await session.handle.sync();
         await session.handle.close();
         if (!isOwnerCurrent(session.owner)) throw new Error('Media archive owner is no longer available.');
-        await rename(session.tempPath, session.targetPath);
+        await replaceFile(session.tempPath, session.targetPath);
         renamed = true;
         return { saved: true };
       } catch (error) {

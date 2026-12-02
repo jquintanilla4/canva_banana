@@ -8,6 +8,7 @@ import {
   applyDesktopSettings,
   parseDotenvEntry,
   resolveDesktopSettingsPath,
+  createDesktopSettingsMutationQueue,
   writeDesktopSettingsFileAtomic,
 } from './settings-env.mjs';
 
@@ -44,8 +45,8 @@ describe('settings-env', () => {
   });
 
   it('writes development settings where the standalone backend reads them', () => {
-    expect(resolveDesktopSettingsPath({ isPackaged: false, userDataPath: '/app-support', repoRoot: '/workspace' })).toBe('/workspace/.env.local');
-    expect(resolveDesktopSettingsPath({ isPackaged: true, userDataPath: '/app-support', repoRoot: '/workspace' })).toBe('/app-support/.env.local');
+    expect(resolveDesktopSettingsPath({ isPackaged: false, userDataPath: '/app-support', repoRoot: '/workspace' })).toBe(join('/workspace', '.env.local'));
+    expect(resolveDesktopSettingsPath({ isPackaged: true, userDataPath: '/app-support', repoRoot: '/workspace' })).toBe(join('/app-support', '.env.local'));
   });
 
   it('preserves unmanaged lines while updating managed settings', () => {
@@ -94,5 +95,50 @@ describe('settings-env', () => {
 
     expect(await readFile(envPath, 'utf8')).toBe('FAL_API_KEY="fal"\n');
     expect((await readdir(dir)).filter(name => name.includes('.tmp'))).toEqual([]);
+  });
+
+  it('does not collide temp files when settings writes overlap', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'canva-banana-settings-'));
+    tempDirs.push(dir);
+    const envPath = join(dir, '.env.local');
+
+    await Promise.all([
+      writeDesktopSettingsFileAtomic(envPath, 'FAL_API_KEY="first"\n'),
+      writeDesktopSettingsFileAtomic(envPath, 'FAL_API_KEY="second"\n'),
+    ]);
+
+    expect(['FAL_API_KEY="first"\n', 'FAL_API_KEY="second"\n']).toContain(await readFile(envPath, 'utf8'));
+    expect((await readdir(dir)).filter(name => name.includes('.tmp'))).toEqual([]);
+  });
+
+  it('serialises settings read-modify-write mutations', async () => {
+    const runMutation = createDesktopSettingsMutationQueue();
+    const events = [];
+    let releaseFirst;
+    const firstGate = new Promise(resolveGate => {
+      releaseFirst = resolveGate;
+    });
+
+    const first = runMutation(async () => {
+      events.push('first:start');
+      await firstGate;
+      events.push('first:end');
+    });
+    const second = runMutation(async () => {
+      events.push('second:start');
+    });
+    await new Promise(resolveTick => setTimeout(resolveTick, 5));
+    expect(events).toEqual(['first:start']);
+
+    releaseFirst();
+    await Promise.all([first, second]);
+    expect(events).toEqual(['first:start', 'first:end', 'second:start']);
+  });
+
+  it('keeps running queued settings mutations after one fails', async () => {
+    const runMutation = createDesktopSettingsMutationQueue();
+
+    await expect(runMutation(async () => { throw new Error('write failed'); })).rejects.toThrow('write failed');
+    await expect(runMutation(async () => 'saved')).resolves.toBe('saved');
   });
 });

@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { replaceFile } from './replace-file.mjs';
 
 export const APP_ICON_RESOURCE_DIR_NAME = 'app-icons';
 export const DEFAULT_APP_ICON_ID = 'monalisa-bionic';
@@ -62,7 +63,7 @@ export const writeSelectedAppIconId = async (preferencePath, iconId) => {
   await mkdir(dirname(preferencePath), { recursive: true });
   try {
     await writeFile(tempPath, payload);
-    await rename(tempPath, preferencePath);
+    await replaceFile(tempPath, preferencePath);
   } catch (error) {
     await rm(tempPath, { force: true });
     throw error;

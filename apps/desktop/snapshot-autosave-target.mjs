@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, open, rename, rm } from 'node:fs/promises';
+import { access, open, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { replaceFile } from './replace-file.mjs';
 
 export const canReplaceSnapshotAutosaveTarget = async (filePath) => {
   const probeId = randomBytes(12).toString('hex');
@@ -17,7 +18,7 @@ export const canReplaceSnapshotAutosaveTarget = async (filePath) => {
     probeHandle = await open(probeTargetPath, 'wx', 0o600);
     await probeHandle.close();
     probeHandle = null;
-    await rename(probeSourcePath, probeTargetPath); // Match the atomic replacement used by real snapshot writes.
+    await replaceFile(probeSourcePath, probeTargetPath);
     await rm(probeTargetPath);
     return true;
   } catch {

@@ -52,7 +52,7 @@ describe('chat-history-store', () => {
     expect(await store.read()).toMatchObject({ conversations: [], folders: [], revision: 1 });
   });
 
-  it('writes chat history with private file permissions', async () => {
+  it.skipIf(process.platform === 'win32')('writes chat history with private file permissions', async () => {
     const { historyPath, store } = await createTempStore();
 
     await store.save({ revision: 0, conversations: [conversation('private')], folders: [] });

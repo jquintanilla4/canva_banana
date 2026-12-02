@@ -1,6 +1,8 @@
-import { existsSync, renameSync, writeFileSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { replaceFile } from './replace-file.mjs';
 
 export const resolveDesktopSettingsPath = ({ isPackaged, userDataPath, repoRoot }) => (
   join(isPackaged ? userDataPath : repoRoot, '.env.local')
@@ -132,7 +134,21 @@ export const readDesktopSettingsFile = async (envPath) => {
 
 export const writeDesktopSettingsFileAtomic = async (envPath, content) => {
   await mkdir(dirname(envPath), { recursive: true });
-  const tmpPath = `${envPath}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmpPath, envPath);
+  const tmpPath = `${envPath}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(tmpPath, content, { encoding: 'utf8', mode: 0o600 });
+    await replaceFile(tmpPath, envPath);
+  } catch (error) {
+    await rm(tmpPath, { force: true }).catch(() => {});
+    throw error;
+  }
+};
+
+export const createDesktopSettingsMutationQueue = () => {
+  let tail = Promise.resolve();
+  return (mutation) => {
+    const run = tail.then(mutation);
+    tail = run.catch(() => {});
+    return run;
+  };
 };

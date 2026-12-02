@@ -1,6 +1,7 @@
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { replaceFile } from './replace-file.mjs';
 
 const BACKUP_ID_PATTERN = '[A-Za-z0-9_-]+';
 const DATA_FILE_PATTERN = new RegExp(`^(${BACKUP_ID_PATTERN})\\.bcsnap$`);
@@ -44,7 +45,7 @@ const writeRecoveredBackupMeta = async (backupDir, id, dataStats) => {
   };
   try {
     await writeFile(tempPath, JSON.stringify(summary), { encoding: 'utf8', mode: 0o600 });
-    await rename(tempPath, metaPath);
+    await replaceFile(tempPath, metaPath);
   } catch (error) {
     await removeFile(tempPath).catch(() => {});
     throw error;
@@ -112,7 +113,7 @@ export const reconcileSnapshotBackupDirectory = async (backupDir) => {
     if (!record.dataFileName && record.rollbackFiles.length > 0) {
       const rollbackToRestore = await selectNewestFile(backupDir, record.rollbackFiles);
       if (rollbackToRestore) {
-        await rename(join(backupDir, rollbackToRestore.fileName), dataPath); // Restore the last committed data when replacement stopped before rename.
+        await replaceFile(join(backupDir, rollbackToRestore.fileName), dataPath);
         record.dataFileName = `${id}.bcsnap`;
         record.rollbackFiles = record.rollbackFiles.filter(file => file.fileName !== rollbackToRestore.fileName);
       }
@@ -146,14 +147,14 @@ export const reconcileSnapshotBackupDirectory = async (backupDir) => {
         await removeFiles(backupDir, record.pendingMetaFiles);
       } else if (pendingCandidates.length > 0) {
         const pendingToCommit = await selectNewestFile(backupDir, pendingCandidates);
-        await rename(join(backupDir, pendingToCommit.fileName), metaPath); // Complete the transaction-linked sidecar commit.
+        await replaceFile(join(backupDir, pendingToCommit.fileName), metaPath);
         summary = pendingToCommit.summary;
         await removeFiles(backupDir, record.rollbackFiles);
         await removeFiles(backupDir, record.pendingMetaFiles);
       } else {
         const rollbackToRestore = await selectNewestFile(backupDir, record.rollbackFiles);
         await removeFile(dataPath);
-        await rename(join(backupDir, rollbackToRestore.fileName), dataPath); // Ambiguous legacy states keep the last known-consistent pair.
+        await replaceFile(join(backupDir, rollbackToRestore.fileName), dataPath);
         await removeFiles(backupDir, record.rollbackFiles.filter(file => file.fileName !== rollbackToRestore.fileName));
         await removeFiles(backupDir, record.pendingMetaFiles);
         dataStats = await stat(dataPath);
@@ -169,7 +170,7 @@ export const reconcileSnapshotBackupDirectory = async (backupDir) => {
       }
       if (pendingCandidates.length > 0) {
         const pendingToCommit = await selectNewestFile(backupDir, pendingCandidates);
-        await rename(join(backupDir, pendingToCommit.fileName), metaPath); // New backups also recover after data rename but before sidecar rename.
+        await replaceFile(join(backupDir, pendingToCommit.fileName), metaPath);
         summary = pendingToCommit.summary;
       }
       await removeFiles(backupDir, record.pendingMetaFiles);
