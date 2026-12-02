@@ -3,7 +3,7 @@ import { hasVolcengineLastFrame } from '../services/volcengineMedia';
 import type { BlindTestMapping } from '../services/blindTestService';
 import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions, type VolcengineAssetMention } from '../services/volcengineSettings';
 import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
-import { getVideoDraft } from '../services/seedanceDraft/journal';
+import { getVideoDraft } from '../services/seedanceDraft/draft';
 import { getSeedanceVideoPickerModelId, resolveSeedanceVideoPickerSelection, withSelectedSeedanceVideoPickerOption } from '../services/seedanceVideoPicker';
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from 'react';
 import { Tool, Path, Point, CanvasImage, CanvasNote, AppMode, CanvasVideoPromptArea, CanvasVideoPromptBar, VideoPromptAreaMembership, VideoModelCapabilityProfile } from '../types';
@@ -247,6 +247,10 @@ const normalizeEmbeddedPromptBarForModel = (bar: CanvasVideoPromptBar, modelId: 
       : bar.falOptions,
   };
 };
+
+const SELECTION_TOOLBAR_GAP_PX = 14;
+const SELECTION_TOP_BADGE_CLEARANCE_PX = 52;
+const SELECTION_TOP_TOOLBAR_MIN_BOTTOM_PX = 120;
 
 const ActionButton: React.FC<{
   onClick: () => void;
@@ -1213,6 +1217,10 @@ export const Canvas: React.FC<CanvasProps> = ({
   }, [images, primarySelectedImageId, selectedImageIds.length]);
   const selectedImageIsVideo = selectedImage?.mediaType === 'video';
   const selectedDraft = getVideoDraft(selectedImage);
+  const selectedImageHasTopBadge = Boolean(selectedImage && (
+    referenceImageOrderLabels?.[selectedImage.id]
+    || (isKlingO3VideoInputMode && sourceVideoId === selectedImage.id)
+  ));
   const lastFrameTaskId = selectedImageIsVideo ? selectedImage.metadata?.volcengineLastFrameTaskId : undefined;
   const isDownloadingLastFrame = !!lastFrameTaskId && downloadingLastFrames?.has(lastFrameTaskId) === true;
   const canRetryLastFrame = onRetryVolcengineLastFrame && lastFrameTaskId && !hasVolcengineLastFrame(images, lastFrameTaskId);
@@ -1949,7 +1957,16 @@ export const Canvas: React.FC<CanvasProps> = ({
         </div>
       )}
       {!isPresentationMode && !cropMode && !transformMode && selectedImage && ((selectedDraft && onRenderSeedanceDraft) || canRetryLastFrame) && (
-        <div className="absolute left-1/2 top-20 z-[101] flex -translate-x-1/2 items-center gap-2">
+        <div
+          className="flex items-center gap-2"
+          style={{
+            position: 'absolute',
+            left: `${((selectedImageBounds ? (selectedImageBounds.minX + selectedImageBounds.maxX) / 2 : selectedImage.x + selectedImage.width / 2) * scale) + pan.x}px`,
+            top: `${Math.max(SELECTION_TOP_TOOLBAR_MIN_BOTTOM_PX, ((selectedImageBounds ? selectedImageBounds.minY : selectedImage.y) * scale) + pan.y - (selectedImageHasTopBadge ? SELECTION_TOP_BADGE_CLEARANCE_PX : SELECTION_TOOLBAR_GAP_PX))}px`,
+            transform: 'translate(-50%, -100%)',
+            zIndex: 101,
+          }}
+        >
           {selectedDraft && onRenderSeedanceDraft && (
             <SeedanceDraftActions
               key={selectedImage.id}

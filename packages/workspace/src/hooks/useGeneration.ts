@@ -125,6 +125,7 @@ import {
   isFlux3Variant,
   normalizeJimengSeedance25AspectRatio,
   normalizeJimengSeedance25Duration,
+  normalizeJimengSeedance25Resolution,
   getSeedreamTextToImageModelId,
   isFalImageModelId,
   isFalModelMode,
@@ -1065,8 +1066,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const seedance25GenerateAudioForRun = typeof seedanceOptionsOverride.seedance25GenerateAudio === 'boolean'
       ? seedanceOptionsOverride.seedance25GenerateAudio
       : seedance25GenerateAudio;
-    const seedance25DraftForRun = falVideoModelIdForRun === FAL_SEEDANCE_25_VIDEO_MODEL_ID && (typeof seedanceOptionsOverride.seedance25Draft === 'boolean'
-      ? seedanceOptionsOverride.seedance25Draft
+    const seedance25DraftForRun = falVideoModelIdForRun === FAL_SEEDANCE_25_VIDEO_MODEL_ID && (generationOverride
+      ? falOptionsOverride.seedance25Draft === true
       : seedance25Draft);
     const shouldMergeSeedanceReferenceIdsForRun = apiProviderForRun === 'fal'
       && falModelModeForRun === 'video'
@@ -1589,7 +1590,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           : {};
         const hasArkSettings = Object.keys(arkSettings).length > 0;
         const arkResolution = arkSettings.draft ? '480p' : safeVolcengineSettings.seedance2Resolution;
-        const localResolution = isJimeng25 ? seedance25ResolutionForRun : usingJimeng ? seedance2ResolutionForRun : arkResolution;
+        const localResolution = isJimeng25 ? normalizeJimengSeedance25Resolution(seedance25ResolutionForRun) : usingJimeng ? seedance2ResolutionForRun : arkResolution;
         const localDuration = isJimeng25 ? jimengSeedance25DurationForRun : seedance2DurationForRun;
         const localModelVersion = isJimeng25 ? 'seedance2.5' : seedance2JimengModelVersionForRun;
         const savedJimengCanvasModel = getSavedJimengCanvasVideoModel(generationOverride);
@@ -1727,7 +1728,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         const localProviderOptionsForRun: Pick<GenerationInputs, 'jimengOptions' | 'volcengineOptions'> = usingJimeng ? { jimengOptions: isJimeng25 ? {
           seedance25Variant: seedance25VariantForRun,
           seedance25AspectRatio: jimengSeedance25AspectRatioForRun,
-          seedance25Resolution: seedance25ResolutionForRun,
+          seedance25Resolution: normalizeJimengSeedance25Resolution(seedance25ResolutionForRun),
           seedance25Duration: jimengSeedance25DurationForRun,
           seedance25GenerateAudio: false,
           ...(jimengCanvasModel ? { canvasModel: jimengCanvasModel } : {}),

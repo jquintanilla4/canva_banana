@@ -30,7 +30,7 @@ export const SeedanceDraftActions = ({ draft, images, onRender, onClearPending }
 
   return (
     <div {...CANVAS_INTERACTION_BOUNDARY_PROPS} className="relative">
-      <div role="group" aria-label="Render Seedance Draft" className="flex shrink-0 items-center gap-1 rounded-md bg-gray-800 px-2 text-xs text-white shadow-lg">
+      <div role="group" aria-label="Render Seedance Draft" className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-gray-800 px-2 py-1 text-xs text-white shadow-lg ring-1 ring-yellow-400/60">
         <span className="pr-1">Render final</span>
         {SEEDANCE_FINAL_RESOLUTIONS.map(resolution => {
           const task = getSavedDraftFinalization(draft, resolution);
@@ -61,7 +61,7 @@ export const SeedanceDraftActions = ({ draft, images, onRender, onClearPending }
         })}
       </div>
       {recovery?.confirmClear && onClearPending ? (
-        <div className="absolute top-full z-10 mt-2 w-72 rounded-md bg-gray-800 p-3 text-xs text-white shadow-lg">
+        <div className="absolute bottom-full left-1/2 z-10 mb-2 w-72 -translate-x-1/2 rounded-md bg-gray-800 p-3 text-xs text-white shadow-lg">
           <p>Check {providerLabel} for a pending or completed render at this resolution. If {providerLabel} accepted the request, starting another render can incur a second charge.</p>
           <div className="mt-2 flex gap-2">
             <button type="button" onClick={() => {
@@ -78,7 +78,7 @@ export const SeedanceDraftActions = ({ draft, images, onRender, onClearPending }
           if (!isSeedanceTaskId(taskId)) return;
           onRender(recovery.resolution, taskId);
           setRecovery(undefined);
-        }} className="absolute top-full z-10 mt-2 flex items-center gap-2 rounded-md bg-gray-800 p-2 text-xs text-white shadow-lg">
+        }} className="absolute bottom-full left-1/2 z-10 mb-2 flex -translate-x-1/2 items-center gap-2 rounded-md bg-gray-800 p-2 text-xs text-white shadow-lg">
           <input aria-label={taskIdLabel} placeholder={taskIdLabel} value={recovery.taskId}
             onChange={event => setRecovery({ ...recovery, taskId: event.target.value })}
             className="rounded bg-black/25 px-2 py-1" />

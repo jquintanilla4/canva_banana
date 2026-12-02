@@ -97,6 +97,30 @@ describe('promptBarConfig (Seedance 2.5)', () => {
     expect(controls.find(control => control.id === 'seedance25-resolution-select')).toMatchObject({ value: '720p', disabled: false });
   });
 
+  it.each([
+    { label: 'fal', showHighResolutions: true, resolution: '1080p', options: ['480p', '720p', '1080p', '4k'], shown: '1080p' },
+    { label: 'Jimeng', showHighResolutions: false, resolution: '4k', options: ['480p', '720p'], shown: '720p' },
+  ] as const)('offers the resolutions $label supports', ({ showHighResolutions, resolution, options, shown }) => {
+    const controls = buildSeedance25PromptBarControls({
+      variant: 'smart',
+      aspectRatio: '16:9',
+      duration: '5',
+      resolution,
+      generateAudio: false,
+      showHighResolutions,
+      isLoading: false,
+      onVariantChange: vi.fn(),
+      onAspectRatioChange: vi.fn(),
+      onDurationChange: vi.fn(),
+      onResolutionChange: vi.fn(),
+      onGenerateAudioChange: vi.fn(),
+    });
+    const control = controls.find(candidate => candidate.id === 'seedance25-resolution-select');
+
+    expect(control && 'options' in control ? control.options.map(option => option.value) : []).toEqual(options);
+    expect(control).toMatchObject({ value: shown });
+  });
+
   it('offers every documented aspect ratio and Auto plus 4 through 30 seconds', () => {
     const controls = buildSeedance25PromptBarControls({
       variant: 'smart',
@@ -121,7 +145,7 @@ describe('promptBarConfig (Seedance 2.5)', () => {
     expect(duration && 'options' in duration ? duration.options.map(option => option.value) : []).toEqual([
       'auto', ...Array.from({ length: 27 }, (_, index) => `${index + 4}`),
     ]);
-    expect(resolution && 'options' in resolution ? resolution.options.map(option => option.value) : []).toEqual(['480p', '720p']);
+    expect(resolution && 'options' in resolution ? resolution.options.map(option => option.value) : []).toEqual(['480p', '720p', '1080p', '4k']);
   });
 
   it('locks aspect ratio to the source image for Smart image-to-video', () => {

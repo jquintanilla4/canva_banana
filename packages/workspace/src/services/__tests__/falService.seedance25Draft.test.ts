@@ -162,6 +162,18 @@ describe('fal Seedance 2.5 drafts', () => {
     );
   });
 
+  it('shows why the local fal proxy failed instead of a bare Bad Gateway', async () => {
+    vi.mocked(fal.subscribe).mockRejectedValueOnce(new ApiError({
+      message: 'Bad Gateway', status: 502, body: { detail: 'Fal proxy request failed: fetch failed' },
+    }));
+
+    await expect(generateImageToVideo('A full shot', null, {
+      modelId: FAL_SEEDANCE_25_VIDEO_MODEL_ID,
+      seedance25Variant: 'smart',
+      seedance25Resolution: '1080p',
+    })).rejects.toThrow('Fal proxy request failed: fetch failed');
+  });
+
   it('keeps transport failures after submission resumable', async () => {
     vi.mocked(fal.queue.subscribeToStatus).mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const failure = completeFalSeedanceDraft({ kind: 'finalize', draftId: 'draft-123', resolution: '1080p' });

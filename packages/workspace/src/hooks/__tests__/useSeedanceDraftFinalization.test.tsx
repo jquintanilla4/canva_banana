@@ -417,6 +417,7 @@ describe('Seedance Draft finalization', () => {
     expect(final.hasAudio).toBe(true);
     expect(final.metadata?.generation).toMatchObject({
       provider: 'fal', url: 'https://example.com/fal-final.mp4', seedanceFinal: { draftId: 'fal-draft', resolution: '4k' },
+      falOptions: { seedance25Resolution: '4k', seedance25Draft: false },
     });
     expect(final.metadata?.generation?.seedanceDraft).toBeUndefined();
     expect(isOverlapping(source, final)).toBe(false);

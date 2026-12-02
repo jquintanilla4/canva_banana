@@ -24,12 +24,6 @@ export const hasSeedanceFinalVideo = (
   return final?.draftId === draftId && final.resolution === resolution;
 });
 
-export const getVideoDraft = (image: CanvasImage | null | undefined): SeedanceDraft | undefined => {
-  const generation = image?.mediaType === 'video' ? image.metadata?.generation : undefined;
-  const draft = generation?.seedanceDraft;
-  return draft && draft.provider === generation?.provider ? draft : undefined;
-};
-
 const keyFor = (draft: SeedanceDraft, resolution: SeedanceFinalResolution) =>
   `${JOURNAL_PREFIX[draft.provider]}:${draft.requestId}:${resolution}`;
 

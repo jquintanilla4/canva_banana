@@ -1,3 +1,5 @@
+import type { CanvasImage } from '../../types';
+
 export type SeedanceDraftProvider = 'volcengine' | 'fal';
 
 export type SeedanceFinalResolution = '1080p' | '4k';
@@ -90,3 +92,9 @@ export const createSeedanceDraft = (provider: SeedanceDraftProvider, draftId: st
   requestId: draftId,
   expiresAt: submittedAt + SEEDANCE_DRAFT_TTL_MS,
 });
+
+export const getVideoDraft = (image: CanvasImage | null | undefined): SeedanceDraft | undefined => {
+  const generation = image?.mediaType === 'video' ? image.metadata?.generation : undefined;
+  const draft = generation?.seedanceDraft;
+  return draft && draft.provider === generation?.provider ? draft : undefined;
+};

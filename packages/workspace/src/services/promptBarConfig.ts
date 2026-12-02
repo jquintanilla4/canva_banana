@@ -165,6 +165,7 @@ import {
   SEEDANCE25_VARIANT_OPTIONS,
   SEEDANCE25_ASPECT_RATIO_OPTIONS,
   SEEDANCE25_RESOLUTION_OPTIONS,
+  normalizeJimengSeedance25Resolution,
   SEEDANCE25_DURATION_OPTIONS,
   JIMENG_SEEDANCE2_MODEL_VERSION_OPTIONS,
   SEEDANCE2_VOLCENGINE_MODEL_OPTIONS,
@@ -527,6 +528,7 @@ type Seedance25PromptBarControlsInput = {
   showDraft?: boolean;
   showAdaptiveAspectRatio?: boolean;
   showAutoDuration?: boolean;
+  showHighResolutions?: boolean;
   usesSourceAspectRatio?: boolean;
   isLoading: boolean;
   onDraftChange?: (value: boolean) => void;
@@ -549,6 +551,7 @@ export const buildSeedance25PromptBarControls = ({
   showDraft = false,
   showAdaptiveAspectRatio = true,
   showAutoDuration = true,
+  showHighResolutions = true,
   usesSourceAspectRatio = false,
   isLoading,
   onDraftChange = () => undefined,
@@ -597,8 +600,10 @@ export const buildSeedance25PromptBarControls = ({
     id: buildId('resolution'),
     prefixLabel: 'Resolution',
     ariaLabel: 'Select Seedance 2.5 resolution',
-    options: SEEDANCE25_RESOLUTION_OPTIONS.map(option => ({ ...option })),
-    value: isDraft ? '480p' : resolution,
+    options: SEEDANCE25_RESOLUTION_OPTIONS
+      .filter(option => showHighResolutions || option.value === normalizeJimengSeedance25Resolution(option.value))
+      .map(option => ({ ...option })),
+    value: isDraft ? '480p' : showHighResolutions ? resolution : normalizeJimengSeedance25Resolution(resolution),
     onChange: value => onResolutionChange(value as Seedance25ResolutionSelectionValue),
     isLoading,
     disabled: isDraft,
@@ -1970,6 +1975,7 @@ export const buildPromptBarModelControls = (
       showDraft: !isJimengSeedance25VideoModel,
       showAdaptiveAspectRatio: !isJimengSeedance25VideoModel,
       showAutoDuration: !isJimengSeedance25VideoModel,
+      showHighResolutions: !isJimengSeedance25VideoModel,
       usesSourceAspectRatio: seedance25UsesSourceAspectRatio,
       isLoading,
       onVariantChange: value => onSeedance25VariantChange(value),

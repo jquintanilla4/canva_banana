@@ -32,6 +32,7 @@ import type {
   KlingV4Resolution,
   KlingV4AspectRatio,
   KlingV4Duration,
+  Seedance25Resolution,
 } from '../../types'; // Shared app types.
 import type {
   GrokImagineVideoAspectRatioSelectionValue,
@@ -294,7 +295,7 @@ export interface GenerateVideoOptions extends FalPhaseOptions {
   seedance2GenerateAudio?: boolean;
   seedance25Variant?: 'smart' | 'reference';
   seedance25AspectRatio?: '21:9' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16' | 'adaptive';
-  seedance25Resolution?: '480p' | '720p';
+  seedance25Resolution?: Seedance25Resolution;
   seedance25Duration?: 'auto' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15' | '16' | '17' | '18' | '19' | '20' | '21' | '22' | '23' | '24' | '25' | '26' | '27' | '28' | '29' | '30';
   seedance25GenerateAudio?: boolean;
   seedance25Draft?: boolean;

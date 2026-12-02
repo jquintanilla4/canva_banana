@@ -59,7 +59,7 @@ describe('snapshotService (Seedance 2.5)', () => {
         falOptions: {
           seedance25Variant: 'standard',
           seedance25AspectRatio: 'source',
-          seedance25Resolution: '1080p',
+          seedance25Resolution: '8k',
           seedance25Duration: '31',
           seedance25GenerateAudio: 'yes',
         },

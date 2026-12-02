@@ -84,7 +84,10 @@ const falFinalizer: SeedanceDraftFinalizer = {
   outputFormat: () => 'mp4',
   hasAudio: generation => generation.falOptions?.seedance25GenerateAudio,
   returnsLastFrame: () => false,
-  withFinalOptions: generation => generation,
+  withFinalOptions: (generation, resolution) => ({
+    ...generation,
+    falOptions: generation.falOptions && { ...generation.falOptions, seedance25Resolution: resolution, seedance25Draft: false },
+  }),
 };
 
 const SEEDANCE_DRAFT_FINALIZERS: Record<SeedanceDraftProvider, SeedanceDraftFinalizer> = {

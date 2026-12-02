@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, type Dispatch, type SetStateAction } fro
 import type { CanvasImage, FalQueueJob, GenerationPlacedPayload } from '../types';
 import type { AppState } from './useCanvasHistory';
 import {
+  getVideoDraft,
   isSeedanceTaskId,
   SeedanceDraftSubmissionRejected,
   SeedanceDraftTaskUnavailable,
@@ -12,7 +13,6 @@ import {
 } from '../services/seedanceDraft/draft';
 import {
   getSavedDraftFinalization,
-  getVideoDraft,
   hasSeedanceFinalVideo,
   saveDraftFinalization,
   wasDraftFinalizationUnavailable,

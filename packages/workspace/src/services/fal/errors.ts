@@ -66,7 +66,7 @@ export class FalPhaseError extends Error {
   constructor(phase: FalJobPhase, error: unknown, requestId?: string) {
     const message = error instanceof Error ? error.message : String(error); // Preserve the useful error text.
     const violation = getFalContentPolicyViolation(error);
-    super(violation ? describeBlockedGeneration(violation) : message);
+    super(violation ? describeBlockedGeneration(violation) : getFalApiErrorMessage(error));
     this.name = 'FalPhaseError';
     this.phase = phase;
     this.originalMessage = message;
