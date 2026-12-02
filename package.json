@@ -8,6 +8,7 @@
     "packages/*"
   ],
   "scripts": {
+    "postinstall": "node scripts/patch-node-gyp-tar.mjs",
     "dev": "npm run dev:web",
     "dev:web": "npm -w @canva-banana/web run dev",
     "dev:desktop": "npm -w @canva-banana/desktop run dev",
@@ -64,11 +65,14 @@
   },
   "overrides": {
     "@electron/asar": {
-      "glob": "^14.0.5",
+      "glob": "^14.0.6",
       "minimatch": "^11.0.8"
     },
     "@typescript-eslint/typescript-estree": {
       "minimatch": "^11.0.8"
+    },
+    "node-gyp": {
+      "tar": "^8.0.0"
     }
   }
 }
