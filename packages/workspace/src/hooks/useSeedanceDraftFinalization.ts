@@ -1,9 +1,26 @@
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { CanvasImage, FalQueueJob, GenerationPlacedPayload } from '../types';
 import type { AppState } from './useCanvasHistory';
-import { isArkIdentifier, type VolcengineDraft, type VolcengineFinalization, type VolcengineFinalResolution } from '../services/volcengineSettings';
-import { getSavedDraftFinalization, hasVolcengineFinalVideo, saveDraftFinalization, wasDraftFinalizationUnavailable, withDraftFinalizationLock, type VolcengineDraftJournalUpdate } from '../services/volcengineDraftJournal';
-import { renderVolcengineDraft, VolcengineDraftSubmissionRejected, VolcengineDraftTaskUnavailable, VolcengineRemoteJobFailed } from '../services/volcengineService';
+import {
+  isSeedanceTaskId,
+  SeedanceDraftSubmissionRejected,
+  SeedanceDraftTaskUnavailable,
+  SeedanceRemoteJobFailed,
+  type SeedanceDraft,
+  type SeedanceFinalization,
+  type SeedanceFinalResolution,
+} from '../services/seedanceDraft/draft';
+import {
+  getSavedDraftFinalization,
+  getVideoDraft,
+  hasSeedanceFinalVideo,
+  saveDraftFinalization,
+  wasDraftFinalizationUnavailable,
+  withDraftFinalizationLock,
+  type SeedanceDraftJournalUpdate,
+} from '../services/seedanceDraft/journal';
+import { getSeedanceDraftFinalizer } from '../services/seedanceDraft/finalizers';
+import { renderVolcengineDraft } from '../services/volcengineService';
 import { getNaturalSize, getVideoFileExtension, isVideoFileType, loadVolcengineVideoFromBlob, revokeVideoObjectUrl } from '../services/mediaService';
 import { downloadVolcengineLastFrame, hasVolcengineLastFrame } from '../services/volcengineMedia';
 import { getWorkspaceSignal, workspaceFetch } from '../services/workspaceSession';
@@ -20,15 +37,15 @@ type Options = {
 
 const updateDraftTask = (
   metadata: CanvasImage['metadata'],
-  draftId: string,
-  resolution: VolcengineFinalResolution,
-  task: VolcengineFinalization,
+  draft: SeedanceDraft,
+  resolution: SeedanceFinalResolution,
+  task: SeedanceFinalization,
 ): CanvasImage['metadata'] => {
   const generation = metadata?.generation;
-  const draft = generation?.volcengineDraft;
-  if (!metadata || !draft || draft.requestId !== draftId) return metadata;
-  const finalizations = { ...draft.finalizations, [resolution]: task };
-  return { ...metadata, generation: { ...generation, volcengineDraft: { ...draft, finalizations } } };
+  const current = generation?.seedanceDraft;
+  if (!metadata || !current || current.provider !== draft.provider || current.requestId !== draft.requestId) return metadata;
+  const finalizations = { ...current.finalizations, [resolution]: task };
+  return { ...metadata, generation: { ...generation, seedanceDraft: { ...current, finalizations } } };
 };
 
 const placeBeside = (images: CanvasImage[], item: Omit<CanvasImage, 'x' | 'y'>, anchor: CanvasImage): CanvasImage => {
@@ -36,7 +53,7 @@ const placeBeside = (images: CanvasImage[], item: Omit<CanvasImage, 'x' | 'y'>, 
   return { ...item, ...findNonOverlappingPlacement(images, item.width, item.height, maxX + 20, minY) };
 };
 
-export const useVolcengineDraftFinalization = ({ getCanvasDocument, setState, updateImagesMetadata, setFalJobs, setError, onGenerationPlaced }: Options) => {
+export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, updateImagesMetadata, setFalJobs, setError, onGenerationPlaced }: Options) => {
   const running = useRef(new Set<string>());
   const [downloadingLastFrames, setDownloadingLastFrames] = useState<ReadonlySet<string>>(new Set());
 
@@ -90,69 +107,68 @@ export const useVolcengineDraftFinalization = ({ getCanvasDocument, setState, up
     });
   }, [downloadLastFrame, getCanvasDocument]);
 
-  const clearUnconfirmedRender = useCallback(async (imageId: string, resolution: VolcengineFinalResolution) => {
+  const clearUnconfirmedRender = useCallback(async (imageId: string, resolution: SeedanceFinalResolution) => {
     const { version, images } = getCanvasDocument();
     const signal = getWorkspaceSignal();
     const isOriginatingDocumentOpen = () => !signal?.aborted && getCanvasDocument().version === version;
-    const source = images.find(image => image.id === imageId);
-    const draft = source?.metadata?.generation?.volcengineDraft;
+    const draft = getVideoDraft(images.find(image => image.id === imageId));
     if (!draft) return;
     const cleared = await withDraftFinalizationLock(draft, resolution, () => {
       if (!isOriginatingDocumentOpen() || getSavedDraftFinalization(draft, resolution)?.kind !== 'submitting') return;
-      const rejected = { kind: 'rejected' } satisfies VolcengineFinalization;
+      const rejected = { kind: 'rejected' } satisfies SeedanceFinalization;
       saveDraftFinalization(draft, resolution, rejected);
-      updateImagesMetadata(metadata => updateDraftTask(metadata, draft.requestId, resolution, rejected));
+      updateImagesMetadata(metadata => updateDraftTask(metadata, draft, resolution, rejected));
       setError(null);
     });
     if (!cleared && isOriginatingDocumentOpen()) setError('Wait for the current request before clearing the pending render.');
   }, [getCanvasDocument, setError, updateImagesMetadata]);
 
-  const renderDraft = useCallback(async (imageId: string, resolution: VolcengineFinalResolution, recoveryId?: string) => {
+  const renderDraft = useCallback(async (imageId: string, resolution: SeedanceFinalResolution, recoveryId?: string) => {
     const { version, images } = getCanvasDocument();
     const signal = getWorkspaceSignal();
     const isOriginatingDocumentOpen = () => !signal?.aborted && getCanvasDocument().version === version;
     const source = images.find(image => image.id === imageId);
     const generation = source?.metadata?.generation;
-    const draft: VolcengineDraft | undefined = generation?.provider === 'volcengine' ? generation.volcengineDraft : undefined;
-    if (source?.mediaType !== 'video' || !generation || !draft) return;
+    const draft = getVideoDraft(source);
+    if (!source || !generation || !draft) return;
+    const finalizer = getSeedanceDraftFinalizer(draft.provider);
 
     const locked = await withDraftFinalizationLock(draft, resolution, async () => {
       if (!isOriginatingDocumentOpen()) return;
       const existing = getSavedDraftFinalization(draft, resolution);
       const currentImages = getCanvasDocument().images;
-      if (!currentImages.some(image => image.id === imageId) || hasVolcengineFinalVideo(currentImages, draft.requestId, resolution)) return;
+      if (!currentImages.some(image => image.id === imageId) || hasSeedanceFinalVideo(currentImages, draft.requestId, resolution)) return;
       if (!existing && Date.now() >= draft.expiresAt) {
         setError('This Seedance Draft has expired. Generate a new Draft to render a final video.');
         return;
       }
-      if (existing?.kind === 'submitting' ? !isArkIdentifier(recoveryId) : recoveryId !== undefined) return;
+      if (existing?.kind === 'submitting' ? !isSeedanceTaskId(recoveryId) : recoveryId !== undefined) return;
       if (recoveryId && wasDraftFinalizationUnavailable(draft, resolution, recoveryId)) {
-        setError('That Ark task is no longer available. Enter the task ID for the pending render.');
+        setError(`That ${finalizer.providerLabel} task is no longer available. Enter the task ID for the pending render.`);
         return;
       }
       const jobId = crypto.randomUUID();
-      const modelLabel = `Seedance 2.5 (VE) Final · ${resolution === '4k' ? '4K' : resolution}`;
-      const arkSettings = generation.volcengineOptions?.seedanceArkSettings;
-      const outputFormat = generation.volcengineOptions?.seedance2OutputFormat ?? 'mp4';
+      const modelLabel = finalizer.finalModelLabel(resolution);
+      const outputFormat = finalizer.outputFormat(generation);
+      const returnsLastFrame = finalizer.returnsLastFrame(generation);
       let requestId = existing && existing.kind !== 'submitting' ? existing.requestId : undefined;
       let remoteCompleted = false;
-      const saveTask = (task: VolcengineFinalization, update?: VolcengineDraftJournalUpdate) => {
+      const saveTask = (task: SeedanceFinalization, update?: SeedanceDraftJournalUpdate) => {
         saveDraftFinalization(draft, resolution, task, update);
-        if (isOriginatingDocumentOpen()) updateImagesMetadata(metadata => updateDraftTask(metadata, draft.requestId, resolution, task));
+        if (isOriginatingDocumentOpen()) updateImagesMetadata(metadata => updateDraftTask(metadata, draft, resolution, task));
       };
       setError(null);
       setFalJobs(prev => [...prev, {
         id: jobId, prompt: generation.prompt, modelId: generation.modelId ?? '', modelLabel,
-        provider: 'volcengine', status: 'IN_QUEUE', createdAt: Date.now(), updatedAt: Date.now(), logs: [],
+        provider: draft.provider, status: 'IN_QUEUE', createdAt: Date.now(), updatedAt: Date.now(), logs: [],
       }]);
 
       try {
-        const result = await renderVolcengineDraft(recoveryId
-          ? { kind: 'resume', requestId: recoveryId, draftTaskId: draft.requestId, resolution }
+        const result = await finalizer.render(recoveryId
+          ? { kind: 'recover', draft, resolution, requestId: recoveryId }
           : requestId
           ? { kind: 'resume', requestId }
-          : { kind: 'finalize', draftTaskId: draft.requestId, resolution, outputFormat,
-              returnLastFrame: arkSettings?.returnLastFrame, watermark: arkSettings?.watermark, priority: arkSettings?.priority }, {
+          : { kind: 'finalize', draft, resolution, generation }, {
           abortSignal: signal,
           onBeforeSubmit: () => {
             if (getSavedDraftFinalization(draft, resolution)) throw new Error('A finalization task already exists. Resume it from the draft.');
@@ -171,7 +187,7 @@ export const useVolcengineDraftFinalization = ({ getCanvasDocument, setState, up
         });
         remoteCompleted = true;
         requestId ??= result.requestId;
-        if (!requestId) throw new Error('Ark did not return a finalization task ID.');
+        if (!requestId) throw new Error(`${finalizer.providerLabel} did not return a finalization task ID.`);
         if (recoveryId) saveTask({ kind: 'submitting', restoredRequestId: requestId });
         else saveTask({ kind: 'completed', requestId }, existing?.kind === 'completed' ? 'restore' : 'submission');
         if (!isOriginatingDocumentOpen()) return;
@@ -179,11 +195,11 @@ export const useVolcengineDraftFinalization = ({ getCanvasDocument, setState, up
         if (!response.ok) throw new Error(`Final video download failed (HTTP ${response.status}).`);
         const blob = await response.blob();
         if (!isOriginatingDocumentOpen()) return;
-        if (blob.type && !isVideoFileType(blob.type)) throw new Error('Ark did not return a video file.');
+        if (blob.type && !isVideoFileType(blob.type)) throw new Error(`${finalizer.providerLabel} did not return a video file.`);
         const extension = blob.type ? getVideoFileExtension(blob.type) : outputFormat;
         const file = new File([blob], `seedance-final-${resolution}.${extension}`, { type: blob.type || (extension === 'mov' ? 'video/quicktime' : 'video/mp4') });
         const { element } = await loadVolcengineVideoFromBlob(file);
-        if (!isOriginatingDocumentOpen() || hasVolcengineFinalVideo(getCanvasDocument().images, draft.requestId, resolution)) {
+        if (!isOriginatingDocumentOpen() || hasSeedanceFinalVideo(getCanvasDocument().images, draft.requestId, resolution)) {
           revokeVideoObjectUrl(element);
           return;
         }
@@ -191,17 +207,14 @@ export const useVolcengineDraftFinalization = ({ getCanvasDocument, setState, up
         const final: Omit<CanvasImage, 'x' | 'y'> = {
           id: crypto.randomUUID(), element, mediaType: 'video', file, rotation: 0,
           width: naturalWidth, height: naturalHeight, naturalWidth, naturalHeight,
-          hasAudio: generation.volcengineOptions?.seedance2GenerateAudio,
+          hasAudio: finalizer.hasAudio(generation),
           metadata: {
             source: 'generated', modelLabel, prompt: generation.prompt,
-            ...(arkSettings?.returnLastFrame ? { volcengineLastFrameTaskId: requestId } : {}),
+            ...(returnsLastFrame ? { volcengineLastFrameTaskId: requestId } : {}),
             generation: {
-              ...generation, url: result.videoUrl, modelLabel, volcengineDraft: undefined,
-              volcengineFinalizedFrom: draft.requestId,
-              volcengineOptions: {
-                ...generation.volcengineOptions, seedance2Resolution: resolution,
-                seedanceArkSettings: { ...arkSettings, draft: undefined },
-              },
+              ...finalizer.withFinalOptions(generation, resolution),
+              url: result.videoUrl, modelLabel, seedanceDraft: undefined,
+              seedanceFinal: { draftId: draft.requestId, resolution },
             },
           },
         };
@@ -211,23 +224,23 @@ export const useVolcengineDraftFinalization = ({ getCanvasDocument, setState, up
         }));
         onGenerationPlaced?.({ mediaIds: [final.id], mediaType: 'video', modelLabel });
         const frameUrl = result.lastFrameUrl;
-        if (existing?.kind !== 'completed' && isOriginatingDocumentOpen() && arkSettings?.returnLastFrame && frameUrl) {
+        if (existing?.kind !== 'completed' && isOriginatingDocumentOpen() && returnsLastFrame && frameUrl) {
           await downloadLastFrame(final.id, requestId, version, () => frameUrl);
         }
       } catch (error) {
-        const unavailableTaskId = error instanceof VolcengineDraftTaskUnavailable ? requestId : undefined;
-        const expiredRecovery = error instanceof VolcengineDraftTaskUnavailable && recoveryId !== undefined && error.confirmedRequestId === recoveryId;
-        if (recoveryId && (expiredRecovery || error instanceof VolcengineRemoteJobFailed) && existing?.kind === 'submitting') {
+        const unavailableTaskId = error instanceof SeedanceDraftTaskUnavailable ? requestId : undefined;
+        const expiredRecovery = error instanceof SeedanceDraftTaskUnavailable && recoveryId !== undefined && error.confirmedRequestId === recoveryId;
+        if (recoveryId && (expiredRecovery || error instanceof SeedanceRemoteJobFailed) && existing?.kind === 'submitting') {
           if (existing.restoredRequestId === recoveryId) saveTask({ kind: 'submitting' });
-        } else if ((!requestId && error instanceof VolcengineDraftSubmissionRejected) || unavailableTaskId
-          || (existing?.kind !== 'completed' && error instanceof VolcengineRemoteJobFailed)) {
+        } else if ((!requestId && error instanceof SeedanceDraftSubmissionRejected) || unavailableTaskId
+          || (existing?.kind !== 'completed' && error instanceof SeedanceRemoteJobFailed)) {
           saveTask({ kind: 'rejected', requestId });
         }
         if (signal?.aborted) return;
         const message = unavailableTaskId && Date.now() < draft.expiresAt
-          ? 'Ark no longer has this final video. You can render it again from the draft.'
+          ? `${finalizer.providerLabel} no longer has this final video. You can render it again from the draft.`
           : expiredRecovery
-            ? 'That Ark task expired. Check Ark for another task before clearing the pending render.'
+            ? `That ${finalizer.providerLabel} task expired. Check ${finalizer.providerLabel} for another task before clearing the pending render.`
             : error instanceof Error ? error.message : 'Seedance Draft finalization failed.';
         if (!remoteCompleted) setFalJobs(prev => prev.map(job => job.id === jobId ? {
           ...job, status: 'FAILED', error: message, updatedAt: Date.now(),

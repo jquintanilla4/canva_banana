@@ -14,6 +14,7 @@ type NewVideoPromptBarSettingsSource = Pick<UseFalSettingsResult,
   | 'seedance25Resolution'
   | 'seedance25Duration'
   | 'seedance25GenerateAudio'
+  | 'seedance25Draft'
   | 'seedance2JimengModelVersion'
   | 'seedance2VolcengineModel'
   | 'seedance2OutputFormat'
@@ -46,6 +47,7 @@ export const getNewVideoPromptBarDefaults = (fal: NewVideoPromptBarSettingsSourc
       seedance25Resolution: fal.seedance25Resolution,
       seedance25Duration: fal.seedance25Duration,
       seedance25GenerateAudio: fal.seedance25GenerateAudio,
+      ...(fal.seedance25Draft ? { seedance25Draft: true } : {}),
     },
   } : {}),
   seedance2Variant: 'reference',

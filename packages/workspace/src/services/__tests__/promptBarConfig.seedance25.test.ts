@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildSeedance25PromptBarControls } from '../promptBarConfig';
+import { isDraftModePromptBarControl } from '../../components/promptBarControls';
 
 describe('promptBarConfig (Seedance 2.5)', () => {
   it('builds the five pickers in order with provider defaults', () => {
@@ -32,6 +33,68 @@ describe('promptBarConfig (Seedance 2.5)', () => {
       'true',
     ]);
     expect(controls.map(control => control.id)).not.toContain('seedance25-camera-fixed-select');
+  });
+
+  it('adds a Draft toggle that locks the resolution to 480p', () => {
+    const onDraftChange = vi.fn();
+    const build = (draft: boolean) => buildSeedance25PromptBarControls({
+      variant: 'smart',
+      aspectRatio: 'adaptive',
+      duration: 'auto',
+      resolution: '720p',
+      generateAudio: true,
+      draft,
+      showDraft: true,
+      isLoading: false,
+      onDraftChange,
+      onVariantChange: vi.fn(),
+      onAspectRatioChange: vi.fn(),
+      onDurationChange: vi.fn(),
+      onResolutionChange: vi.fn(),
+      onGenerateAudioChange: vi.fn(),
+    });
+    const regular = build(false);
+    const drafting = build(true);
+    const resolutionOf = (controls: ReturnType<typeof build>) => controls.find(control => control.id === 'seedance25-resolution-select');
+    const draftOf = (controls: ReturnType<typeof build>) => controls.find(control => control.id === 'seedance25-draft-select');
+
+    expect(regular.map(control => control.id)).toEqual([
+      'seedance25-variant-select',
+      'seedance25-aspect-ratio-select',
+      'seedance25-duration-select',
+      'seedance25-resolution-select',
+      'seedance25-draft-select',
+      'seedance25-audio-select',
+    ]);
+    expect(resolutionOf(regular)).toMatchObject({ value: '720p', disabled: false });
+    expect(regular.some(isDraftModePromptBarControl)).toBe(false);
+    expect(resolutionOf(drafting)).toMatchObject({ value: '480p', disabled: true });
+    expect(draftOf(drafting)).toMatchObject({ value: 'true', draftModeActive: true });
+    expect(drafting.some(isDraftModePromptBarControl)).toBe(true);
+
+    const draftControl = draftOf(regular);
+    if (draftControl && 'onChange' in draftControl) draftControl.onChange('true');
+    expect(onDraftChange).toHaveBeenCalledWith(true);
+  });
+
+  it('hides the Draft toggle unless the provider supports drafts', () => {
+    const controls = buildSeedance25PromptBarControls({
+      variant: 'smart',
+      aspectRatio: '16:9',
+      duration: '5',
+      resolution: '720p',
+      generateAudio: false,
+      draft: true,
+      isLoading: false,
+      onVariantChange: vi.fn(),
+      onAspectRatioChange: vi.fn(),
+      onDurationChange: vi.fn(),
+      onResolutionChange: vi.fn(),
+      onGenerateAudioChange: vi.fn(),
+    });
+
+    expect(controls.map(control => control.id)).not.toContain('seedance25-draft-select');
+    expect(controls.find(control => control.id === 'seedance25-resolution-select')).toMatchObject({ value: '720p', disabled: false });
   });
 
   it('offers every documented aspect ratio and Auto plus 4 through 30 seconds', () => {

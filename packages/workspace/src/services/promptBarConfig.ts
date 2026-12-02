@@ -512,6 +512,9 @@ export const buildSeedance2PromptBarControls = ({
   return controls;
 };
 
+const SEEDANCE25_DRAFT_TOOLTIP = 'Preview at 480p, then render the preview at 1080p or 4K.';
+const SEEDANCE25_DRAFT_RESOLUTION_TOOLTIP = 'Draft mode previews at 480p. Render the draft at 1080p or 4K from the canvas.';
+
 type Seedance25PromptBarControlsInput = {
   idPrefix?: string;
   variant: Seedance25Variant;
@@ -519,11 +522,14 @@ type Seedance25PromptBarControlsInput = {
   resolution: Seedance25ResolutionSelectionValue;
   duration: Seedance25DurationSelectionValue;
   generateAudio: boolean;
+  draft?: boolean;
   showAudio?: boolean;
+  showDraft?: boolean;
   showAdaptiveAspectRatio?: boolean;
   showAutoDuration?: boolean;
   usesSourceAspectRatio?: boolean;
   isLoading: boolean;
+  onDraftChange?: (value: boolean) => void;
   onVariantChange: (value: Seedance25Variant) => void;
   onAspectRatioChange: (value: Seedance25AspectRatioSelectionValue) => void;
   onResolutionChange: (value: Seedance25ResolutionSelectionValue) => void;
@@ -538,11 +544,14 @@ export const buildSeedance25PromptBarControls = ({
   resolution,
   duration,
   generateAudio,
+  draft = false,
   showAudio = true,
+  showDraft = false,
   showAdaptiveAspectRatio = true,
   showAutoDuration = true,
   usesSourceAspectRatio = false,
   isLoading,
+  onDraftChange = () => undefined,
   onVariantChange,
   onAspectRatioChange,
   onResolutionChange,
@@ -550,7 +559,8 @@ export const buildSeedance25PromptBarControls = ({
   onGenerateAudioChange,
 }: Seedance25PromptBarControlsInput): ReadonlyArray<PromptBarModelControl> => {
   const buildId = (name: string) => idPrefix ? `${idPrefix}-seedance25-${name}-select` : `seedance25-${name}-select`;
-  const controls = [buildSeedancePickerControl({
+  const isDraft = showDraft && draft;
+  const controls: PromptBarModelControl[] = [buildSeedancePickerControl({
     id: buildId('variant'),
     ariaLabel: 'Select Seedance 2.5 variant',
     options: SEEDANCE25_VARIANT_OPTIONS.map(option => ({ ...option })),
@@ -588,10 +598,26 @@ export const buildSeedance25PromptBarControls = ({
     prefixLabel: 'Resolution',
     ariaLabel: 'Select Seedance 2.5 resolution',
     options: SEEDANCE25_RESOLUTION_OPTIONS.map(option => ({ ...option })),
-    value: resolution,
+    value: isDraft ? '480p' : resolution,
     onChange: value => onResolutionChange(value as Seedance25ResolutionSelectionValue),
     isLoading,
+    disabled: isDraft,
+    tooltip: isDraft ? SEEDANCE25_DRAFT_RESOLUTION_TOOLTIP : undefined,
   })];
+  if (showDraft) {
+    controls.push({
+      ...buildSeedancePickerControl({
+        id: buildId('draft'),
+        prefixLabel: 'Draft',
+        ariaLabel: 'Toggle Seedance 2.5 draft mode',
+        options: SEEDANCE2_AUDIO_OPTIONS.map(option => ({ value: option.value, label: option.label, tooltip: SEEDANCE25_DRAFT_TOOLTIP })),
+        value: getSeedance2BooleanSelectionValue(isDraft),
+        onChange: value => onDraftChange(value === 'true'),
+        isLoading,
+      }),
+      draftModeActive: isDraft,
+    });
+  }
   if (showAudio) {
     controls.push(buildSeedancePickerControl({
       id: buildId('audio'),
@@ -884,6 +910,7 @@ export type PromptBarControlsInput = {
   seedance25Resolution?: Seedance25ResolutionSelectionValue;
   seedance25Duration?: Seedance25DurationSelectionValue;
   seedance25GenerateAudio?: boolean;
+  seedance25Draft?: boolean;
   seedance25UsesSourceAspectRatio?: boolean;
   flux3ImageAspectRatio: Flux3ImageAspectRatio;
   flux3ImageResolution: Flux3ImageResolution;
@@ -1008,6 +1035,7 @@ export type PromptBarControlsInput = {
   onSeedance25ResolutionChange?: (value: string) => void;
   onSeedance25DurationChange?: (value: string) => void;
   onSeedance25GenerateAudioChange?: (value: boolean) => void;
+  onSeedance25DraftChange?: (value: boolean) => void;
   onFlux3ImageAspectRatioChange: (value: string) => void;
   onFlux3ImageResolutionChange: (value: string) => void;
   onRecraftImageSizeChange: (value: string) => void;
@@ -1172,6 +1200,7 @@ export const buildPromptBarModelControls = (
     seedance25Resolution = '720p',
     seedance25Duration = 'auto',
     seedance25GenerateAudio = true,
+    seedance25Draft = false,
     seedance25UsesSourceAspectRatio = false,
     flux3ImageAspectRatio = 'auto',
     flux3ImageResolution = '1k',
@@ -1288,6 +1317,7 @@ export const buildPromptBarModelControls = (
     onSeedance25ResolutionChange = () => undefined,
     onSeedance25DurationChange = () => undefined,
     onSeedance25GenerateAudioChange = () => undefined,
+    onSeedance25DraftChange = () => undefined,
     onFlux3ImageAspectRatioChange,
     onFlux3ImageResolutionChange,
     onRecraftImageSizeChange,
@@ -1935,7 +1965,9 @@ export const buildPromptBarModelControls = (
       resolution: seedance25Resolution,
       duration: seedance25Duration,
       generateAudio: seedance25GenerateAudio,
+      draft: seedance25Draft,
       showAudio: !isJimengSeedance25VideoModel,
+      showDraft: !isJimengSeedance25VideoModel,
       showAdaptiveAspectRatio: !isJimengSeedance25VideoModel,
       showAutoDuration: !isJimengSeedance25VideoModel,
       usesSourceAspectRatio: seedance25UsesSourceAspectRatio,
@@ -1945,6 +1977,7 @@ export const buildPromptBarModelControls = (
       onResolutionChange: value => onSeedance25ResolutionChange(value),
       onDurationChange: value => onSeedance25DurationChange(value),
       onGenerateAudioChange: onSeedance25GenerateAudioChange,
+      onDraftChange: onSeedance25DraftChange,
     }));
   }
 

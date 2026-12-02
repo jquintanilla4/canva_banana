@@ -265,6 +265,7 @@ export type GenerationFalOptions = Partial<{
   seedance25Resolution: Seedance25Resolution;
   seedance25Duration: Seedance25Duration;
   seedance25GenerateAudio: boolean;
+  seedance25Draft: boolean;
   multiframeDuration: '2' | '3' | '4' | '5' | '6' | '7' | '8';
   multiframeResolution: '720p' | '1080p';
   recraftImageSize: 'square_hd' | 'square' | 'portrait_4_3' | 'portrait_16_9' | 'landscape_4_3' | 'landscape_16_9';
@@ -319,8 +320,8 @@ export interface GenerationInputs {
   url?: string;
   falOptions?: GenerationFalOptions;
   volcengineOptions?: GenerationVolcengineOptions;
-  volcengineDraft?: import('./services/volcengineSettings').VolcengineDraft;
-  volcengineFinalizedFrom?: string;
+  seedanceDraft?: import('./services/seedanceDraft/draft').SeedanceDraft;
+  seedanceFinal?: import('./services/seedanceDraft/draft').SeedanceFinal;
   jimengOptions?: GenerationJimengOptions;
 }
 

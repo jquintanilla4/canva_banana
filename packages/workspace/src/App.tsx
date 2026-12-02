@@ -1,4 +1,4 @@
-import { useVolcengineDraftFinalization } from './hooks/useVolcengineDraftFinalization';
+import { useSeedanceDraftFinalization } from './hooks/useSeedanceDraftFinalization';
 import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions } from './services/volcengineSettings';
 import { isSvgImage } from './services/svgMedia';
 import { useWorkspaceApi } from './hooks/useWorkspaceApi';
@@ -903,7 +903,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     jimengCanvasDocumentName: activeSnapshotFileName ?? undefined,
   });
 
-  const { renderDraft: handleRenderVolcengineDraft, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames } = useVolcengineDraftFinalization({
+  const { renderDraft: handleRenderSeedanceDraft, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames } = useSeedanceDraftFinalization({
     getCanvasDocument, setState, updateImagesMetadata, setFalJobs, setError, onGenerationPlaced: handleGenerationPlaced,
   });
 
@@ -1434,8 +1434,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           getMetadataTransferBlockReason={getMetadataTransferBlockReason}
           onImageDuplicate={handleDuplicateImage}
           onRerunGeneration={handleRerunGeneration}
-          onRenderVolcengineDraft={handleRenderVolcengineDraft}
-          onClearUnconfirmedVolcengineRender={clearUnconfirmedRender}
+          onRenderSeedanceDraft={handleRenderSeedanceDraft}
+          onClearUnconfirmedSeedanceRender={clearUnconfirmedRender}
           onRetryVolcengineLastFrame={retryLastFrame}
           downloadingLastFrames={downloadingLastFrames}
           showMetadataOverlay={showMetadataOverlay}

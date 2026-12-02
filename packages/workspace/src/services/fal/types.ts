@@ -64,6 +64,8 @@ import type { GrokImageRunSettings } from '../grokImageRunSettings';
 export type FalQueueStatus = 'IN_QUEUE' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'CANCELED'; // Fal queue status enum.
 export type FalQueueLogs = Array<{ message?: string }> | Record<string, unknown> | string | undefined; // Fal log payload shapes.
 
+export type FalVideoResult = { videoUrl: string; requestId?: string; draftId?: string };
+
 export interface FalQueueUpdate {
   requestId?: string; // Server-generated request id.
   status: FalQueueStatus; // Queue status string.
@@ -295,6 +297,7 @@ export interface GenerateVideoOptions extends FalPhaseOptions {
   seedance25Resolution?: '480p' | '720p';
   seedance25Duration?: 'auto' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15' | '16' | '17' | '18' | '19' | '20' | '21' | '22' | '23' | '24' | '25' | '26' | '27' | '28' | '29' | '30';
   seedance25GenerateAudio?: boolean;
+  seedance25Draft?: boolean;
   referenceVideos?: File[];
   referenceAudios?: File[];
 } // Optional controls for the video generation models.

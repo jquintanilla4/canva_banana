@@ -163,7 +163,7 @@ const VIDEO_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
         seedance25Resolution: '720p',
         seedance25Duration: isJimeng ? '5' : 'auto',
         seedance25GenerateAudio: !isJimeng,
-        ...(isJimeng ? { sessionId: 0 } : {}),
+        ...(isJimeng ? { sessionId: 0 } : { seedance25Draft: false }),
       }; // Seedance 2.5 defaults follow the selected provider's supported controls.
     },
   },

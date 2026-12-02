@@ -1,4 +1,5 @@
-import { isArkIdentifier, normalizeVolcengineDraft, normalizeVolcengineSettings, type VolcengineSettings } from './volcengineSettings';
+import { isArkIdentifier, normalizeVolcengineSettings, type VolcengineSettings } from './volcengineSettings';
+import { isSeedanceFinalResolution, normalizeSeedanceDraft, normalizeSeedanceFinal, type SeedanceFinal } from './seedanceDraft/draft';
 import { getSeedance2VolcengineModelCapabilities } from './volcengineModels';
 import { isGifImage } from './gifMedia';
 import { isSvgFile, isSvgImage, normalizeImageFile } from './svgMedia';
@@ -237,6 +238,7 @@ export type SnapshotManifestV2 = {
         seedance25Resolution?: string;
         seedance25Duration?: string;
         seedance25GenerateAudio?: boolean;
+        seedance25Draft?: boolean;
         flux3Variant?: string;
         flux3AspectRatio?: string;
         flux3Resolution?: string;
@@ -425,6 +427,7 @@ export type SnapshotMetaState = {
   seedance25Resolution?: string;
   seedance25Duration?: string;
   seedance25GenerateAudio?: boolean;
+  seedance25Draft?: boolean;
   flux3Variant?: string;
   flux3AspectRatio?: string;
   flux3Resolution?: string;
@@ -2237,11 +2240,15 @@ export const normalizeSnapshotImageMetadata = (
       if (typeof seedance25GenerateAudioValue === 'boolean') {
         normalizedOptions.seedance25GenerateAudio = seedance25GenerateAudioValue;
       }
+      if ((typed as { seedance25Draft?: unknown }).seedance25Draft === true) {
+        normalizedOptions.seedance25Draft = true;
+      }
 
       falOptions = Object.keys(normalizedOptions).length > 0 ? normalizedOptions : undefined;
     }
 
-    const volcengineDraft = raw.provider === 'volcengine' ? normalizeVolcengineDraft(raw.volcengineDraft) : undefined;
+    const legacyGeneration = rawGeneration as { volcengineDraft?: unknown; volcengineFinalizedFrom?: unknown };
+    const seedanceDraft = normalizeSeedanceDraft(raw.seedanceDraft ?? legacyGeneration.volcengineDraft, raw.provider);
     const volcengineOptionsRaw = raw.volcengineOptions;
     let volcengineOptions: GenerationInputs['volcengineOptions'] | undefined;
     if (volcengineOptionsRaw && typeof volcengineOptionsRaw === 'object') {
@@ -2357,6 +2364,13 @@ export const normalizeSnapshotImageMetadata = (
       jimengOptions = Object.keys(normalizedOptions).length > 0 ? normalizedOptions : undefined;
     }
 
+    const legacyFinalResolution = volcengineOptions?.seedance2Resolution;
+    const seedanceFinal: SeedanceFinal | undefined = normalizeSeedanceFinal(raw.seedanceFinal)
+      ?? (provider === 'volcengine' && typeof legacyGeneration.volcengineFinalizedFrom === 'string' && legacyGeneration.volcengineFinalizedFrom
+        && isSeedanceFinalResolution(legacyFinalResolution)
+        ? { draftId: legacyGeneration.volcengineFinalizedFrom, resolution: legacyFinalResolution }
+        : undefined);
+
     return {
       kind,
       prompt,
@@ -2379,10 +2393,8 @@ export const normalizeSnapshotImageMetadata = (
       ...(url ? { url } : {}),
       ...(falOptions ? { falOptions } : {}),
       ...(volcengineOptions ? { volcengineOptions } : {}),
-      ...(volcengineDraft ? { volcengineDraft } : {}),
-      ...(raw.provider === 'volcengine' && typeof raw.volcengineFinalizedFrom === 'string'
-        ? { volcengineFinalizedFrom: raw.volcengineFinalizedFrom }
-        : {}),
+      ...(seedanceDraft ? { seedanceDraft } : {}),
+      ...(seedanceFinal ? { seedanceFinal } : {}),
       ...(jimengOptions ? { jimengOptions } : {}),
     };
   };

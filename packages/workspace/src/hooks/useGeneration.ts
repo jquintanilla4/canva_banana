@@ -241,6 +241,7 @@ import {
 } from '../utils/seedance25References';
 import { getCanvasMediaDurationSeconds, resolveCanvasMediaDurationSeconds, resolveOptionalCanvasMediaDurationSeconds } from '../utils/canvasMediaDuration';
 import { readIsoBmffVideoFrameRate } from '../utils/isoBmffVideoFrameRate';
+import { createSeedanceDraft } from '../services/seedanceDraft/draft';
 import {
   getSeedanceReferencePromptMentionError,
   normalizeSeedanceReferencePromptMentions,
@@ -593,6 +594,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     seedance25Resolution,
     seedance25Duration,
     seedance25GenerateAudio,
+    seedance25Draft,
     isSeedance15VideoModel,
     flux3ImageAspectRatio,
     flux3ImageResolution,
@@ -1063,6 +1065,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const seedance25GenerateAudioForRun = typeof seedanceOptionsOverride.seedance25GenerateAudio === 'boolean'
       ? seedanceOptionsOverride.seedance25GenerateAudio
       : seedance25GenerateAudio;
+    const seedance25DraftForRun = falVideoModelIdForRun === FAL_SEEDANCE_25_VIDEO_MODEL_ID && (typeof seedanceOptionsOverride.seedance25Draft === 'boolean'
+      ? seedanceOptionsOverride.seedance25Draft
+      : seedance25Draft);
     const shouldMergeSeedanceReferenceIdsForRun = apiProviderForRun === 'fal'
       && falModelModeForRun === 'video'
       && (
@@ -2107,7 +2112,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                 generation: {
                   ...localSeedanceRetryInputs,
                   url: videoResult.videoUrl,
-                  ...('draft' in videoResult && videoResult.draft ? { volcengineDraft: videoResult.draft } : {}),
+                  ...('draft' in videoResult && videoResult.draft ? { seedanceDraft: videoResult.draft } : {}),
                 },
               },
             };
@@ -2296,6 +2301,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           seedance25Resolution: seedance25ResolutionForRun,
           seedance25Duration: seedance25DurationForRun,
           seedance25GenerateAudio: seedance25GenerateAudioForRun,
+          ...(seedance25DraftForRun ? { seedance25Draft: true } : {}),
         } : {}),
         ...(isKlingV3ControlVideoModel ? {
           klingV3ControlKeepSound: klingV3ControlKeepSoundForRun,
@@ -2727,7 +2733,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             prompt: videoPromptForRequest,
             variant: seedance25VariantForRun,
             aspectRatio: seedance25AspectRatioForRun,
-            resolution: seedance25ResolutionForRun,
+            resolution: seedance25DraftForRun ? 'draft-480p' : seedance25ResolutionForRun,
             duration: seedance25DurationForRun,
             generateAudio: seedance25GenerateAudioForRun,
             cameraFixed: false,
@@ -2904,6 +2910,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             : undefined;
         const keepOriginalSoundForRequest = isKlingV3ControlVideoModel ? klingV3ControlKeepSoundForRun : undefined;
         const characterOrientationForRequest = isKlingV3ControlVideoModel ? klingV3ControlOrientationForRun : undefined;
+        const falVideoSubmittedAt = Date.now();
         const videoResult = await awaitActive(async () => generateFalImageToVideo(videoPromptForRequest, videoSourceImage, {
           jobId: falJobId,
           onPhaseUpdate: handleFalPhaseUpdate,
@@ -3067,6 +3074,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             seedance25Resolution: seedance25ResolutionForRun,
             seedance25Duration: seedance25DurationForRun,
             seedance25GenerateAudio: seedance25GenerateAudioForRun,
+            seedance25Draft: seedance25DraftForRun,
             ...(isSeedance25ReferenceModeForRun ? {
               referenceImages: referenceImagesForRun,
               referenceVideos: seedanceReferenceVideoFilesForRun,
@@ -3211,6 +3219,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
                 ...((isKlingO3VideoInputMode || isFalVideoInputMode) && sourceVideoIdForRun ? { sourceVideoId: sourceVideoIdForRun } : {}),
                 ...(sourceAudioIdForMetadata ? { sourceAudioId: sourceAudioIdForMetadata } : {}),
                 falOptions: buildVideoFalOptionsForRun(),
+                ...(isFalSeedance25VideoModelForRun && seedance25DraftForRun && videoResult.draftId
+                  ? { seedanceDraft: createSeedanceDraft('fal', videoResult.draftId, falVideoSubmittedAt) }
+                  : {}),
               },
             },
           };
@@ -3809,6 +3820,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     seedance25Resolution,
     seedance25Duration,
     seedance25GenerateAudio,
+    seedance25Draft,
     isSeedance15VideoModel,
     recraftImageSize,
     recraftBackgroundColor,
