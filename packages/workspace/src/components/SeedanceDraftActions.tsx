@@ -1,18 +1,24 @@
 import { useEffect, useState } from 'react';
-import { isArkIdentifier, type VolcengineDraft, type VolcengineFinalResolution } from '../services/volcengineSettings';
+import {
+  formatSeedanceFinalResolution,
+  isSeedanceTaskId,
+  SEEDANCE_FINAL_RESOLUTIONS,
+  type SeedanceDraft,
+  type SeedanceFinalResolution,
+} from '../services/seedanceDraft/draft';
+import { getSeedanceDraftFinalizer } from '../services/seedanceDraft/finalizers';
+import { getSavedDraftFinalization, hasSeedanceFinalVideo } from '../services/seedanceDraft/journal';
 import type { CanvasImage } from '../types';
 import { CANVAS_INTERACTION_BOUNDARY_PROPS } from '../utils/canvasInteractionBoundary';
-import { getSavedDraftFinalization, hasVolcengineFinalVideo } from '../services/volcengineDraftJournal';
 
-const resolutions: readonly VolcengineFinalResolution[] = ['1080p', '4k'];
-
-export const VolcengineDraftActions = ({ draft, images, onRender, onClearPending }: {
-  draft: VolcengineDraft;
+export const SeedanceDraftActions = ({ draft, images, onRender, onClearPending }: {
+  draft: SeedanceDraft;
   images: readonly CanvasImage[];
-  onRender: (resolution: VolcengineFinalResolution, recoveryId?: string) => void;
-  onClearPending?: (resolution: VolcengineFinalResolution) => void;
+  onRender: (resolution: SeedanceFinalResolution, recoveryId?: string) => void;
+  onClearPending?: (resolution: SeedanceFinalResolution) => void;
 }) => {
-  const [recovery, setRecovery] = useState<{ resolution: VolcengineFinalResolution; taskId: string; confirmClear?: boolean }>();
+  const { providerLabel, taskIdLabel } = getSeedanceDraftFinalizer(draft.provider);
+  const [recovery, setRecovery] = useState<{ resolution: SeedanceFinalResolution; taskId: string; confirmClear?: boolean }>();
   const [now, updateTime] = useState(Date.now);
   const { expiresAt } = draft;
   useEffect(() => {
@@ -24,13 +30,13 @@ export const VolcengineDraftActions = ({ draft, images, onRender, onClearPending
 
   return (
     <div {...CANVAS_INTERACTION_BOUNDARY_PROPS} className="relative">
-      <div role="group" aria-label="Render Seedance Draft" className="flex shrink-0 items-center gap-1 rounded-md bg-gray-800 px-2 text-xs text-white shadow-lg">
+      <div role="group" aria-label="Render Seedance Draft" className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-gray-800 px-2 py-1 text-xs text-white shadow-lg ring-1 ring-yellow-400/60">
         <span className="pr-1">Render final</span>
-        {resolutions.map(resolution => {
+        {SEEDANCE_FINAL_RESOLUTIONS.map(resolution => {
           const task = getSavedDraftFinalization(draft, resolution);
-          const displayResolution = resolution === '4k' ? '4K' : resolution;
+          const displayResolution = formatSeedanceFinalResolution(resolution);
           const expired = !task && now >= expiresAt;
-          const onCanvas = hasVolcengineFinalVideo(images, draft.requestId, resolution);
+          const onCanvas = hasSeedanceFinalVideo(images, draft.requestId, resolution);
           const disabled = onCanvas || expired;
           const label = onCanvas ? displayResolution
             : task?.kind === 'submitting' ? `Recover ${displayResolution}`
@@ -39,7 +45,7 @@ export const VolcengineDraftActions = ({ draft, images, onRender, onClearPending
             : displayResolution;
           const title = onCanvas ? `${displayResolution} final video is already on the canvas`
             : expired ? 'This Draft has expired'
-            : task?.kind === 'submitting' ? `Recover ${displayResolution} with an Ark task ID`
+            : task?.kind === 'submitting' ? `Recover ${displayResolution} with a ${providerLabel} task ID`
             : task?.kind === 'completed' ? `Restore ${displayResolution} final video`
             : task?.kind === 'submitted' ? `Resume ${displayResolution} final render`
             : `Render final video at ${displayResolution}`;
@@ -55,8 +61,8 @@ export const VolcengineDraftActions = ({ draft, images, onRender, onClearPending
         })}
       </div>
       {recovery?.confirmClear && onClearPending ? (
-        <div className="absolute top-full z-10 mt-2 w-72 rounded-md bg-gray-800 p-3 text-xs text-white shadow-lg">
-          <p>Check Ark for a pending or completed render at this resolution. If Ark accepted the request, starting another render can incur a second charge.</p>
+        <div className="absolute bottom-full left-1/2 z-10 mb-2 w-72 -translate-x-1/2 rounded-md bg-gray-800 p-3 text-xs text-white shadow-lg">
+          <p>Check {providerLabel} for a pending or completed render at this resolution. If {providerLabel} accepted the request, starting another render can incur a second charge.</p>
           <div className="mt-2 flex gap-2">
             <button type="button" onClick={() => {
               onClearPending(recovery.resolution);
@@ -69,14 +75,14 @@ export const VolcengineDraftActions = ({ draft, images, onRender, onClearPending
         <form onSubmit={event => {
           event.preventDefault();
           const taskId = recovery.taskId.trim();
-          if (!isArkIdentifier(taskId)) return;
+          if (!isSeedanceTaskId(taskId)) return;
           onRender(recovery.resolution, taskId);
           setRecovery(undefined);
-        }} className="absolute top-full z-10 mt-2 flex items-center gap-2 rounded-md bg-gray-800 p-2 text-xs text-white shadow-lg">
-          <input aria-label="Ark final video task ID" placeholder="Ark final video task ID" value={recovery.taskId}
+        }} className="absolute bottom-full left-1/2 z-10 mb-2 flex -translate-x-1/2 items-center gap-2 rounded-md bg-gray-800 p-2 text-xs text-white shadow-lg">
+          <input aria-label={taskIdLabel} placeholder={taskIdLabel} value={recovery.taskId}
             onChange={event => setRecovery({ ...recovery, taskId: event.target.value })}
             className="rounded bg-black/25 px-2 py-1" />
-          <button type="submit" disabled={!isArkIdentifier(recovery.taskId.trim())} className="rounded bg-white/10 px-2 py-1 disabled:opacity-50">Resume</button>
+          <button type="submit" disabled={!isSeedanceTaskId(recovery.taskId.trim())} className="rounded bg-white/10 px-2 py-1 disabled:opacity-50">Resume</button>
           {onClearPending && <button type="button" onClick={() => setRecovery({ ...recovery, confirmClear: true })} className="whitespace-nowrap rounded px-2 py-1">Clear pending…</button>}
           <button type="button" onClick={() => setRecovery(undefined)} className="rounded px-2 py-1">Cancel</button>
         </form>

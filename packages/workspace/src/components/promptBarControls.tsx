@@ -25,6 +25,7 @@ export interface PromptBarSelectControl {
   disabled: boolean;
   errorMessage?: string;
   tooltip?: string;
+  draftModeActive?: boolean;
 }
 
 export interface PromptBarColorControl {
@@ -81,6 +82,11 @@ export const getPromptBarControlSignature = (control: PromptBarControl): string 
     return `${control.id}-${control.entries.map(entry => `${entry.imageId}:${entry.timestampSeconds}`).join('~')}-${control.disabled}-${control.errorMessage ?? ''}`;
   }
   return `${control.id}-${control.value}-${control.options.map(option => option.label).join('~')}`;
+};
+
+export const isDraftModePromptBarControl = (control: PromptBarControl): boolean => {
+  if (control.kind === 'volcengine-settings') return control.supportsDraft && control.settings.draft === true;
+  return 'draftModeActive' in control && control.draftModeActive === true;
 };
 
 const getControlTooltip = (control: PromptBarSelectControl): string | undefined =>

@@ -1,4 +1,5 @@
-import { buildVolcengineReferenceSources, isArkIdentifier, type VolcengineDraft, type VolcengineFinalResolution, type VolcengineSettings } from './volcengineSettings';
+import { buildVolcengineReferenceSources, isArkIdentifier, type VolcengineSettings } from './volcengineSettings';
+import { SeedanceDraftSubmissionRejected, SeedanceDraftTaskUnavailable, SeedanceRemoteJobFailed, type SeedanceDraft, type SeedanceFinalResolution } from './seedanceDraft/draft';
 import { getWorkspaceSignal, workspaceDelay, workspaceFetch } from './workspaceSession';
 import type { Seedance2OutputFormat, Seedance2Variant, Seedance2VolcengineDuration } from '../types';
 import { convertReferencePromptMentionsToVolcengineTokens } from '../utils/seedancePromptMentions';
@@ -24,13 +25,9 @@ type VolcengineJobOptions = {
   onQueueUpdate?: (update: VolcengineQueueUpdate) => void;
 };
 
-export class VolcengineDraftSubmissionRejected extends Error {}
-export class VolcengineDraftTaskUnavailable extends Error {
-  constructor(message: string, readonly confirmedRequestId?: string) {
-    super(message);
-  }
-}
-export class VolcengineRemoteJobFailed extends Error {}
+export class VolcengineDraftSubmissionRejected extends SeedanceDraftSubmissionRejected {}
+export class VolcengineDraftTaskUnavailable extends SeedanceDraftTaskUnavailable {}
+export class VolcengineRemoteJobFailed extends SeedanceRemoteJobFailed {}
 export class TokenHubSeedanceJobUnavailable extends Error {}
 
 type GenerateSeedanceVideoOptions = VolcengineJobOptions & {
@@ -498,7 +495,7 @@ export type VolcengineVideoResult = {
   requestId?: string;
   lastFrameUrl?: string;
   providerLastFrameUrl?: string;
-  draft?: VolcengineDraft;
+  draft?: SeedanceDraft;
 };
 
 const followSeedanceJob = async (
@@ -573,16 +570,16 @@ const followSeedanceJob = async (
     lastFrameUrl: job.lastFrameUrl,
     providerLastFrameUrl: job.providerLastFrameUrl,
     ...(job.requestId && Number.isSafeInteger(job.draftExpiresAt) && job.draftExpiresAt
-      ? { draft: { requestId: job.requestId, expiresAt: job.draftExpiresAt } }
+      ? { draft: { provider: 'volcengine', requestId: job.requestId, expiresAt: job.draftExpiresAt } satisfies SeedanceDraft }
       : {}),
   };
 };
 
 type DraftFinalizationCommand =
-  | { kind: 'finalize'; draftTaskId: string; resolution: VolcengineFinalResolution; outputFormat?: Seedance2OutputFormat;
+  | { kind: 'finalize'; draftTaskId: string; resolution: SeedanceFinalResolution; outputFormat?: Seedance2OutputFormat;
       returnLastFrame?: boolean; watermark?: boolean; priority?: number }
   | { kind: 'resume'; requestId: string; draftTaskId?: never; resolution?: never }
-  | { kind: 'resume'; requestId: string; draftTaskId: string; resolution: VolcengineFinalResolution };
+  | { kind: 'resume'; requestId: string; draftTaskId: string; resolution: SeedanceFinalResolution };
 
 export const renderVolcengineDraft = async (
   command: DraftFinalizationCommand,

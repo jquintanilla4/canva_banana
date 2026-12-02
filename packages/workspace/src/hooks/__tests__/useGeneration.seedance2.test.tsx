@@ -1736,6 +1736,44 @@ describe('useGeneration (seedance 2)', () => {
     );
   });
 
+  it.each([
+    { label: 're-runs a saved fal final at its resolution even with Draft on in the prompt bar', rerun: true, draft: undefined, resolution: '1080p' },
+    { label: 'drafts from the main prompt bar when its Draft toggle is on', rerun: false, draft: true, resolution: '480p' },
+  ] as const)('$label', async ({ rerun, draft, resolution }) => {
+    const fal = createFalStub();
+    fal.falVideoModelId = FAL_SEEDANCE_25_VIDEO_MODEL_ID;
+    fal.isFalSeedance2VideoModel = false;
+    fal.isVolcengineSeedance2VideoModel = false;
+    fal.isSeedance25VideoModel = true;
+    fal.seedance25Variant = 'smart';
+    fal.seedance25Resolution = '720p';
+    fal.seedance25Draft = true;
+    vi.mocked(generateImageToVideo).mockImplementation(() => new Promise(() => {}));
+
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.FREE_SELECTION, prompt: 'A paper boat', promptPrefix: '', apiProvider: 'fal',
+      fal, selection: createSelectionStub(), images: [], paths: [], videoNegativePrompt: '',
+      setError: vi.fn(), setIsLoading: vi.fn(), setFalJobs: vi.fn(), setState: vi.fn(), setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+
+    await act(async () => {
+      void result.current.handleGenerate(rerun ? {
+        kind: 'video',
+        prompt: 'A paper boat',
+        provider: 'fal',
+        modelId: FAL_SEEDANCE_25_VIDEO_MODEL_ID,
+        modelMode: 'video',
+        falOptions: { seedance25Variant: 'smart', seedance25Resolution: '1080p', seedance25GenerateAudio: false },
+        seedanceFinal: { draftId: 'fal-draft', resolution: '1080p' },
+      } : undefined);
+      await Promise.resolve();
+    });
+
+    const options = vi.mocked(generateImageToVideo).mock.calls[0]?.[2];
+    expect(options?.seedance25Draft === true).toBe(draft === true);
+    expect(rerun ? options?.seedance25Resolution : '480p').toBe(resolution);
+  });
+
   it('routes Seedance 2.5 Smart runs with queue and retry metadata', async () => {
     const fal = createFalStub();
     fal.falVideoModelId = FAL_SEEDANCE_25_VIDEO_MODEL_ID;
