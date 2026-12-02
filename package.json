@@ -8,6 +8,7 @@
     "packages/*"
   ],
   "scripts": {
+    "postinstall": "node scripts/patch-node-gyp-tar.mjs",
     "dev": "npm run dev:web",
     "dev:web": "npm -w @canva-banana/web run dev",
     "dev:desktop": "npm -w @canva-banana/desktop run dev",
