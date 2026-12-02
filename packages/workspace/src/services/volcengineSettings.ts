@@ -16,19 +16,6 @@ export type VolcengineSettings = {
   assets?: VolcengineAssetReference[];
 };
 
-export type VolcengineFinalResolution = '1080p' | '4k';
-
-export type VolcengineFinalization = { kind: 'submitting'; restoredRequestId?: string }
-  | { kind: 'rejected'; requestId?: string }
-  | { kind: 'submitted'; requestId: string }
-  | { kind: 'completed'; requestId: string };
-
-export type VolcengineDraft = {
-  requestId: string;
-  expiresAt: number;
-  finalizations?: Partial<Record<VolcengineFinalResolution, VolcengineFinalization>>;
-};
-
 export const isArkIdentifier = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/.test(value);
 
@@ -105,33 +92,6 @@ export const getVolcengineAssetMentions = (
   const counts = { ...uploaded };
   const labels = { image: 'Image', video: 'Video', audio: 'Audio' };
   return assets.map(asset => ({ ...asset, mention: `@${labels[asset.mediaType]}${++counts[asset.mediaType]}` }));
-};
-
-export const normalizeVolcengineDraft = (value: unknown): VolcengineDraft | undefined => {
-  if (!isRecord(value) || typeof value.requestId !== 'string' || !value.requestId
-    || !isIntegerInRange(value.expiresAt, 1, Number.MAX_SAFE_INTEGER)) return undefined;
-  const draft: VolcengineDraft = { requestId: value.requestId, expiresAt: value.expiresAt };
-  if (isRecord(value.finalizations)) {
-    const finalizations: NonNullable<VolcengineDraft['finalizations']> = {};
-    for (const resolution of ['1080p', '4k'] as const) {
-      const task = value.finalizations[resolution];
-      if (!isRecord(task)) continue;
-      if (task.kind === 'submitting') {
-        finalizations[resolution] = {
-          kind: task.kind,
-          ...(isArkIdentifier(task.restoredRequestId) ? { restoredRequestId: task.restoredRequestId } : {}),
-        };
-      }
-      if (task.kind === 'rejected') {
-        finalizations[resolution] = { kind: task.kind, ...(isArkIdentifier(task.requestId) ? { requestId: task.requestId } : {}) };
-      }
-      if ((task.kind === 'submitted' || task.kind === 'completed') && typeof task.requestId === 'string' && task.requestId) {
-        finalizations[resolution] = { kind: task.kind, requestId: task.requestId };
-      }
-    }
-    if (Object.keys(finalizations).length) draft.finalizations = finalizations;
-  }
-  return draft;
 };
 
 export const buildVolcengineReferenceSources = (

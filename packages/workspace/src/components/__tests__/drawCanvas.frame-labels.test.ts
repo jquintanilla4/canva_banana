@@ -435,6 +435,32 @@ describe('drawCanvas culling and path cache', () => {
     expect(ctx.strokeRect).toHaveBeenCalledWith(-65, -45, 130, 90);
   });
 
+  it('outlines a selected draft video in yellow and a regular video in blue', () => {
+    const outlineColorFor = (video: CanvasImage) => {
+      const ctx = buildContext();
+      const colors: string[] = [];
+      vi.mocked(ctx.strokeRect).mockImplementation(() => { colors.push(String(ctx.strokeStyle)); });
+      drawBase({ ctx, images: [video], selectedImageIds: [video.id] });
+      return colors.at(-1);
+    };
+    const regular = buildVideoImage(HTMLMediaElement.HAVE_NOTHING);
+    const draft: CanvasImage = {
+      ...regular,
+      metadata: {
+        source: 'generated',
+        generation: {
+          kind: 'video',
+          prompt: 'draft',
+          provider: 'fal',
+          seedanceDraft: { provider: 'fal', requestId: 'draft-1', expiresAt: Date.now() + 60_000 },
+        },
+      },
+    };
+
+    expect(outlineColorFor(draft)).toBe('#facc15');
+    expect(outlineColorFor(regular)).toBe('#0ea5e9');
+  });
+
   it('replaces the placeholder with the real video frame once decoded', () => {
     const ctx = buildContext();
     const video = buildVideoImage(HTMLMediaElement.HAVE_CURRENT_DATA);

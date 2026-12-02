@@ -423,6 +423,8 @@ test('Fal proxy still forwards supported video models, Flux 3 images, Seedream 5
     'https://queue.fal.run/blackforestlabs/flux-3/text-to-image',
     'https://queue.fal.run/blackforestlabs/flux-3/edit-image',
     'https://queue.fal.run/bytedance/seedance-2.5/reference-to-video',
+    'https://queue.fal.run/bytedance/seedance-2.5/us/reference-to-video',
+    'https://queue.fal.run/bytedance/seedance-2.5/us/draft/complete',
     'https://queue.fal.run/fal-ai/bytedance/seedream/v5/lite/text-to-image',
     'https://queue.fal.run/fal-ai/bytedance/seedream/v5/lite/edit',
     'https://queue.fal.run/bytedance/seedream/v5/pro/text-to-image',

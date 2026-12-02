@@ -485,6 +485,45 @@ describe('PromptBar layout', () => {
     expect(generateButton.getAttribute('aria-describedby')?.split(/\s+/)).toContain(message.id);
   });
 
+  it('turns the Generate button yellow while a draft control is active', () => {
+    const draftControl = {
+      id: 'seedance25-draft-select',
+      prefixLabel: 'Draft',
+      ariaLabel: 'Select Seedance 2.5 draft mode',
+      options: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }],
+      value: 'on',
+      onChange: vi.fn(),
+      disabled: false,
+      draftModeActive: true,
+    };
+    const { rerender } = renderPromptBar({ modelControls: [...modelControls, draftControl] });
+    const generate = () => screen.getByRole('button', { name: 'Generate' });
+
+    expect(generate().className).toContain('bg-yellow-400');
+    expect(generate().className).not.toContain('bg-green-600');
+
+    rerender(
+      <PromptBar
+        prompt="Animate the subject"
+        onPromptChange={vi.fn()}
+        onSubmit={vi.fn()}
+        isLoading={false}
+        inputDisabled={false}
+        submitDisabled={false}
+        modelOptions={[{ value: 'seedance-2', label: 'Seedance 2' }]}
+        selectedModel="seedance-2"
+        onModelChange={vi.fn()}
+        modelSelectDisabled={false}
+        modelMode="video"
+        onModelModeChange={vi.fn()}
+        modelControls={[...modelControls, { ...draftControl, value: 'off', draftModeActive: false }]}
+      />,
+    );
+
+    expect(generate().className).toContain('bg-green-600');
+    expect(generate().className).not.toContain('bg-yellow-400');
+  });
+
   it('renders HeyGen boolean controls with option tooltips', () => {
     renderHeygenPromptBar();
 

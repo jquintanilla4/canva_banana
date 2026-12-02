@@ -249,6 +249,46 @@ describe('Canvas selection temporary pan', () => {
     expect(prewarmCalls).toBe(2); // Initial cache plus the StrictMode replacement.
   });
 
+  const buildDraftVideo = (y: number): CanvasImage => ({
+    ...buildImage('draft-video'),
+    y,
+    mediaType: 'video',
+    element: document.createElement('video'),
+    metadata: {
+      source: 'generated',
+      generation: {
+        kind: 'video',
+        prompt: 'draft',
+        provider: 'fal',
+        seedanceDraft: { provider: 'fal', requestId: 'draft-1', expiresAt: Date.now() + 60_000 },
+      },
+    },
+  });
+  const renderDraftGroupAbove = (draftVideo: CanvasImage) => {
+    render(<Canvas {...buildCanvasProps({
+      images: [draftVideo],
+      selectedImageIds: [draftVideo.id],
+      onRenderSeedanceDraft: vi.fn(),
+    })} />);
+    return screen.getByRole('group', { name: 'Render Seedance Draft' }).parentElement?.parentElement as HTMLElement;
+  };
+
+  it('attaches the draft render buttons above the selected draft video', () => {
+    const draftVideo = buildDraftVideo(400);
+    const above = renderDraftGroupAbove(draftVideo);
+    const below = screen.getByRole('button', { name: 'Metadata to Prompt Bar' }).closest('[style*="absolute"]') as HTMLElement;
+
+    expect(above.style.transform).toBe('translate(-50%, -100%)');
+    expect(above.style.left).toBe(below.style.left);
+    expect(parseFloat(below.style.top) - parseFloat(above.style.top)).toBeCloseTo(draftVideo.height + 28);
+  });
+
+  it('keeps the draft render buttons on screen when the video top is scrolled out of view', () => {
+    const above = renderDraftGroupAbove(buildDraftVideo(-500));
+
+    expect(above.style.top).toBe('120px');
+  });
+
   it('enables prompt copy from saved generation metadata', () => {
     const onImagePromptCopy = vi.fn();
     const generatedImage = {
