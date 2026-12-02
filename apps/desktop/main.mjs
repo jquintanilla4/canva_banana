@@ -47,11 +47,10 @@ import {
   removeFileAndStaleCopies,
   replaceFile,
   retryPendingStaleDeletions,
-  settleJournaledTargets,
   settleTargetStaleFiles,
 } from './replace-file.mjs';
 import { REPLACE_JOURNAL_FILE_NAME, configureReplaceJournal } from './replace-journal.mjs';
-import { settleStaleReplacedFilesInDirectory } from './stale-replaced-files.mjs';
+import { settleStartupStaleFiles } from './startup-stale-recovery.mjs';
 import { createRendererResourceEpochs } from './renderer-resource-epochs.mjs';
 import { createMediaArchiveWriteController, sanitizeMediaArchiveFileName } from './media-archive-write-controller.mjs';
 import snapshotOperationBudget from './snapshot-operation-budget.cjs';
@@ -1513,8 +1512,14 @@ const ensureMainWindow = async () => {
   return mainWindowPromise;
 };
 
+const describeStaleReplacedFileFailure = (failure) => (
+  failure.targetPath
+    ? `Could not settle stale copies of ${failure.targetPath}${failure.stalePath ? ` (${failure.stalePath})` : ''}.`
+    : `Could not check ${failure.directoryPath ?? 'the replace journal'} for stale copies.`
+);
+
 const logStaleReplacedFileFailures = (failures) => {
-  failures.forEach(failure => console.error(`Could not restore ${failure.targetPath} from ${failure.stalePath ?? 'a stale copy'}.`, failure.error));
+  failures.forEach(failure => console.error(describeStaleReplacedFileFailure(failure), failure.error));
 };
 
 const getStartupStaleFileDirectories = () => [
@@ -1523,10 +1528,7 @@ const getStartupStaleFileDirectories = () => [
 
 const settleStaleReplacedFilesAtStartup = async () => {
   configureReplaceJournal(join(app.getPath('userData'), REPLACE_JOURNAL_FILE_NAME));
-  logStaleReplacedFileFailures(await settleJournaledTargets());
-  for (const directory of getStartupStaleFileDirectories()) {
-    logStaleReplacedFileFailures(await settleStaleReplacedFilesInDirectory(directory));
-  }
+  logStaleReplacedFileFailures(await settleStartupStaleFiles(getStartupStaleFileDirectories()));
 };
 
 const startDesktopApp = async () => {

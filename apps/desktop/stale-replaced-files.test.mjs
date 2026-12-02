@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  StaleDirectoryUnreadableError,
   getReplacedTargetFileName,
   getStaleReplacedFilePath,
   isStaleReplacedFileName,
@@ -223,5 +224,59 @@ describe('settling stale files on disk', () => {
     await expect(settleStaleReplacedFilesInDirectory(directory, { platform: 'darwin' })).resolves.toEqual([]);
 
     expect(await readdir(directory)).toHaveLength(1);
+  });
+});
+
+describe('stale directory listing errors', () => {
+  it('propagates unreadable directories when settling one target', async () => {
+    const fsImpl = { readdir: vi.fn(async () => { throw fsError('EBUSY'); }) };
+
+    const error = await settleStaleFilesForTarget(join('drive', 'scene.bcsnap'), fsImpl).catch(caught => caught);
+
+    expect(error).toBeInstanceOf(StaleDirectoryUnreadableError);
+    expect(error.directoryMissing).toBe(false);
+    expect(error.directoryPath).toBe('drive');
+  });
+
+  it('flags a missing directory so callers can age out its entries', async () => {
+    const fsImpl = { readdir: vi.fn(async () => { throw fsError('ENOENT'); }) };
+
+    const error = await settleStaleFilesForTarget(join('gone', 'scene.bcsnap'), fsImpl).catch(caught => caught);
+
+    expect(error.directoryMissing).toBe(true);
+  });
+
+  it('reports unreadable swept directories and ignores missing ones', async () => {
+    const unreadable = { readdir: vi.fn(async () => { throw fsError('EACCES'); }) };
+    const missing = { readdir: vi.fn(async () => { throw fsError('ENOENT'); }) };
+
+    const failures = await settleStaleReplacedFilesInDirectory('userData', { platform: 'win32', fsImpl: unreadable });
+
+    expect(failures).toEqual([expect.objectContaining({ targetPath: null, directoryPath: 'userData' })]);
+    await expect(settleStaleReplacedFilesInDirectory('userData', { platform: 'win32', fsImpl: missing })).resolves.toEqual([]);
+  });
+
+  it('deletes discarded stale copies in a directory sweep instead of restoring them', async () => {
+    const staleName = '.chat-history.json.0123456789abcdef.stale';
+    const discardStaleFiles = vi.fn(async () => {});
+    const fsImpl = {
+      readdir: vi.fn(async () => [staleName]),
+      stat: vi.fn(async () => { throw fsError('ENOENT'); }),
+      link: vi.fn(),
+      rename: vi.fn(),
+      rm: vi.fn(),
+    };
+
+    const failures = await settleStaleReplacedFilesInDirectory('userData', {
+      platform: 'win32',
+      fsImpl,
+      isDiscarded: () => true,
+      discardStaleFiles,
+    });
+
+    expect(failures).toEqual([]);
+    expect(discardStaleFiles).toHaveBeenCalledWith([join('userData', staleName)]);
+    expect(fsImpl.link).not.toHaveBeenCalled();
+    expect(fsImpl.rename).not.toHaveBeenCalled();
   });
 });

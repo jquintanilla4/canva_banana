@@ -118,11 +118,20 @@ export const settleStaleGroup = async (targetPath, stalePaths, fsImpl = defaultS
   }
 };
 
+export class StaleDirectoryUnreadableError extends Error {
+  constructor(directoryPath, cause) {
+    super(`Could not read ${directoryPath} to check for stale replaced files.`, { cause });
+    this.name = 'StaleDirectoryUnreadableError';
+    this.directoryPath = directoryPath;
+    this.directoryMissing = cause?.code === 'ENOENT';
+  }
+}
+
 const listStaleFileNames = async (directoryPath, fsImpl) => {
   try {
     return (await fsImpl.readdir(directoryPath)).filter(isStaleReplacedFileName);
-  } catch {
-    return [];
+  } catch (error) {
+    throw new StaleDirectoryUnreadableError(directoryPath, error);
   }
 };
 
@@ -150,21 +159,46 @@ const groupStaleFileNamesByTarget = (staleFileNames) => {
   return [...groups.values()];
 };
 
+const neverDiscarded = () => false;
+
+const createDiscardedStaleFileRemover = (fsImpl) => async (stalePaths) => {
+  for (const stalePath of stalePaths) {
+    await fsImpl.rm(stalePath, { force: true }).catch(() => {});
+  }
+};
+
+const settleDirectoryGroup = async (directoryPath, group, { isDiscarded, discardStaleFiles }, fsImpl) => {
+  const stalePaths = group.staleFileNames.map(fileName => join(directoryPath, fileName));
+  await discardStaleFiles(stalePaths.filter(isDiscarded));
+  const result = await settleStaleGroup(
+    join(directoryPath, group.targetFileName),
+    stalePaths.filter(stalePath => !isDiscarded(stalePath)),
+    fsImpl,
+  );
+  return result.failures;
+};
+
+const listDirectoryStaleFileNames = async (directoryPath, fsImpl) => {
+  try {
+    return { staleFileNames: await listStaleFileNames(directoryPath, fsImpl), failures: [] };
+  } catch (error) {
+    const failures = error.directoryMissing ? [] : [{ targetPath: null, stalePath: null, directoryPath, error }];
+    return { staleFileNames: [], failures };
+  }
+};
+
 export const settleStaleReplacedFilesInDirectory = async (directoryPath, {
   platform = process.platform,
   fsImpl = defaultStaleFileSystem,
+  isDiscarded = neverDiscarded,
+  discardStaleFiles = createDiscardedStaleFileRemover(fsImpl),
 } = {}) => {
   if (!isWindows(platform)) {
     return [];
   }
-  const failures = [];
-  for (const group of groupStaleFileNamesByTarget(await listStaleFileNames(directoryPath, fsImpl))) {
-    const result = await settleStaleGroup(
-      join(directoryPath, group.targetFileName),
-      group.staleFileNames.map(fileName => join(directoryPath, fileName)),
-      fsImpl,
-    );
-    failures.push(...result.failures);
+  const { staleFileNames, failures } = await listDirectoryStaleFileNames(directoryPath, fsImpl);
+  for (const group of groupStaleFileNamesByTarget(staleFileNames)) {
+    failures.push(...await settleDirectoryGroup(directoryPath, group, { isDiscarded, discardStaleFiles }, fsImpl));
   }
   return failures;
 };
