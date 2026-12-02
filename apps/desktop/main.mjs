@@ -75,7 +75,7 @@ import {
   isFileUrlInsideDirectory,
 } from './security.mjs';
 import { createDesktopTrialGate } from './desktop-trial-gate.mjs';
-import { getPythonBackendExecutableName, isMac, isWindows, isWindows10Or11 } from './platform.mjs';
+import { getPythonBackendExecutableName, isMac, isWindows } from './platform.mjs';
 import { terminateProcessTree } from './process-tree.mjs';
 import { WINDOWS_APP_USER_MODEL_ID, handleSquirrelStartupEvent } from './squirrel-startup.mjs';
 
@@ -167,7 +167,7 @@ const getAppIconRuntimeContext = () => ({
 
 const getAppIconPath = () => getAppIconPreferencePath(app.getPath('userData')); // Persist only the selected registry id.
 
-const nativeWindowsMenu = isWindows10Or11();
+const nativeWindowsMenu = isWindows();
 const windowsTitleBarHeight = 32;
 const windowsTitleBarMenus = ['File', 'Edit', 'View', 'History', 'Window', 'Help'];
 

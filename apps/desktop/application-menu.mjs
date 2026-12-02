@@ -1,4 +1,4 @@
-import { isMac, isWindows10Or11 } from './platform.mjs';
+import { isMac, isWindows } from './platform.mjs';
 
 export const FILE_MENU_COMMANDS = Object.freeze({
   IMPORT_SNAPSHOT: 'importSnapshot',
@@ -134,8 +134,8 @@ const buildMacApplicationMenuTemplate = ({
   { role: 'windowMenu' },
 ];
 
-export const buildApplicationMenuTemplate = ({ platform = 'darwin', osVersion, ...options }) => (
+export const buildApplicationMenuTemplate = ({ platform = 'darwin', ...options }) => (
   isMac(platform)
     ? buildMacApplicationMenuTemplate(options)
-    : buildStandardApplicationMenuTemplate({ ...options, nativeWindowsMenu: isWindows10Or11(platform, osVersion) })
+    : buildStandardApplicationMenuTemplate({ ...options, nativeWindowsMenu: isWindows(platform) })
 );
