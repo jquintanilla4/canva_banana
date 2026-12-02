@@ -1,6 +1,6 @@
 import { getWorkspaceSignal } from '../workspaceSession';
 import { fal } from '@fal-ai/client'; // Fal SDK client.
-import type { FalQueueUpdate, GenerateVideoOptions } from './types'; // Fal request types.
+import type { FalQueueUpdate, FalVideoResult, GenerateVideoOptions } from './types'; // Fal request types.
 import { ensureFalClientConfigured } from './client'; // Client configuration helper.
 import { FalPhaseError } from './errors'; // Phase-aware error wrapper.
 import { normalizeQueueLogs, resolveQueueRequestId } from './queue'; // Queue normalizers.
@@ -63,7 +63,7 @@ const subscribeForVideoUrl = async (
   modelId: string,
   inputPayload: Record<string, unknown>,
   options: Pick<GenerateVideoOptions, 'onQueueUpdate' | 'onPhaseUpdate' | 'jobId' | 'abortSignal'>,
-): Promise<{ videoUrl: string; requestId?: string }> => { // Subscribe and return video output.
+): Promise<FalVideoResult> => { // Subscribe and return video output.
   let latestRequestId: string | undefined; // Track latest queue request id.
 
   emitFalPhase(options, modelId, { phase: 'submitting', message: 'Submitting to Fal...' });
@@ -120,7 +120,7 @@ const subscribeForVideoUrl = async (
     data: (result?.data as Record<string, unknown>) ?? undefined,
   });
 
-  const data = result?.data as { video?: string | { url?: string } } | undefined;
+  const data = result?.data as { video?: string | { url?: string }; draft_id?: unknown } | undefined;
   const videoEntry = data?.video;
   const videoUrl = typeof videoEntry === 'string'
     ? videoEntry
@@ -133,14 +133,15 @@ const subscribeForVideoUrl = async (
   }
 
   const requestId = result?.requestId || latestRequestId;
-  return { videoUrl, requestId };
+  const draftId = typeof data?.draft_id === 'string' && data.draft_id ? data.draft_id : undefined;
+  return { videoUrl, requestId, ...(draftId ? { draftId } : {}) };
 };
 
 export const generateImageToVideo = async (
   prompt: string,
   image: HTMLImageElement | null,
   options: GenerateVideoOptions = {},
-): Promise<{ videoUrl: string; requestId?: string }> => { // Generate video from image + prompt.
+): Promise<FalVideoResult> => { // Generate video from image + prompt.
   if (isRetiredVideoModelId(options.modelId)) {
     throw new Error('This video model is no longer supported. Select a supported video model and create a new generation.');
   }
@@ -369,9 +370,10 @@ export const generateImageToVideo = async (
     const aspectRatio = options.seedance25AspectRatio === 'adaptive' ? 'auto' : options.seedance25AspectRatio ?? 'auto';
     const sharedPayload = {
       prompt: trimmedPrompt,
-      resolution: options.seedance25Resolution ?? '720p',
+      resolution: options.seedance25Draft ? '480p' : options.seedance25Resolution ?? '720p',
       duration: options.seedance25Duration ?? 'auto',
       generate_audio: options.seedance25GenerateAudio ?? true,
+      ...(options.seedance25Draft ? { draft: true } : {}),
     };
 
     if (variant === 'smart' && ((options.referenceVideos?.length ?? 0) > 0 || (options.referenceAudios?.length ?? 0) > 0)) {

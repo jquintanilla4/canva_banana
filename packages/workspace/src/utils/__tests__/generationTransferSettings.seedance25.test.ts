@@ -21,6 +21,7 @@ describe('generationTransferSettings (Seedance 2.5)', () => {
       seedance25Resolution: '720p',
       seedance25Duration: 'auto',
       seedance25GenerateAudio: true,
+      seedance25Draft: false,
     });
   });
 

@@ -321,6 +321,7 @@ type FalHandlers = {
   handleSeedance25ResolutionChange: (value: string) => void;
   handleSeedance25DurationChange: (value: string) => void;
   handleSeedance25GenerateAudioChange: (value: boolean) => void;
+  handleSeedance25DraftChange: (value: boolean) => void;
   handleFlux3ImageAspectRatioChange: (value: string) => void;
   handleFlux3ImageResolutionChange: (value: string) => void;
   handleRecraftImageSizeChange: (value: string) => void;
@@ -453,6 +454,7 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   seedance25Resolution: Seedance25ResolutionSelectionValue;
   seedance25Duration: Seedance25DurationSelectionValue;
   seedance25GenerateAudio: boolean;
+  seedance25Draft: boolean;
   jimengMultiframeDuration: JimengMultiframeDurationSelectionValue;
   jimengMultiframeResolution: JimengMultiframeResolutionSelectionValue;
   jimengSessionId: number;
@@ -574,6 +576,7 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   setSeedance25Resolution: Dispatch<SetStateAction<Seedance25ResolutionSelectionValue>>;
   setSeedance25Duration: Dispatch<SetStateAction<Seedance25DurationSelectionValue>>;
   setSeedance25GenerateAudio: Dispatch<SetStateAction<boolean>>;
+  setSeedance25Draft: Dispatch<SetStateAction<boolean>>;
   setJimengMultiframeDuration: Dispatch<SetStateAction<JimengMultiframeDurationSelectionValue>>;
   setJimengMultiframeResolution: Dispatch<SetStateAction<JimengMultiframeResolutionSelectionValue>>;
   setJimengSessionId: Dispatch<SetStateAction<number>>;
@@ -694,6 +697,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const [seedance25Resolution, setSeedance25Resolution] = useState<Seedance25ResolutionSelectionValue>('720p');
   const [seedance25Duration, setSeedance25Duration] = useState<Seedance25DurationSelectionValue>('auto');
   const [seedance25GenerateAudio, setSeedance25GenerateAudio] = useState<boolean>(true);
+  const [seedance25Draft, setSeedance25Draft] = useState<boolean>(false);
   const [jimengMultiframeDuration, setJimengMultiframeDuration] = useState<JimengMultiframeDurationSelectionValue>('3');
   const [jimengMultiframeResolution, setJimengMultiframeResolution] = useState<JimengMultiframeResolutionSelectionValue>('720p');
   const [jimengSessionId, setJimengSessionId] = useState<number>(0);
@@ -1440,6 +1444,10 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     setSeedance25GenerateAudio(Boolean(value));
   }, []);
 
+  const handleSeedance25DraftChange = useCallback((value: boolean) => {
+    setSeedance25Draft(value === true);
+  }, []);
+
   const handleFlux3ImageAspectRatioChange = useCallback((value: string) => {
     if (isFlux3ImageAspectRatio(value)) {
       setFlux3ImageAspectRatio(value);
@@ -1783,6 +1791,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       seedance25Resolution: setSeedance25Resolution,
       seedance25Duration: setSeedance25Duration,
       seedance25GenerateAudio: setSeedance25GenerateAudio,
+      seedance25Draft: setSeedance25Draft,
       multiframeDuration: setJimengMultiframeDuration,
       multiframeResolution: setJimengMultiframeResolution,
       sessionId: setJimengSessionId,
@@ -1887,6 +1896,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     seedance25Resolution,
     seedance25Duration,
     seedance25GenerateAudio,
+    seedance25Draft,
     jimengMultiframeDuration,
     jimengMultiframeResolution,
     jimengSessionId,
@@ -2031,6 +2041,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     handleSeedance25ResolutionChange,
     handleSeedance25DurationChange,
     handleSeedance25GenerateAudioChange,
+    handleSeedance25DraftChange,
     handleFlux3ImageAspectRatioChange,
     handleFlux3ImageResolutionChange,
     handleRecraftImageSizeChange,
@@ -2151,6 +2162,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     setSeedance25Resolution,
     setSeedance25Duration,
     setSeedance25GenerateAudio,
+    setSeedance25Draft,
     setJimengMultiframeDuration,
     setJimengMultiframeResolution,
     setJimengSessionId,

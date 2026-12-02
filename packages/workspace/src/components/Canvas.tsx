@@ -1,7 +1,9 @@
-import { VolcengineDraftActions } from './VolcengineDraftActions';
+import { SeedanceDraftActions } from './SeedanceDraftActions';
 import { hasVolcengineLastFrame } from '../services/volcengineMedia';
 import type { BlindTestMapping } from '../services/blindTestService';
-import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions, type VolcengineAssetMention, type VolcengineFinalResolution } from '../services/volcengineSettings';
+import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions, type VolcengineAssetMention } from '../services/volcengineSettings';
+import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
+import { getVideoDraft } from '../services/seedanceDraft/draft';
 import { getSeedanceVideoPickerModelId, resolveSeedanceVideoPickerSelection, withSelectedSeedanceVideoPickerOption } from '../services/seedanceVideoPicker';
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from 'react';
 import { Tool, Path, Point, CanvasImage, CanvasNote, AppMode, CanvasVideoPromptArea, CanvasVideoPromptBar, VideoPromptAreaMembership, VideoModelCapabilityProfile } from '../types';
@@ -138,8 +140,8 @@ interface CanvasProps {
   getMetadataTransferBlockReason?: (imageId: string) => string | null; // Null means the saved generation can load into the prompt bar.
   onImageDuplicate: (imageId: string) => void;
   onRerunGeneration: (imageId: string) => void;
-  onRenderVolcengineDraft?: (imageId: string, resolution: VolcengineFinalResolution, recoveryId?: string) => void;
-  onClearUnconfirmedVolcengineRender?: (imageId: string, resolution: VolcengineFinalResolution) => void;
+  onRenderSeedanceDraft?: (imageId: string, resolution: SeedanceFinalResolution, recoveryId?: string) => void;
+  onClearUnconfirmedSeedanceRender?: (imageId: string, resolution: SeedanceFinalResolution) => void;
   onRetryVolcengineLastFrame?: (imageId: string) => void;
   downloadingLastFrames?: ReadonlySet<string>;
   showMetadataOverlay: boolean;
@@ -246,6 +248,10 @@ const normalizeEmbeddedPromptBarForModel = (bar: CanvasVideoPromptBar, modelId: 
   };
 };
 
+const SELECTION_TOOLBAR_GAP_PX = 14;
+const SELECTION_TOP_BADGE_CLEARANCE_PX = 52;
+const SELECTION_TOP_TOOLBAR_MIN_BOTTOM_PX = 120;
+
 const ActionButton: React.FC<{
   onClick: () => void;
   disabled: boolean;
@@ -335,8 +341,8 @@ export const Canvas: React.FC<CanvasProps> = ({
   getMetadataTransferBlockReason,
   onImageDuplicate,
   onRerunGeneration,
-  onRenderVolcengineDraft,
-  onClearUnconfirmedVolcengineRender,
+  onRenderSeedanceDraft,
+  onClearUnconfirmedSeedanceRender,
   onRetryVolcengineLastFrame,
   downloadingLastFrames,
   showMetadataOverlay,
@@ -1210,7 +1216,11 @@ export const Canvas: React.FC<CanvasProps> = ({
     return images.find(img => img.id === targetId) || null;
   }, [images, primarySelectedImageId, selectedImageIds.length]);
   const selectedImageIsVideo = selectedImage?.mediaType === 'video';
-  const selectedDraft = selectedImageIsVideo ? selectedImage.metadata?.generation?.volcengineDraft : undefined;
+  const selectedDraft = getVideoDraft(selectedImage);
+  const selectedImageHasTopBadge = Boolean(selectedImage && (
+    referenceImageOrderLabels?.[selectedImage.id]
+    || (isKlingO3VideoInputMode && sourceVideoId === selectedImage.id)
+  ));
   const lastFrameTaskId = selectedImageIsVideo ? selectedImage.metadata?.volcengineLastFrameTaskId : undefined;
   const isDownloadingLastFrame = !!lastFrameTaskId && downloadingLastFrames?.has(lastFrameTaskId) === true;
   const canRetryLastFrame = onRetryVolcengineLastFrame && lastFrameTaskId && !hasVolcengineLastFrame(images, lastFrameTaskId);
@@ -1946,16 +1956,25 @@ export const Canvas: React.FC<CanvasProps> = ({
           </div>
         </div>
       )}
-      {!isPresentationMode && !cropMode && !transformMode && selectedImage && ((selectedDraft && onRenderVolcengineDraft) || canRetryLastFrame) && (
-        <div className="absolute left-1/2 top-20 z-[101] flex -translate-x-1/2 items-center gap-2">
-          {selectedDraft && onRenderVolcengineDraft && (
-            <VolcengineDraftActions
+      {!isPresentationMode && !cropMode && !transformMode && selectedImage && ((selectedDraft && onRenderSeedanceDraft) || canRetryLastFrame) && (
+        <div
+          className="flex items-center gap-2"
+          style={{
+            position: 'absolute',
+            left: `${((selectedImageBounds ? (selectedImageBounds.minX + selectedImageBounds.maxX) / 2 : selectedImage.x + selectedImage.width / 2) * scale) + pan.x}px`,
+            top: `${Math.max(SELECTION_TOP_TOOLBAR_MIN_BOTTOM_PX, ((selectedImageBounds ? selectedImageBounds.minY : selectedImage.y) * scale) + pan.y - (selectedImageHasTopBadge ? SELECTION_TOP_BADGE_CLEARANCE_PX : SELECTION_TOOLBAR_GAP_PX))}px`,
+            transform: 'translate(-50%, -100%)',
+            zIndex: 101,
+          }}
+        >
+          {selectedDraft && onRenderSeedanceDraft && (
+            <SeedanceDraftActions
               key={selectedImage.id}
               draft={selectedDraft}
               images={images}
-              onRender={(resolution, recoveryId) => onRenderVolcengineDraft(selectedImage.id, resolution, recoveryId)}
-              onClearPending={onClearUnconfirmedVolcengineRender
-                ? resolution => onClearUnconfirmedVolcengineRender(selectedImage.id, resolution)
+              onRender={(resolution, recoveryId) => onRenderSeedanceDraft(selectedImage.id, resolution, recoveryId)}
+              onClearPending={onClearUnconfirmedSeedanceRender
+                ? resolution => onClearUnconfirmedSeedanceRender(selectedImage.id, resolution)
                 : undefined}
             />
           )}

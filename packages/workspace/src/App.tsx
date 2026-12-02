@@ -1,4 +1,4 @@
-import { useVolcengineDraftFinalization } from './hooks/useVolcengineDraftFinalization';
+import { useSeedanceDraftFinalization } from './hooks/useSeedanceDraftFinalization';
 import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions } from './services/volcengineSettings';
 import { isSvgImage } from './services/svgMedia';
 import { useWorkspaceApi } from './hooks/useWorkspaceApi';
@@ -67,6 +67,7 @@ import { useKlingPromptMentions } from './hooks/useKlingPromptMentions';
 import { useFlux3PromptState } from './hooks/useFlux3PromptState';
 import { useVideoNegativePrompt } from './hooks/useVideoNegativePrompt';
 import { useFalQueueJobs } from './hooks/useFalQueueJobs';
+import { useRepeatClickGuard } from './hooks/useRepeatClickGuard';
 import { useBlockingOverlays } from './hooks/useBlockingOverlays';
 import { useGenerationCanvasNotifications, type GenerationCanvasNotification } from './hooks/useGenerationCanvasNotifications';
 import { useGenerationPromptBarTransfer } from './hooks/useGenerationPromptBarTransfer';
@@ -905,15 +906,17 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     jimengCanvasDocumentName: activeSnapshotFileName ?? undefined,
   });
 
-  const { renderDraft: handleRenderVolcengineDraft, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames } = useVolcengineDraftFinalization({
+  const { renderDraft: handleRenderSeedanceDraft, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames } = useSeedanceDraftFinalization({
     getCanvasDocument, setState, updateImagesMetadata, setFalJobs, setError, onGenerationPlaced: handleGenerationPlaced,
   });
 
   const isEmbeddedPromptBarActive = activeEmbeddedPromptBarId !== null;
+  const acceptsRepeatClick = useRepeatClickGuard();
   const handlePromptSubmit = useCallback(() => {
     if (isJimengCanvasVideoCatalogPending) return;
+    if (!acceptsRepeatClick('prompt-submit')) return;
     void handleGenerate();
-  }, [handleGenerate, isJimengCanvasVideoCatalogPending]);
+  }, [acceptsRepeatClick, handleGenerate, isJimengCanvasVideoCatalogPending]);
 
   const seedreamProvider = getSeedream55ModelProvider(fal.falModelId);
   const layerizeProvider = seedreamProvider === 'jimeng' ? undefined : seedreamProvider;
@@ -985,8 +988,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       setTimeout(() => setToastMessage(null), 2000);
       return;
     }
+    if (!acceptsRepeatClick(`rerun:${imageId}`)) return;
     void handleGenerate(generation);
-  }, [handleGenerate, images, setToastMessage]);
+  }, [acceptsRepeatClick, handleGenerate, images, setToastMessage]);
 
   const handleRetryFalJob = useCallback(async (jobId: string) => {
     if (retryingFalJobIdsRef.current.has(jobId)) {
@@ -1145,6 +1149,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         },
       }
       : baseProviderInput;
+    if (!acceptsRepeatClick(`embedded-submit:${barId}`)) return;
     void handleGenerate({
       kind: 'video',
       prompt: targetBar.prompt,
@@ -1153,7 +1158,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       modelMode: 'video',
       ...generationOverrides,
     });
-  }, [displayedVideoPromptBars, handleGenerate, videoPromptAreaMemberships]);
+  }, [acceptsRepeatClick, displayedVideoPromptBars, handleGenerate, videoPromptAreaMemberships]);
 
   const hasSourceVideoSelected = Boolean(sourceVideoId);
   const hasSourceAudioSelected = Boolean(sourceAudioId);
@@ -1438,8 +1443,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           getMetadataTransferBlockReason={getMetadataTransferBlockReason}
           onImageDuplicate={handleDuplicateImage}
           onRerunGeneration={handleRerunGeneration}
-          onRenderVolcengineDraft={handleRenderVolcengineDraft}
-          onClearUnconfirmedVolcengineRender={clearUnconfirmedRender}
+          onRenderSeedanceDraft={handleRenderSeedanceDraft}
+          onClearUnconfirmedSeedanceRender={clearUnconfirmedRender}
           onRetryVolcengineLastFrame={retryLastFrame}
           downloadingLastFrames={downloadingLastFrames}
           showMetadataOverlay={showMetadataOverlay}

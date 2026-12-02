@@ -3,15 +3,20 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CanvasImage, FalQueueJob } from '../../types';
 import { renderVolcengineDraft, VolcengineDraftSubmissionRejected, VolcengineDraftTaskUnavailable } from '../../services/volcengineService';
-import { saveDraftFinalization } from '../../services/volcengineDraftJournal';
+import { saveDraftFinalization } from '../../services/seedanceDraft/journal';
+import { completeFalSeedanceDraft } from '../../services/fal/seedance25Draft';
 import { beginWorkspaceSession } from '../../services/workspaceSession';
 import { isOverlapping } from '../../utils/canvasGeometry';
 import { useCanvasHistory } from '../useCanvasHistory';
-import { useVolcengineDraftFinalization } from '../useVolcengineDraftFinalization';
+import { useSeedanceDraftFinalization } from '../useSeedanceDraftFinalization';
 
 vi.mock('../../services/volcengineService', async importOriginal => ({
   ...await importOriginal<typeof import('../../services/volcengineService')>(),
   renderVolcengineDraft: vi.fn(),
+}));
+
+vi.mock('../../services/fal/seedance25Draft', () => ({
+  completeFalSeedanceDraft: vi.fn(),
 }));
 
 vi.mock('../../services/mediaService', async importOriginal => ({
@@ -35,7 +40,16 @@ const draftVideo = (id: string): CanvasImage => ({
   mediaType: 'video', x: 20, y: 20, width: 320, height: 180, naturalWidth: 320, naturalHeight: 180, rotation: 0,
   metadata: { source: 'generated', generation: {
     kind: 'video', provider: 'volcengine', prompt: 'a landscape',
-    volcengineDraft: { requestId: 'draft-task', expiresAt: Date.now() + 86400000 },
+    seedanceDraft: { provider: 'volcengine', requestId: 'draft-task', expiresAt: Date.now() + 86400000 },
+  } },
+});
+
+const falDraftVideo = (id: string): CanvasImage => ({
+  ...draftVideo(id),
+  metadata: { source: 'generated', generation: {
+    kind: 'video', provider: 'fal', prompt: 'a fal landscape', modelId: 'bytedance/seedance-2.5',
+    falOptions: { seedance25Resolution: '720p', seedance25GenerateAudio: true, seedance25Draft: true },
+    seedanceDraft: { provider: 'fal', requestId: 'fal-draft', expiresAt: Date.now() + 86400000 },
   } },
 });
 
@@ -43,7 +57,7 @@ const renderDraft = (images: CanvasImage[]) => renderHook(() => {
   const history = useCanvasHistory({ images, paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
   const [, setFalJobs] = useState<FalQueueJob[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const { renderDraft: finalize, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames } = useVolcengineDraftFinalization({ ...history, setFalJobs, setError });
+  const { renderDraft: finalize, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames } = useSeedanceDraftFinalization({ ...history, setFalJobs, setError });
   return { ...history, finalize, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames, error };
 });
 
@@ -69,7 +83,7 @@ describe('Seedance Draft finalization', () => {
     await act(async () => result.current.finalize('original', '4k'));
 
     for (const image of result.current.images) {
-      expect(image.metadata?.generation?.volcengineDraft?.finalizations?.['4k']).toEqual({ kind: 'completed', requestId: 'final-task' });
+      expect(image.metadata?.generation?.seedanceDraft?.finalizations?.['4k']).toEqual({ kind: 'completed', requestId: 'final-task' });
     }
     expect(result.current.canUndo).toBe(false);
     await act(async () => result.current.finalize('duplicate', '4k'));
@@ -81,7 +95,7 @@ describe('Seedance Draft finalization', () => {
     expect(result.current.images).toHaveLength(3);
     act(() => result.current.undo());
     expect(result.current.images).toHaveLength(2);
-    expect(result.current.images[0].metadata?.generation?.volcengineDraft?.finalizations?.['4k']).toEqual({ kind: 'completed', requestId: 'final-task' });
+    expect(result.current.images[0].metadata?.generation?.seedanceDraft?.finalizations?.['4k']).toEqual({ kind: 'completed', requestId: 'final-task' });
     act(() => result.current.setState(prev => ({ ...prev, images: [...prev.images, draftVideo('new-edit')] })));
     expect(result.current.canRedo).toBe(false);
     await act(async () => result.current.finalize('original', '4k'));
@@ -126,7 +140,7 @@ describe('Seedance Draft finalization', () => {
 
   it('lets the user render again after Ark confirms a saved final is unavailable', async () => {
     const source = draftVideo('original');
-    const draft = source.metadata?.generation?.volcengineDraft;
+    const draft = source.metadata?.generation?.seedanceDraft;
     if (!draft) throw new Error('Expected draft fixture');
     draft.finalizations = { '4k': { kind: 'completed', requestId: 'expired-final' } };
     const { result } = renderDraft([source]);
@@ -146,7 +160,7 @@ describe('Seedance Draft finalization', () => {
 
   it('restores a completed snapshot task despite an unconfirmed local submission', async () => {
     const source = draftVideo('original');
-    const draft = source.metadata?.generation?.volcengineDraft;
+    const draft = source.metadata?.generation?.seedanceDraft;
     if (!draft) throw new Error('Expected draft fixture');
     draft.finalizations = { '4k': { kind: 'completed', requestId: 'final-task' } };
     saveDraftFinalization(draft, '4k', { kind: 'submitting' });
@@ -162,7 +176,7 @@ describe('Seedance Draft finalization', () => {
   it('remembers a completed snapshot task when an earlier snapshot is reopened', async () => {
     const earlier = draftVideo('original');
     const saved = draftVideo('original');
-    const draft = saved.metadata?.generation?.volcengineDraft;
+    const draft = saved.metadata?.generation?.seedanceDraft;
     if (!draft) throw new Error('Expected draft fixture');
     draft.finalizations = { '4k': { kind: 'completed', requestId: 'final-task' } };
     const { result } = renderDraft([saved]);
@@ -180,7 +194,7 @@ describe('Seedance Draft finalization', () => {
 
   it('keeps the pending render after an expired lookup until the user clears it', async () => {
     const source = draftVideo('original');
-    const draft = source.metadata?.generation?.volcengineDraft;
+    const draft = source.metadata?.generation?.seedanceDraft;
     if (!draft) throw new Error('Expected draft fixture');
     saveDraftFinalization(draft, '4k', { kind: 'rejected', requestId: 'older-expired-final' });
     const { result } = renderDraft([source]);
@@ -227,7 +241,7 @@ describe('Seedance Draft finalization', () => {
     await act(async () => result.current.finalize(source.id, '4k', 'older-final'));
     expect(result.current.images).toHaveLength(2);
     const [restoredDraft] = result.current.images;
-    expect(restoredDraft.metadata?.generation?.volcengineDraft?.finalizations?.['4k'])
+    expect(restoredDraft.metadata?.generation?.seedanceDraft?.finalizations?.['4k'])
       .toEqual({ kind: 'submitting', restoredRequestId: 'older-final' });
 
     act(() => result.current.resetHistory({ images: [source], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
@@ -241,7 +255,7 @@ describe('Seedance Draft finalization', () => {
 
     render.mockRejectedValueOnce(new VolcengineDraftTaskUnavailable('Task expired', 'older-final'));
     await act(async () => result.current.finalize(source.id, '4k', 'older-final'));
-    expect(result.current.images[0].metadata?.generation?.volcengineDraft?.finalizations?.['4k'])
+    expect(result.current.images[0].metadata?.generation?.seedanceDraft?.finalizations?.['4k'])
       .toEqual({ kind: 'submitting' });
     await act(async () => result.current.finalize(source.id, '4k'));
     expect(render).toHaveBeenCalledTimes(3);
@@ -319,7 +333,7 @@ describe('Seedance Draft finalization', () => {
       await pending;
     });
     expect(result.current.images.map(image => image.id)).toEqual(['other-document']);
-    expect(result.current.images[0].metadata?.generation?.volcengineDraft?.finalizations).toBeUndefined();
+    expect(result.current.images[0].metadata?.generation?.seedanceDraft?.finalizations).toBeUndefined();
 
     act(() => result.current.resetHistory({ images: [source], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
     await act(async () => result.current.finalize('original', '1080p'));
@@ -339,7 +353,7 @@ describe('Seedance Draft finalization', () => {
     let pending!: Promise<void>;
     await act(async () => { pending = result.current.finalize(source.id, '1080p'); });
     const saved = result.current.images;
-    expect(saved[0].metadata?.generation?.volcengineDraft?.finalizations?.['1080p']).toEqual({ kind: 'submitting' });
+    expect(saved[0].metadata?.generation?.seedanceDraft?.finalizations?.['1080p']).toEqual({ kind: 'submitting' });
     act(() => result.current.resetHistory({ images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
     await act(async () => {
       rejectSubmission(new VolcengineDraftSubmissionRejected('Rate limited'));
@@ -380,6 +394,50 @@ describe('Seedance Draft finalization', () => {
     expect(isOverlapping(first, second)).toBe(false);
     expect(isOverlapping(first, blocker)).toBe(false);
     expect(isOverlapping(second, blocker)).toBe(false);
+  });
+
+  it('completes a fal draft on the fal endpoint and places the final beside it', async () => {
+    const complete = vi.mocked(completeFalSeedanceDraft);
+    complete.mockReset().mockImplementation(async (command, options) => {
+      expect(command).toEqual({ kind: 'finalize', draftId: 'fal-draft', resolution: '4k' });
+      options?.onBeforeSubmit?.();
+      options?.onQueueUpdate?.({ status: 'IN_QUEUE', requestId: 'fal-final', logs: [] });
+      return { videoUrl: 'https://example.com/fal-final.mp4', requestId: 'fal-final' };
+    });
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('final', { headers: { 'Content-Type': 'video/mp4' } })));
+    const { result } = renderDraft([falDraftVideo('fal-original')]);
+
+    await act(async () => result.current.finalize('fal-original', '4k'));
+
+    expect(render).not.toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
+    const [source, final] = result.current.images;
+    expect(source.metadata?.generation?.seedanceDraft?.finalizations?.['4k']).toEqual({ kind: 'completed', requestId: 'fal-final' });
+    expect(final.metadata?.modelLabel).toBe('Seedance 2.5 (FAL) Final · 4K');
+    expect(final.hasAudio).toBe(true);
+    expect(final.metadata?.generation).toMatchObject({
+      provider: 'fal', url: 'https://example.com/fal-final.mp4', seedanceFinal: { draftId: 'fal-draft', resolution: '4k' },
+      falOptions: { seedance25Resolution: '4k', seedance25Draft: false },
+    });
+    expect(final.metadata?.generation?.seedanceDraft).toBeUndefined();
+    expect(isOverlapping(source, final)).toBe(false);
+
+    await act(async () => result.current.finalize('fal-original', '4k'));
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('resumes a submitted fal completion instead of paying for a second render', async () => {
+    const complete = vi.mocked(completeFalSeedanceDraft);
+    const source = falDraftVideo('fal-original');
+    saveDraftFinalization(source.metadata!.generation!.seedanceDraft!, '1080p', { kind: 'submitted', requestId: 'fal-final' });
+    complete.mockReset().mockResolvedValue({ videoUrl: 'https://example.com/fal-final.mp4', requestId: 'fal-final' });
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('final', { headers: { 'Content-Type': 'video/mp4' } })));
+    const { result } = renderDraft([source]);
+
+    await act(async () => result.current.finalize('fal-original', '1080p'));
+
+    expect(complete).toHaveBeenCalledWith({ kind: 'resume', requestId: 'fal-final' }, expect.anything());
+    expect(result.current.images[1].metadata?.generation?.seedanceFinal).toEqual({ draftId: 'fal-draft', resolution: '1080p' });
   });
 
   it('retries only the last frame of a paid video after a download failure', async () => {

@@ -1,22 +1,37 @@
-import type { CanvasImage } from '../types';
-import { isArkIdentifier, normalizeVolcengineDraft, type VolcengineDraft, type VolcengineFinalization, type VolcengineFinalResolution } from './volcengineSettings';
+import type { CanvasImage } from '../../types';
+import {
+  isSeedanceTaskId,
+  normalizeSeedanceDraft,
+  type SeedanceDraft,
+  type SeedanceDraftProvider,
+  type SeedanceFinalization,
+  type SeedanceFinalResolution,
+} from './draft';
 
-export const hasVolcengineFinalVideo = (
+const JOURNAL_PREFIX: Record<SeedanceDraftProvider, string> = {
+  volcengine: 'canva-banana:ark-finalization',
+  fal: 'canva-banana:fal-finalization',
+};
+
+const JOURNAL_RETENTION_AFTER_EXPIRY_MS = 7 * 86400000;
+
+export const hasSeedanceFinalVideo = (
   images: readonly CanvasImage[],
   draftId: string,
-  resolution: VolcengineFinalResolution,
-) => images.some(image => image.mediaType === 'video'
-  && image.metadata?.generation?.volcengineFinalizedFrom === draftId
-  && image.metadata.generation.volcengineOptions?.seedance2Resolution === resolution);
+  resolution: SeedanceFinalResolution,
+) => images.some(image => {
+  const final = image.mediaType === 'video' ? image.metadata?.generation?.seedanceFinal : undefined;
+  return final?.draftId === draftId && final.resolution === resolution;
+});
 
-const keyFor = (draft: VolcengineDraft, resolution: VolcengineFinalResolution) =>
-  `canva-banana:ark-finalization:${draft.requestId}:${resolution}`;
+const keyFor = (draft: SeedanceDraft, resolution: SeedanceFinalResolution) =>
+  `${JOURNAL_PREFIX[draft.provider]}:${draft.requestId}:${resolution}`;
 
 const activeDraftOperations = new Set<string>();
 
 export const withDraftFinalizationLock = async (
-  draft: VolcengineDraft,
-  resolution: VolcengineFinalResolution,
+  draft: SeedanceDraft,
+  resolution: SeedanceFinalResolution,
   operation: () => void | Promise<void>,
 ): Promise<boolean> => {
   const key = keyFor(draft, resolution);
@@ -37,20 +52,20 @@ export const withDraftFinalizationLock = async (
   }
 };
 
-type ActiveFinalization = Exclude<VolcengineFinalization, { kind: 'rejected' }>;
-export type VolcengineDraftJournalUpdate = 'submission' | 'restore';
+type ActiveFinalization = Exclude<SeedanceFinalization, { kind: 'rejected' }>;
+export type SeedanceDraftJournalUpdate = 'submission' | 'restore';
 
-const readDraftJournal = (draft: VolcengineDraft, resolution: VolcengineFinalResolution) => {
+const readDraftJournal = (draft: SeedanceDraft, resolution: SeedanceFinalResolution) => {
   try {
     const raw = localStorage.getItem(keyFor(draft, resolution));
     if (!raw) return undefined;
     const entry: unknown = JSON.parse(raw);
-    const journal = normalizeVolcengineDraft(entry);
-    if (journal?.requestId !== draft.requestId || Date.now() >= journal.expiresAt + 7 * 86400000) return undefined;
+    const journal = normalizeSeedanceDraft(entry, draft.provider);
+    if (journal?.requestId !== draft.requestId || Date.now() >= journal.expiresAt + JOURNAL_RETENTION_AFTER_EXPIRY_MS) return undefined;
 
     const task = journal.finalizations?.[resolution];
     const unavailableRequestIds = entry && typeof entry === 'object' && 'unavailableRequestIds' in entry && Array.isArray(entry.unavailableRequestIds)
-      ? entry.unavailableRequestIds.filter(isArkIdentifier)
+      ? entry.unavailableRequestIds.filter(isSeedanceTaskId)
       : [];
     if (task?.kind === 'rejected' && task.requestId) unavailableRequestIds.push(task.requestId);
     return { task, unavailableRequestIds };
@@ -59,7 +74,7 @@ const readDraftJournal = (draft: VolcengineDraft, resolution: VolcengineFinalRes
   }
 };
 
-export const getSavedDraftFinalization = (draft: VolcengineDraft, resolution: VolcengineFinalResolution): ActiveFinalization | undefined => {
+export const getSavedDraftFinalization = (draft: SeedanceDraft, resolution: SeedanceFinalResolution): ActiveFinalization | undefined => {
   const inSnapshot = draft.finalizations?.[resolution];
   const journal = readDraftJournal(draft, resolution);
   const task = journal?.task;
@@ -69,17 +84,17 @@ export const getSavedDraftFinalization = (draft: VolcengineDraft, resolution: Vo
   return inSnapshot?.kind === 'rejected' ? undefined : inSnapshot;
 };
 
-export const wasDraftFinalizationUnavailable = (draft: VolcengineDraft, resolution: VolcengineFinalResolution, requestId: string): boolean => {
+export const wasDraftFinalizationUnavailable = (draft: SeedanceDraft, resolution: SeedanceFinalResolution, requestId: string): boolean => {
   const task = draft.finalizations?.[resolution];
   return (task?.kind === 'rejected' && task.requestId === requestId)
     || readDraftJournal(draft, resolution)?.unavailableRequestIds.includes(requestId) === true;
 };
 
 export const saveDraftFinalization = (
-  draft: VolcengineDraft,
-  resolution: VolcengineFinalResolution,
-  task: VolcengineFinalization,
-  update: VolcengineDraftJournalUpdate = 'submission',
+  draft: SeedanceDraft,
+  resolution: SeedanceFinalResolution,
+  task: SeedanceFinalization,
+  update: SeedanceDraftJournalUpdate = 'submission',
 ) => {
   try {
     const journal = readDraftJournal(draft, resolution);
