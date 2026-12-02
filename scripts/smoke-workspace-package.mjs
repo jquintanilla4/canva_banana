@@ -4,11 +4,13 @@ import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveNpmInvocation } from './lib/command-invocation.mjs';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), 'canva-workspace-consumer-'));
 const run = (args, cwd = repoRoot, capture = false) => {
-  const result = spawnSync('npm', args, { cwd, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit' });
+  const invocation = resolveNpmInvocation(args);
+  const result = spawnSync(invocation.command, invocation.args, { cwd, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit', ...invocation.options });
   if (result.status !== 0) throw new Error(`npm ${args.join(' ')} failed: ${result.stderr ?? result.error ?? result.status}`);
   return result.stdout;
 };
