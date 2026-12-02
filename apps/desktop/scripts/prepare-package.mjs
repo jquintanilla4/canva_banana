@@ -10,24 +10,28 @@ import {
   parseBuildVariantMetadata,
   writeBuildVariantMetadata,
 } from '../build-variant.mjs';
+import { getPythonBackendExecutableName, PYTHON_BACKEND_EXECUTABLE_BASENAME } from '../platform.mjs';
+import { resolveNpmInvocation } from '../../../scripts/lib/command-invocation.mjs';
 
 const currentFilePath = fileURLToPath(import.meta.url);
 const scriptsDir = dirname(currentFilePath);
 const desktopDir = resolve(scriptsDir, '..');
 const repoRoot = resolve(desktopDir, '../..');
 const webDistDir = resolve(repoRoot, 'apps/web/dist');
-const pythonDistDir = resolve(repoRoot, 'apps/python-backend/dist/canva-banana-python-backend');
+const pythonDistDir = resolve(repoRoot, 'apps/python-backend/dist', PYTHON_BACKEND_EXECUTABLE_BASENAME);
 const webResourceDir = resolve(desktopDir, 'resources/web');
 const pythonResourceDir = resolve(desktopDir, 'resources/python-backend');
 const appIconResourceDir = resolve(desktopDir, 'resources', APP_ICON_RESOURCE_DIR_NAME);
 const generatedSecureBackendDir = resolve(desktopDir, 'generated/secure-backend');
 const generatedBuildVariantPath = resolve(desktopDir, 'generated', BUILD_VARIANT_FILE_NAME);
 
-const run = (label, command, args, extraEnv = {}) => new Promise((resolveRun, rejectRun) => {
-  const child = spawn(command, args, {
+const runNpm = (label, args, extraEnv = {}) => new Promise((resolveRun, rejectRun) => {
+  const invocation = resolveNpmInvocation(args);
+  const child = spawn(invocation.command, invocation.args, {
     cwd: repoRoot,
     stdio: 'inherit',
     env: { ...process.env, ...extraEnv },
+    ...invocation.options,
   });
   child.on('error', rejectRun);
   child.on('exit', code => {
@@ -46,13 +50,13 @@ const resetDir = async (dir) => {
 
 export const preparePackage = async ({ buildMetadata }) => {
   const metadata = parseBuildVariantMetadata(buildMetadata);
-  await run('web build', 'npm', ['-w', '@canva-banana/web', 'run', 'build'], { CANVA_BANANA_DESKTOP_PACKAGE: '1' });
-  await run('python backend build', 'npm', ['-w', '@canva-banana/python-backend', 'run', 'build:packaged-backend']);
+  await runNpm('web build', ['-w', '@canva-banana/web', 'run', 'build'], { CANVA_BANANA_DESKTOP_PACKAGE: '1' });
+  await runNpm('python backend build', ['-w', '@canva-banana/python-backend', 'run', 'build:packaged-backend']);
 
   if (!existsSync(resolve(webDistDir, 'index.html'))) {
     throw new Error('Web build did not produce apps/web/dist/index.html');
   }
-  if (!existsSync(resolve(pythonDistDir, 'canva-banana-python-backend'))) {
+  if (!existsSync(resolve(pythonDistDir, getPythonBackendExecutableName()))) {
     throw new Error('PyInstaller did not produce the packaged Python backend executable');
   }
 

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { stageSecureBackend } from './scripts/secure-backend-resources.mjs';
 import {
@@ -19,8 +19,16 @@ const stageRequiredResources = async desktopDir => {
 };
 
 describe('package resources verifier', () => {
+  it('requires the platform-specific packaged Python backend executable', () => {
+    const desktopDir = resolve('/repo/apps/desktop');
+
+    expect(getRequiredPackageResources(desktopDir, 'darwin')).toContain(resolve(desktopDir, 'resources/python-backend/canva-banana-python-backend'));
+    expect(getRequiredPackageResources(desktopDir, 'win32')).toContain(resolve(desktopDir, 'resources/python-backend/canva-banana-python-backend.exe'));
+    expect(getRequiredPackageResources(desktopDir, 'win32')).not.toContain(resolve(desktopDir, 'resources/python-backend/canva-banana-python-backend'));
+  });
+
   it('requires staged app icon resources', () => {
-    const desktopDir = '/repo/apps/desktop';
+    const desktopDir = resolve('/repo/apps/desktop');
     const resources = getRequiredPackageResources(desktopDir);
 
     expect(resources).toContain(join(desktopDir, 'resources/app-icons/institute-preview.png'));

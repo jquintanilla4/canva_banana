@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { arch as getHostArch } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,13 +14,13 @@ import {
   getBuildVariantArgs,
   parseBuildVariantArgs,
 } from './build-variant-options.mjs';
+import { collectPackageArgs, createPackageStepRunner, withTargetArgs } from './package-cli.mjs';
 
 const currentFilePath = fileURLToPath(import.meta.url);
 const scriptsDir = dirname(currentFilePath);
 const desktopDir = resolve(scriptsDir, '..'); // Runs Forge from the Electron app root.
 const repoRoot = resolve(desktopDir, '../..'); // Locates the shared Forge output directory.
 const [mode = 'package', ...cliArgs] = process.argv.slice(2);
-const packageFlagNames = new Set(['--arch', '-a', '--platform', '-p']); // Flags shared by package and make.
 const signingIdentity = process.env.APPLE_SIGNING_IDENTITY?.trim();
 const notarizeKeychainProfile = process.env.APPLE_NOTARIZE_KEYCHAIN_PROFILE?.trim();
 const notarizeKeychain = process.env.APPLE_NOTARIZE_KEYCHAIN?.trim();
@@ -42,55 +41,7 @@ const notarizeConfig = notarizeKeychainProfile
       }
     : undefined;
 
-const hasFlag = (args, names) => args.some(arg => names.includes(arg.split('=', 1)[0])); // Checks short and long flags.
-
-const collectPackageArgs = (args) => { // Keeps maker-only flags away from electron-forge package.
-  const packageArgs = [];
-
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    const [name] = arg.split('=', 1);
-
-    if (!packageFlagNames.has(name)) {
-      continue;
-    }
-
-    packageArgs.push(arg);
-
-    if (!arg.includes('=') && args[index + 1] && !args[index + 1].startsWith('-')) {
-      packageArgs.push(args[index + 1]);
-      index += 1;
-    }
-  }
-
-  return packageArgs;
-};
-
-const withTargetArgs = (args, targetArch, targetPlatform) => { // Ensures Forge receives env-derived targets.
-  const targetArgs = [...args];
-
-  if (!hasFlag(targetArgs, ['--arch', '-a'])) {
-    targetArgs.push('--arch', targetArch);
-  }
-
-  if (!hasFlag(targetArgs, ['--platform', '-p'])) {
-    targetArgs.push('--platform', targetPlatform);
-  }
-
-  return targetArgs;
-};
-
-const run = (label, command, args, env = {}) => { // Runs each packaging step synchronously.
-  const result = spawnSync(command, args, {
-    cwd: desktopDir,
-    env: { ...process.env, ...env },
-    stdio: 'inherit',
-  });
-
-  if (result.status !== 0) {
-    throw new Error(`${label} exited with code ${result.status ?? 'unknown'}`);
-  }
-};
+const steps = createPackageStepRunner(desktopDir);
 
 const validateNotarizationConfig = (targetPlatform) => { // Fails release signing before expensive packaging starts.
   if (process.platform === 'darwin' && targetPlatform === 'darwin' && signingIdentity && !notarizeConfig) {
@@ -112,7 +63,7 @@ if (!['package', 'make'].includes(mode)) {
 }
 
 if (cliArgs.includes('--help') || cliArgs.includes('-h')) {
-  run('electron forge help', 'electron-forge', [mode, '--help']);
+  steps.forge('electron forge help', [mode, '--help']);
   process.exit(0);
 }
 
@@ -120,18 +71,21 @@ const { metadata: buildMetadata, passthroughArgs } = parseBuildVariantArgs(cliAr
 const targetArch = getFlagValue(passthroughArgs, ['--arch', '-a']) ?? process.env.npm_config_arch ?? getHostArch();
 const targetPlatform = getFlagValue(passthroughArgs, ['--platform', '-p']) ?? process.env.npm_config_platform ?? process.platform;
 assertTrialBuildTargetPlatform(buildMetadata, targetPlatform);
+if (targetPlatform !== 'darwin') {
+  throw new Error(`package-mac-app only builds macOS targets, got "${targetPlatform}". Use npm run package:win or npm run make:win for Windows.`);
+}
 const packageArgs = withTargetArgs(collectPackageArgs(passthroughArgs), targetArch, targetPlatform);
 const makeArgs = withTargetArgs(passthroughArgs, targetArch, targetPlatform);
-const concreteTargetArchs = targetPlatform === 'darwin' ? resolveConcreteTargetArchs(targetArch, targetPlatform) : [targetArch];
+const concreteTargetArchs = resolveConcreteTargetArchs(targetArch, targetPlatform);
 
 validateNotarizationConfig(targetPlatform);
 assertPackagedPythonBackendTargetArch(targetArch, targetPlatform, getHostArch());
-run('desktop build', 'npm', ['run', 'build', '--', ...getBuildVariantArgs(buildMetadata)]);
-run('electron forge package', 'electron-forge', ['package', ...packageArgs]);
+steps.npm('desktop build', ['run', 'build', '--', ...getBuildVariantArgs(buildMetadata)]);
+steps.forge('electron forge package', ['package', ...packageArgs]);
 
 for (const concreteTargetArch of concreteTargetArchs) {
   await notarizeMacApp(concreteTargetArch, targetPlatform);
-  run('mac app verification', 'node', [
+  steps.node('mac app verification', [
     'scripts/verify-mac-app.mjs',
     '--arch',
     concreteTargetArch,
@@ -141,7 +95,7 @@ for (const concreteTargetArch of concreteTargetArchs) {
 }
 
 if (mode === 'make') {
-  run('electron forge make', 'electron-forge', ['make', '--skip-package', ...makeArgs]);
+  steps.forge('electron forge make', ['make', '--skip-package', ...makeArgs]);
   if (targetPlatform === 'darwin') {
     for (const concreteTargetArch of concreteTargetArchs) {
       await createMacDmg(

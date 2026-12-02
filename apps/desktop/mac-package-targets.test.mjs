@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   assertPackagedPythonBackendTargetArch,
@@ -43,15 +44,22 @@ describe('mac package target helpers', () => {
   });
 
   it('rejects macOS package targets that cannot match the packaged Python backend', () => {
-    expect(() => assertPackagedPythonBackendTargetArch('arm64', 'darwin', 'arm64')).not.toThrow();
-    expect(() => assertPackagedPythonBackendTargetArch('x64', 'linux', 'arm64')).not.toThrow();
-    expect(() => assertPackagedPythonBackendTargetArch('x64', 'darwin', 'arm64')).toThrow('does not match host Python backend architecture');
-    expect(() => assertPackagedPythonBackendTargetArch('universal', 'darwin', 'arm64')).toThrow('requires one concrete architecture');
-    expect(() => assertPackagedPythonBackendTargetArch('all', 'darwin', 'arm64')).toThrow('requires one concrete architecture');
+    expect(() => assertPackagedPythonBackendTargetArch('arm64', 'darwin', 'arm64', 'darwin')).not.toThrow();
+    expect(() => assertPackagedPythonBackendTargetArch('x64', 'linux', 'arm64', 'darwin')).not.toThrow();
+    expect(() => assertPackagedPythonBackendTargetArch('x64', 'darwin', 'arm64', 'darwin')).toThrow('does not match host Python backend architecture');
+    expect(() => assertPackagedPythonBackendTargetArch('universal', 'darwin', 'arm64', 'darwin')).toThrow('requires one concrete architecture');
+    expect(() => assertPackagedPythonBackendTargetArch('all', 'darwin', 'arm64', 'darwin')).toThrow('requires one concrete architecture');
+  });
+
+  it('rejects Windows package targets built off a matching Windows host', () => {
+    expect(() => assertPackagedPythonBackendTargetArch('x64', 'win32', 'x64', 'win32')).not.toThrow();
+    expect(() => assertPackagedPythonBackendTargetArch('x64', 'win32', 'arm64', 'darwin')).toThrow('PyInstaller cannot cross-compile');
+    expect(() => assertPackagedPythonBackendTargetArch('arm64', 'win32', 'x64', 'win32')).toThrow('does not match host Python backend architecture');
+    expect(() => assertPackagedPythonBackendTargetArch('arm64', 'darwin', 'arm64', 'win32')).toThrow('PyInstaller cannot cross-compile');
   });
 
   it('builds package output paths and file architecture expectations', () => {
-    expect(getMacAppPath('/repo', 'darwin', 'arm64')).toBe('/repo/out/The Institute-darwin-arm64/The Institute.app');
+    expect(getMacAppPath('/repo', 'darwin', 'arm64')).toBe(resolve('/repo', 'out', 'The Institute-darwin-arm64', 'The Institute.app'));
     expect(expectedFileArchitectureForTarget('x64')).toBe('x86_64');
     expect(expectedFileArchitectureForTarget('arm64')).toBe('arm64');
   });

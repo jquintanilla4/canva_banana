@@ -8,7 +8,7 @@ import { createMacDmg } from './scripts/create-mac-dmg.mjs';
 
 vi.mock('node:child_process', () => ({ spawnSync: vi.fn() }));
 
-describe('native macOS DMG creation', () => {
+describe.skipIf(process.platform !== 'darwin')('native macOS DMG creation', () => {
   let fixtureDir;
   let appPath;
   let stagingDir;
