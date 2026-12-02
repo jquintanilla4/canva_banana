@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powe
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,6 +12,7 @@ import {
   REQUIRED_DESKTOP_SETTING_KEYS,
   SECRET_DESKTOP_SETTING_KEYS,
   applyDesktopSettings,
+  createDesktopSettingsMutationQueue,
   parseDotenvEntry,
   readDesktopSettingsFile,
   resolveDesktopSettingsPath,
@@ -42,6 +43,15 @@ import { createDeferredCloseLease } from './deferred-close-lease.mjs';
 import { SNAPSHOT_DOWNLOAD_TOKEN_PARAM, createSnapshotDownloadCoordinator } from './snapshot-download-coordinator.mjs';
 import { attachBlobDownloadCompletionNotifier } from './blob-download-lifecycle.mjs';
 import { canReplaceSnapshotAutosaveTarget } from './snapshot-autosave-target.mjs';
+import {
+  removeFileAndStaleCopies,
+  replaceFile,
+  retryPendingStaleDeletions,
+  settleJournaledTargets,
+  settleTargetStaleFiles,
+} from './replace-file.mjs';
+import { REPLACE_JOURNAL_FILE_NAME, configureReplaceJournal } from './replace-journal.mjs';
+import { settleStaleReplacedFilesInDirectory } from './stale-replaced-files.mjs';
 import { createRendererResourceEpochs } from './renderer-resource-epochs.mjs';
 import { createMediaArchiveWriteController, sanitizeMediaArchiveFileName } from './media-archive-write-controller.mjs';
 import snapshotOperationBudget from './snapshot-operation-budget.cjs';
@@ -63,10 +73,20 @@ import {
   SNAPSHOT_MEDIA_PROTOCOL_PRIVILEGES,
   getDevRendererUrl,
   isAllowedAudioPermissionRequest,
+  isFileUrlInsideDirectory,
 } from './security.mjs';
 import { createDesktopTrialGate } from './desktop-trial-gate.mjs';
+import { getPythonBackendExecutableName, isMac, isWindows } from './platform.mjs';
+import { terminateProcessTree } from './process-tree.mjs';
+import { WINDOWS_APP_USER_MODEL_ID, handleSquirrelStartupEvent } from './squirrel-startup.mjs';
 
 const { createSnapshotOperationBudget } = snapshotOperationBudget;
+const runDesktopSettingsMutation = createDesktopSettingsMutationQueue();
+
+const isHandlingSquirrelStartupEvent = handleSquirrelStartupEvent({ app });
+if (isWindows()) {
+  app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
+}
 
 app.setName('The Institute');
 protocol.registerSchemesAsPrivileged([{
@@ -74,8 +94,8 @@ protocol.registerSchemesAsPrivileged([{
   privileges: SNAPSHOT_MEDIA_PROTOCOL_PRIVILEGES,
 }]);
 
-const hasSingleInstanceLock = app.requestSingleInstanceLock(); // One main process owns userData files and managed services.
-if (!hasSingleInstanceLock) {
+const hasSingleInstanceLock = !isHandlingSquirrelStartupEvent && app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock && !isHandlingSquirrelStartupEvent) {
   app.quit(); // A running instance already owns the chat history file.
 }
 
@@ -148,7 +168,7 @@ const getAppIconRuntimeContext = () => ({
 
 const getAppIconPath = () => getAppIconPreferencePath(app.getPath('userData')); // Persist only the selected registry id.
 
-const supportsDockIcon = () => process.platform === 'darwin' && typeof app.dock?.setIcon === 'function'; // Electron exposes Dock icons only on macOS.
+const supportsDockIcon = () => isMac() && typeof app.dock?.setIcon === 'function';
 
 const getSelectedAppIconId = () => readSelectedAppIconId(getAppIconPath());
 
@@ -373,8 +393,8 @@ const listSnapshotBackupSummaries = () => snapshotBackupCoordinator.runExclusive
 const deleteSnapshotBackupFiles = async (id) => {
   const backupId = assertSnapshotSessionId(id, 'Backup id is invalid.');
   await Promise.all([
-    rm(getSnapshotBackupDataPath(backupId), { force: true }),
-    rm(getSnapshotBackupMetaPath(backupId), { force: true }),
+    removeFileAndStaleCopies(getSnapshotBackupDataPath(backupId)),
+    removeFileAndStaleCopies(getSnapshotBackupMetaPath(backupId)),
   ]);
 };
 
@@ -578,12 +598,12 @@ const finishSnapshotWriteSession = (writeId, owner) => {
       if (session.backupSummary && session.backupReplacingExisting) {
         rollbackPath = `${session.targetPath}.${id}.rollback`;
         await rm(rollbackPath, { force: true }).catch(() => {});
-        await rename(session.targetPath, rollbackPath);
+        await replaceFile(session.targetPath, rollbackPath);
       }
-      await rename(session.tempPath, session.targetPath);
+      await replaceFile(session.tempPath, session.targetPath);
       renamedTarget = true;
       if (session.backupSummary) {
-        await rename(pendingMetaPath, getSnapshotBackupMetaPath(session.backupSummary.id));
+        await replaceFile(pendingMetaPath, getSnapshotBackupMetaPath(session.backupSummary.id));
         pendingMetaPath = null;
         await pruneSnapshotBackupsUnlocked(MAX_SNAPSHOT_BACKUP_COUNT).catch(error => console.error('Snapshot backup pruning failed.', error));
       }
@@ -601,7 +621,7 @@ const finishSnapshotWriteSession = (writeId, owner) => {
         if (renamedTarget) {
           await rm(session.targetPath, { force: true }).catch(() => {});
         }
-        await rename(rollbackPath, session.targetPath).catch(() => {});
+        await replaceFile(rollbackPath, session.targetPath).catch(() => {});
       } else if (renamedTarget && session.backupSummary) {
         await deleteSnapshotBackupFiles(session.backupSummary.id).catch(() => {});
       }
@@ -696,6 +716,7 @@ const rememberSnapshotReadSource = async (filePath, owner) => {
   pendingSnapshotReadSources += 1;
   let handle;
   try {
+    logStaleReplacedFileFailures(await settleTargetStaleFiles(filePath));
     handle = await open(filePath, 'r');
     const fileStats = await handle.stat();
     if (!fileStats.isFile()) {
@@ -733,6 +754,7 @@ const rememberSnapshotReadSource = async (filePath, owner) => {
         }
         source.mediaStreamController.close();
         await source.handle.close().catch(() => {});
+        await retryPendingStaleDeletions();
       },
     }); // Active native downloads defer handle closure without keeping renderer access alive.
     snapshotReadSources.set(sourceId, source);
@@ -1000,9 +1022,7 @@ const isAllowedNavigationUrl = (targetUrl) => {
       const parsedDevUrl = new URL(devRendererUrl);
       return parsedTargetUrl.origin === parsedDevUrl.origin; // Dev renderer trust is origin-based, not prefix-based.
     }
-    const rendererRootUrl = new URL(pathToFileURL(getRendererRootDir()).toString());
-    const rendererRootPath = rendererRootUrl.pathname.endsWith('/') ? rendererRootUrl.pathname : `${rendererRootUrl.pathname}/`;
-    return parsedTargetUrl.protocol === 'file:' && parsedTargetUrl.pathname.startsWith(rendererRootPath);
+    return isFileUrlInsideDirectory(targetUrl, getRendererRootDir());
   } catch {
     return false; // Malformed URLs should never navigate the privileged window.
   }
@@ -1077,7 +1097,7 @@ const startSecureBackend = async (signal) => {
 const getPackagedPythonExecutablePath = () => join(
   process.resourcesPath,
   'python-backend',
-  'canva-banana-python-backend',
+  getPythonBackendExecutableName(),
 );
 
 const startPythonBackend = async (signal) => {
@@ -1121,6 +1141,7 @@ const startPythonBackend = async (signal) => {
       cwd: app.isPackaged ? userDataDir : repoRoot,
       env,
       stdio: app.isPackaged ? 'ignore' : 'inherit',
+      windowsHide: true,
     });
     managedChildren.add(child);
     child.on('exit', code => {
@@ -1259,7 +1280,7 @@ const stopManagedServices = () => {
     const serviceStops = [];
     for (const child of managedChildren) {
       serviceStops.push(waitForChildExit(child));
-      child.kill('SIGTERM'); // Give packaged child processes a normal shutdown signal.
+      terminateProcessTree(child);
     }
     managedChildren.clear();
     const secureBackendShutdown = managedSecureBackendShutdown;
@@ -1324,8 +1345,8 @@ const sendFileMenuCommand = async (command) => {
 };
 
 const updateFileMenuItems = () => {
-  if (process.platform !== 'darwin') {
-    return; // Only the macOS menu bar has these native items.
+  if (!isMac()) {
+    return;
   }
   const menu = Menu.getApplicationMenu();
   const autosaveItem = menu?.getMenuItemById(APPLICATION_MENU_ITEM_IDS.AUTOSAVE);
@@ -1373,10 +1394,8 @@ const clearChatHistoryFromMenu = async () => {
 };
 
 const installApplicationMenu = () => {
-  if (process.platform !== 'darwin') {
-    return; // Only macOS has the application menu.
-  }
   const template = buildApplicationMenuTemplate({
+    platform: process.platform,
     appName: app.name,
     fileMenuState,
     handlers: {
@@ -1405,10 +1424,11 @@ const createMainWindow = async () => {
     minHeight: 720,
     title: 'The Institute',
     backgroundColor: '#1f2937',
-    ...(process.platform === 'darwin' ? {
+    ...(isMac() ? {
       titleBarStyle: 'hidden',
       trafficLightPosition: { x: 18, y: 18 },
-    } : {}), // Hide the macOS titlebar while keeping native traffic lights.
+    } : {}),
+    ...(isWindows() ? { autoHideMenuBar: true } : {}),
     webPreferences: {
       preload: preloadPath,
       nodeIntegration: false,
@@ -1493,7 +1513,24 @@ const ensureMainWindow = async () => {
   return mainWindowPromise;
 };
 
+const logStaleReplacedFileFailures = (failures) => {
+  failures.forEach(failure => console.error(`Could not restore ${failure.targetPath} from ${failure.stalePath ?? 'a stale copy'}.`, failure.error));
+};
+
+const getStartupStaleFileDirectories = () => [
+  ...new Set([app.getPath('userData'), dirname(getDesktopSettingsPath()), getSnapshotBackupDir()]),
+];
+
+const settleStaleReplacedFilesAtStartup = async () => {
+  configureReplaceJournal(join(app.getPath('userData'), REPLACE_JOURNAL_FILE_NAME));
+  logStaleReplacedFileFailures(await settleJournaledTargets());
+  for (const directory of getStartupStaleFileDirectories()) {
+    logStaleReplacedFileFailures(await settleStaleReplacedFilesInDirectory(directory));
+  }
+};
+
 const startDesktopApp = async () => {
+  await settleStaleReplacedFilesAtStartup();
   if (!await desktopTrialGate.initialize()) return;
   await migrateLegacyDesktopSettings();
   loadDesktopEnv();
@@ -1815,14 +1852,16 @@ ipcMain.handle('canva-banana:restart-services', async (event) => {
 });
 
 ipcMain.handle('canva-banana:clear-settings', async (event, keys) => {
-  const content = await readDesktopSettingsFile(getDesktopSettingsPath());
-  const { content: nextContent } = applyDesktopSettings(content, { clears: Array.isArray(keys) ? keys : [] });
-  await writeDesktopSettingsFileAtomic(getDesktopSettingsPath(), nextContent);
-  for (const key of Array.isArray(keys) ? keys : []) {
-    if (DESKTOP_SETTING_KEYS.includes(key) && !devTokenHubShellSettings.has(key)) {
-      delete process.env[key]; // Cleared values should disappear from restarted services.
+  await runDesktopSettingsMutation(async () => {
+    const content = await readDesktopSettingsFile(getDesktopSettingsPath());
+    const { content: nextContent } = applyDesktopSettings(content, { clears: Array.isArray(keys) ? keys : [] });
+    await writeDesktopSettingsFileAtomic(getDesktopSettingsPath(), nextContent);
+    for (const key of Array.isArray(keys) ? keys : []) {
+      if (DESKTOP_SETTING_KEYS.includes(key) && !devTokenHubShellSettings.has(key)) {
+        delete process.env[key];
+      }
     }
-  }
+  });
   await restartManagedServices();
   const status = buildSettingsStatus();
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
@@ -1832,14 +1871,16 @@ ipcMain.handle('canva-banana:clear-settings', async (event, keys) => {
 
 ipcMain.handle('canva-banana:save-settings', async (event, payload) => {
   const updates = payload && typeof payload === 'object' ? payload : {};
-  const content = await readDesktopSettingsFile(getDesktopSettingsPath());
-  const { content: nextContent, values } = applyDesktopSettings(content, { updates });
-  await writeDesktopSettingsFileAtomic(getDesktopSettingsPath(), nextContent);
-  for (const key of DESKTOP_SETTING_KEYS) {
-    if (!devTokenHubShellSettings.has(key) && Object.prototype.hasOwnProperty.call(updates, key) && typeof updates[key] === 'string' && updates[key].trim()) {
-      process.env[key] = values[key]; // Saved values should affect the restart immediately.
+  await runDesktopSettingsMutation(async () => {
+    const content = await readDesktopSettingsFile(getDesktopSettingsPath());
+    const { content: nextContent, values } = applyDesktopSettings(content, { updates });
+    await writeDesktopSettingsFileAtomic(getDesktopSettingsPath(), nextContent);
+    for (const key of DESKTOP_SETTING_KEYS) {
+      if (!devTokenHubShellSettings.has(key) && Object.prototype.hasOwnProperty.call(updates, key) && typeof updates[key] === 'string' && updates[key].trim()) {
+        process.env[key] = values[key];
+      }
     }
-  }
+  });
   await restartManagedServices();
   const status = buildSettingsStatus();
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
@@ -1848,8 +1889,8 @@ ipcMain.handle('canva-banana:save-settings', async (event, payload) => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit(); // Match standard non-macOS app lifecycle.
+  if (!isMac()) {
+    app.quit();
   }
 });
 

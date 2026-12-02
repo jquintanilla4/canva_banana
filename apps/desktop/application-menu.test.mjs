@@ -182,3 +182,64 @@ describe('application menu template', () => {
     expect(handlers.toggleTrackpadMode).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Windows and Linux application menu template', () => {
+  const buildStandardTemplate = (platform, handlers = buildHandlers()) => buildApplicationMenuTemplate({
+    platform,
+    appName: 'The Institute',
+    fileMenuState: {
+      autosaveEnabled: true,
+      showZoomLevelBadge: true,
+      showFileName: true,
+      trackpadMode: false,
+    },
+    handlers,
+  });
+
+  it.each(['win32', 'linux'])('uses a menu bar without the macOS app menu on %s', (platform) => {
+    expect(buildStandardTemplate(platform).map(item => item.label ?? item.role)).toEqual([
+      'File',
+      'editMenu',
+      'View',
+      'History',
+      'windowMenu',
+    ]);
+  });
+
+  it('keeps snapshot actions in the in-app file menu instead of duplicating them', () => {
+    const fileMenu = buildStandardTemplate('win32').find(item => item.label === 'File');
+
+    expect(fileMenu.submenu).toEqual([{ role: 'quit', label: 'Exit' }]);
+  });
+
+  it('omits macOS-only roles and native checkbox items', () => {
+    const template = buildStandardTemplate('win32');
+    const items = template.flatMap(item => [item, ...(item.submenu ?? [])]);
+
+    expect(items.some(item => ['services', 'hide', 'hideOthers', 'unhide'].includes(item.role))).toBe(false);
+    expect(items.some(item => item.type === 'checkbox')).toBe(false);
+  });
+
+  it('keeps Clear Chat History reachable from the History menu', () => {
+    const handlers = buildHandlers();
+    const historyMenu = buildStandardTemplate('win32', handlers).find(item => item.label === 'History');
+
+    historyMenu.submenu.find(item => item.label === 'Clear Chat History...').click();
+
+    expect(handlers.clearChatHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('includes reload, developer tools, zoom, and full screen roles under View', () => {
+    const viewMenu = buildStandardTemplate('win32').find(item => item.label === 'View');
+
+    expect(viewMenu.submenu.filter(item => item.role).map(item => item.role)).toEqual([
+      'reload',
+      'forceReload',
+      'toggleDevTools',
+      'resetZoom',
+      'zoomIn',
+      'zoomOut',
+      'togglefullscreen',
+    ]);
+  });
+});

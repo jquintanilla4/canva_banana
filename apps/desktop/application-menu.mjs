@@ -1,3 +1,5 @@
+import { isMac } from './platform.mjs';
+
 export const FILE_MENU_COMMANDS = Object.freeze({
   IMPORT_SNAPSHOT: 'importSnapshot',
   EXPORT_SNAPSHOT: 'exportSnapshot',
@@ -19,7 +21,40 @@ export const APPLICATION_MENU_ITEM_IDS = Object.freeze({
   TRACKPAD_MODE: 'canva-banana-view-trackpad-mode',
 });
 
-export const buildApplicationMenuTemplate = ({
+const buildHistoryMenu = (handlers) => ({
+  label: 'History',
+  submenu: [
+    { label: 'Clear Chat History...', click: handlers.clearChatHistory },
+  ],
+});
+
+const buildStandardApplicationMenuTemplate = ({ handlers }) => [
+  {
+    label: 'File',
+    submenu: [
+      { role: 'quit', label: 'Exit' },
+    ],
+  },
+  { role: 'editMenu' },
+  {
+    label: 'View',
+    submenu: [
+      { role: 'reload' },
+      { role: 'forceReload' },
+      { role: 'toggleDevTools' },
+      { type: 'separator' },
+      { role: 'resetZoom' },
+      { role: 'zoomIn' },
+      { role: 'zoomOut' },
+      { type: 'separator' },
+      { role: 'togglefullscreen' },
+    ],
+  },
+  buildHistoryMenu(handlers),
+  { role: 'windowMenu' },
+];
+
+const buildMacApplicationMenuTemplate = ({
   appName,
   fileMenuState,
   handlers,
@@ -95,11 +130,10 @@ export const buildApplicationMenuTemplate = ({
       { role: 'togglefullscreen' },
     ],
   },
-  {
-    label: 'History',
-    submenu: [
-      { label: 'Clear Chat History...', click: handlers.clearChatHistory },
-    ],
-  },
+  buildHistoryMenu(handlers),
   { role: 'windowMenu' },
 ];
+
+export const buildApplicationMenuTemplate = ({ platform = 'darwin', ...options }) => (
+  isMac(platform) ? buildMacApplicationMenuTemplate(options) : buildStandardApplicationMenuTemplate(options)
+);
