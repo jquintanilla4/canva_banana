@@ -19,9 +19,11 @@ from urllib.parse import parse_qsl, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from uvpython_service import host_platform
 from uvpython_service.config import get_settings
+from uvpython_service.jimeng_canvas_installer import installer_url, run_installer
+from uvpython_service.subprocess_options import text_subprocess_options
 
-CANVAS_INSTALL_URL = "https://jimeng.jianying.com/canvas-cli/install.sh"
 CANVAS_PROFILE = "canva-banana"
 _LOGIN_TTL_SECONDS = 900
 _START_LOGIN_LOCK = Lock()
@@ -66,16 +68,24 @@ def _session_scope() -> str:
     return json.dumps([str(_state_dir().resolve()), _profile()])
 
 
+def _managed_executable() -> Path:
+    name = "dreamina-canvas.exe" if host_platform.is_windows() else "dreamina-canvas"
+    return _root_dir() / "bin" / name
+
+
+def _search_directories() -> list[Path]:
+    directories = [_root_dir() / "bin", Path.home() / ".local" / "bin", Path.home() / "bin"]
+    if host_platform.is_windows():
+        return directories
+    return [*directories, Path("/opt/homebrew/bin"), Path("/usr/local/bin"), Path("/usr/bin"), Path("/bin")]
+
+
 def _environment() -> dict[str, str]:
     env = os.environ.copy()
     env["DREAMINA_CANVAS_STATE_DIR"] = str(_state_dir())
     env["DREAMINA_CANVAS_INSTALL_DIR"] = str(_root_dir() / "bin")
     env["DREAMINA_CANVAS_SKILL_DIR"] = str(_root_dir() / "skills")
-    directories = [
-        _root_dir() / "bin", Path.home() / ".local/bin", Path.home() / "bin",
-        Path("/opt/homebrew/bin"), Path("/usr/local/bin"), Path("/usr/bin"), Path("/bin"),
-    ]
-    env["PATH"] = os.pathsep.join([*(str(path) for path in directories), env.get("PATH", "")])
+    env["PATH"] = os.pathsep.join([*(str(path) for path in _search_directories()), env.get("PATH", "")])
     return env
 
 
@@ -102,9 +112,9 @@ def run_canvas(args: Sequence[str], *, timeout_seconds: float = 60) -> dict[str,
             cwd=root,
             env=_environment(),
             capture_output=True,
-            text=True,
             timeout=timeout_seconds,
             check=False,
+            **text_subprocess_options(),
         )
     except subprocess.TimeoutExpired:
         raise CanvasCliError("Jimeng Canvas CLI is still waiting. Check the recorded operation again.", exit_code=20) from None
@@ -160,13 +170,13 @@ def install_canvas_cli() -> dict[str, object]:
     override = os.environ.get("JIMENG_CANVAS_CLI_PATH", "").strip()
     if override:
         resolved = shutil.which(override, path=_environment()["PATH"])
-        if not resolved or Path(resolved).resolve() != (root / "bin/dreamina-canvas").resolve():
+        if not resolved or Path(resolved).resolve() != _managed_executable().resolve():
             raise CanvasCliError("Update the configured JIMENG_CANVAS_CLI_PATH executable directly, or unset the override before installing.")
     root.mkdir(parents=True, exist_ok=True)
     for directory in (root / "bin", root / "skills", _state_dir()):
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
-        response = urlopen(Request(CANVAS_INSTALL_URL, headers={"User-Agent": "Canva Banana Canvas Setup/0.1"}), timeout=60)
+        response = urlopen(Request(installer_url(), headers={"User-Agent": "Canva Banana Canvas Setup/0.1"}), timeout=60)
         try:
             installer = response.read()
         finally:
@@ -176,10 +186,7 @@ def install_canvas_cli() -> dict[str, object]:
     except (URLError, OSError):
         raise CanvasCliError("Jimeng Canvas installer download failed.") from None
     try:
-        completed = subprocess.run(
-            ["bash"], input=installer, cwd=root, env=_environment(),
-            capture_output=True, timeout=300, check=False,
-        )
+        completed = run_installer(installer, root, _environment())
     except (OSError, subprocess.TimeoutExpired):
         raise CanvasCliError("Jimeng Canvas installation did not complete.") from None
     if completed.returncode != 0:

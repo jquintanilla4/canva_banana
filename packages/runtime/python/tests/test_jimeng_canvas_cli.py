@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import uvpython_service.jimeng_canvas_cli as canvas
+import uvpython_service.jimeng_canvas_installer as installer
+from uvpython_service import host_platform
 
 
 class CanvasCliTests(unittest.TestCase):
@@ -98,15 +100,86 @@ class CanvasCliTests(unittest.TestCase):
     def test_installer_is_scoped_and_does_not_return_script_output(self) -> None:
         response = MagicMock()
         response.read.return_value = b"official installer"
-        with patch.object(canvas, "urlopen", return_value=response) as download, patch.object(canvas.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"private", b"private")) as run, patch.object(canvas, "get_canvas_setup_status", return_value={"cliAvailable": True, "authenticated": False}):
+        with patch.object(host_platform, "is_windows", return_value=False), patch.object(canvas, "urlopen", return_value=response) as download, patch.object(canvas.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"private", b"private")) as run, patch.object(canvas, "get_canvas_setup_status", return_value={"cliAvailable": True, "authenticated": False}):
             result = canvas.install_canvas_cli()
-        self.assertEqual(download.call_args.args[0].full_url, canvas.CANVAS_INSTALL_URL)
+        self.assertEqual(download.call_args.args[0].full_url, installer.POSIX_INSTALL_URL)
         args, kwargs = run.call_args
         self.assertEqual(args[0], ["bash"])
+        self.assertEqual(kwargs["input"], b"official installer")
+        self.assertNotIn("creationflags", kwargs)
         self.assertEqual(kwargs["env"]["DREAMINA_CANVAS_INSTALL_DIR"], str(self.root / ".jimeng-canvas/bin"))
         self.assertEqual(kwargs["env"]["DREAMINA_CANVAS_SKILL_DIR"], str(self.root / ".jimeng-canvas/skills"))
         self.assertNotIn("private", json.dumps(result))
         response.close.assert_called_once()
+
+    def test_windows_installer_runs_powershell_script_file_and_removes_it(self) -> None:
+        response = MagicMock()
+        response.read.return_value = "Write-Output '安装'".encode()
+        scripts: list[tuple[Path, bytes]] = []
+
+        def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            script = Path(command[-1])
+            scripts.append((script, script.read_bytes()))
+            return subprocess.CompletedProcess(command, 0, b"private", b"private")
+
+        with patch.object(host_platform, "is_windows", return_value=True), patch.dict(canvas.os.environ, {"SystemRoot": "D:\\Windows"}), patch.object(canvas, "urlopen", return_value=response) as download, patch.object(canvas.subprocess, "run", side_effect=run) as runner, patch.object(canvas, "get_canvas_setup_status", return_value={"cliAvailable": True, "authenticated": False}):
+            result = canvas.install_canvas_cli()
+        self.assertEqual(download.call_args.args[0].full_url, installer.WINDOWS_INSTALL_URL)
+        command, kwargs = runner.call_args.args[0], runner.call_args.kwargs
+        self.assertEqual(command[:-1], ["D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        script, content = scripts[0]
+        self.assertEqual(script.parent, self.root / ".jimeng-canvas")
+        self.assertEqual(script.suffix, ".ps1")
+        self.assertEqual(content, b"\xef\xbb\xbf" + response.read.return_value)
+        self.assertFalse(script.exists())
+        self.assertEqual(kwargs["cwd"], self.root / ".jimeng-canvas")
+        self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+        self.assertEqual(kwargs["creationflags"], 0x08000000)
+        self.assertNotIn("input", kwargs)
+        self.assertEqual(kwargs["env"]["DREAMINA_CANVAS_INSTALL_DIR"], str(self.root / ".jimeng-canvas/bin"))
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_windows_installer_removes_script_when_powershell_fails_to_start(self) -> None:
+        cwd = self.root / "install"
+        cwd.mkdir()
+        with patch.object(host_platform, "is_windows", return_value=True), patch.object(installer.subprocess, "run", side_effect=OSError("missing")):
+            with self.assertRaises(OSError):
+                installer.run_installer(b"script", cwd, {})
+        self.assertEqual(list(cwd.iterdir()), [])
+
+    def test_windows_installer_defaults_system_root(self) -> None:
+        with patch.dict(canvas.os.environ, {"SystemRoot": ""}):
+            self.assertEqual(installer.windows_powershell_executable(), "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
+
+    def test_installer_keeps_existing_bom_and_non_utf8_scripts(self) -> None:
+        self.assertEqual(installer._with_utf8_bom(b"\xef\xbb\xbfscript"), b"\xef\xbb\xbfscript")
+        self.assertEqual(installer._with_utf8_bom(b"\xff\xfes\x00"), b"\xff\xfes\x00")
+
+    def test_managed_executable_uses_platform_name(self) -> None:
+        bin_dir = self.root / ".jimeng-canvas" / "bin"
+        with patch.object(host_platform, "is_windows", return_value=True):
+            self.assertEqual(canvas._managed_executable(), bin_dir / "dreamina-canvas.exe")
+        with patch.object(host_platform, "is_windows", return_value=False):
+            self.assertEqual(canvas._managed_executable(), bin_dir / "dreamina-canvas")
+
+    def test_environment_adds_unix_directories_only_on_posix(self) -> None:
+        managed = [str(self.root / ".jimeng-canvas" / "bin"), str(Path.home() / ".local" / "bin"), str(Path.home() / "bin")]
+        unix = [str(Path(directory)) for directory in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")]
+        with patch.dict(canvas.os.environ, {"PATH": "inherited"}):
+            with patch.object(host_platform, "is_windows", return_value=True):
+                self.assertEqual(canvas._environment()["PATH"], canvas.os.pathsep.join([*managed, "inherited"]))
+            with patch.object(host_platform, "is_windows", return_value=False):
+                self.assertEqual(canvas._environment()["PATH"], canvas.os.pathsep.join([*managed, *unix, "inherited"]))
+
+    def test_runner_requests_utf8_text_and_hides_windows_console(self) -> None:
+        envelope = json.dumps({"ok": True, "data": {"name": "画布"}}, ensure_ascii=False)
+        with patch.object(host_platform, "is_windows", return_value=True), patch.object(canvas, "_resolve_executable", return_value="tool"), patch.object(canvas.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, envelope, "")) as run:
+            self.assertEqual(canvas.run_canvas(["version"]), {"name": "画布"})
+        kwargs = run.call_args.kwargs
+        self.assertEqual(kwargs["encoding"], "utf-8")
+        self.assertEqual(kwargs["errors"], "replace")
+        self.assertEqual(kwargs["creationflags"], 0x08000000)
+        self.assertNotIn("text", kwargs)
 
     def test_installer_rejects_unmanaged_executable_override(self) -> None:
         with patch.dict(canvas.os.environ, {"JIMENG_CANVAS_CLI_PATH": "/custom/canvas"}), patch.object(canvas.shutil, "which", return_value="/custom/canvas"), patch.object(canvas, "urlopen") as download:

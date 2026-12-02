@@ -133,7 +133,7 @@ class TokenHubRequestTests(unittest.TestCase):
             self.assertEqual(client.put_object_from_file.call_args.kwargs["acl"].value, "private")
             self.assertEqual(client.put_object_from_file.call_args.kwargs["content_type"], "image/test")
             self.assertTrue(client.put_object_from_file.call_args.args[1].startswith("tokenhub_seedance_refs/"))
-            self.assertEqual(client.put_object_from_file.call_args.args[2], "/tmp/nonexistent-seedance-test")
+            self.assertEqual(client.put_object_from_file.call_args.args[2], str(Path("/tmp/nonexistent-seedance-test")))
             self.assertGreaterEqual(client.pre_signed_url.call_args.kwargs["expires"], 3600)
             public = upload_video_to_tos(media(), settings())
             self.assertIn("acl", client.put_object_from_file.call_args.kwargs)

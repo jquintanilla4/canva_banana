@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import math
@@ -16,7 +15,9 @@ from uuid import UUID, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from uvpython_service import host_platform
 from uvpython_service.config import get_settings
+from uvpython_service.file_lock import exclusive_file_lock
 from uvpython_service.jimeng_canvas_cli import CanvasCliError, get_canvas_account_scope, get_canvas_catalog, run_canvas
 from uvpython_service.models import MediaInput
 
@@ -141,11 +142,23 @@ def _locked(path: Path) -> Iterator[None]:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with path.open("a+b") as handle:
         os.chmod(path, 0o600)
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
+        with exclusive_file_lock(handle):
             yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _sync_directory(path: Path) -> None:
+    if host_platform.is_windows():
+        return
+    directory = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def _is_same_existing_file(candidate: str, target: Path) -> bool:
+    candidate_path = Path(candidate)
+    return candidate_path.exists() and target.exists() and os.path.samefile(candidate_path, target)
 
 
 def _atomic_json(path: Path, value: object) -> None:
@@ -157,11 +170,7 @@ def _atomic_json(path: Path, value: object) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         temporary.replace(path)
-        directory = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        _sync_directory(path.parent)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -569,7 +578,7 @@ def _download_assets(job: JobRecord) -> None:
         asset.downloaded = False
         result = run_canvas(["resource", "download", asset.resource_id, "--project-id", str(job.project_id), "--output", str(target)])
         content_type = result.get("contentType")
-        if result.get("resourceId") != asset.resource_id or not isinstance(result.get("path"), str) or Path(result["path"]).resolve() != target or target.is_symlink() or not target.is_file() or target.stat().st_size == 0:
+        if result.get("resourceId") != asset.resource_id or not isinstance(result.get("path"), str) or not _is_same_existing_file(result["path"], target) or target.is_symlink() or not target.is_file() or target.stat().st_size == 0:
             raise ValueError("Canvas did not return the owned output file.")
         content_type = _output_content_type(target, content_type, job.spec.mediaType)
         if result.get("sha256") != _digest_file(target) or result.get("size") != target.stat().st_size:
