@@ -373,6 +373,7 @@ export function useSnapshotIO({
     seedance25Resolution,
     seedance25Duration,
     seedance25GenerateAudio,
+    seedance25Draft = false,
     flux3Variant = 'smart',
     flux3AspectRatio = 'auto',
     flux3Resolution = '720p',
@@ -447,6 +448,7 @@ export function useSnapshotIO({
     setSeedance25Resolution,
     setSeedance25Duration,
     setSeedance25GenerateAudio,
+    setSeedance25Draft = () => undefined,
     setFlux3Variant = () => undefined,
     setFlux3AspectRatio = () => undefined,
     setFlux3Resolution = () => undefined,
@@ -556,6 +558,7 @@ export function useSnapshotIO({
       seedance25Resolution,
       seedance25Duration,
       seedance25GenerateAudio,
+      seedance25Draft,
       flux3Variant,
       flux3AspectRatio,
       flux3Resolution,
@@ -652,6 +655,7 @@ export function useSnapshotIO({
     seedance25Resolution,
     seedance25Duration,
     seedance25GenerateAudio,
+    seedance25Draft,
     flux3Variant,
     flux3AspectRatio,
     flux3Resolution,
@@ -1315,6 +1319,7 @@ export function useSnapshotIO({
         if (typeof meta.seedance25GenerateAudio === 'boolean') {
           setSeedance25GenerateAudio(meta.seedance25GenerateAudio);
         }
+        setSeedance25Draft(meta.seedance25Draft === true);
         const restoredFlux3 = resolveFlux3Settings({
           flux3Variant: isFlux3Variant(meta.flux3Variant) ? meta.flux3Variant : undefined,
           flux3AspectRatio: isFlux3AspectRatio(meta.flux3AspectRatio) ? meta.flux3AspectRatio : undefined,
@@ -1469,6 +1474,7 @@ export function useSnapshotIO({
     setSeedance25Resolution,
     setSeedance25Duration,
     setSeedance25GenerateAudio,
+    setSeedance25Draft,
     setKlingV4Variant,
     setKlingV4Resolution,
     setKlingV4AspectRatio,

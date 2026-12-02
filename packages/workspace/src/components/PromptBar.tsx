@@ -5,6 +5,7 @@ import { LayerUpIcon } from './Icons';
 import { PromptBarPicker } from './PromptBarPicker';
 import {
   getPromptBarControlSignature,
+  isDraftModePromptBarControl,
   PromptBarModelControlErrors,
   PromptBarModelControlList,
   type PromptBarControl,
@@ -615,7 +616,6 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   const resolvedMultiPromptPlaceholder = multiPromptPlaceholder ?? 'Describe the second shot...';
   const resolvedNegativePromptPlaceholder = negativePromptPlaceholder ?? 'What should the video avoid? (negative prompt)';
   const activeModeClassName = cameraThemeActive ? 'bg-amber-500 text-white' : 'bg-blue-500 text-white';
-  const submitButtonAccentClassName = cameraThemeActive ? 'bg-amber-500 hover:bg-amber-400' : 'bg-green-600 hover:bg-green-500';
   const isMiniMode = resolvedSizeMode === 'mini';
   const textareaPaintStyle: React.CSSProperties = { backgroundColor: 'transparent', colorScheme: 'dark' }; // Keep native textarea paint dark before CSS settles.
   const promptTextareaClassName = `w-full appearance-none border-0 bg-transparent text-white shadow-none placeholder-gray-400 focus:outline-none px-[0.79rem] pb-[0.34rem] resize-none overflow-y-auto disabled:text-gray-400 disabled:placeholder-gray-500 disabled:cursor-not-allowed ${
@@ -629,11 +629,12 @@ export const PromptBar: React.FC<PromptBarProps> = ({
     { value: 'image', label: 'Image' },
     { value: 'video', label: 'Video' },
   ];
-  const isVolcengineDraft = modelControls?.some(control =>
-    control.kind === 'volcengine-settings' && control.supportsDraft && control.settings.draft === true,
-  );
+  const isDraftMode = modelControls?.some(isDraftModePromptBarControl) === true;
+  const submitButtonAccentClassName = isDraftMode
+    ? 'bg-yellow-400 hover:bg-yellow-300 text-gray-900'
+    : cameraThemeActive ? 'bg-amber-500 hover:bg-amber-400 text-white' : 'bg-green-600 hover:bg-green-500 text-white';
   const containerBaseClass = `relative bg-gray-900/70 backdrop-blur-sm rounded-2xl shadow-xl flex ${isMiniMode ? 'items-center' : 'items-end'} gap-[1.1rem] transition-all duration-300 ease-out ${isMiniMode ? 'py-[0.48rem] pl-[0.7rem] pr-[0.8rem]' : 'py-[0.81rem] pl-[0.83rem] pr-[1.15rem]'}`;
-  const promptContainerClass = `${containerBaseClass} ${promptOutlineColor ? 'border' : ''} ${isVolcengineDraft ? 'inset-ring-2 inset-ring-yellow-400/45' : ''}`;
+  const promptContainerClass = `${containerBaseClass} ${promptOutlineColor ? 'border' : ''} ${isDraftMode ? 'inset-ring-2 inset-ring-yellow-400/45' : ''}`;
   const negativePromptContainerClass = `${containerBaseClass} ${negativePromptOutlineColor ? 'border' : ''}`;
   const multiPromptContainerClass = `${containerBaseClass} ${multiPromptOutlineColor ? 'border' : ''}`;
   const promptContainerStyle = promptOutlineColor ? { borderColor: promptOutlineColor } : undefined;
@@ -815,18 +816,18 @@ export const PromptBar: React.FC<PromptBarProps> = ({
                 aria-describedby={submitDisabledReason ? submitDisabledReasonId : undefined}
                 onClick={onSubmit}
                 disabled={isLoading || submitDisabled}
-                className={`shrink-0 text-white font-semibold rounded-full transition-all duration-300 ease-out disabled:bg-gray-500 disabled:cursor-not-allowed flex items-center justify-center ${isMiniMode ? 'h-[2.28rem] w-[2.28rem]' : 'h-[2.64rem] w-[2.64rem]'} ${submitButtonAccentClassName}`}
+                className={`shrink-0 font-semibold rounded-full transition-all duration-300 ease-out disabled:bg-gray-500 disabled:text-white disabled:cursor-not-allowed flex items-center justify-center ${isMiniMode ? 'h-[2.28rem] w-[2.28rem]' : 'h-[2.64rem] w-[2.64rem]'} ${submitButtonAccentClassName}`}
               >
                 {isLoading ? (
                   <span className="flex h-full w-full items-center justify-center leading-none [&>svg]:block">
-                    <svg className="animate-spin h-[1.1rem] w-[1.1rem] text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <svg className="animate-spin h-[1.1rem] w-[1.1rem]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                     </svg>
                   </span>
                 ) : (
                   <span className="flex h-full w-full items-center justify-center leading-none [&>svg]:block">
-                    <LayerUpIcon className="h-[1.1rem] w-[1.1rem] text-white" aria-hidden="true" />
+                    <LayerUpIcon className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" />
                   </span>
                 )}
               </button>

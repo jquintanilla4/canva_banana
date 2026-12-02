@@ -96,9 +96,10 @@ export const FAL_SEEDANCE_2_TEXT_TO_VIDEO_MODEL_ID = 'bytedance/seedance-2.0/tex
 export const FAL_SEEDANCE_2_IMAGE_TO_VIDEO_MODEL_ID = 'bytedance/seedance-2.0/image-to-video' as const; // Fal i2v endpoint.
 export const FAL_SEEDANCE_2_REFERENCE_TO_VIDEO_MODEL_ID = 'bytedance/seedance-2.0/reference-to-video' as const; // Fal reference endpoint.
 export const FAL_SEEDANCE_25_VIDEO_MODEL_ID = 'bytedance/seedance-2.5' as const; // Selector id for the Fal Seedance 2.5 family.
-export const FAL_SEEDANCE_25_TEXT_TO_VIDEO_MODEL_ID = 'bytedance/seedance-2.5/text-to-video' as const; // Fal 2.5 text endpoint.
-export const FAL_SEEDANCE_25_IMAGE_TO_VIDEO_MODEL_ID = 'bytedance/seedance-2.5/image-to-video' as const; // Fal 2.5 image endpoint.
-export const FAL_SEEDANCE_25_REFERENCE_TO_VIDEO_MODEL_ID = 'bytedance/seedance-2.5/reference-to-video' as const; // Fal 2.5 reference endpoint.
+export const FAL_SEEDANCE_25_TEXT_TO_VIDEO_MODEL_ID = 'bytedance/seedance-2.5/us/text-to-video' as const;
+export const FAL_SEEDANCE_25_IMAGE_TO_VIDEO_MODEL_ID = 'bytedance/seedance-2.5/us/image-to-video' as const;
+export const FAL_SEEDANCE_25_REFERENCE_TO_VIDEO_MODEL_ID = 'bytedance/seedance-2.5/us/reference-to-video' as const;
+export const FAL_SEEDANCE_25_DRAFT_COMPLETE_MODEL_ID = 'bytedance/seedance-2.5/us/draft/complete' as const;
 export const JIMENG_SEEDANCE_2_VIDEO_MODEL_ID = 'jimeng-cli/seedance-2' as const;
 export const JIMENG_SEEDANCE_25_VIDEO_MODEL_ID = 'jimeng-cli/seedance-2.5' as const;
 export const JIMENG_MULTIFRAME_VIDEO_MODEL_ID = 'jimeng-cli/multiframe' as const; // Fixed-model intelligent multi-frame selector.
@@ -328,7 +329,7 @@ export type JimengMultiframeDurationSelectionValue = '2' | '3' | '4' | '5' | '6'
 export type JimengMultiframeResolutionSelectionValue = '720p' | '1080p';
 export type Seedance2BooleanSelectionValue = 'true' | 'false';
 export type Seedance25AspectRatioSelectionValue = '21:9' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16' | 'adaptive';
-export type Seedance25ResolutionSelectionValue = '480p' | '720p';
+export type Seedance25ResolutionSelectionValue = '480p' | '720p' | '1080p' | '4k';
 export type Seedance25DurationSelectionValue = 'auto' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15' | '16' | '17' | '18' | '19' | '20' | '21' | '22' | '23' | '24' | '25' | '26' | '27' | '28' | '29' | '30';
 export type JimengSeedance2ModelVersionSelectionValue = JimengSeedance2ModelVersion;
 export type Seedance2VolcengineModelSelectionValue = Seedance2VolcengineModel;
@@ -385,7 +386,15 @@ export const SEEDANCE25_ASPECT_RATIO_OPTIONS: ReadonlyArray<{ value: Seedance25A
 export const SEEDANCE25_RESOLUTION_OPTIONS: ReadonlyArray<{ value: Seedance25ResolutionSelectionValue; label: string }> = [
   { value: '480p', label: '480p' },
   { value: '720p', label: '720p' },
+  { value: '1080p', label: '1080p' },
+  { value: '4k', label: '4K' },
 ] as const;
+
+export type JimengSeedance25Resolution = Extract<Seedance25ResolutionSelectionValue, '480p' | '720p'>;
+
+export const normalizeJimengSeedance25Resolution = (
+  resolution: Seedance25ResolutionSelectionValue,
+): JimengSeedance25Resolution => (resolution === '480p' ? '480p' : '720p');
 
 export const SEEDANCE25_DURATION_OPTIONS: ReadonlyArray<{ value: Seedance25DurationSelectionValue; label: string }> = [
   { value: 'auto', label: 'Auto' },
@@ -935,7 +944,7 @@ export const isSeedance25AspectRatioSelectionValue = (value: unknown): value is 
   value === 'adaptive' || value === '21:9' || value === '16:9' || value === '4:3' || value === '1:1' || value === '3:4' || value === '9:16';
 
 export const isSeedance25ResolutionSelectionValue = (value: unknown): value is Seedance25ResolutionSelectionValue =>
-  value === '480p' || value === '720p';
+  value === '480p' || value === '720p' || value === '1080p' || value === '4k';
 
 export const isSeedance25DurationSelectionValue = (value: unknown): value is Seedance25DurationSelectionValue =>
   value === 'auto' || (typeof value === 'string' && /^([4-9]|[12][0-9]|30)$/.test(value));

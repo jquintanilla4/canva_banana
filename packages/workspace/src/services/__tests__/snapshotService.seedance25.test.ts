@@ -59,7 +59,7 @@ describe('snapshotService (Seedance 2.5)', () => {
         falOptions: {
           seedance25Variant: 'standard',
           seedance25AspectRatio: 'source',
-          seedance25Resolution: '1080p',
+          seedance25Resolution: '8k',
           seedance25Duration: '31',
           seedance25GenerateAudio: 'yes',
         },
@@ -94,8 +94,8 @@ describe('snapshotService (Seedance 2.5)', () => {
           seedance2OutputFormat: 'mov',
           seedanceArkSettings: { draft: true, priority: 0, returnLastFrame: true, assets: [{ mediaType: 'image', assetId: 'ark-image-1' }] },
         },
-        volcengineDraft: {
-          requestId: 'draft-id', expiresAt: 1795519200000,
+        seedanceDraft: {
+          provider: 'volcengine', requestId: 'draft-id', expiresAt: 1795519200000,
           finalizations: { '4k': { kind: 'submitted', requestId: 'final-id' } },
         },
       },
@@ -109,10 +109,57 @@ describe('snapshotService (Seedance 2.5)', () => {
       seedance2Resolution: '4k',
       seedanceArkSettings: { draft: true, priority: 0, returnLastFrame: true, assets: [{ mediaType: 'image', assetId: 'ark-image-1' }] },
     });
-    expect(metadata?.generation?.volcengineDraft).toEqual({
-      requestId: 'draft-id', expiresAt: 1795519200000,
+    expect(metadata?.generation?.seedanceDraft).toEqual({
+      provider: 'volcengine', requestId: 'draft-id', expiresAt: 1795519200000,
       finalizations: { '4k': { kind: 'submitted', requestId: 'final-id' } },
     });
+  });
+
+  it('migrates legacy Volcengine draft and final fields to the shared Seedance draft fields', () => {
+    const draft = normalizeSnapshotImageMetadata({
+      source: 'generated',
+      generation: {
+        kind: 'video', prompt: 'draft', provider: 'volcengine',
+        volcengineDraft: { requestId: 'legacy-draft', expiresAt: 1795519200000, finalizations: { '1080p': { kind: 'completed', requestId: 'final-1080' } } },
+      } as never,
+    });
+    expect(draft?.generation?.seedanceDraft).toEqual({
+      provider: 'volcengine', requestId: 'legacy-draft', expiresAt: 1795519200000,
+      finalizations: { '1080p': { kind: 'completed', requestId: 'final-1080' } },
+    });
+
+    const final = normalizeSnapshotImageMetadata({
+      source: 'generated',
+      generation: {
+        kind: 'video', prompt: 'final', provider: 'volcengine',
+        volcengineOptions: { seedance2Resolution: '4k' },
+        volcengineFinalizedFrom: 'legacy-draft',
+      } as never,
+    });
+    expect(final?.generation?.seedanceFinal).toEqual({ draftId: 'legacy-draft', resolution: '4k' });
+    expect(final?.generation).not.toHaveProperty('volcengineFinalizedFrom');
+  });
+
+  it('preserves fal Seedance 2.5 drafts and finals', () => {
+    const draft = normalizeSnapshotImageMetadata({
+      source: 'generated',
+      generation: {
+        kind: 'video', prompt: 'draft', provider: 'fal', modelId: 'bytedance/seedance-2.5',
+        falOptions: { seedance25Resolution: '720p', seedance25Draft: true },
+        seedanceDraft: { provider: 'fal', requestId: 'fal-draft', expiresAt: 1795519200000, finalizations: { '4k': { kind: 'submitted', requestId: 'fal-final' } } },
+      },
+    });
+    expect(draft?.generation?.falOptions).toMatchObject({ seedance25Resolution: '720p', seedance25Draft: true });
+    expect(draft?.generation?.seedanceDraft).toEqual({
+      provider: 'fal', requestId: 'fal-draft', expiresAt: 1795519200000,
+      finalizations: { '4k': { kind: 'submitted', requestId: 'fal-final' } },
+    });
+
+    const final = normalizeSnapshotImageMetadata({
+      source: 'generated',
+      generation: { kind: 'video', prompt: 'final', provider: 'fal', seedanceFinal: { draftId: 'fal-draft', resolution: '1080p' } },
+    });
+    expect(final?.generation?.seedanceFinal).toEqual({ draftId: 'fal-draft', resolution: '1080p' });
   });
 
   it.each([

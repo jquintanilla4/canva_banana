@@ -2,6 +2,7 @@ import { isVideoPlaybackUnavailable } from '../../../services/mediaService';
 import { formatDuration } from '../../../services/audioService';
 import { getBlindTestModelLabel, type BlindTestMapping } from '../../../services/blindTestService';
 import { normalizeFalModelId } from '../../../services/modelConfig';
+import { getVideoDraft } from '../../../services/seedanceDraft/draft';
 import { getSeedream55ModelProvider } from '../../../services/seedream55Config';
 import { Tool, type CanvasImage, type CanvasImageMetadata, type CanvasNote, type Path, type Point } from '../../../types';
 import { CROP_HANDLE_SIZE, NOTE_PIN_BORDER, NOTE_PIN_FILL, NOTE_PIN_LABEL_FONT_SIZE, ROTATION_HANDLE_DISTANCE, TRANSFORM_HANDLE_SIZE } from '../constants';
@@ -11,6 +12,8 @@ import { isGifImage } from '../../../services/gifMedia';
 import type { GifPlayback } from './gifPlayback';
 import { beginLodFrame, endLodFrame, getLodDrawSource, type ImageLodCache } from './imageLodCache';
 import { fitTextWithinBox } from './text';
+
+const DRAFT_VIDEO_SELECTION_COLOR = '#facc15';
 
 type CropModeState = { imageId: string; rect: { x: number; y: number; width: number; height: number; }; };
 type TransformModeState = { imageId: string; };
@@ -792,7 +795,7 @@ export function drawCanvas({
       ctx.strokeRect(baseX - padding, baseY - padding, image.width + padding * 2, image.height + padding * 2);
       ctx.setLineDash([]);
     } else if (shouldShowCanvasChrome && isSelected) {
-      ctx.strokeStyle = '#0ea5e9'; // sky-500
+      ctx.strokeStyle = getVideoDraft(image) ? DRAFT_VIDEO_SELECTION_COLOR : '#0ea5e9'; // sky-500
       ctx.lineWidth = 4 / scale;
       ctx.setLineDash([6 / scale, 4 / scale]);
       ctx.strokeRect(baseX - padding, baseY - padding, image.width + padding * 2, image.height + padding * 2);

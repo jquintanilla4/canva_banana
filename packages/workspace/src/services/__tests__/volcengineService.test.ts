@@ -563,7 +563,7 @@ describe('volcengineService', () => {
       { kind: 'asset', mediaType: 'video', assetId: 'video-id' },
     ]);
     expect(body.getAll('reference_videos')).toHaveLength(0);
-    expect(result.draft).toEqual({ requestId: 'draft-id', expiresAt });
+    expect(result.draft).toEqual({ provider: 'volcengine', requestId: 'draft-id', expiresAt });
   });
 
   it('keeps a draft retryable when the local backend cannot be reached', async () => {
