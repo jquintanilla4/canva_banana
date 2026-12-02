@@ -14,22 +14,24 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
+import { getVenvLayout } from './venv-layout.mjs';
 
 const pkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const projectDir = resolve(pkgDir, '../../packages/runtime/python');
 const venvDir = join(projectDir, '.venv');
-const venvPython = join(venvDir, 'bin', 'python'); // POSIX layout (macOS/Linux dev).
-// A representative console script whose shebang reveals the path the venv was built for.
-const sentinelScript = join(venvDir, 'bin', 'uvicorn');
+const venvLayout = getVenvLayout(venvDir);
 
 const venvIsHealthy = () => {
-  if (!existsSync(venvPython) || !existsSync(sentinelScript)) {
+  if (!existsSync(venvLayout.python) || !existsSync(venvLayout.sentinel)) {
     return false;
   }
+  if (!venvLayout.checksSentinelShebang) {
+    return true;
+  }
   try {
-    const shebang = readFileSync(sentinelScript, 'utf8').split('\n', 1)[0] ?? '';
+    const shebang = readFileSync(venvLayout.sentinel, 'utf8').split('\n', 1)[0] ?? '';
     // Stale shebangs point the interpreter at the venv's old absolute location.
-    return shebang.includes(venvPython);
+    return shebang.includes(venvLayout.python);
   } catch {
     return false;
   }
