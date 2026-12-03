@@ -54,7 +54,7 @@ describe('package resources verifier', () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  }, 20_000);
+  }, process.platform === 'win32' ? 60_000 : 20_000);
 
   it('accepts valid generated build metadata', async () => {
     const desktopDir = await mkdtemp(join(tmpdir(), 'canva-banana-package-'));
