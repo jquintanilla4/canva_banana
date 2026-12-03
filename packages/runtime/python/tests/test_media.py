@@ -14,6 +14,7 @@ from uvpython_service.media import FfprobeStatus, _resolve_explicit_ffprobe_path
 
 
 class FfprobeResolutionTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Windows has no executable permission bits")
     def test_explicit_override_requires_executable_permissions(self) -> None:
         with tempfile.NamedTemporaryFile() as tmp_file:
             override_path = Path(tmp_file.name)
@@ -21,6 +22,7 @@ class FfprobeResolutionTests(unittest.TestCase):
 
             self.assertIsNone(_resolve_explicit_ffprobe_path(str(override_path)))
 
+    @unittest.skipIf(os.name == "nt", "Windows has no executable permission bits")
     def test_invalid_override_falls_back_to_system_ffprobe(self) -> None:
         with tempfile.NamedTemporaryFile() as tmp_file:
             override_path = Path(tmp_file.name)

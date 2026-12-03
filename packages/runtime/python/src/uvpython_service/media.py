@@ -22,6 +22,7 @@ with warnings.catch_warnings():
 
 from uvpython_service.config import Settings
 from uvpython_service.models import MediaInput
+from uvpython_service.subprocess_options import text_subprocess_options
 
 @dataclass(frozen=True)
 class FfprobeStatus:
@@ -109,8 +110,8 @@ def probe_media_duration_seconds(path: Path) -> float | None:
                 str(path),
             ],
             capture_output=True,
-            text=True,
             check=False,
+            **text_subprocess_options(),
         )  # Probe the staged upload directly from disk so validation matches the actual submitted file.
     except OSError:
         return None  # Treat missing or non-executable binaries the same as an unavailable ffprobe.

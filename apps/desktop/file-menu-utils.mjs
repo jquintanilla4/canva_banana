@@ -1,4 +1,5 @@
-import { basename, extname, posix, win32 } from 'node:path';
+import { extname, posix, win32 } from 'node:path';
+import { isWindows, sanitizeWindowsFileName } from './platform.mjs';
 
 export const DEFAULT_SNAPSHOT_FILE_NAME = 'banana-canvas-snapshot.bcsnap';
 export const MAX_SNAPSHOT_CHUNK_BYTES = 16 * 1024 * 1024;
@@ -13,7 +14,7 @@ const arrayBufferByteLengthGetter = Object.getOwnPropertyDescriptor(ArrayBuffer.
 const typedArrayByteLengthGetter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'byteLength')?.get; // Requires a real typed-array receiver.
 const dataViewByteLengthGetter = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get; // Requires a real DataView receiver.
 
-export const sanitizeSnapshotFileName = (value) => {
+export const sanitizeSnapshotFileName = (value, platform = process.platform) => {
   const trimmed = typeof value === 'string' ? value.trim() : '';
   if (!trimmed || trimmed.includes('\0') || trimmed === '.' || trimmed === '..') {
     return DEFAULT_SNAPSHOT_FILE_NAME;
@@ -23,7 +24,8 @@ export const sanitizeSnapshotFileName = (value) => {
   if (winName !== trimmed || winName === '.' || winName === '..') {
     return DEFAULT_SNAPSHOT_FILE_NAME; // Path segments are not valid save-dialog suggestions.
   }
-  return basename(winName) || DEFAULT_SNAPSHOT_FILE_NAME;
+  const platformName = isWindows(platform) ? sanitizeWindowsFileName(winName) : winName;
+  return platformName || DEFAULT_SNAPSHOT_FILE_NAME;
 };
 
 export const getAttachmentContentDisposition = (value) => {

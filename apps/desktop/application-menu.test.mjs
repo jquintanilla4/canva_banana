@@ -182,3 +182,93 @@ describe('application menu template', () => {
     expect(handlers.toggleTrackpadMode).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Windows and Linux application menu template', () => {
+  const buildStandardTemplate = (platform, handlers = buildHandlers()) => buildApplicationMenuTemplate({
+    platform,
+    appName: 'The Institute',
+    fileMenuState: {
+      autosaveEnabled: true,
+      showZoomLevelBadge: true,
+      showFileName: true,
+      trackpadMode: false,
+    },
+    handlers,
+  });
+
+  it('keeps the standard menu on linux', () => {
+    expect(buildStandardTemplate('linux').map(item => item.label ?? item.role)).toEqual([
+      'File',
+      'editMenu',
+      'View',
+      'History',
+      'windowMenu',
+    ]);
+  });
+
+  it('keeps snapshot actions in the in-app file menu on linux', () => {
+    const fileMenu = buildStandardTemplate('linux').find(item => item.label === 'File');
+
+    expect(fileMenu.submenu).toEqual([{ role: 'quit', label: 'Exit' }]);
+  });
+
+  it.each(['win32', 'linux'])('omits macOS-only roles on %s', (platform) => {
+    const items = buildStandardTemplate(platform).flatMap(item => [item, ...(item.submenu ?? [])]);
+
+    expect(items.some(item => ['services', 'hide', 'hideOthers', 'unhide'].includes(item.role))).toBe(false);
+  });
+
+  it('omits native checkbox items on linux', () => {
+    const items = buildStandardTemplate('linux').flatMap(item => [item, ...(item.submenu ?? [])]);
+
+    expect(items.some(item => item.type === 'checkbox')).toBe(false);
+  });
+
+  it('wires the native File, View, and Help menus on win32', () => {
+    const handlers = buildHandlers();
+    const template = buildStandardTemplate('win32', handlers);
+    expect(template.map(item => item.label ?? item.role)).toEqual(['File', 'editMenu', 'View', 'History', 'windowMenu', 'Help']);
+    const commands = [
+      ['File', 'Import Snapshot...', 'importSnapshot'],
+      ['File', 'Export Snapshot...', 'exportSnapshot'],
+      ['File', 'Backups...', 'openBackups'],
+      ['File', 'Autosave', 'toggleAutosave', true],
+      ['File', 'Debug Log', 'openDebugLog'],
+      ['File', 'Jimeng Canvas Setup...', 'openJimengCanvasSetup'],
+      ['View', 'Show File Name', 'toggleFileName', true],
+      ['View', 'Display Zoom Level', 'toggleZoomLevelBadge', true],
+      ['View', 'Trackpad Mode', 'toggleTrackpadMode', false],
+      ['Help', 'Manage Keys...', 'openManageKeys'],
+      ['Help', 'Change Icon...', 'openChangeIcon'],
+    ];
+    for (const [menu, label, command, checked] of commands) {
+      const item = template.find(entry => entry.label === menu).submenu.find(entry => entry.label === label);
+      if (checked !== undefined) expect(item).toMatchObject({ type: 'checkbox', checked });
+      item.click();
+      expect(handlers[command]).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('keeps Clear Chat History reachable from the History menu', () => {
+    const handlers = buildHandlers();
+    const historyMenu = buildStandardTemplate('win32', handlers).find(item => item.label === 'History');
+
+    historyMenu.submenu.find(item => item.label === 'Clear Chat History...').click();
+
+    expect(handlers.clearChatHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('includes reload, developer tools, zoom, and full screen roles under View', () => {
+    const viewMenu = buildStandardTemplate('win32').find(item => item.label === 'View');
+
+    expect(viewMenu.submenu.filter(item => item.role).map(item => item.role)).toEqual([
+      'reload',
+      'forceReload',
+      'toggleDevTools',
+      'resetZoom',
+      'zoomIn',
+      'zoomOut',
+      'togglefullscreen',
+    ]);
+  });
+});

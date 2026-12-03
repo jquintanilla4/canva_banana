@@ -44,6 +44,7 @@ import { buildFooterPromptBarControlsInput } from './services/promptBarSettingsV
 import { useBlindTestMode } from './hooks/useBlindTestMode';
 import { isOverlapping } from './utils/canvasGeometry';
 import { FileMenu } from './components/FileMenu';
+import { WindowsTitleBar, WINDOWS_TITLE_BAR_HEIGHT } from './components/WindowsTitleBar';
 import { ViewToolbar } from './components/ViewToolbar';
 import { StatusBanner } from './components/StatusBanner';
 import { ImageResizeToast } from './components/ImageResizeToast';
@@ -816,7 +817,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     openDesktopSettings,
     openDesktopAppIcon,
     isMacDesktop,
-    shouldShowReactFileMenu,
+    usesNativeFileMenu,
+    showTitleBarMenu,
     leadingRailJustificationClass,
     topControlRailStyle,
     windowDragRegionStyle,
@@ -1258,9 +1260,11 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     error, setPrompt, replaceState: resetHistory, retainedStates, historyStatesRef, detachSnapshotTarget, writeSnapshot, importSnapshot: source => handleImportSnapshotFromFile(source, { throwOnError: true, hostManagedPersistence: true }),
     clearSelection: () => { setSelectedImageIds([]); setReferenceImageIds([]); }, zoomToFit: handleZoomToFit, onStateChange });
 
-  // TSX (React with Tailwind CSS utility classes)
-  return (
-    <div className="relative h-full w-full bg-gray-800 text-white flex flex-col overflow-hidden">
+  const canvas = (
+    <div
+      className="relative h-full w-full bg-gray-800 text-white flex flex-col overflow-hidden"
+      style={showTitleBarMenu ? { height: `calc(100% - ${WINDOWS_TITLE_BAR_HEIGHT})` } : undefined}
+    >
       {/* Hidden file input for image/video/audio uploads */}
       <input type="file" ref={fileInputRef} onChange={handleFileChange} accept="image/*,video/*,audio/*" className="hidden" />
       {/* Hidden file input for snapshot imports */}
@@ -1289,7 +1293,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
             className={`flex min-w-0 items-center ${leadingRailJustificationClass}`}
             data-testid="top-control-rail-leading"
           >
-            {shouldShowReactFileMenu && (
+            {!usesNativeFileMenu && (
               <FileMenu
                 isOpen={isFileMenuOpen}
                 onToggle={toggleFileMenu}
@@ -1308,7 +1312,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
                 onOpenJimengCanvasSetup={openJimengCanvasSetup}
               />
             )}
-            {isMacDesktop && showFileName && activeSnapshotFileName && (
+            {usesNativeFileMenu && showFileName && activeSnapshotFileName && (
               <SnapshotFileName fileName={activeSnapshotFileName} />
             )}
           </div>
@@ -1616,4 +1620,11 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       </>)}
     </div>
   );
+
+  return showTitleBarMenu ? (
+    <>
+      <WindowsTitleBar showMenu={showTitleBarMenu} hideMenus={isPresentationMode} />
+      {canvas}
+    </>
+  ) : canvas;
 }

@@ -1,11 +1,12 @@
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createSecureBackendServer, getSecureBackendListenOptions, buildSecureBackendConfigState, resolveEnvWithFiles } from '@canva-banana/runtime';
 
 export * from '@canva-banana/runtime';
 
 const repoRoot = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isEntryModule = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+if (isEntryModule) {
   const shellEnv = { ...process.env };
   const getEnv = () => resolveEnvWithFiles(repoRoot, shellEnv);
   const env = getEnv();

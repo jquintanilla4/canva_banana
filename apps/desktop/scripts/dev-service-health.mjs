@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import {
   DEV_SERVICE_HEALTH_PROTOCOL_VERSION,
   SECURE_BACKEND_REQUIRED_CAPABILITIES,
@@ -9,6 +9,7 @@ import {
   buildSecureBackendConfigState,
   canonicalWorkspaceRoot,
 } from '../../secure-backend/src/server.mjs';
+import { isWindows } from '../platform.mjs';
 
 export const DEV_SERVICE_HEALTH_PROBE_HEADER = 'x-canva-banana-dev-service-probe'; // Dev-only health identity header.
 export const DEV_SERVICE_HEALTH_PROBE_VALUE = 'canva-banana-dev-service-health'; // Shared probe value for local fetches.
@@ -27,7 +28,14 @@ const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.
 const DEV_SERVICE_HEALTH_TOKEN_BYTES = 32; // Keep generated tokens high entropy.
 const DEV_SERVICE_HEALTH_TOKEN_DIR_MODE = 0o700; // Allow only this user into the token store.
 const DEV_SERVICE_HEALTH_TOKEN_FILE_MODE = 0o600; // Allow only this user to read the token.
-const DEV_SERVICE_HEALTH_TOKEN_STORE_DIR = join(homedir(), 'Library', 'Application Support', 'Canva Banana', 'dev-service-health'); // Per-user app state.
+
+export const getDevStateDir = ({ platform = process.platform, env = process.env, homeDir = homedir() } = {}) => (
+  isWindows(platform)
+    ? win32.join(env.LOCALAPPDATA || win32.join(homeDir, 'AppData', 'Local'), 'Canva Banana')
+    : join(homeDir, 'Library', 'Application Support', 'Canva Banana')
+);
+
+const getDevServiceHealthTokenStoreDir = () => join(getDevStateDir(), 'dev-service-health');
 
 const getWorkspaceTokenFilePath = (rootDir, tokenStoreDir) => {
   const workspaceHash = createHash('sha256').update(canonicalWorkspaceRoot(rootDir)).digest('hex'); // Avoid raw paths in temp filenames.
@@ -83,7 +91,7 @@ const writeStoredTokenAtomic = (tokenPath, token) => {
   }
 };
 
-export const resolveDevServiceHealthToken = (rootDir, env = process.env, tokenStoreDir = DEV_SERVICE_HEALTH_TOKEN_STORE_DIR) => {
+export const resolveDevServiceHealthToken = (rootDir, env = process.env, tokenStoreDir = getDevServiceHealthTokenStoreDir()) => {
   const configuredToken = env[DEV_SERVICE_HEALTH_TOKEN_ENV]?.trim();
   if (configuredToken) {
     return configuredToken; // Respect caller-provided token for explicit dev setups.

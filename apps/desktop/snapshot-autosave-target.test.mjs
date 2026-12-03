@@ -31,7 +31,7 @@ describe('snapshot-autosave-target', () => {
     });
   });
 
-  it('rejects a snapshot whose directory cannot stage an atomic replacement', async () => {
+  it.skipIf(process.platform === 'win32')('rejects a snapshot whose directory cannot stage an atomic replacement', async () => {
     await withTemporarySnapshot(async ({ directory, filePath }) => {
       await chmod(directory, 0o500);
       await expect(canReplaceSnapshotAutosaveTarget(filePath)).resolves.toBe(false);

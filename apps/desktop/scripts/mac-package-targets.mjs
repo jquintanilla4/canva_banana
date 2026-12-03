@@ -46,22 +46,28 @@ export const resolveConcreteTargetArchs = (targetArch, targetPlatform, electronV
 
 export const assertSingleConcreteArch = (targetArch) => { // Keeps direct verifier calls scoped to one app.
   if (targetArch === 'all' || targetArch.includes(',')) {
-    throw new Error(`verify-mac-app requires one concrete architecture, got "${targetArch}".`);
+    throw new Error(`Package verification requires one concrete architecture, got "${targetArch}".`);
   }
 };
 
-export const assertPackagedPythonBackendTargetArch = (targetArch, targetPlatform, hostArch) => {
-  if (targetPlatform !== 'darwin') {
-    return; // The packaged Python backend is only bundled into macOS app output here.
+const PYTHON_BACKEND_TARGET_PLATFORM_LABELS = Object.freeze({ darwin: 'macOS', win32: 'Windows' });
+
+export const assertPackagedPythonBackendTargetArch = (targetArch, targetPlatform, hostArch, hostPlatform = process.platform) => {
+  const platformLabel = PYTHON_BACKEND_TARGET_PLATFORM_LABELS[targetPlatform];
+  if (!platformLabel) {
+    return;
+  }
+  if (hostPlatform !== targetPlatform) {
+    throw new Error(`${platformLabel} packaging must run on a ${platformLabel} host because PyInstaller cannot cross-compile the Python backend (host is "${hostPlatform}").`);
   }
   const concreteArchs = resolveConcreteTargetArchs(targetArch, targetPlatform);
   if (concreteArchs.length !== 1 || concreteArchs[0] === 'universal') {
-    throw new Error('macOS packaging with the Python backend requires one concrete architecture matching the host.');
+    throw new Error(`${platformLabel} packaging with the Python backend requires one concrete architecture matching the host.`);
   }
   if (concreteArchs[0] !== hostArch) {
-    throw new Error(`macOS packaging target "${concreteArchs[0]}" does not match host Python backend architecture "${hostArch}".`);
+    throw new Error(`${platformLabel} packaging target "${concreteArchs[0]}" does not match host Python backend architecture "${hostArch}".`);
   }
-}; // Prevent shipping a PyInstaller backend built for the wrong CPU.
+};
 
 export const getMacAppPath = (repoRoot, targetPlatform, targetArch) => (
   resolve(repoRoot, `out/The Institute-${targetPlatform}-${targetArch}/The Institute.app`)

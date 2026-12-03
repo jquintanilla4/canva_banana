@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CancelIcon, ConfirmIcon, DeleteIcon, RerunIcon } from './Icons';
 import type { DesktopSettingsKey, DesktopSettingsPayload, DesktopSettingsStatus } from '../services/runtimeConfig';
 import { OVERLAY_LAYER_CLASS_NAMES } from '../utils/overlayLayers';
+import { getFieldStateLabel, getSecretStorageNotices, getStoredKeyIssue } from '../utils/secretStorageNotices';
 
 type DesktopSettingsModalProps = {
   isOpen: boolean;
@@ -161,13 +162,15 @@ export const DesktopSettingsModal: React.FC<DesktopSettingsModalProps> = ({
   const renderField = (field: SettingField) => {
     const fieldStatus = status?.fields[field.key];
     const saved = fieldStatus?.present === true;
+    const sessionOnly = status?.secretStorage?.sessionOnlyKeys?.includes(field.key) === true;
     const required = fieldStatus?.required === true;
+    const storedKeyIssue = saved ? null : getStoredKeyIssue(status, field.key);
     return (
       <div key={field.key} className="block rounded-md border border-white/10 bg-white/[0.03] p-3">
         <span className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-gray-200">
           <span>{field.label}</span>
-          <span className={saved ? 'text-emerald-200' : required ? 'text-amber-200' : 'text-gray-500'}>
-            {saved ? 'Saved' : required ? 'Required' : 'Optional'}
+          <span className={saved && !sessionOnly ? 'text-emerald-200' : sessionOnly || required || storedKeyIssue ? 'text-amber-200' : 'text-gray-500'}>
+            {sessionOnly ? 'Session only' : getFieldStateLabel(saved, storedKeyIssue, required)}
           </span>
         </span>
         <div className="flex gap-2">
@@ -175,7 +178,7 @@ export const DesktopSettingsModal: React.FC<DesktopSettingsModalProps> = ({
             type={field.secret ? 'password' : 'text'}
             value={values[field.key]}
             onChange={event => setValues(prev => ({ ...prev, [field.key]: event.target.value }))}
-            placeholder={saved ? 'Saved' : field.placeholder}
+            placeholder={sessionOnly ? 'Session only' : saved ? 'Saved' : field.placeholder}
             aria-label={field.label}
             autoComplete="off"
             className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none transition-colors placeholder:text-gray-500 focus:border-cyan-300/60"
@@ -183,7 +186,7 @@ export const DesktopSettingsModal: React.FC<DesktopSettingsModalProps> = ({
           <button
             type="button"
             onClick={() => handleClear(field.key)}
-            disabled={isApplying || !saved}
+            disabled={isApplying || (!saved && !storedKeyIssue)}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/5 text-gray-300 transition-colors hover:bg-red-400/15 hover:text-red-100 disabled:cursor-not-allowed disabled:opacity-40"
             aria-label={`Clear ${field.label}`}
           >
@@ -225,6 +228,12 @@ export const DesktopSettingsModal: React.FC<DesktopSettingsModalProps> = ({
             <span className="rounded-full bg-white/5 px-2.5 py-1 text-gray-300">Node {formatService(status, 'secureBackend')}</span>
             <span className="rounded-full bg-white/5 px-2.5 py-1 text-gray-300">Python {formatService(status, 'pythonBackend')}</span>
           </div>
+
+          {getSecretStorageNotices(status).map(notice => (
+            <p key={notice} role="status" className="mb-3 rounded-md border border-amber-300/25 bg-amber-300/10 px-3 py-2 text-xs text-amber-100">
+              {notice}
+            </p>
+          ))}
 
           <div className="grid gap-3 sm:grid-cols-2">
             {PRIMARY_SETTING_FIELDS.map(renderField)}

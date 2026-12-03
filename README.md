@@ -54,6 +54,30 @@ npm run dev:desktop
 
 This one command starts the app and its local services. It waits until everything is ready, then opens the desktop window.
 
+### Windows 10 and 11
+
+The desktop app also runs on 64-bit Windows 10 and 11. Install:
+
+- [Node.js](https://nodejs.org/) 24 and npm
+- [`uv`](https://docs.astral.sh/uv/) for the local video service
+- [Git for Windows](https://git-scm.com/download/win)
+
+Turn on long path support once, from an administrator PowerShell window, before cloning the project:
+
+```powershell
+git config --system core.longpaths true
+```
+
+Then install dependencies and start the desktop app from PowerShell or Command Prompt in the project folder:
+
+```powershell
+npm install
+npm -w @canva-banana/python-backend run sync
+npm run dev:desktop
+```
+
+The `make` targets in this README use a POSIX shell and are not needed on Windows. Use `npm run dev:desktop` for the desktop app, or `npm run dev:web`, `npm run secure-backend:dev`, and `npm run backend:dev` in separate windows for the browser version.
+
 ### Browser Version
 
 Start the web app:
@@ -238,6 +262,19 @@ npm run make:mac
 - `npm run package:mac` creates the packaged macOS application.
 - `npm run make:mac` creates distributable artifacts.
 - `npm -w @canva-banana/desktop run start:built` builds and launches the finished desktop app.
+
+### Building the Windows App
+
+Run these on a 64-bit Windows machine. The bundled Python service is built with PyInstaller, which cannot cross-compile, so Windows builds must be made on Windows and Mac builds on a Mac.
+
+```powershell
+npm run package:win
+npm run make:win
+```
+
+- `npm run package:win` creates the packaged app in `out/The Institute-win32-x64/` and checks that `TheInstitute.exe`, the renderer, and the bundled Python service are present and that the service starts.
+- `npm run make:win` also creates a Squirrel installer (`out/make/squirrel.windows/x64/TheInstituteSetup.exe`) and a portable zip (`out/make/zip/win32/x64/`).
+- Windows builds are not code signed yet, so SmartScreen warns on first launch. Trial builds are only supported on macOS.
 
 ### Building a Time-Limited Trial
 

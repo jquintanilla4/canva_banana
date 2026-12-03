@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from uvpython_service import host_platform
 from uvpython_service import jimeng_canvas_jobs as jobs
 from uvpython_service.jimeng_canvas_cli import CanvasCliError
 from uvpython_service.models import MediaInput
@@ -442,7 +443,10 @@ def test_output_from_another_project_is_never_downloaded(canvas, monkeypatch):
 def test_input_symlinks_fail_before_remote_mutation(canvas, tmp_path):
     media = reference(tmp_path)
     linked = tmp_path / "linked"
-    linked.symlink_to(media.temp_path)
+    try:
+        linked.symlink_to(media.temp_path)
+    except OSError:
+        pytest.skip("Creating symlinks requires extra privileges on this platform")
     media.temp_path = linked
     with pytest.raises(jobs.CanvasJobError):
         jobs.prepare_canvas_job(request(mode="first_last_frame"), [media])
@@ -488,3 +492,37 @@ def test_literal_prompt_braces_and_email_handles_preserve_their_text(canvas, tmp
     assert jobs.prepare_canvas_job(spec, [reference(tmp_path)])["phase"] == "awaiting_approval"
     create = next(call for call in canvas.calls if call[:2] == ["node", "create"])
     assert create[create.index("--prompt") + 1].startswith("{{literal @Image99}} person@Image1 use {{res:")
+
+
+def test_directory_sync_is_skipped_on_windows(monkeypatch, tmp_path):
+    monkeypatch.setattr(host_platform, "is_windows", lambda: True)
+    monkeypatch.setattr(jobs.os, "open", lambda *args, **kwargs: pytest.fail("Windows cannot open directories for fsync"))
+    jobs._sync_directory(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot open directories for fsync")
+def test_directory_sync_flushes_directory_on_posix(monkeypatch, tmp_path):
+    monkeypatch.setattr(host_platform, "is_windows", lambda: False)
+    synced = []
+    monkeypatch.setattr(jobs.os, "fsync", synced.append)
+    jobs._sync_directory(tmp_path)
+    assert len(synced) == 1
+
+
+def test_atomic_json_writes_without_directory_sync_on_windows(monkeypatch, tmp_path):
+    monkeypatch.setattr(host_platform, "is_windows", lambda: True)
+    path = tmp_path / "state.json"
+    jobs._atomic_json(path, {"value": "画布"})
+    assert json.loads(path.read_text(encoding="utf-8")) == {"value": "画布"}
+    assert [entry.name for entry in tmp_path.iterdir()] == ["state.json"]
+
+
+def test_output_identity_uses_existing_file_identity(tmp_path):
+    target = tmp_path / "asset"
+    target.write_bytes(b"media")
+    assert jobs._is_same_existing_file(str(tmp_path / "." / "asset"), target)
+    assert not jobs._is_same_existing_file(str(tmp_path / "missing"), target)
+    assert not jobs._is_same_existing_file(str(target), tmp_path / "missing")
+    other = tmp_path / "other"
+    other.write_bytes(b"media")
+    assert not jobs._is_same_existing_file(str(other), target)

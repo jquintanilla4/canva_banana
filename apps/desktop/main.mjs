@@ -1,8 +1,8 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerMonitor, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, nativeImage, powerMonitor, protocol, safeStorage, session, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,11 +12,29 @@ import {
   REQUIRED_DESKTOP_SETTING_KEYS,
   SECRET_DESKTOP_SETTING_KEYS,
   applyDesktopSettings,
+  clearDesktopSettingLines,
+  createDesktopSettingsMutationQueue,
+  extractPlaintextSecrets,
+  isSecretDesktopSettingKey,
   parseDotenvEntry,
   readDesktopSettingsFile,
   resolveDesktopSettingsPath,
+  splitDesktopSettingUpdates,
+  splitDotenvRecords,
+  updateDesktopSettingLines,
   writeDesktopSettingsFileAtomic,
 } from './settings-env.mjs';
+import { SecretStorageUnavailableError, createSecretCipher } from './secret-cipher.mjs';
+import {
+  createSecretStorageState,
+  describeSecretStorageState,
+  withClearedSecrets,
+  withMigrationPending,
+  withReloadedSecrets,
+  withSavedSecrets,
+} from './secret-storage-state.mjs';
+import { SecretStoreReadError, createSettingsSecretStore, resolveDesktopSecretsPath } from './settings-secret-store.mjs';
+import { discardStaleSettingsCopies, migratePlaintextSecrets, removeOrphanedSettingsTempFiles } from './settings-secret-migration.mjs';
 import { APPLICATION_MENU_ITEM_IDS, FILE_MENU_COMMANDS, buildApplicationMenuTemplate } from './application-menu.mjs';
 import { buildPromptContextMenuTemplate, isTextEntryContextMenuTarget } from './prompt-context-menu.mjs';
 import { createAppQuitBarrier } from './app-quit-barrier.mjs';
@@ -42,6 +60,14 @@ import { createDeferredCloseLease } from './deferred-close-lease.mjs';
 import { SNAPSHOT_DOWNLOAD_TOKEN_PARAM, createSnapshotDownloadCoordinator } from './snapshot-download-coordinator.mjs';
 import { attachBlobDownloadCompletionNotifier } from './blob-download-lifecycle.mjs';
 import { canReplaceSnapshotAutosaveTarget } from './snapshot-autosave-target.mjs';
+import {
+  removeFileAndStaleCopies,
+  replaceFile,
+  retryPendingStaleDeletions,
+  settleTargetStaleFiles,
+} from './replace-file.mjs';
+import { REPLACE_JOURNAL_FILE_NAME, configureReplaceJournal } from './replace-journal.mjs';
+import { settleStartupStaleFiles } from './startup-stale-recovery.mjs';
 import { createRendererResourceEpochs } from './renderer-resource-epochs.mjs';
 import { createMediaArchiveWriteController, sanitizeMediaArchiveFileName } from './media-archive-write-controller.mjs';
 import snapshotOperationBudget from './snapshot-operation-budget.cjs';
@@ -63,10 +89,20 @@ import {
   SNAPSHOT_MEDIA_PROTOCOL_PRIVILEGES,
   getDevRendererUrl,
   isAllowedAudioPermissionRequest,
+  isFileUrlInsideDirectory,
 } from './security.mjs';
 import { createDesktopTrialGate } from './desktop-trial-gate.mjs';
+import { getPythonBackendExecutableName, isMac, isWindows } from './platform.mjs';
+import { terminateProcessTree } from './process-tree.mjs';
+import { WINDOWS_APP_USER_MODEL_ID, handleSquirrelStartupEvent } from './squirrel-startup.mjs';
 
 const { createSnapshotOperationBudget } = snapshotOperationBudget;
+const runDesktopSettingsMutation = createDesktopSettingsMutationQueue();
+
+const isHandlingSquirrelStartupEvent = handleSquirrelStartupEvent({ app });
+if (isWindows()) {
+  app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
+}
 
 app.setName('The Institute');
 protocol.registerSchemesAsPrivileged([{
@@ -74,8 +110,8 @@ protocol.registerSchemesAsPrivileged([{
   privileges: SNAPSHOT_MEDIA_PROTOCOL_PRIVILEGES,
 }]);
 
-const hasSingleInstanceLock = app.requestSingleInstanceLock(); // One main process owns userData files and managed services.
-if (!hasSingleInstanceLock) {
+const hasSingleInstanceLock = !isHandlingSquirrelStartupEvent && app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock && !isHandlingSquirrelStartupEvent) {
   app.quit(); // A running instance already owns the chat history file.
 }
 
@@ -138,6 +174,14 @@ const getDesktopSettingsPath = () => resolveDesktopSettingsPath({
   repoRoot,
 });
 
+const getLegacyDesktopSettingsPath = () => join(app.getPath('appData'), 'Canva Banana', '.env.local');
+
+const getDesktopSecretsPath = () => resolveDesktopSecretsPath(app.getPath('userData'));
+
+const secretCipher = createSecretCipher({ safeStorage });
+const settingsSecretStore = createSettingsSecretStore({ getStorePath: getDesktopSecretsPath, cipher: secretCipher });
+let secretStorageState = createSecretStorageState();
+
 const getChatHistoryPath = () => join(app.getPath('userData'), 'chat-history.json'); // App-level prompt chat history lives in App Support.
 
 const getAppIconRuntimeContext = () => ({
@@ -148,7 +192,11 @@ const getAppIconRuntimeContext = () => ({
 
 const getAppIconPath = () => getAppIconPreferencePath(app.getPath('userData')); // Persist only the selected registry id.
 
-const supportsDockIcon = () => process.platform === 'darwin' && typeof app.dock?.setIcon === 'function'; // Electron exposes Dock icons only on macOS.
+const nativeWindowsMenu = isWindows();
+const windowsTitleBarHeight = 32;
+const windowsTitleBarMenus = ['File', 'Edit', 'View', 'History', 'Window', 'Help'];
+
+const supportsDockIcon = () => isMac() && typeof app.dock?.setIcon === 'function';
 
 const getSelectedAppIconId = () => readSelectedAppIconId(getAppIconPath());
 
@@ -373,8 +421,8 @@ const listSnapshotBackupSummaries = () => snapshotBackupCoordinator.runExclusive
 const deleteSnapshotBackupFiles = async (id) => {
   const backupId = assertSnapshotSessionId(id, 'Backup id is invalid.');
   await Promise.all([
-    rm(getSnapshotBackupDataPath(backupId), { force: true }),
-    rm(getSnapshotBackupMetaPath(backupId), { force: true }),
+    removeFileAndStaleCopies(getSnapshotBackupDataPath(backupId)),
+    removeFileAndStaleCopies(getSnapshotBackupMetaPath(backupId)),
   ]);
 };
 
@@ -578,12 +626,12 @@ const finishSnapshotWriteSession = (writeId, owner) => {
       if (session.backupSummary && session.backupReplacingExisting) {
         rollbackPath = `${session.targetPath}.${id}.rollback`;
         await rm(rollbackPath, { force: true }).catch(() => {});
-        await rename(session.targetPath, rollbackPath);
+        await replaceFile(session.targetPath, rollbackPath);
       }
-      await rename(session.tempPath, session.targetPath);
+      await replaceFile(session.tempPath, session.targetPath);
       renamedTarget = true;
       if (session.backupSummary) {
-        await rename(pendingMetaPath, getSnapshotBackupMetaPath(session.backupSummary.id));
+        await replaceFile(pendingMetaPath, getSnapshotBackupMetaPath(session.backupSummary.id));
         pendingMetaPath = null;
         await pruneSnapshotBackupsUnlocked(MAX_SNAPSHOT_BACKUP_COUNT).catch(error => console.error('Snapshot backup pruning failed.', error));
       }
@@ -601,7 +649,7 @@ const finishSnapshotWriteSession = (writeId, owner) => {
         if (renamedTarget) {
           await rm(session.targetPath, { force: true }).catch(() => {});
         }
-        await rename(rollbackPath, session.targetPath).catch(() => {});
+        await replaceFile(rollbackPath, session.targetPath).catch(() => {});
       } else if (renamedTarget && session.backupSummary) {
         await deleteSnapshotBackupFiles(session.backupSummary.id).catch(() => {});
       }
@@ -696,6 +744,7 @@ const rememberSnapshotReadSource = async (filePath, owner) => {
   pendingSnapshotReadSources += 1;
   let handle;
   try {
+    logStaleReplacedFileFailures(await settleTargetStaleFiles(filePath));
     handle = await open(filePath, 'r');
     const fileStats = await handle.stat();
     if (!fileStats.isFile()) {
@@ -733,6 +782,7 @@ const rememberSnapshotReadSource = async (filePath, owner) => {
         }
         source.mediaStreamController.close();
         await source.handle.close().catch(() => {});
+        await retryPendingStaleDeletions();
       },
     }); // Active native downloads defer handle closure without keeping renderer access alive.
     snapshotReadSources.set(sourceId, source);
@@ -842,18 +892,6 @@ const rememberSnapshotAutosaveTarget = (filePath) => {
   return autosaveId;
 };
 
-const migrateLegacyDesktopSettings = async () => {
-  if (!app.isPackaged) {
-    return; // Dev mode reads repo env files instead.
-  }
-  const nextPath = getDesktopSettingsPath();
-  const legacyPath = join(app.getPath('appData'), 'Canva Banana', '.env.local');
-  if (!existsSync(nextPath) && existsSync(legacyPath)) {
-    await mkdir(dirname(nextPath), { recursive: true });
-    await copyFile(legacyPath, nextPath); // Preserve QA keys from the working-name App Support folder.
-  }
-};
-
 const hasEnvValue = (key) => typeof process.env[key] === 'string' && process.env[key].trim().length > 0;
 
 const buildSettingsStatus = () => {
@@ -872,12 +910,13 @@ const buildSettingsStatus = () => {
     missingKeys,
     isPackaged: app.isPackaged,
     serviceStatus: getServiceStatusSnapshot(),
+    secretStorage: describeSecretStorageState(secretStorageState),
   };
 };
 
-const loadDockIconImage = (iconId) => {
-  if (!supportsDockIcon()) {
-    return null; // Non-macOS builds can keep the preference without applying it.
+const loadAppIconImage = (iconId) => {
+  if (!supportsDockIcon() && !nativeWindowsMenu) {
+    return null;
   }
   const selectedIconId = assertKnownAppIconId(iconId);
   const option = getRuntimeAppIconOptions(getAppIconRuntimeContext()).find(candidate => candidate.id === selectedIconId);
@@ -898,16 +937,28 @@ const applyDockIconImage = (image) => {
 
 const applySavedDockIcon = async () => {
   try {
-    applyDockIconImage(loadDockIconImage(await getSelectedAppIconId()));
+    applyDockIconImage(loadAppIconImage(await getSelectedAppIconId()));
   } catch (error) {
-    console.warn(error instanceof Error ? error.message : String(error)); // Startup should continue if an icon asset is missing.
+    console.warn(error instanceof Error ? error.message : String(error));
   }
 };
 
-const buildCurrentAppIconState = async () => buildAppIconState({
-  selectedIconId: await getSelectedAppIconId(),
-  supportsDockIcon: supportsDockIcon(),
-  runtimeContext: getAppIconRuntimeContext(),
+const loadSavedWindowsIconImage = async () => {
+  try {
+    return loadAppIconImage(await getSelectedAppIconId());
+  } catch (error) {
+    console.warn(error instanceof Error ? error.message : String(error));
+    return null;
+  }
+};
+
+const buildCurrentAppIconState = async () => ({
+  ...await buildAppIconState({
+    selectedIconId: await getSelectedAppIconId(),
+    supportsDockIcon: supportsDockIcon(),
+    runtimeContext: getAppIconRuntimeContext(),
+  }),
+  ...(nativeWindowsMenu ? { supportsWindowIcon: true } : {}),
 });
 
 const refreshRuntimeConfig = (serviceUrls) => {
@@ -919,17 +970,74 @@ const loadEnvFile = (envPath, keys) => {
   if (!existsSync(envPath)) {
     return;
   }
-  for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-    const parsed = parseDotenvEntry(line);
+  for (const record of splitDotenvRecords(readFileSync(envPath, 'utf8'))) {
+    const parsed = parseDotenvEntry(record);
     if (parsed && (!keys || keys.has(parsed.key)) && process.env[parsed.key] === undefined) {
       process.env[parsed.key] = parsed.value; // Exported shell values should always win over dotenv files.
     }
   }
 };
 
-const loadDesktopEnv = () => {
+const describeErrorSafely = (error) => (error instanceof Error ? `${error.name}: ${error.message}` : 'Unknown error');
+
+const setUnsetEnvValues = (values) => {
+  for (const [key, value] of Object.entries(values)) {
+    if (process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
+};
+
+const runPlaintextSecretMigration = async () => {
+  try {
+    return await migratePlaintextSecrets({
+      envPath: getDesktopSettingsPath(),
+      legacyEnvPaths: [getLegacyDesktopSettingsPath()],
+      allowLegacyImport: !existsSync(getDesktopSecretsPath()),
+      store: settingsSecretStore,
+      cipher: secretCipher,
+      onLegacyScrubError: (_legacyPath, error) => console.error('Could not remove API keys from the legacy settings file.', describeErrorSafely(error)),
+    });
+  } catch (error) {
+    console.error('Moving API keys to secure storage failed.', describeErrorSafely(error));
+    return { state: 'failed' };
+  }
+};
+
+const isMigrationIncomplete = (migration) => migration.state === 'pending' || migration.state === 'failed' || migration.state === 'deferred';
+
+const loadStoredSecrets = async () => {
+  try {
+    return await settingsSecretStore.load();
+  } catch (error) {
+    console.error('Could not read securely stored API keys.', describeErrorSafely(error));
+    return { values: {}, unreadableKeys: [], lockedKeys: [], storeReadFailed: true };
+  }
+};
+
+const loadPackagedDesktopEnv = async () => {
+  const envPath = getDesktopSettingsPath();
+  await Promise.all([
+    removeOrphanedSettingsTempFiles(envPath),
+    removeOrphanedSettingsTempFiles(getLegacyDesktopSettingsPath()),
+  ]);
+  const migration = await runPlaintextSecretMigration();
+  loadEnvFile(envPath);
+  const { values, unreadableKeys, lockedKeys, storeReadFailed } = await loadStoredSecrets();
+  setUnsetEnvValues(values);
+  secretStorageState = createSecretStorageState({
+    managed: true,
+    encryptionAvailable: await secretCipher.isAvailable(),
+    unreadableKeys,
+    lockedKeys,
+    storeReadFailed,
+    migrationPending: isMigrationIncomplete(migration),
+  });
+};
+
+const loadDesktopEnv = async () => {
   if (app.isPackaged) {
-    loadEnvFile(join(app.getPath('userData'), '.env.local')); // Packaged builds only read user app data env.
+    await runDesktopSettingsMutation(loadPackagedDesktopEnv);
     return;
   }
   loadEnvFile(resolve(repoRoot, '.env.local'));
@@ -1000,9 +1108,7 @@ const isAllowedNavigationUrl = (targetUrl) => {
       const parsedDevUrl = new URL(devRendererUrl);
       return parsedTargetUrl.origin === parsedDevUrl.origin; // Dev renderer trust is origin-based, not prefix-based.
     }
-    const rendererRootUrl = new URL(pathToFileURL(getRendererRootDir()).toString());
-    const rendererRootPath = rendererRootUrl.pathname.endsWith('/') ? rendererRootUrl.pathname : `${rendererRootUrl.pathname}/`;
-    return parsedTargetUrl.protocol === 'file:' && parsedTargetUrl.pathname.startsWith(rendererRootPath);
+    return isFileUrlInsideDirectory(targetUrl, getRendererRootDir());
   } catch {
     return false; // Malformed URLs should never navigate the privileged window.
   }
@@ -1077,7 +1183,7 @@ const startSecureBackend = async (signal) => {
 const getPackagedPythonExecutablePath = () => join(
   process.resourcesPath,
   'python-backend',
-  'canva-banana-python-backend',
+  getPythonBackendExecutableName(),
 );
 
 const startPythonBackend = async (signal) => {
@@ -1121,6 +1227,7 @@ const startPythonBackend = async (signal) => {
       cwd: app.isPackaged ? userDataDir : repoRoot,
       env,
       stdio: app.isPackaged ? 'ignore' : 'inherit',
+      windowsHide: true,
     });
     managedChildren.add(child);
     child.on('exit', code => {
@@ -1259,7 +1366,7 @@ const stopManagedServices = () => {
     const serviceStops = [];
     for (const child of managedChildren) {
       serviceStops.push(waitForChildExit(child));
-      child.kill('SIGTERM'); // Give packaged child processes a normal shutdown signal.
+      terminateProcessTree(child);
     }
     managedChildren.clear();
     const secureBackendShutdown = managedSecureBackendShutdown;
@@ -1324,8 +1431,8 @@ const sendFileMenuCommand = async (command) => {
 };
 
 const updateFileMenuItems = () => {
-  if (process.platform !== 'darwin') {
-    return; // Only the macOS menu bar has these native items.
+  if (!isMac() && !nativeWindowsMenu) {
+    return;
   }
   const menu = Menu.getApplicationMenu();
   const autosaveItem = menu?.getMenuItemById(APPLICATION_MENU_ITEM_IDS.AUTOSAVE);
@@ -1373,10 +1480,8 @@ const clearChatHistoryFromMenu = async () => {
 };
 
 const installApplicationMenu = () => {
-  if (process.platform !== 'darwin') {
-    return; // Only macOS has the application menu.
-  }
   const template = buildApplicationMenuTemplate({
+    platform: process.platform,
     appName: app.name,
     fileMenuState,
     handlers: {
@@ -1398,6 +1503,7 @@ const installApplicationMenu = () => {
 };
 
 const createMainWindow = async () => {
+  const icon = nativeWindowsMenu ? await loadSavedWindowsIconImage() : null;
   const createdWindow = new BrowserWindow({
     width: 1440,
     height: 960,
@@ -1405,18 +1511,28 @@ const createMainWindow = async () => {
     minHeight: 720,
     title: 'The Institute',
     backgroundColor: '#1f2937',
-    ...(process.platform === 'darwin' ? {
+    ...(isMac() ? {
       titleBarStyle: 'hidden',
       trafficLightPosition: { x: 18, y: 18 },
-    } : {}), // Hide the macOS titlebar while keeping native traffic lights.
+    } : {}),
+    ...(isWindows() ? { autoHideMenuBar: !nativeWindowsMenu } : {}),
+    ...(nativeWindowsMenu ? {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#202020', symbolColor: '#f4f4f5', height: windowsTitleBarHeight },
+    } : {}),
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: preloadPath,
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
-      additionalArguments: [encodeRuntimeConfigArgument()],
+      additionalArguments: [
+        encodeRuntimeConfigArgument(),
+        ...(nativeWindowsMenu ? ['--canva-banana-native-windows-menu'] : []),
+      ],
     },
   });
+  if (nativeWindowsMenu) createdWindow.setMenuBarVisibility(false);
   mainWindow = createdWindow;
   const rendererOwnerId = createdWindow.webContents.id;
 
@@ -1493,10 +1609,29 @@ const ensureMainWindow = async () => {
   return mainWindowPromise;
 };
 
+const describeStaleReplacedFileFailure = (failure) => (
+  failure.targetPath
+    ? `Could not settle stale copies of ${failure.targetPath}${failure.stalePath ? ` (${failure.stalePath})` : ''}.`
+    : `Could not check ${failure.directoryPath ?? 'the replace journal'} for stale copies.`
+);
+
+const logStaleReplacedFileFailures = (failures) => {
+  failures.forEach(failure => console.error(describeStaleReplacedFileFailure(failure), failure.error));
+};
+
+const getStartupStaleFileDirectories = () => [
+  ...new Set([app.getPath('userData'), dirname(getDesktopSettingsPath()), getSnapshotBackupDir()]),
+];
+
+const settleStaleReplacedFilesAtStartup = async () => {
+  configureReplaceJournal(join(app.getPath('userData'), REPLACE_JOURNAL_FILE_NAME));
+  logStaleReplacedFileFailures(await settleStartupStaleFiles(getStartupStaleFileDirectories()));
+};
+
 const startDesktopApp = async () => {
+  await settleStaleReplacedFilesAtStartup();
   if (!await desktopTrialGate.initialize()) return;
-  await migrateLegacyDesktopSettings();
-  loadDesktopEnv();
+  await loadDesktopEnv();
   await reconcileSnapshotBackupDirectory(getSnapshotBackupDir()).catch(error => console.error('Snapshot backup recovery failed.', error));
   await pruneSnapshotBackups(MAX_SNAPSHOT_BACKUP_COUNT).catch(error => console.error('Snapshot backup pruning failed.', error));
   session.defaultSession.protocol.handle(SNAPSHOT_MEDIA_PROTOCOL, handleSnapshotMediaProtocolRequest);
@@ -1512,7 +1647,7 @@ const startDesktopApp = async () => {
     callback(webContents === mainWindow?.webContents && isAllowedAudioPermissionRequest(permission, details)); // Trust only the app window's microphone requests.
   });
 
-  await applySavedDockIcon();
+  if (!nativeWindowsMenu) await applySavedDockIcon();
   if (!await desktopTrialGate.check()) return;
   const serviceUrls = await managedServiceLifecycle.start();
   if (!serviceUrls || managedServiceLifecycle.isShutdownRequested() || !await desktopTrialGate.check()) return;
@@ -1550,6 +1685,60 @@ ipcMain.on('canva-banana:get-runtime-config', event => {
 });
 
 ipcMain.handle('canva-banana:get-service-status', () => getServiceStatusSnapshot());
+
+const trackTitleBarMenuSelection = (source, markSelected) => {
+  const menu = new Menu();
+  for (const item of source.items) {
+    const copy = new MenuItem({
+      label: item.label,
+      role: item.role ?? undefined,
+      type: item.type,
+      enabled: item.enabled,
+      visible: item.visible,
+      checked: item.checked,
+      accelerator: item.accelerator ?? undefined,
+      submenu: item.submenu ? trackTitleBarMenuSelection(item.submenu, markSelected) : undefined,
+    });
+    if (!item.submenu && item.type !== 'separator') {
+      copy.click = (event, window, contents) => {
+        markSelected();
+        item.click(event, window, contents);
+      };
+    }
+    menu.append(copy);
+  }
+  return menu;
+};
+
+ipcMain.handle('canva-banana:show-title-bar-menu', (event, label, x, overflowFrom, keyboard) => {
+  const window = mainWindow;
+  if (!nativeWindowsMenu || !window || window.isDestroyed() || event.sender !== window.webContents
+    || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isAllowedNavigationUrl(event.senderFrame.url)
+    || !Number.isFinite(x)) return;
+  const anchor = Math.round(x * window.webContents.getZoomFactor());
+  if (anchor < 0 || anchor >= window.getContentBounds().width) return;
+  const items = Menu.getApplicationMenu()?.items;
+  if (!items) return;
+  let submenu;
+  if (label === 'More') {
+    if (!Number.isInteger(overflowFrom) || overflowFrom < 0 || overflowFrom >= windowsTitleBarMenus.length) return;
+    const overflowLabels = windowsTitleBarMenus.slice(overflowFrom);
+    submenu = Menu.buildFromTemplate(items
+      .filter(item => overflowLabels.includes(item.label) && item.submenu)
+      .map(item => ({ label: item.label, submenu: item.submenu })));
+  } else if (windowsTitleBarMenus.includes(label)) {
+    submenu = items.find(item => item.label === label)?.submenu;
+  }
+  if (!submenu) return;
+  let selected = false;
+  const popup = keyboard === true ? trackTitleBarMenuSelection(submenu, () => { selected = true; }) : submenu;
+  return new Promise(resolve => popup.popup({
+    window,
+    x: anchor,
+    y: windowsTitleBarHeight,
+    callback: () => setImmediate(() => resolve(keyboard === true && !selected)),
+  }));
+});
 
 ipcMain.handle('canva-banana:file-menu-set-state', (event, nextState) => {
   fileMenuState = {
@@ -1796,17 +1985,22 @@ ipcMain.handle('canva-banana:clipboard-write-text', (_event, text) => writeClipb
 
 ipcMain.handle('canva-banana:app-icon-get-state', () => buildCurrentAppIconState());
 
-ipcMain.handle('canva-banana:app-icon-set-selected', async (_event, iconId) => {
+ipcMain.handle('canva-banana:app-icon-set-selected', async (event, iconId) => {
   const selectedIconId = assertKnownAppIconId(iconId);
-  const nextImage = loadDockIconImage(selectedIconId);
+  const nextImage = loadAppIconImage(selectedIconId);
   await writeSelectedAppIconId(getAppIconPath(), selectedIconId);
-  applyDockIconImage(nextImage);
+  if (nativeWindowsMenu) {
+    const targetWindow = BrowserWindow.fromWebContents(event.sender);
+    if (nextImage && targetWindow && !targetWindow.isDestroyed()) targetWindow.setIcon(nextImage);
+  } else {
+    applyDockIconImage(nextImage);
+  }
   return buildCurrentAppIconState();
 });
 
 ipcMain.handle('canva-banana:restart-services', async (event) => {
   const wasTokenHubEnabled = runtimeConfig?.tokenHubSeedanceEnabled;
-  await restartManagedServices();
+  await runSettingsMutationThenRestart(() => reloadStoredSecrets());
   if (wasTokenHubEnabled !== runtimeConfig?.tokenHubSeedanceEnabled) {
     const targetWindow = BrowserWindow.fromWebContents(event.sender);
     setTimeout(() => targetWindow?.webContents.reload(), 150).unref();
@@ -1814,42 +2008,217 @@ ipcMain.handle('canva-banana:restart-services', async (event) => {
   return buildSettingsStatus();
 });
 
-ipcMain.handle('canva-banana:clear-settings', async (event, keys) => {
-  const content = await readDesktopSettingsFile(getDesktopSettingsPath());
-  const { content: nextContent } = applyDesktopSettings(content, { clears: Array.isArray(keys) ? keys : [] });
-  await writeDesktopSettingsFileAtomic(getDesktopSettingsPath(), nextContent);
-  for (const key of Array.isArray(keys) ? keys : []) {
+const readEnvFileForUpdate = async (envPath) => {
+  const failures = await settleTargetStaleFiles(envPath);
+  const failure = failures.find(item => !item.directoryMissing);
+  if (failure) {
+    throw new Error('Could not recover the desktop settings file.', { cause: failure.error });
+  }
+  return readDesktopSettingsFile(envPath);
+};
+
+const writeEnvFileWithoutKeys = async (envPath, keys, { ensureFile = false } = {}) => {
+  const content = await readEnvFileForUpdate(envPath);
+  const nextContent = clearDesktopSettingLines(content, keys);
+  if (nextContent !== content || (ensureFile && !existsSync(envPath))) {
+    await writeDesktopSettingsFileAtomic(envPath, nextContent);
+    return content;
+  }
+  return null;
+};
+
+const deleteClearedKeysFromEnv = (keys) => {
+  for (const key of keys) {
     if (DESKTOP_SETTING_KEYS.includes(key) && !devTokenHubShellSettings.has(key)) {
-      delete process.env[key]; // Cleared values should disappear from restarted services.
+      delete process.env[key];
     }
   }
+};
+
+const clearSettingsFromEnvFile = async (keys) => {
+  await writeEnvFileWithoutKeys(getDesktopSettingsPath(), keys);
+  deleteClearedKeysFromEnv(keys);
+};
+
+const cleanUpClearedSecretCopies = async (keys) => {
+  const legacyPath = getLegacyDesktopSettingsPath();
+  const results = await Promise.allSettled([
+    discardStaleSettingsCopies(getDesktopSettingsPath()),
+    writeEnvFileWithoutKeys(legacyPath, keys).then(() => discardStaleSettingsCopies(legacyPath)),
+  ]);
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      console.error('Could not remove old API key copies.', describeErrorSafely(result.reason));
+    }
+    if (result.status === 'rejected' || result.value.length > 0) {
+      secretStorageState = withMigrationPending(secretStorageState, true);
+    }
+  }
+};
+
+const clearPackagedDesktopSettings = async (keys) => {
+  const envPath = getDesktopSettingsPath();
+  if (secretStorageState.migrationPending && !existsSync(envPath) && !existsSync(getDesktopSecretsPath())) {
+    await retryPlaintextSecretMigration();
+  }
+  const secretKeys = keys.filter(isSecretDesktopSettingKey);
+  const previousContent = await writeEnvFileWithoutKeys(envPath, keys, { ensureFile: true });
+  try {
+    if (secretKeys.length > 0) {
+      await settingsSecretStore.apply({ clears: secretKeys });
+    }
+  } catch (error) {
+    if (previousContent !== null) {
+      await writeDesktopSettingsFileAtomic(envPath, previousContent);
+    }
+    throw error;
+  }
+  deleteClearedKeysFromEnv(keys);
+  if (secretKeys.length > 0) {
+    await cleanUpClearedSecretCopies(secretKeys);
+  }
+  secretStorageState = withClearedSecrets(secretStorageState, keys);
+};
+
+const runSettingsMutationThenRestart = async (mutation) => {
+  const result = await runDesktopSettingsMutation(mutation);
   await restartManagedServices();
+  return result;
+};
+
+ipcMain.handle('canva-banana:clear-settings', async (event, keys) => {
+  const requestedKeys = Array.isArray(keys) ? keys : [];
+  await runSettingsMutationThenRestart(() => (
+    app.isPackaged ? clearPackagedDesktopSettings(requestedKeys) : clearSettingsFromEnvFile(requestedKeys)
+  ));
   const status = buildSettingsStatus();
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
   setTimeout(() => targetWindow?.webContents.reload(), 150).unref();
   return status;
 });
 
-ipcMain.handle('canva-banana:save-settings', async (event, payload) => {
-  const updates = payload && typeof payload === 'object' ? payload : {};
-  const content = await readDesktopSettingsFile(getDesktopSettingsPath());
-  const { content: nextContent, values } = applyDesktopSettings(content, { updates });
+const saveSettingsToEnvFile = async (updates) => {
+  const content = await readEnvFileForUpdate(getDesktopSettingsPath());
+  const { content: nextContent, values } = app.isPackaged
+    ? { content: updateDesktopSettingLines(content, updates), values: updates }
+    : applyDesktopSettings(content, { updates });
   await writeDesktopSettingsFileAtomic(getDesktopSettingsPath(), nextContent);
   for (const key of DESKTOP_SETTING_KEYS) {
     if (!devTokenHubShellSettings.has(key) && Object.prototype.hasOwnProperty.call(updates, key) && typeof updates[key] === 'string' && updates[key].trim()) {
-      process.env[key] = values[key]; // Saved values should affect the restart immediately.
+      process.env[key] = values[key];
     }
   }
-  await restartManagedServices();
+};
+
+const persistSecretUpdates = async (secretUpdates) => {
+  try {
+    await settingsSecretStore.apply({ updates: secretUpdates });
+    return true;
+  } catch (error) {
+    if (error instanceof SecretStoreReadError) {
+      secretStorageState = { ...secretStorageState, storeReadFailed: true };
+      return false;
+    }
+    if (error instanceof SecretStorageUnavailableError) {
+      return false;
+    }
+    throw error;
+  }
+};
+
+const reloadStoredSecrets = async ({ force = false } = {}) => {
+  if (!force && secretStorageState.lockedKeys.length === 0 && !secretStorageState.storeReadFailed) {
+    return;
+  }
+  const { values, unreadableKeys, lockedKeys, storeReadFailed } = await loadStoredSecrets();
+  setUnsetEnvValues(values);
+  const encryptionAvailable = await secretCipher.isAvailable();
+  secretStorageState = withReloadedSecrets({ ...secretStorageState, encryptionAvailable }, { unreadableKeys, lockedKeys, storeReadFailed });
+};
+
+const retryPlaintextSecretMigration = async () => {
+  const wasPending = secretStorageState.migrationPending;
+  const migration = await runPlaintextSecretMigration();
+  secretStorageState = withMigrationPending(secretStorageState, isMigrationIncomplete(migration));
+  if (migration.state === 'deferred') {
+    throw new Error('Could not read and migrate the existing desktop settings. Try again when the legacy settings file is accessible.');
+  }
+  if (wasPending || migration.state === 'migrated') {
+    loadEnvFile(getDesktopSettingsPath());
+    await reloadStoredSecrets({ force: true });
+  }
+};
+
+const saveSecretUpdates = async (secretUpdates) => {
+  const keys = Object.keys(secretUpdates);
+  if (keys.length === 0) {
+    return;
+  }
+  const { secrets: remainingPlaintext } = extractPlaintextSecrets(await readEnvFileForUpdate(getDesktopSettingsPath()));
+  const persisted = !keys.some(key => Object.hasOwn(remainingPlaintext, key)) && await persistSecretUpdates(secretUpdates);
+  Object.assign(process.env, secretUpdates);
+  secretStorageState = withSavedSecrets(secretStorageState, keys, {
+    persisted,
+    encryptionAvailable: persisted || await secretCipher.isAvailable(),
+  });
+  if (persisted) {
+    await reloadStoredSecrets();
+  }
+};
+
+const savePackagedDesktopSettings = async (updates) => {
+  const { secretUpdates, plainUpdates } = splitDesktopSettingUpdates(updates);
+  const hasSecretUpdates = Object.keys(secretUpdates).length > 0;
+  const hasPlainUpdates = Object.keys(plainUpdates).length > 0;
+  if (secretStorageState.migrationPending || hasSecretUpdates) {
+    await retryPlaintextSecretMigration();
+  }
+  let secretFailure;
+  try {
+    await saveSecretUpdates(secretUpdates);
+  } catch (error) {
+    if (!hasPlainUpdates) {
+      throw error;
+    }
+    secretFailure = error;
+  }
+  if (hasPlainUpdates) {
+    try {
+      await saveSettingsToEnvFile(plainUpdates);
+    } catch (error) {
+      if (secretFailure) {
+        throw new AggregateError([secretFailure, error], 'Could not save API keys or other desktop settings.');
+      }
+      if (!hasSecretUpdates) {
+        throw error;
+      }
+      console.error('Could not save non-secret desktop settings.', describeErrorSafely(error));
+      return 'API keys were applied. The other settings could not be saved.';
+    }
+  }
+  if (secretFailure) {
+    console.error('Could not save desktop API keys.', describeErrorSafely(secretFailure));
+    return 'Other desktop settings were applied. The API keys could not be saved.';
+  }
+};
+
+ipcMain.handle('canva-banana:save-settings', async (event, payload) => {
+  const updates = payload && typeof payload === 'object' ? payload : {};
+  const warning = await runSettingsMutationThenRestart(() => (
+    app.isPackaged ? savePackagedDesktopSettings(updates) : saveSettingsToEnvFile(updates)
+  ));
   const status = buildSettingsStatus();
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
+  if (warning && targetWindow && !targetWindow.isDestroyed()) {
+    await dialog.showMessageBox(targetWindow, { type: 'warning', message: warning });
+  }
   setTimeout(() => targetWindow?.webContents.reload(), 150).unref();
   return status;
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit(); // Match standard non-macOS app lifecycle.
+  if (!isMac()) {
+    app.quit();
   }
 });
 

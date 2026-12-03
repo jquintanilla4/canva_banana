@@ -1,7 +1,9 @@
 {
   "name": "@canva-banana/desktop",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
+  "description": "The Institute desktop canvas",
+  "author": "The Institute",
   "type": "module",
   "main": "main.mjs",
   "scripts": {
@@ -13,13 +15,17 @@
     "prepare:package": "node scripts/build-desktop.mjs",
     "verify:package": "node scripts/verify-package-resources.mjs",
     "verify:mac-app": "node scripts/verify-mac-app.mjs",
+    "verify:win-app": "node scripts/verify-win-app.mjs",
     "package": "node scripts/package-mac-app.mjs package",
     "package:trial": "node scripts/package-mac-app.mjs package --trial",
     "make": "node scripts/package-mac-app.mjs make",
-    "make:trial": "node scripts/package-mac-app.mjs make --trial"
+    "make:trial": "node scripts/package-mac-app.mjs make --trial",
+    "package:win": "node scripts/package-win-app.mjs package",
+    "make:win": "node scripts/package-win-app.mjs make"
   },
   "devDependencies": {
     "@electron-forge/cli": "^8.0.1",
+    "@electron-forge/maker-squirrel": "^8.0.1",
     "@electron-forge/maker-zip": "^8.0.1",
     "@electron-forge/plugin-auto-unpack-natives": "^8.0.1",
     "@electron/notarize": "^3.1.2",

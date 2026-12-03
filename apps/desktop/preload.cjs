@@ -235,6 +235,10 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
     setSelected: iconId => ipcRenderer.invoke('canva-banana:app-icon-set-selected', iconId), // Main validates and persists ids.
   },
   fileMenu: {
+    ...(process.argv.includes('--canva-banana-native-windows-menu') ? {
+      isNativeWindowsMenu: true,
+      showTitleBarMenu: (label, x, overflowFrom, keyboard) => ipcRenderer.invoke('canva-banana:show-title-bar-menu', label, x, overflowFrom, keyboard),
+    } : {}),
     onCommand: callback => subscribeToMainChannel(fileMenuCommandChannel, callback),
     onMediaDownloadFinished: callback => subscribeToMainChannel(canvasMediaDownloadFinishedChannel, callback), // Release Blob URLs only after native downloads finish.
     setState: state => ipcRenderer.invoke('canva-banana:file-menu-set-state', state), // Sync checked/disabled native items.

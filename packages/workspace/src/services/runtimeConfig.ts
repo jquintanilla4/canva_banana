@@ -57,12 +57,23 @@ export type DesktopSettingsFieldStatus = {
   secret: boolean;
 };
 
+export type DesktopSecretStorageStatus = {
+  state: 'encrypted' | 'sessionOnly' | 'plaintextFile';
+  encryptionAvailable?: boolean;
+  sessionOnlyKeys?: DesktopSettingsKey[];
+  unreadableKeys: DesktopSettingsKey[];
+  lockedKeys?: DesktopSettingsKey[];
+  migrationPending: boolean;
+  storeReadFailed?: boolean;
+};
+
 export type DesktopSettingsStatus = {
   configPath: string;
   fields: Record<DesktopSettingsKey, DesktopSettingsFieldStatus>;
   missingKeys: DesktopSettingsKey[];
   isPackaged: boolean;
   serviceStatus: DesktopServiceStatus;
+  secretStorage?: DesktopSecretStorageStatus;
 };
 
 export type DesktopSettingsPayload = Partial<Record<DesktopSettingsKey, string>>;
@@ -91,6 +102,7 @@ export type DesktopAppIconState = {
   selectedIconId: string;
   options: DesktopAppIconOption[];
   supportsDockIcon: boolean;
+  supportsWindowIcon?: boolean;
 };
 
 export type DesktopFileMenuState = {
@@ -208,6 +220,8 @@ declare global {
         setSelected?: (iconId: string) => Promise<DesktopAppIconState>;
       };
       fileMenu?: {
+        isNativeWindowsMenu?: boolean;
+        showTitleBarMenu?: (label: string, x: number, overflowFrom?: number, keyboard?: boolean) => Promise<boolean | void>;
         onCommand?: (callback: (command: DesktopFileMenuCommand) => void) => () => void;
         onMediaDownloadFinished?: (callback: (payload: { url: string; state: 'completed' | 'cancelled' | 'interrupted' }) => void) => () => void;
         setState?: (state: DesktopFileMenuState) => Promise<unknown>;

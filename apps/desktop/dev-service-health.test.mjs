@@ -7,6 +7,7 @@ import {
   DEV_SERVICE_HEALTH_TOKEN_ENV,
   SECURE_BACKEND_REQUIRED_CAPABILITIES,
   buildSecureBackendConfigState,
+  getDevStateDir,
   resolveDevServiceHealthToken,
   validateReusableServiceHealth,
 } from './scripts/dev-service-health.mjs';
@@ -240,7 +241,7 @@ describe('dev service health validation', () => {
     expect(readdirSync(tokenStoreDir)).toHaveLength(1);
   });
 
-  it('keeps the token store and token file private', () => {
+  it.skipIf(process.platform === 'win32')('keeps the token store and token file private', () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'canva-banana-health-root-'));
     const tokenStoreDir = mkdtempSync(join(tmpdir(), 'canva-banana-health-token-store-'));
     tempDirs.push(rootDir, tokenStoreDir);
@@ -250,5 +251,17 @@ describe('dev service health validation', () => {
 
     expect(statSync(tokenStoreDir).mode & 0o777).toBe(0o700);
     expect(statSync(join(tokenStoreDir, tokenFileName)).mode & 0o777).toBe(0o600);
+  });
+
+  it('stores dev state in Local AppData on Windows', () => {
+    expect(getDevStateDir({ platform: 'win32', env: { LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }, homeDir: 'C:\\Users\\me' }))
+      .toBe('C:\\Users\\me\\AppData\\Local\\Canva Banana');
+    expect(getDevStateDir({ platform: 'win32', env: {}, homeDir: 'C:\\Users\\me' }))
+      .toBe('C:\\Users\\me\\AppData\\Local\\Canva Banana');
+  });
+
+  it('keeps macOS dev state in Application Support', () => {
+    expect(getDevStateDir({ platform: 'darwin', env: {}, homeDir: '/Users/me' }))
+      .toBe(join('/Users/me', 'Library', 'Application Support', 'Canva Banana'));
   });
 });

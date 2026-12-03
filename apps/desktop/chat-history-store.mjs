@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { removeFileAndStaleCopies, replaceFile } from './replace-file.mjs';
 
 export const CHAT_HISTORY_LIMITS = Object.freeze({
   conversations: 100,
@@ -161,7 +162,7 @@ export const createChatHistoryStore = ({ getHistoryPath }) => {
       const tempPath = `${historyPath}.${randomBytes(6).toString('hex')}.tmp`;
       try {
         await writeFile(tempPath, serializeChatHistorySnapshot(snapshot), { encoding: 'utf8', mode: 0o600 }); // Keep saved prompts private on disk.
-        await rename(tempPath, historyPath);
+        await replaceFile(tempPath, historyPath);
         await chmod(historyPath, 0o600); // Repair mode when replacing an older history file.
         revision += 1;
         return { saved: true, revision };
@@ -173,7 +174,7 @@ export const createChatHistoryStore = ({ getHistoryPath }) => {
   };
 
   const clear = async () => enqueueMutation(async () => {
-    await rm(getHistoryPath(), { force: true });
+    await removeFileAndStaleCopies(getHistoryPath());
     revision += 1;
     return { revision };
   });

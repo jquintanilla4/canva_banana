@@ -173,4 +173,92 @@ describe('DesktopSettingsModal', () => {
 
     await waitFor(() => expect(clearSettings).toHaveBeenCalledWith(['GEMINI_API_KEY']));
   });
+  it('warns when keys cannot be stored securely or unlocked', () => {
+    render(
+      <DesktopSettingsModal
+        isOpen
+        onClose={vi.fn()}
+        initialStatus={{
+          ...buildStatus(['GEMINI_API_KEY']),
+          secretStorage: { state: 'sessionOnly', unreadableKeys: ['FAL_API_KEY'], migrationPending: true },
+        }}
+        onStatusChange={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/kept only until you quit/i)).toBeTruthy();
+    expect(screen.getByText(/could not be moved to secure storage/i)).toBeTruthy();
+    expect(screen.getByText(/could not be unlocked/i)).toBeTruthy();
+    expect(screen.getByText('Re-enter')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Clear FAL API Key' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('shows no storage warnings when keys are encrypted', () => {
+    render(
+      <DesktopSettingsModal
+        isOpen
+        onClose={vi.fn()}
+        initialStatus={{
+          ...buildStatus(['GEMINI_API_KEY']),
+          secretStorage: { state: 'encrypted', unreadableKeys: [], migrationPending: false },
+        }}
+        onStatusChange={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText('Re-enter')).toBeNull();
+  });
+
+  it('reports a secure storage read failure even when no key names are available', () => {
+    render(
+      <DesktopSettingsModal
+        isOpen
+        onClose={vi.fn()}
+        initialStatus={{
+          ...buildStatus([]),
+          secretStorage: { state: 'encrypted', unreadableKeys: [], migrationPending: false, storeReadFailed: true },
+        }}
+        onStatusChange={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('status').textContent).toMatch(/secure storage file could not be read/i);
+  });
+
+  it('explains session-only keys when secure storage works but a save failed', () => {
+    render(
+      <DesktopSettingsModal
+        isOpen
+        onClose={vi.fn()}
+        initialStatus={{
+          ...buildStatus(['FAL_API_KEY']),
+          secretStorage: { state: 'sessionOnly', encryptionAvailable: true, sessionOnlyKeys: ['FAL_API_KEY'], unreadableKeys: [], lockedKeys: [], migrationPending: false },
+        }}
+        onStatusChange={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/could not be saved securely/i)).toBeTruthy();
+    expect(screen.getByLabelText('FAL API Key').getAttribute('placeholder')).toBe('Session only');
+    expect(screen.queryByText(/unavailable on this system/i)).toBeNull();
+  });
+
+  it('marks keys locked when secure storage is unavailable', () => {
+    render(
+      <DesktopSettingsModal
+        isOpen
+        onClose={vi.fn()}
+        initialStatus={{
+          ...buildStatus([]),
+          secretStorage: { state: 'sessionOnly', unreadableKeys: [], lockedKeys: ['ARK_API_KEY'], migrationPending: false },
+        }}
+        onStatusChange={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/are locked because secure storage is unavailable/i)).toBeTruthy();
+    expect(screen.getByText('Locked')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Clear Ark API Key' }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });

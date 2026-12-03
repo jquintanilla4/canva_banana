@@ -15,6 +15,8 @@ import {
   resolveDevServiceHealthToken,
   validateReusableServiceHealth,
 } from './dev-service-health.mjs';
+import { terminateProcessTree } from '../process-tree.mjs';
+import { resolveNpmInvocation } from '../../../scripts/lib/command-invocation.mjs';
 
 const processes = new Set();
 const WEB_URL = 'http://localhost:3000';
@@ -60,7 +62,7 @@ const shutdown = code => {
   }
   shuttingDown = true;
   for (const child of processes) {
-    child.kill('SIGTERM'); // Give every dev service a normal shutdown signal.
+    terminateProcessTree(child);
   }
   process.exitCode = code;
 };
@@ -138,14 +140,15 @@ const tryReuseSecureBackend = async () => {
   throw new Error(`secure backend is already running at ${SECURE_BACKEND_HEALTH_URL}, but it is not safely reusable: ${validation.reason}. Stop that process before running npm run dev:desktop.`);
 };
 
-const startOwnedService = async (label, url, command, args, options = {}) => {
+const startOwnedService = async (label, url, npmArgs, options = {}) => {
   if (await isHttpHealthy(url)) {
     if (options.reuseIfSafe) {
       return options.reuseIfSafe();
     }
     throw new Error(`${label} is already running at ${url}. Stop that process before running npm run dev:desktop so Electron uses services started by this launcher.`);
   }
-  spawnManaged(label, command, args, options.spawnOptions);
+  const invocation = resolveNpmInvocation(npmArgs);
+  spawnManaged(label, invocation.command, invocation.args, { ...invocation.options, ...options.spawnOptions });
   return false;
 };
 
@@ -153,8 +156,8 @@ process.on('SIGINT', () => shutdown(130));
 process.on('SIGTERM', () => shutdown(143));
 
 try {
-  await startOwnedService('web renderer', WEB_URL, 'npm', ['-w', '@canva-banana/web', 'run', 'dev']);
-  await startOwnedService('secure backend', SECURE_BACKEND_HEALTH_URL, 'npm', ['-w', '@canva-banana/secure-backend', 'run', 'dev'], {
+  await startOwnedService('web renderer', WEB_URL, ['-w', '@canva-banana/web', 'run', 'dev']);
+  await startOwnedService('secure backend', SECURE_BACKEND_HEALTH_URL, ['-w', '@canva-banana/secure-backend', 'run', 'dev'], {
     reuseIfSafe: tryReuseSecureBackend,
     spawnOptions: {
       env: {
@@ -162,7 +165,7 @@ try {
       },
     },
   });
-  await startOwnedService('python backend', PYTHON_BACKEND_HEALTH_URL, 'npm', ['-w', '@canva-banana/python-backend', 'run', 'dev'], {
+  await startOwnedService('python backend', PYTHON_BACKEND_HEALTH_URL, ['-w', '@canva-banana/python-backend', 'run', 'dev'], {
     spawnOptions: {
       env: {
         UV_CACHE_DIR: process.env.UV_CACHE_DIR || pythonBackendUvCacheDir,

@@ -1,7 +1,7 @@
 {
   "name": "canva-banana",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "workspaces": [
     "apps/*",
@@ -22,6 +22,8 @@
     "package:mac:trial": "npm -w @canva-banana/desktop run package:trial --",
     "make:mac": "npm -w @canva-banana/desktop run make --",
     "make:mac:trial": "npm -w @canva-banana/desktop run make:trial --",
+    "package:win": "npm -w @canva-banana/desktop run package:win --",
+    "make:win": "npm -w @canva-banana/desktop run make:win --",
     "preview": "npm -w @canva-banana/web run preview",
     "test:web": "npm -w @canva-banana/web run test",
     "test:desktop": "npm -w @canva-banana/desktop run test",
@@ -60,6 +62,7 @@
     "vitest": "^5.1.2"
   },
   "allowScripts": {
+    "electron-winstaller@5.4.4": true,
     "fsevents@2.3.3": true,
     "protobufjs@7.6.6": true
   },
