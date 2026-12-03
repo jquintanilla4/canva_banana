@@ -1,8 +1,8 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, nativeImage, powerMonitor, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, nativeImage, powerMonitor, protocol, safeStorage, session, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { copyFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,12 +12,29 @@ import {
   REQUIRED_DESKTOP_SETTING_KEYS,
   SECRET_DESKTOP_SETTING_KEYS,
   applyDesktopSettings,
+  clearDesktopSettingLines,
   createDesktopSettingsMutationQueue,
+  extractPlaintextSecrets,
+  isSecretDesktopSettingKey,
   parseDotenvEntry,
   readDesktopSettingsFile,
   resolveDesktopSettingsPath,
+  splitDesktopSettingUpdates,
+  splitDotenvRecords,
+  updateDesktopSettingLines,
   writeDesktopSettingsFileAtomic,
 } from './settings-env.mjs';
+import { SecretStorageUnavailableError, createSecretCipher } from './secret-cipher.mjs';
+import {
+  createSecretStorageState,
+  describeSecretStorageState,
+  withClearedSecrets,
+  withMigrationPending,
+  withReloadedSecrets,
+  withSavedSecrets,
+} from './secret-storage-state.mjs';
+import { SecretStoreReadError, createSettingsSecretStore, resolveDesktopSecretsPath } from './settings-secret-store.mjs';
+import { discardStaleSettingsCopies, migratePlaintextSecrets, removeOrphanedSettingsTempFiles } from './settings-secret-migration.mjs';
 import { APPLICATION_MENU_ITEM_IDS, FILE_MENU_COMMANDS, buildApplicationMenuTemplate } from './application-menu.mjs';
 import { buildPromptContextMenuTemplate, isTextEntryContextMenuTarget } from './prompt-context-menu.mjs';
 import { createAppQuitBarrier } from './app-quit-barrier.mjs';
@@ -156,6 +173,14 @@ const getDesktopSettingsPath = () => resolveDesktopSettingsPath({
   userDataPath: app.getPath('userData'),
   repoRoot,
 });
+
+const getLegacyDesktopSettingsPath = () => join(app.getPath('appData'), 'Canva Banana', '.env.local');
+
+const getDesktopSecretsPath = () => resolveDesktopSecretsPath(app.getPath('userData'));
+
+const secretCipher = createSecretCipher({ safeStorage });
+const settingsSecretStore = createSettingsSecretStore({ getStorePath: getDesktopSecretsPath, cipher: secretCipher });
+let secretStorageState = createSecretStorageState();
 
 const getChatHistoryPath = () => join(app.getPath('userData'), 'chat-history.json'); // App-level prompt chat history lives in App Support.
 
@@ -867,18 +892,6 @@ const rememberSnapshotAutosaveTarget = (filePath) => {
   return autosaveId;
 };
 
-const migrateLegacyDesktopSettings = async () => {
-  if (!app.isPackaged) {
-    return; // Dev mode reads repo env files instead.
-  }
-  const nextPath = getDesktopSettingsPath();
-  const legacyPath = join(app.getPath('appData'), 'Canva Banana', '.env.local');
-  if (!existsSync(nextPath) && existsSync(legacyPath)) {
-    await mkdir(dirname(nextPath), { recursive: true });
-    await copyFile(legacyPath, nextPath); // Preserve QA keys from the working-name App Support folder.
-  }
-};
-
 const hasEnvValue = (key) => typeof process.env[key] === 'string' && process.env[key].trim().length > 0;
 
 const buildSettingsStatus = () => {
@@ -897,6 +910,7 @@ const buildSettingsStatus = () => {
     missingKeys,
     isPackaged: app.isPackaged,
     serviceStatus: getServiceStatusSnapshot(),
+    secretStorage: describeSecretStorageState(secretStorageState),
   };
 };
 
@@ -956,17 +970,74 @@ const loadEnvFile = (envPath, keys) => {
   if (!existsSync(envPath)) {
     return;
   }
-  for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-    const parsed = parseDotenvEntry(line);
+  for (const record of splitDotenvRecords(readFileSync(envPath, 'utf8'))) {
+    const parsed = parseDotenvEntry(record);
     if (parsed && (!keys || keys.has(parsed.key)) && process.env[parsed.key] === undefined) {
       process.env[parsed.key] = parsed.value; // Exported shell values should always win over dotenv files.
     }
   }
 };
 
-const loadDesktopEnv = () => {
+const describeErrorSafely = (error) => (error instanceof Error ? `${error.name}: ${error.message}` : 'Unknown error');
+
+const setUnsetEnvValues = (values) => {
+  for (const [key, value] of Object.entries(values)) {
+    if (process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
+};
+
+const runPlaintextSecretMigration = async () => {
+  try {
+    return await migratePlaintextSecrets({
+      envPath: getDesktopSettingsPath(),
+      legacyEnvPaths: [getLegacyDesktopSettingsPath()],
+      allowLegacyImport: !existsSync(getDesktopSecretsPath()),
+      store: settingsSecretStore,
+      cipher: secretCipher,
+      onLegacyScrubError: (_legacyPath, error) => console.error('Could not remove API keys from the legacy settings file.', describeErrorSafely(error)),
+    });
+  } catch (error) {
+    console.error('Moving API keys to secure storage failed.', describeErrorSafely(error));
+    return { state: 'failed' };
+  }
+};
+
+const isMigrationIncomplete = (migration) => migration.state === 'pending' || migration.state === 'failed' || migration.state === 'deferred';
+
+const loadStoredSecrets = async () => {
+  try {
+    return await settingsSecretStore.load();
+  } catch (error) {
+    console.error('Could not read securely stored API keys.', describeErrorSafely(error));
+    return { values: {}, unreadableKeys: [], lockedKeys: [], storeReadFailed: true };
+  }
+};
+
+const loadPackagedDesktopEnv = async () => {
+  const envPath = getDesktopSettingsPath();
+  await Promise.all([
+    removeOrphanedSettingsTempFiles(envPath),
+    removeOrphanedSettingsTempFiles(getLegacyDesktopSettingsPath()),
+  ]);
+  const migration = await runPlaintextSecretMigration();
+  loadEnvFile(envPath);
+  const { values, unreadableKeys, lockedKeys, storeReadFailed } = await loadStoredSecrets();
+  setUnsetEnvValues(values);
+  secretStorageState = createSecretStorageState({
+    managed: true,
+    encryptionAvailable: await secretCipher.isAvailable(),
+    unreadableKeys,
+    lockedKeys,
+    storeReadFailed,
+    migrationPending: isMigrationIncomplete(migration),
+  });
+};
+
+const loadDesktopEnv = async () => {
   if (app.isPackaged) {
-    loadEnvFile(join(app.getPath('userData'), '.env.local')); // Packaged builds only read user app data env.
+    await runDesktopSettingsMutation(loadPackagedDesktopEnv);
     return;
   }
   loadEnvFile(resolve(repoRoot, '.env.local'));
@@ -1560,8 +1631,7 @@ const settleStaleReplacedFilesAtStartup = async () => {
 const startDesktopApp = async () => {
   await settleStaleReplacedFilesAtStartup();
   if (!await desktopTrialGate.initialize()) return;
-  await migrateLegacyDesktopSettings();
-  loadDesktopEnv();
+  await loadDesktopEnv();
   await reconcileSnapshotBackupDirectory(getSnapshotBackupDir()).catch(error => console.error('Snapshot backup recovery failed.', error));
   await pruneSnapshotBackups(MAX_SNAPSHOT_BACKUP_COUNT).catch(error => console.error('Snapshot backup pruning failed.', error));
   session.defaultSession.protocol.handle(SNAPSHOT_MEDIA_PROTOCOL, handleSnapshotMediaProtocolRequest);
@@ -1930,7 +2000,7 @@ ipcMain.handle('canva-banana:app-icon-set-selected', async (event, iconId) => {
 
 ipcMain.handle('canva-banana:restart-services', async (event) => {
   const wasTokenHubEnabled = runtimeConfig?.tokenHubSeedanceEnabled;
-  await restartManagedServices();
+  await runSettingsMutationThenRestart(() => reloadStoredSecrets());
   if (wasTokenHubEnabled !== runtimeConfig?.tokenHubSeedanceEnabled) {
     const targetWindow = BrowserWindow.fromWebContents(event.sender);
     setTimeout(() => targetWindow?.webContents.reload(), 150).unref();
@@ -1938,39 +2008,210 @@ ipcMain.handle('canva-banana:restart-services', async (event) => {
   return buildSettingsStatus();
 });
 
-ipcMain.handle('canva-banana:clear-settings', async (event, keys) => {
-  await runDesktopSettingsMutation(async () => {
-    const content = await readDesktopSettingsFile(getDesktopSettingsPath());
-    const { content: nextContent } = applyDesktopSettings(content, { clears: Array.isArray(keys) ? keys : [] });
-    await writeDesktopSettingsFileAtomic(getDesktopSettingsPath(), nextContent);
-    for (const key of Array.isArray(keys) ? keys : []) {
-      if (DESKTOP_SETTING_KEYS.includes(key) && !devTokenHubShellSettings.has(key)) {
-        delete process.env[key];
-      }
+const readEnvFileForUpdate = async (envPath) => {
+  const failures = await settleTargetStaleFiles(envPath);
+  const failure = failures.find(item => !item.directoryMissing);
+  if (failure) {
+    throw new Error('Could not recover the desktop settings file.', { cause: failure.error });
+  }
+  return readDesktopSettingsFile(envPath);
+};
+
+const writeEnvFileWithoutKeys = async (envPath, keys, { ensureFile = false } = {}) => {
+  const content = await readEnvFileForUpdate(envPath);
+  const nextContent = clearDesktopSettingLines(content, keys);
+  if (nextContent !== content || (ensureFile && !existsSync(envPath))) {
+    await writeDesktopSettingsFileAtomic(envPath, nextContent);
+    return content;
+  }
+  return null;
+};
+
+const deleteClearedKeysFromEnv = (keys) => {
+  for (const key of keys) {
+    if (DESKTOP_SETTING_KEYS.includes(key) && !devTokenHubShellSettings.has(key)) {
+      delete process.env[key];
     }
-  });
+  }
+};
+
+const clearSettingsFromEnvFile = async (keys) => {
+  await writeEnvFileWithoutKeys(getDesktopSettingsPath(), keys);
+  deleteClearedKeysFromEnv(keys);
+};
+
+const cleanUpClearedSecretCopies = async (keys) => {
+  const legacyPath = getLegacyDesktopSettingsPath();
+  const results = await Promise.allSettled([
+    discardStaleSettingsCopies(getDesktopSettingsPath()),
+    writeEnvFileWithoutKeys(legacyPath, keys).then(() => discardStaleSettingsCopies(legacyPath)),
+  ]);
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      console.error('Could not remove old API key copies.', describeErrorSafely(result.reason));
+    }
+    if (result.status === 'rejected' || result.value.length > 0) {
+      secretStorageState = withMigrationPending(secretStorageState, true);
+    }
+  }
+};
+
+const clearPackagedDesktopSettings = async (keys) => {
+  const envPath = getDesktopSettingsPath();
+  if (secretStorageState.migrationPending && !existsSync(envPath) && !existsSync(getDesktopSecretsPath())) {
+    await retryPlaintextSecretMigration();
+  }
+  const secretKeys = keys.filter(isSecretDesktopSettingKey);
+  const previousContent = await writeEnvFileWithoutKeys(envPath, keys, { ensureFile: true });
+  try {
+    if (secretKeys.length > 0) {
+      await settingsSecretStore.apply({ clears: secretKeys });
+    }
+  } catch (error) {
+    if (previousContent !== null) {
+      await writeDesktopSettingsFileAtomic(envPath, previousContent);
+    }
+    throw error;
+  }
+  deleteClearedKeysFromEnv(keys);
+  if (secretKeys.length > 0) {
+    await cleanUpClearedSecretCopies(secretKeys);
+  }
+  secretStorageState = withClearedSecrets(secretStorageState, keys);
+};
+
+const runSettingsMutationThenRestart = async (mutation) => {
+  const result = await runDesktopSettingsMutation(mutation);
   await restartManagedServices();
+  return result;
+};
+
+ipcMain.handle('canva-banana:clear-settings', async (event, keys) => {
+  const requestedKeys = Array.isArray(keys) ? keys : [];
+  await runSettingsMutationThenRestart(() => (
+    app.isPackaged ? clearPackagedDesktopSettings(requestedKeys) : clearSettingsFromEnvFile(requestedKeys)
+  ));
   const status = buildSettingsStatus();
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
   setTimeout(() => targetWindow?.webContents.reload(), 150).unref();
   return status;
 });
 
+const saveSettingsToEnvFile = async (updates) => {
+  const content = await readEnvFileForUpdate(getDesktopSettingsPath());
+  const { content: nextContent, values } = app.isPackaged
+    ? { content: updateDesktopSettingLines(content, updates), values: updates }
+    : applyDesktopSettings(content, { updates });
+  await writeDesktopSettingsFileAtomic(getDesktopSettingsPath(), nextContent);
+  for (const key of DESKTOP_SETTING_KEYS) {
+    if (!devTokenHubShellSettings.has(key) && Object.prototype.hasOwnProperty.call(updates, key) && typeof updates[key] === 'string' && updates[key].trim()) {
+      process.env[key] = values[key];
+    }
+  }
+};
+
+const persistSecretUpdates = async (secretUpdates) => {
+  try {
+    await settingsSecretStore.apply({ updates: secretUpdates });
+    return true;
+  } catch (error) {
+    if (error instanceof SecretStoreReadError) {
+      secretStorageState = { ...secretStorageState, storeReadFailed: true };
+      return false;
+    }
+    if (error instanceof SecretStorageUnavailableError) {
+      return false;
+    }
+    throw error;
+  }
+};
+
+const reloadStoredSecrets = async ({ force = false } = {}) => {
+  if (!force && secretStorageState.lockedKeys.length === 0 && !secretStorageState.storeReadFailed) {
+    return;
+  }
+  const { values, unreadableKeys, lockedKeys, storeReadFailed } = await loadStoredSecrets();
+  setUnsetEnvValues(values);
+  const encryptionAvailable = await secretCipher.isAvailable();
+  secretStorageState = withReloadedSecrets({ ...secretStorageState, encryptionAvailable }, { unreadableKeys, lockedKeys, storeReadFailed });
+};
+
+const retryPlaintextSecretMigration = async () => {
+  const wasPending = secretStorageState.migrationPending;
+  const migration = await runPlaintextSecretMigration();
+  secretStorageState = withMigrationPending(secretStorageState, isMigrationIncomplete(migration));
+  if (migration.state === 'deferred') {
+    throw new Error('Could not read and migrate the existing desktop settings. Try again when the legacy settings file is accessible.');
+  }
+  if (wasPending || migration.state === 'migrated') {
+    loadEnvFile(getDesktopSettingsPath());
+    await reloadStoredSecrets({ force: true });
+  }
+};
+
+const saveSecretUpdates = async (secretUpdates) => {
+  const keys = Object.keys(secretUpdates);
+  if (keys.length === 0) {
+    return;
+  }
+  const { secrets: remainingPlaintext } = extractPlaintextSecrets(await readEnvFileForUpdate(getDesktopSettingsPath()));
+  const persisted = !keys.some(key => Object.hasOwn(remainingPlaintext, key)) && await persistSecretUpdates(secretUpdates);
+  Object.assign(process.env, secretUpdates);
+  secretStorageState = withSavedSecrets(secretStorageState, keys, {
+    persisted,
+    encryptionAvailable: persisted || await secretCipher.isAvailable(),
+  });
+  if (persisted) {
+    await reloadStoredSecrets();
+  }
+};
+
+const savePackagedDesktopSettings = async (updates) => {
+  const { secretUpdates, plainUpdates } = splitDesktopSettingUpdates(updates);
+  const hasSecretUpdates = Object.keys(secretUpdates).length > 0;
+  const hasPlainUpdates = Object.keys(plainUpdates).length > 0;
+  if (secretStorageState.migrationPending || hasSecretUpdates) {
+    await retryPlaintextSecretMigration();
+  }
+  let secretFailure;
+  try {
+    await saveSecretUpdates(secretUpdates);
+  } catch (error) {
+    if (!hasPlainUpdates) {
+      throw error;
+    }
+    secretFailure = error;
+  }
+  if (hasPlainUpdates) {
+    try {
+      await saveSettingsToEnvFile(plainUpdates);
+    } catch (error) {
+      if (secretFailure) {
+        throw new AggregateError([secretFailure, error], 'Could not save API keys or other desktop settings.');
+      }
+      if (!hasSecretUpdates) {
+        throw error;
+      }
+      console.error('Could not save non-secret desktop settings.', describeErrorSafely(error));
+      return 'API keys were applied. The other settings could not be saved.';
+    }
+  }
+  if (secretFailure) {
+    console.error('Could not save desktop API keys.', describeErrorSafely(secretFailure));
+    return 'Other desktop settings were applied. The API keys could not be saved.';
+  }
+};
+
 ipcMain.handle('canva-banana:save-settings', async (event, payload) => {
   const updates = payload && typeof payload === 'object' ? payload : {};
-  await runDesktopSettingsMutation(async () => {
-    const content = await readDesktopSettingsFile(getDesktopSettingsPath());
-    const { content: nextContent, values } = applyDesktopSettings(content, { updates });
-    await writeDesktopSettingsFileAtomic(getDesktopSettingsPath(), nextContent);
-    for (const key of DESKTOP_SETTING_KEYS) {
-      if (!devTokenHubShellSettings.has(key) && Object.prototype.hasOwnProperty.call(updates, key) && typeof updates[key] === 'string' && updates[key].trim()) {
-        process.env[key] = values[key];
-      }
-    }
-  });
-  await restartManagedServices();
+  const warning = await runSettingsMutationThenRestart(() => (
+    app.isPackaged ? savePackagedDesktopSettings(updates) : saveSettingsToEnvFile(updates)
+  ));
   const status = buildSettingsStatus();
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
+  if (warning && targetWindow && !targetWindow.isDestroyed()) {
+    await dialog.showMessageBox(targetWindow, { type: 'warning', message: warning });
+  }
   setTimeout(() => targetWindow?.webContents.reload(), 150).unref();
   return status;
 });

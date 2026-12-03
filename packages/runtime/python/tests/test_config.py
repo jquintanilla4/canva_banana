@@ -23,6 +23,19 @@ class HostEnvironmentTests(unittest.TestCase):
             env["CANVA_BANANA_ENV_DIR"] = str(root)
             subprocess.run([sys.executable, "-c", code.replace("EXPECTED", "'fixture-key'")], cwd=child, env=env, check=True)
 
+    def test_desktop_supplied_secrets_win_over_env_files_without_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / ".env.local").write_text('TOS_REGION="cn-beijing"\n')
+            env = {key: value for key, value in os.environ.items() if key not in {"ARK_API_KEY", "TOS_REGION"}}
+            env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+            env["CANVA_BANANA_ENV_DIR"] = str(root)
+            env["ARK_API_KEY"] = "from-desktop-env"
+            expects_desktop_key = "import os; import uvpython_service.config; assert os.environ.get('ARK_API_KEY') == 'from-desktop-env'"
+            subprocess.run([sys.executable, "-c", f"{expects_desktop_key}; assert os.environ.get('TOS_REGION') == 'cn-beijing'"], cwd=root, env=env, check=True)
+            (root / ".env.local").write_text('ARK_API_KEY="stale-file-value"\n')
+            subprocess.run([sys.executable, "-c", expects_desktop_key], cwd=root, env=env, check=True)
+
 
 class CanvasStorageSettingsTests(unittest.TestCase):
     def test_canvas_default_storage_path_keeps_existing_state_and_jobs(self) -> None:

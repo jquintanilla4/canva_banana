@@ -8,6 +8,8 @@ export const isWindows = (platform = process.platform) => platform === 'win32';
 
 export const isMac = (platform = process.platform) => platform === 'darwin';
 
+export const isLinux = (platform = process.platform) => platform === 'linux';
+
 export const withExecutableExtension = (name, platform = process.platform) => (
   isWindows(platform) ? `${name}.exe` : name
 );

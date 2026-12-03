@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   getPythonBackendExecutableName,
+  isLinux,
   isMac,
   isWindows,
   sanitizeWindowsFileName,
@@ -15,6 +16,8 @@ describe('platform helpers', () => {
     expect(isWindows('darwin')).toBe(false);
     expect(isMac('darwin')).toBe(true);
     expect(isMac('linux')).toBe(false);
+    expect(isLinux('linux')).toBe(true);
+    expect(isLinux('win32')).toBe(false);
   });
 
   it('adds .exe only on Windows', () => {

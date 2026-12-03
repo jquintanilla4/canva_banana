@@ -57,12 +57,23 @@ export type DesktopSettingsFieldStatus = {
   secret: boolean;
 };
 
+export type DesktopSecretStorageStatus = {
+  state: 'encrypted' | 'sessionOnly' | 'plaintextFile';
+  encryptionAvailable?: boolean;
+  sessionOnlyKeys?: DesktopSettingsKey[];
+  unreadableKeys: DesktopSettingsKey[];
+  lockedKeys?: DesktopSettingsKey[];
+  migrationPending: boolean;
+  storeReadFailed?: boolean;
+};
+
 export type DesktopSettingsStatus = {
   configPath: string;
   fields: Record<DesktopSettingsKey, DesktopSettingsFieldStatus>;
   missingKeys: DesktopSettingsKey[];
   isPackaged: boolean;
   serviceStatus: DesktopServiceStatus;
+  secretStorage?: DesktopSecretStorageStatus;
 };
 
 export type DesktopSettingsPayload = Partial<Record<DesktopSettingsKey, string>>;

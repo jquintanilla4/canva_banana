@@ -102,8 +102,9 @@ export function useDesktopIntegration({
         return;
       }
       setDesktopSettingsStatus(status);
-      if (shouldAutoOpenDesktopOnboarding(status)) {
-        setDesktopSettingsMode('onboarding');
+      const needsOnboarding = shouldAutoOpenDesktopOnboarding(status);
+      if (needsOnboarding || status.secretStorage?.sessionOnlyKeys?.length) {
+        setDesktopSettingsMode(needsOnboarding ? 'onboarding' : 'manage');
         setIsDesktopSettingsOpen(true);
       }
     }).catch(err => {

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { replaceFile } from './replace-file.mjs';
@@ -24,7 +23,22 @@ export const DESKTOP_SETTING_KEYS = [
 ];
 
 export const REQUIRED_DESKTOP_SETTING_KEYS = DESKTOP_SETTING_KEYS.filter(key => !['JIMENG_CANVAS_CLI_PATH', 'OPENROUTER_API_KEY', 'TOKENHUB_API_KEY', 'TOKENHUB_BASE_URL'].includes(key));
-export const SECRET_DESKTOP_SETTING_KEYS = DESKTOP_SETTING_KEYS.filter(key => key.endsWith('_KEY') || key === 'GEMINI_API_KEY' || key === 'FAL_API_KEY' || key === 'MOONSHOT_API_KEY' || key === 'ARK_API_KEY');
+export const SECRET_DESKTOP_SETTING_KEYS = [
+  'GEMINI_API_KEY',
+  'FAL_API_KEY',
+  'MOONSHOT_API_KEY',
+  'OPENROUTER_API_KEY',
+  'TOKENHUB_API_KEY',
+  'ARK_API_KEY',
+  'VOLCENGINE_ACCESS_KEY',
+  'VOLCENGINE_SECRET_KEY',
+];
+
+const SECRET_DESKTOP_SETTING_KEY_SET = new Set(SECRET_DESKTOP_SETTING_KEYS);
+
+export const isSecretDesktopSettingKey = (key) => SECRET_DESKTOP_SETTING_KEY_SET.has(key);
+
+export const NON_SECRET_DESKTOP_SETTING_KEYS = DESKTOP_SETTING_KEYS.filter(key => !isSecretDesktopSettingKey(key));
 
 const DESKTOP_SETTING_KEY_SET = new Set(DESKTOP_SETTING_KEYS);
 
@@ -58,7 +72,7 @@ export const parseDotenvEntry = (line) => {
   if (equalsIndex === -1) {
     return null;
   }
-  const key = trimmed.slice(0, equalsIndex).trim();
+  const key = trimmed.slice(0, equalsIndex).replace(/^export[ \t]+/, '').trim();
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
     return null;
   }
@@ -125,11 +139,70 @@ export const applyDesktopSettings = (content, { updates = {}, clears = [] } = {}
   };
 };
 
-export const readDesktopSettingsFile = async (envPath) => {
-  if (!existsSync(envPath)) {
-    return '';
+export const splitDesktopSettingUpdates = (updates = {}) => {
+  const secretUpdates = {};
+  const plainUpdates = {};
+  for (const [key, rawValue] of Object.entries(updates)) {
+    const value = normalizeUpdateValue(rawValue);
+    if (!DESKTOP_SETTING_KEY_SET.has(key) || value === null) {
+      continue;
+    }
+    if (isSecretDesktopSettingKey(key)) {
+      secretUpdates[key] = value;
+    } else {
+      plainUpdates[key] = value;
+    }
   }
-  return readFile(envPath, 'utf8');
+  return { secretUpdates, plainUpdates };
+};
+
+export const splitDotenvRecords = (content) => content.match(
+  /[ \t\uFEFF]*(?:export[ \t]+)?[A-Za-z_]\w*[ \t]*=[ \t]*(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|'[^']*')[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)|[^\n]+(?:\n|$)|\n/g,
+) ?? [];
+
+export const clearDesktopSettingLines = (content, keys) => {
+  const clearedKeys = new Set(keys.filter(key => DESKTOP_SETTING_KEY_SET.has(key)));
+  return splitDotenvRecords(content).filter(record => !clearedKeys.has(parseDotenvEntry(record)?.key)).join('');
+};
+
+export const updateDesktopSettingLines = (content, updates) => {
+  const remaining = clearDesktopSettingLines(content, Object.keys(updates));
+  const separator = remaining && !remaining.endsWith('\n') ? '\n' : '';
+  return remaining + separator + serializeDesktopEnvContent([], updates);
+};
+
+export const extractPlaintextSecrets = (content) => {
+  const secrets = {};
+  const seenKeys = new Set();
+  const preservedLines = [];
+  for (const record of splitDotenvRecords(content)) {
+    const entry = parseDotenvEntry(record);
+    if (!entry || !isSecretDesktopSettingKey(entry.key)) {
+      preservedLines.push(record);
+      continue;
+    }
+    const value = entry.value.trim();
+    if (value && !seenKeys.has(entry.key)) {
+      secrets[entry.key] = value;
+    }
+    seenKeys.add(entry.key);
+  }
+  return {
+    secrets,
+    hasSecretLines: seenKeys.size > 0,
+    scrubbedContent: preservedLines.join(''),
+  };
+};
+
+export const readDesktopSettingsFile = async (envPath) => {
+  try {
+    return await readFile(envPath, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      return '';
+    }
+    throw error;
+  }
 };
 
 export const writeDesktopSettingsFileAtomic = async (envPath, content) => {
