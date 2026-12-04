@@ -1,4 +1,6 @@
 import { getSeedance2VolcengineModelCapabilities } from './volcengineModels';
+import type { MessageKey, MessageValues, Translate } from '../../../localization/index.mjs';
+import { englishMessage } from '../localization/uiMessage';
 import { isGptImage26Model } from './gptImage26Config';
 import { getSeedream55ModelProvider } from './seedream55Config';
 import { isTokenHubGptImage25Model } from './tokenHubGptImage25Config';
@@ -161,8 +163,9 @@ const DEFAULT_SELECTION: ModelUiSelectionFlags = {
   multimodalReferenceMode: false,
 };
 
-type CapabilityPatch = Partial<Omit<ModelUiCapabilities, 'selection'>> & {
+type CapabilityPatch = Partial<Omit<ModelUiCapabilities, 'selection' | 'promptPlaceholder'>> & {
   selection?: Partial<ModelUiSelectionFlags>;
+  promptPlaceholder?: { key: MessageKey; values?: MessageValues } | null;
 };
 
 type ModelUiCapabilityRule = {
@@ -172,11 +175,10 @@ type ModelUiCapabilityRule = {
   resolve?: (ctx: ModelUiCapabilityContext, modelId: string) => CapabilityPatch;
 };
 
-const GENERATE_SUFFIX = '(Cmd/Ctrl + Enter to generate)';
-
 // Seedance reference-mode placeholder shared by every model that labels merged refs.
-const referencePlaceholder = (modelLabel: string, images: number, videos: number, audios: number): string =>
-  `${modelLabel} Reference: select or shift-click up to ${images} images, ${videos} videos, and ${audios} audio clips to label them as @Image1, @Video1, or @Audio1, then describe the scene... ${GENERATE_SUFFIX}`;
+const referencePlaceholder = (model: string, images: number, videos: number, audios: number): CapabilityPatch['promptPlaceholder'] => (
+  { key: 'prompt.modelReference', values: { model, images, videos, audios } }
+);
 
 const annotationReferenceToast = (
   modelId: string,
@@ -262,7 +264,7 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
     base: {
       supportsAnnotate: false,
       klingSuggestionsEnabled: true,
-      promptPlaceholder: `Describe your generation, use @ to reference images and elements(objects and characters)... ${GENERATE_SUFFIX}`,
+      promptPlaceholder: { key: 'prompt.generationElements' },
     },
   },
   {
@@ -285,8 +287,8 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
     resolve: (ctx) => ({
       supportsTailFrame: ctx.klingV4Variant !== 'edit',
       promptPlaceholder: ctx.klingV4Variant === 'edit'
-        ? `Kling v4 Edit: select a source video (@Video1), shift-click optional image references (@Image1), then describe the edit... ${GENERATE_SUFFIX}`
-        : `Kling v4: describe a video, select a first frame (Shift-click an end frame), or Alt/Option+Shift-click references and use @Image1 or @Video1... ${GENERATE_SUFFIX}`,
+        ? { key: 'prompt.klingV4Edit' }
+        : { key: 'prompt.klingV4Generate' },
       referenceLimitToast: () => ({ message: 'Kling v4 supports up to 10 image references and 5 video references. Audio references are not supported.', durationMs: 4000 }),
       selection: {
         klingV4GenerateMode: ctx.klingV4Variant !== 'edit',
@@ -303,8 +305,8 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
       return {
         supportsTailFrame: isReferenceMode,
         promptPlaceholder: isReferenceMode
-          ? 'Kling O3 Reference: click a start image, Shift-click an end image, Option/Alt-click elements (@Element1), Option/Alt+Shift-click reference images (@Image1)...'
-          : `Kling O3 Edit: click a source video, Option/Alt-click elements, Shift-click reference images, then describe the edit... ${GENERATE_SUFFIX}`,
+          ? { key: 'prompt.klingO3Reference' }
+          : { key: 'prompt.klingO3Edit' },
         referenceLimitToast: (max) => ({
           message: `${variantLabel} supports up to 5 images total (source + references + elements). Slots remaining: ${Math.max(0, max)} for references/elements.`,
           durationMs: 2000,
@@ -364,8 +366,8 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
         promptPlaceholder: isReferenceMode
           ? referencePlaceholder('MiniMax H3', SEEDANCE_REFERENCE_IMAGE_LIMIT, SEEDANCE_REFERENCE_VIDEO_LIMIT, SEEDANCE_REFERENCE_AUDIO_LIMIT)
           : ctx.hasActivePrimaryImage
-            ? `MiniMax H3 Standard: describe the motion, or shift-click another still image to set the end frame... ${GENERATE_SUFFIX}`
-            : `MiniMax H3 Standard: describe the video, or select an image for image-to-video... ${GENERATE_SUFFIX}`,
+            ? { key: 'prompt.h3StandardMotion' }
+            : { key: 'prompt.h3StandardVideo' },
         referenceLimitToast: () => (isReferenceMode
           ? { message: `MiniMax H3 Reference supports up to ${SEEDANCE_REFERENCE_IMAGE_LIMIT} image references.`, durationMs: 4000 }
           : { message: 'MiniMax H3 Standard does not use references. Tagged references were cleared.', durationMs: 4000 }), // Standard runs drop them at submit, so say so up front.
@@ -381,17 +383,17 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
     base: { klingSuggestionsEnabled: true },
     resolve: (ctx) => {
       const policy = getFlux3ModePolicy(ctx.flux3Variant ?? 'smart');
-      const placeholder = policy.inputKind === 'optional-start-image' && ctx.hasPrimarySelection && !ctx.hasActivePrimaryImage
+      const placeholder: CapabilityPatch['promptPlaceholder'] = policy.inputKind === 'optional-start-image' && ctx.hasPrimarySelection && !ctx.hasActivePrimaryImage
         ? null // A selected-but-unusable primary falls back to the guards' explanation text.
         : policy.inputKind === 'source-video'
-          ? `Flux 3 Extend: select one video as @Video1 and describe how it should continue... ${GENERATE_SUFFIX}`
+          ? { key: 'prompt.fluxExtend' }
           : policy.inputKind === 'keyframe-images'
-            ? `Flux 3 Keyframes: select or shift-click up to ${policy.maxImages} still images as @Image1, @Image2, and so on, set their timing, then describe the shot... ${GENERATE_SUFFIX}`
+            ? { key: 'prompt.fluxKeyframes', values: { count: policy.maxImages } }
             : policy.inputKind === 'first-last-images'
-              ? `Flux 3 First & Last Frame: select a first image and shift-click a last image, then describe the transition... ${GENERATE_SUFFIX}`
+              ? { key: 'prompt.fluxFirstLast' }
               : ctx.hasActivePrimaryImage
-                ? `Flux 3 Smart Mode: describe how @Image1 should move... ${GENERATE_SUFFIX}`
-                : `Flux 3 Smart Mode: describe a video, or select one still image for image-to-video... ${GENERATE_SUFFIX}`;
+                ? { key: 'prompt.fluxSmartMotion' }
+                : { key: 'prompt.fluxSmartVideo' };
       return {
         supportsTailFrame: ctx.flux3Variant === 'first-last-frame',
         promptPlaceholder: placeholder,
@@ -406,7 +408,7 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
     matches: [JIMENG_MULTIFRAME_VIDEO_MODEL_ID],
     base: {
       supportsAnnotate: false, // Saved Multi-frame bars remain video workflows even while hidden from pickers.
-      promptPlaceholder: `Jimeng Multi-frame: select ${JIMENG_MULTIFRAME_MIN_IMAGES}–${JIMENG_MULTIFRAME_MAX_IMAGES} still images in story order. For 2 images, describe the transition; for 3+, separate each transition prompt with ||. ${GENERATE_SUFFIX}`,
+      promptPlaceholder: { key: 'prompt.jimengFrames', values: { min: JIMENG_MULTIFRAME_MIN_IMAGES, max: JIMENG_MULTIFRAME_MAX_IMAGES, separator: '||' } },
     },
   },
   {
@@ -417,7 +419,7 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
         supportsTailFrame: ctx.seedance25Variant === 'smart',
         promptPlaceholder: isReferenceMode
           ? referencePlaceholder('Seedance 2.5', SEEDANCE25_REFERENCE_IMAGE_LIMIT, SEEDANCE25_REFERENCE_VIDEO_LIMIT, SEEDANCE25_REFERENCE_AUDIO_LIMIT)
-          : `Seedance 2.5 Smart: write a prompt for text-to-video, or select an image to use as the first frame. Shift-click another still image to mark an end frame... ${GENERATE_SUFFIX}`,
+          : { key: 'prompt.seedance25Smart' },
         referenceLimitToast: () => (isReferenceMode
           ? { message: `Seedance 2.5 Reference supports up to ${SEEDANCE25_REFERENCE_IMAGE_LIMIT} image references.`, durationMs: 4000 }
           : { message: 'Seedance 2.5 Smart doesn\'t use references — tagged references were removed. Switch to Reference mode to use them.', durationMs: 4000 }), // Smart runs drop them at submit, so say so up front.
@@ -431,7 +433,7 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
       supportsTailFrame: ctx.seedance2Variant === 'smart',
       promptPlaceholder: ctx.seedance2Variant === 'reference'
         ? referencePlaceholder('Seedance 2 (JM CLI)', SEEDANCE_REFERENCE_IMAGE_LIMIT, SEEDANCE_REFERENCE_VIDEO_LIMIT, SEEDANCE_REFERENCE_AUDIO_LIMIT)
-        : `Seedance 2 (JM CLI) Smart: write a prompt for text-to-video, select a first frame, or Shift-click a second still image for the ending frame... ${GENERATE_SUFFIX}`,
+        : { key: 'prompt.seedanceJimengSmart' },
       selection: { seedance2ReferenceMode: ctx.seedance2Variant === 'reference' },
     }),
   },
@@ -447,12 +449,15 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
         ...(isVolcengineSelector ? { provider: volcengineModel.provider } : {}),
         supportsTailFrame: ctx.seedance2Variant === 'smart',
         promptPlaceholder: ctx.seedance2Variant === 'edit'
-          ? `Seedance 2 Edit: select a video to edit (@Video1), optionally tag @Image/@Audio replacement clips, then describe the changes... ${GENERATE_SUFFIX}`
+          ? { key: 'prompt.seedanceEdit' }
           : ctx.seedance2Variant === 'extend'
-            ? `${modelLabel} Extend: select up to ${limits.videos} video clips${isVolcengineSelector && volcengineModel.family === '2.5' ? ' and optional reference images' : ''}, then describe how to chain or extend the clips... ${GENERATE_SUFFIX}`
+            ? {
+                key: isVolcengineSelector && volcengineModel.family === '2.5' ? 'prompt.seedanceExtendImages' : 'prompt.seedanceExtend',
+                values: { model: modelLabel, videos: limits.videos },
+              }
             : ctx.seedance2Variant === 'reference'
               ? referencePlaceholder(modelLabel, limits.images, limits.videos, limits.audios)
-              : `Seedance 2 Smart: write a prompt for text-to-video, or select an image to use as the first frame. Shift-click another still image to mark an end frame... ${GENERATE_SUFFIX}`,
+              : { key: 'prompt.seedanceSmart' },
         referenceLimitToast: modelId === FAL_SEEDANCE_2_VIDEO_MODEL_ID && ctx.seedance2Variant === 'smart'
           ? () => ({ message: 'Seedance 2 Smart doesn\'t use references — tagged references were removed. Switch to Reference mode to use them.', durationMs: 4000 }) // FAL Smart runs drop them at submit, so say so up front.
           : null,
@@ -473,6 +478,7 @@ const ruleMatches = (rule: ModelUiCapabilityRule, modelId: string): boolean => (
 export const getModelUiCapabilities = (
   modelId: string,
   ctx: ModelUiCapabilityContext = {},
+  t: Translate = englishMessage,
 ): ModelUiCapabilities => {
   const rule = MODEL_UI_CAPABILITY_RULES.find(candidate => ruleMatches(candidate, modelId));
   const base = rule?.base ?? {};
@@ -501,9 +507,13 @@ export const getModelUiCapabilities = (
     ...base,
     ...resolved,
     selection,
-  } satisfies ModelUiCapabilities;
+  };
   return {
     ...merged,
+    promptPlaceholder: merged.promptPlaceholder ? t(merged.promptPlaceholder.key, {
+      ...merged.promptPlaceholder.values,
+      shortcut: t('prompt.generateShortcut'),
+    }) : null,
     // Models whose active mode merges refs under @-labels get mention suggestions too.
     klingSuggestionsEnabled: merged.klingSuggestionsEnabled || selection.multimodalReferenceMode,
   };

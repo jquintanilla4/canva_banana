@@ -1,4 +1,7 @@
 import { useSeedanceDraftFinalization } from './hooks/useSeedanceDraftFinalization';
+import { useLocale } from './localization/LocaleProvider';
+import { renderUiMessage, type UiMessage } from './localization/uiMessage';
+import { localizeModelStatus } from './localization/modelUiCopy';
 import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions } from './services/volcengineSettings';
 import { isSvgImage } from './services/svgMedia';
 import { useWorkspaceApi } from './hooks/useWorkspaceApi';
@@ -122,16 +125,18 @@ const formatZoomPercentage = (scale: number): string => {
 // Reads the zoom level from an external store so wheel-zoom updates re-render only this
 // badge instead of the whole App tree.
 function ZoomLevelBadge({ store, trackpadMode }: { store: ValueStore<number>; trackpadMode: boolean }) {
+  const { t } = useLocale();
   const canvasScale = useSyncExternalStore(store.subscribe, store.get);
+  const zoom = formatZoomPercentage(canvasScale);
   return (
     <div
       className="pointer-events-none flex shrink-0 items-center rounded-full border border-white/10 bg-gray-900/78 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-gray-100 shadow-lg backdrop-blur-sm"
-      aria-label={`Canvas zoom ${formatZoomPercentage(canvasScale)}${trackpadMode ? ', Trackpad mode on' : ''}`}
+      aria-label={t(trackpadMode ? 'view.canvasZoomTrackpad' : 'view.canvasZoom', { zoom })}
     >
-      <span>Zoom {formatZoomPercentage(canvasScale)}</span>
+      <span>{t('view.zoomBadge', { zoom })}</span>
       {trackpadMode && (
         <span className="ml-2 border-l border-cyan-300/30 pl-2 text-[10px] tracking-[0.12em] text-cyan-200">
-          Trackpad
+          {t('view.trackpadBadge')}
         </span>
       )}
     </div>
@@ -140,6 +145,10 @@ function ZoomLevelBadge({ store, trackpadMode }: { store: ValueStore<number>; tr
 
 // Root component wires up canvas state, generation controls, and provider-specific settings.
 export default function App({ editorRef, standalone = true, onStateChange }: { editorRef?: React.Ref<WorkspaceHandle>; standalone?: boolean; onStateChange?: WorkspaceProps['onStateChange'] } = {}) {
+  const { locale, t } = useLocale();
+  const displayMessage = (message: UiMessage) => (
+    typeof message === 'string' && locale !== 'en' ? localizeModelStatus(message, t) : renderUiMessage(message, t)
+  );
   const [runtimeConfig] = useState(getRuntimeConfig); // Shared Vite/Electron configuration snapshot.
   // Detect which API providers are usable based on available API keys in env.
   const providerAvailability: Record<ApiProvider, boolean> = {
@@ -219,8 +228,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const [isLoading, setIsLoading] = useState(false);
 
   // State for error message display (null if no error)
-  const [statusError, setStatusError] = useState<{ message: string; modelId?: string } | null>(null);
-  const setError = useCallback((message: string | null, modelId?: string) => {
+  const [statusError, setStatusError] = useState<{ message: UiMessage; modelId?: string } | null>(null);
+  const setError = useCallback((message: UiMessage | null, modelId?: string) => {
     setStatusError(message === null ? null : { message, modelId });
   }, []);
 
@@ -230,7 +239,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const retryingFalJobIdsRef = useRef(new Set<string>());
 
   // State for transient toast message notifications
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<UiMessage | null>(null);
   const [isPromptChatOpen, setIsPromptChatOpen] = useState(false);
   const {
     notifications: generationCanvasNotifications,
@@ -309,7 +318,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     blindTestMapping,
   } = useBlindTestMode();
   const error = blindTestEnabled && getSeedream55ModelProvider(statusError?.modelId)
-    ? 'Image generation failed. You can retry from the queue.' : statusError?.message ?? null;
+    ? t('queue.blindImageFailed') : statusError ? displayMessage(statusError.message) : null;
 
   // App-owned blocking overlays (file menu, backups, desktop settings, app icon, debug log).
   const {
@@ -426,7 +435,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     seedance2VolcengineModel: fal.seedance2VolcengineModel,
     hasActivePrimaryImage: Boolean(activePrimaryImage),
     hasPrimarySelection: primarySelectionMediaType !== null,
-  }), [
+  }, t), [
     activePrimaryImage,
     fal.falModelId,
     fal.flux3Variant,
@@ -440,6 +449,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     fal.veo31Variant,
     fal.wan27VideoVariant,
     primarySelectionMediaType,
+    t,
   ]);
   const capabilitySelection = modelCapabilities.selection;
   const isKlingO3VideoInputMode = capabilitySelection.klingO3VideoInputMode;
@@ -705,19 +715,19 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     const promptText = getCanvasImagePrompt(image);
 
     if (!promptText) {
-      setToastMessage('No prompt found for this media.');
+      setToastMessage({ key: 'canvas.noMediaPrompt' });
       setTimeout(() => setToastMessage(null), 2000);
       return;
     }
 
     writeClipboardText(promptText)
       .then(() => {
-        setToastMessage('Prompt copied to clipboard!');
+        setToastMessage({ key: 'canvas.promptCopied' });
         setTimeout(() => setToastMessage(null), 2000);
       })
       .catch(err => {
         console.error('Failed to copy prompt: ', err);
-        setToastMessage('Failed to copy prompt.');
+        setToastMessage({ key: 'canvas.promptCopyFailed' });
         setTimeout(() => setToastMessage(null), 2000);
       });
   }, [displayedImages]);
@@ -730,7 +740,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         if (err instanceof Error) {
           setError(err.message);
         } else {
-          setError('Failed to import snapshot.');
+          setError({ key: 'snapshot.importFailed' });
         }
       });
     }
@@ -755,7 +765,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     const existingTargetIds = images.filter(image => targetIds.has(image.id)).map(image => image.id);
     dismissGenerationNotification(notification.id);
     if (existingTargetIds.length === 0) {
-      setToastMessage('Generation is no longer on the canvas.');
+      setToastMessage({ key: 'canvas.generationGone' });
       setTimeout(() => setToastMessage(null), 2000);
       return;
     }
@@ -984,7 +994,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     const targetImage = images.find(img => img.id === imageId);
     const generation = targetImage?.metadata?.generation;
     if (!generation) {
-      setToastMessage('No generation data to rerun.');
+      setToastMessage({ key: 'canvas.noRerunData' });
       setTimeout(() => setToastMessage(null), 2000);
       return;
     }
@@ -999,7 +1009,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     const job = falJobs.find(candidate => candidate.id === jobId);
     const resumeId = job && getJimengCanvasResumeId(job);
     if (!job?.retryInputs || (job.status !== 'FAILED' && !(job.status === 'COMPLETED' && resumeId))) {
-      setToastMessage('No queue retry data available.');
+      setToastMessage({ key: 'queue.noRetryData' });
       setTimeout(() => setToastMessage(null), 2000);
       return false;
     }
@@ -1020,7 +1030,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           if (attempt?.phase === 'failed' || attempt?.phase === 'cancelled') jimengCanvasAttemptId = undefined;
           else resumeJimengCanvasJobId = attempt?.id;
         } catch (error) {
-          setError(error instanceof Error ? error.message : 'Could not check the existing Jimeng Canvas job.');
+          setError(error instanceof Error ? error.message : { key: 'jimeng.checkExisting' });
           return false;
         }
       }
@@ -1214,7 +1224,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     hasSelectedStillImage,
     selectedMediaCount: selectedImageIds.length,
     selectedStillImageCount,
-  }));
+  }), t);
 
   // Derive UI controls for the prompt bar based on provider, model, and mode selections.
   const promptBarModelControls = buildPromptBarModelControls(buildFooterPromptBarControlsInput({
@@ -1504,7 +1514,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         <StatusBanner message={error} variant="error" onClose={() => setError(null)} />
       )}
       {toastMessage && (
-        <StatusBanner message={toastMessage} variant="success" />
+        <StatusBanner message={displayMessage(toastMessage)} variant="success" />
       )}
       <GenerationCanvasNotifications
         notifications={generationCanvasNotifications}

@@ -12,6 +12,8 @@ import { isGifImage } from '../../../services/gifMedia';
 import type { GifPlayback } from './gifPlayback';
 import { beginLodFrame, endLodFrame, getLodDrawSource, type ImageLodCache } from './imageLodCache';
 import { fitTextWithinBox } from './text';
+import { englishMessage } from '../../../localization/uiMessage';
+import type { Translate } from '../../../../../localization/index.mjs';
 
 const DRAFT_VIDEO_SELECTION_COLOR = '#facc15';
 
@@ -30,7 +32,7 @@ type TextFitResult = { fontSize: number; lineHeight: number; lines: string[] };
 // overlay on while zoomed far out never pays the measureText-heavy fit for hundreds of
 // items. Fits are keyed per world-unit box size because duplicated items can share one
 // metadata object at different dimensions.
-type OverlayEntry = { overlayText: string; modelAlias?: string; fits: Map<string, TextFitResult> };
+type OverlayEntry = { overlayText: string; modelAlias?: string; translate: Translate; fits: Map<string, TextFitResult> };
 
 // Resizing an item mints new fit box sizes under the same metadata; cap the per-entry
 // variants so a long resize session cannot accumulate stale layouts.
@@ -345,7 +347,7 @@ export const drawDotGridLayer = (
   ctx.restore();
 };
 
-const buildOverlayText = (metadata: CanvasImageMetadata, modelAlias?: string): string => {
+const buildOverlayText = (metadata: CanvasImageMetadata, translate: Translate, modelAlias?: string): string => {
   const segments: string[] = [];
 
   const modelLabel = modelAlias ?? metadata.modelLabel?.trim() ?? '';
@@ -368,7 +370,7 @@ const buildOverlayText = (metadata: CanvasImageMetadata, modelAlias?: string): s
 
   const creativity = metadata.creativity;
   if (typeof creativity === 'number' && Number.isFinite(creativity)) {
-    segments.push(`Creativity ${creativity.toFixed(1)}`);
+    segments.push(translate('canvas.creativityValue', { value: creativity.toFixed(1) }));
   }
 
   const promptText = metadata.prompt?.trim() ?? '';
@@ -517,6 +519,7 @@ type DrawCanvasArgs = {
   isWanAnimateVideoInputMode: boolean;
   isWan27VideoMode: boolean;
   showMetadataOverlay: boolean;
+  translate?: Translate;
   blindTestMapping?: BlindTestMapping;
   cropMode: CropModeState | null;
   transformMode: TransformModeState | null;
@@ -558,6 +561,7 @@ export function drawCanvas({
   isWanAnimateVideoInputMode,
   isWan27VideoMode,
   showMetadataOverlay,
+  translate = englishMessage,
   blindTestMapping,
   cropMode,
   transformMode,
@@ -662,9 +666,9 @@ export function drawCanvas({
       const modelAlias = blindTestMapping && modelId && metadata.generation && getSeedream55ModelProvider(modelId) === metadata.generation.provider
         ? getBlindTestModelLabel(normalizeFalModelId(modelId) ?? modelId, blindTestMapping) : undefined;
       let entry = renderCache?.overlayFitCache.get(metadata);
-      if (entry === undefined || entry?.modelAlias !== modelAlias) {
-        const overlayText = buildOverlayText(metadata, modelAlias);
-        entry = overlayText.length > 0 ? { overlayText, modelAlias, fits: new Map() } : null;
+      if (entry === undefined || entry?.modelAlias !== modelAlias || (entry && entry.translate !== translate)) {
+        const overlayText = buildOverlayText(metadata, translate, modelAlias);
+        entry = overlayText.length > 0 ? { overlayText, modelAlias, translate, fits: new Map() } : null;
         renderCache?.overlayFitCache.set(metadata, entry);
       }
 
@@ -817,26 +821,26 @@ export function drawCanvas({
     const isKlingSourceVideo = isKlingO3VideoInputMode && sourceVideoId === image.id;
     const frameRoleLabel = frameRoleLabelsEnabled && image.mediaType === 'image'
       ? selectedImageIds[0] === image.id
-        ? 'First frame'
+        ? 'canvas.firstFrameBadge'
         : videoLastFrameImageId === image.id
-          ? 'Last frame'
+          ? 'canvas.lastFrameBadge'
           : null
       : null; // Only video first/last-frame modes should label selected stills this way.
-    const referenceOrderLabel = frameRoleLabel ?? (isKlingSourceVideo ? 'Video' : referenceImageOrderLabels?.[image.id]);
+    const referenceOrderLabel = frameRoleLabel ? translate(frameRoleLabel) : isKlingSourceVideo ? translate('common.video') : referenceImageOrderLabels?.[image.id];
     const shouldShowReferenceBadge = showItemChrome && !!referenceOrderLabel;
     if (shouldShowReferenceBadge) {
       const badgeX = baseX - padding;
       const badgeY = baseY - padding - ((24 / scale) + (6 / scale) * 2) - 2 / scale;
 
       const isPrimaryReference = selectedImageIds[0] === image.id;
-      const badgeFillColor = frameRoleLabel === 'Last frame'
+      const badgeFillColor = frameRoleLabel === 'canvas.lastFrameBadge'
         ? 'rgba(249, 115, 22, 0.95)'
         : isKlingSourceVideo
         ? 'rgba(249, 115, 22, 0.95)'
         : isPrimaryReference
           ? 'rgba(14, 165, 233, 0.95)'
           : 'rgba(16, 185, 129, 0.92)';
-      const badgeStrokeColor = frameRoleLabel === 'Last frame'
+      const badgeStrokeColor = frameRoleLabel === 'canvas.lastFrameBadge'
         ? '#c2410c'
         : isKlingSourceVideo
         ? '#c2410c'

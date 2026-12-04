@@ -5,6 +5,7 @@ import { getRequiredSecureBackendResources } from './secure-backend-resources.mj
 import { getRequiredAppIconResourcePaths } from '../app-icon-store.mjs';
 import { BUILD_VARIANT_FILE_NAME, parseBuildVariantMetadata } from '../build-variant.mjs';
 import { getPythonBackendExecutableName } from '../platform.mjs';
+import { localeOptions } from '../../../packages/localization/index.mjs';
 
 const currentFilePath = fileURLToPath(import.meta.url);
 const scriptsDir = dirname(currentFilePath);
@@ -15,6 +16,8 @@ export const getRequiredPackageResources = (targetDesktopDir = desktopDir, platf
   resolve(targetDesktopDir, 'resources/python-backend', getPythonBackendExecutableName(platform)),
   ...getRequiredSecureBackendResources(resolve(targetDesktopDir, 'generated/secure-backend')),
   resolve(targetDesktopDir, 'generated', BUILD_VARIANT_FILE_NAME),
+  resolve(targetDesktopDir, 'generated/localization/index.mjs'),
+  ...localeOptions.map(({ id }) => resolve(targetDesktopDir, 'generated/localization', `${id}.json`)),
   ...getRequiredAppIconResourcePaths(targetDesktopDir),
 ];
 

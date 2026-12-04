@@ -1,4 +1,6 @@
 import { getSeedance2VolcengineModelCapabilities } from '../services/volcengineModels';
+import { englishMessage } from '../localization/uiMessage';
+import type { Translate } from '../../../localization/index.mjs';
 import { getSeedream55ModelProvider } from '../services/seedream55Config';
 import { isGptImage26Model } from '../services/gptImage26Config';
 import { isTokenHubNanoBananaModel } from '../services/tokenHubNanoBananaConfig';
@@ -241,7 +243,7 @@ export function useGenerationGuards({
   hasSelectedStillImage,
   selectedMediaCount,
   selectedStillImageCount,
-}: Args): GenerationGuardsResult {
+}: Args, t: Translate = englishMessage): GenerationGuardsResult {
   const isKlingO3VideoInputMode = isKlingO3EditMode;
   const isKlingV4 = isVideoMode && isKlingV4VideoModel(falModelId);
   const isKlingV4EditMode = isKlingV4 && klingV4Variant === 'edit';
@@ -400,185 +402,188 @@ export function useGenerationGuards({
       if (isVideoMode) {
         if (isKlingV4) {
           return isKlingV4EditMode
-            ? 'Select a source video (@Video1), optionally shift-click image references, then describe the edit...'
-            : 'Describe a video, select a first frame (Shift-click an end frame), or Alt/Option+Shift-click references and use @Image1 or @Video1...';
+            ? t('prompt.klingEditSource')
+            : t('prompt.klingIntro');
         }
         if (flux3SmartUnsupportedSelectionReason) {
           return selectedMediaCount > 1
             ? flux3SmartUnsupportedSelectionReason
-            : 'Flux 3 Smart uses a still image as its optional starting frame. Clear the current video or audio selection to run text-to-video...';
+            : t('prompt.imageStartOnly', { model: 'Flux 3 Smart' });
         }
         if (isMiniMaxH3VideoModel) {
           if (isMiniMaxH3ReferenceMode) {
             return miniMaxH3ReferenceAssetCount > 0
-              ? `MiniMax H3 Reference: select up to ${SEEDANCE_REFERENCE_IMAGE_LIMIT} images, ${SEEDANCE_REFERENCE_VIDEO_LIMIT} videos, and ${SEEDANCE_REFERENCE_AUDIO_LIMIT} audio clips as @Image1, @Video1, or @Audio1, then describe the scene...`
-              : 'MiniMax H3 Reference: select canvas media to label @Image1, @Video1, or @Audio1 references, then describe the scene...';
+              ? t('prompt.h3TagLimits', { images: SEEDANCE_REFERENCE_IMAGE_LIMIT, videos: SEEDANCE_REFERENCE_VIDEO_LIMIT, audios: SEEDANCE_REFERENCE_AUDIO_LIMIT })
+              : t('prompt.h3References');
           }
           if (hasMiniMaxH3StandardUnsupportedSelection) {
-            return 'MiniMax H3 Standard uses still images for its first and last frames. Clear the current video or audio selection...';
+            return t('prompt.h3StillOnly');
           }
           return hasPrimaryImage
-            ? 'Describe the motion, or shift-click another still image to set the end frame...'
-            : 'Describe the video, or select an image for image-to-video...';
+            ? t('prompt.motionOrEnd')
+            : t('prompt.videoOrImageShort');
         }
         if (isSeedance2VideoModel) {
           if (isSeedance2EditMode) {
             return seedance2ReferenceVideoCount > 0
-              ? 'Describe how to edit @Video1, optionally referencing @Image1 or @Audio1 clips as replacement material...'
-              : `${seedance2VolcengineLabel} Edit: select a video to edit (@Video1), optionally tag image or audio references, then describe the changes...`;
+              ? t('prompt.editTaggedVideo')
+              : t('prompt.seedanceSourceNeeded', { model: seedance2VolcengineLabel });
           }
           if (isSeedance2ExtendMode) {
             return seedance2ReferenceVideoCount > 0
               ? isVolcengineSeedance25Model
-                ? 'Describe how to extend or chain the video clips. You can reference still images such as @Image1...'
-                : 'Describe how the clips connect, e.g. "@Video1 followed by @Video2", or extend @Video1 forward or backward...'
-              : `${seedance2VolcengineLabel} Extend: select up to ${seedance2VolcengineReferenceLimits.videos} video clips (@Video1, @Video2, ...)${isVolcengineSeedance25Model ? ' and optional reference images' : ''}, then describe how to chain or extend the clips...`;
+                ? t('prompt.extendTaggedVideo')
+                : t('prompt.chainVideo')
+              : t(isVolcengineSeedance25Model ? 'prompt.seedanceExtendTagsImages' : 'prompt.seedanceExtendTags', {
+                  model: seedance2VolcengineLabel,
+                  videos: seedance2VolcengineReferenceLimits.videos,
+                });
           }
           if (isSeedance2ReferenceMode) {
             return seedance2ReferenceAssetCount > 0
-              ? `${seedance2VolcengineLabel} Reference: select or shift-click up to ${seedance2VolcengineReferenceLimits.images} images, ${seedance2VolcengineReferenceLimits.videos} videos, and ${seedance2VolcengineReferenceLimits.audios} audio clips as @Image1, @Video1, or @Audio1, then describe the scene you want...`
-              : `${seedance2VolcengineLabel} Reference: select canvas media to label @Image1, @Video1, or @Audio1 references, then describe the scene...`;
+              ? t('prompt.seedanceTagLimits', { model: seedance2VolcengineLabel, images: seedance2VolcengineReferenceLimits.images, videos: seedance2VolcengineReferenceLimits.videos, audios: seedance2VolcengineReferenceLimits.audios })
+              : t('prompt.seedanceTagAssets', { model: seedance2VolcengineLabel });
           }
           if (hasSeedance2SmartUnsupportedSelection) {
-            return `${seedance2VolcengineLabel} Smart uses a still image as the first frame. Clear the current video or audio selection to run text-to-video...`;
+            return t('prompt.seedanceStill', { model: seedance2VolcengineLabel });
           }
           if (hasPrimaryImage) {
-            return 'Describe the motion or scene you want this image to turn into, or shift-click another still image to set the end frame...';
+            return t('prompt.motionOrEndFrame');
           }
-          return 'Describe the video you want to create, or select an image for image-to-video...';
+          return t('prompt.videoOrImage');
         }
         if (isSeedance25VideoModel) {
           if (isSeedance25ReferenceMode) {
             return seedance25ReferenceAssetCount > 0
-              ? `Seedance 2.5 Reference: select or shift-click up to ${SEEDANCE25_REFERENCE_IMAGE_LIMIT} images, ${SEEDANCE25_REFERENCE_VIDEO_LIMIT} videos, and ${SEEDANCE25_REFERENCE_AUDIO_LIMIT} audio clips as @Image1, @Video1, or @Audio1, then describe the scene you want...`
-              : 'Seedance 2.5 Reference: select canvas media to label @Image1, @Video1, or @Audio1 references, then describe the scene...';
+              ? t('prompt.seedanceTagLimits', { images: SEEDANCE25_REFERENCE_IMAGE_LIMIT, videos: SEEDANCE25_REFERENCE_VIDEO_LIMIT, audios: SEEDANCE25_REFERENCE_AUDIO_LIMIT, model: 'Seedance 2.5' })
+              : t('prompt.seedance25Reference');
           }
           if (hasSeedance25SmartUnsupportedSelection) {
-            return 'Seedance 2.5 Smart uses a still image as the first frame. Clear the current video or audio selection to run text-to-video...';
+            return t('prompt.seedance25Still');
           }
           return hasPrimaryImage
-            ? 'Describe the motion or scene you want this image to turn into, or shift-click another still image to set the end frame...'
-            : 'Describe the video you want to create, or select an image for image-to-video...';
+            ? t('prompt.motionOrEndFrame')
+            : t('prompt.videoOrImage');
         }
         if (isWan27VideoModel) {
           if (isWan27EditMode) {
             return hasSourceVideo
-              ? 'Describe how you want to edit this video...'
-              : 'Wan 2.7 Edit: select a video, then describe how to edit it...';
+              ? t('prompt.videoEdit')
+              : t('prompt.wanSelectEdit');
           }
           if (isWan27ReferenceMode) {
             return hasWan27ReferenceAssets
-              ? 'Wan 2.7 Reference: shift-click image or video references as @Image1 or @Video1, then describe the scene...'
-              : 'Wan 2.7 Reference: tag at least one image or video reference, then describe the scene...';
+              ? t('prompt.wanReference')
+              : t('prompt.wanReferenceNeeded');
           }
           if (hasWan27SmartUnsupportedSelection) {
-            return 'Wan 2.7 uses a still image as the first frame. Clear the current video selection to run text-to-video...';
+            return t('prompt.wanStill');
           }
           if (hasPrimaryImage) {
-            return 'Optionally describe the motion or scene, or shift-click another still image to set the end frame...';
+            return t('prompt.optionalEnd');
           }
-          return 'Describe the video you want to create, or select an image for image-to-video...';
+          return t('prompt.videoOrImage');
         }
         if (isKlingV3SmartVideoModel) {
           if (hasKlingV3UnsupportedSelection) {
-            return 'Kling 3.0 Pro uses a still image as the first frame. Clear the current video or audio selection to run text-to-video...';
+            return t('prompt.klingStill');
           }
           if (hasPrimaryImage) {
-            return 'Describe the first Kling 3.0 Pro shot, or shift-click another still image to set the end frame...';
+            return t('prompt.klingFirstShot');
           }
-          return 'Describe the Kling 3.0 Pro video you want to create, or select an image for image-to-video...';
+          return t('prompt.klingVideo');
         }
         if (isHeygenV3LipsyncVideoModel) {
-          return 'Optional: describe the video segment to lip sync, such as "from 3.5s to 8s", or leave blank for the full video.';
+          return t('prompt.heygenRange');
         }
         if (isLipsyncVideoModel) {
-          return `Prompt disabled for ${getFalModelLabel(falModelId as FalModelId)}. Select a video and audio clip to lip sync.`;
+          return t('prompt.lipsyncInputs', { model: getFalModelLabel(falModelId as FalModelId) });
         }
         if (isWanAnimateVideoModel) {
           if (!hasSourceVideo) {
-            return `Prompt disabled for ${getFalModelLabel(falModelId as FalModelId)}. Select a video to replace a character.`;
+            return t('prompt.replaceCharacterVideo', { model: getFalModelLabel(falModelId as FalModelId) });
           }
           if (!hasWanAnimateStillImage) {
-            return `Prompt disabled for ${getFalModelLabel(falModelId as FalModelId)}. Select a still image to replace the character.`;
+            return t('prompt.replaceCharacterImage', { model: getFalModelLabel(falModelId as FalModelId) });
           }
-          return `Prompt disabled for ${getFalModelLabel(falModelId as FalModelId)}. Ready to generate.`;
+          return t('prompt.readyNoPrompt', { model: getFalModelLabel(falModelId as FalModelId) });
         }
         if (isScailVideoModel) {
           if (!hasSourceVideo) {
-            return 'Select a motion video, then select a reference image to animate...';
+            return t('prompt.motionThenImage');
           }
           return hasScailStillImage
-            ? 'Describe the motion you want to apply to the reference image...'
-            : 'Select a reference image to animate...';
+            ? t('prompt.motionApply')
+            : t('prompt.animateReference');
         }
         if (isKlingV3ControlVideoModel) {
           if (!hasSourceVideo) {
-            return 'Select a motion driver video, then select a character image...';
+            return t('prompt.motionDriver');
           }
           return hasKlingV3ControlStillImage
-            ? 'Describe the motion or scene you want to transfer...'
-            : 'Select a character image to control the motion...';
+            ? t('prompt.motionTransfer')
+            : t('prompt.motionCharacter');
         }
         if (isGrokImagineVideoEditMode) {
-          return 'Describe how you want to edit this video...';
+          return t('prompt.videoEdit');
         }
         if (hasPrimaryImage) {
-          return 'Describe the motion or scene you want this image to turn into...';
+          return t('prompt.motionFromImage');
         }
         if (isVideoInputMode) {
           const hasAllInputs = hasSourceVideo && (!isInfinitalkVideoModel || hasSourceAudio);
           if (isFlux3ExtendMode) {
             return hasSourceVideo
-              ? 'Describe how you want to extend the source video...'
-              : 'Select a source video, then describe how you want to extend it...';
+              ? t('prompt.extendVideo')
+              : t('prompt.selectToExtend');
           }
           if (hasAllInputs) {
             if (isWanVideoInputMode) {
-              return 'Describe how you want to enhance this video (optional)...';
+              return t('prompt.enhanceVideo');
             }
             if (isInfinitalkVideoModel) {
-              return 'Describe the talking avatar and expression you want to generate...';
+              return t('prompt.avatar');
             }
             if (isKlingO3EditMode) {
-              return 'Describe how you want to edit this video...';
+              return t('prompt.videoEdit');
             }
             if (isKlingO3VideoModel) {
-              return 'Describe the scene you want to generate from this image...';
+              return t('prompt.imageToScene');
             }
-            return 'Describe the next shot based on this reference video...';
+            return t('prompt.nextBasedOnReference');
           }
           if (isWanVideoInputMode) {
-            return 'Select a video to enhance, then optionally describe changes...';
+            return t('prompt.selectToEnhance');
           }
           if (isInfinitalkVideoModel) {
-            return 'Select a video and audio clip, then describe the talking avatar...';
+            return t('prompt.selectAvatarMedia');
           }
           if (isKlingO3EditMode) {
-            return 'Select a video to edit, then describe the changes...';
+            return t('prompt.selectToEdit');
           }
           if (isKlingO3VideoModel) {
-            return 'Select an image, then describe the video you want to generate...';
+            return t('prompt.selectImageVideo');
           }
-          return 'Select a reference video, then describe the next shot...';
+          return t('prompt.selectNextShot');
         }
         if (isGrokImagineVideoModel) {
-          return 'Select an image or video and describe what you want to generate...';
+          return t('prompt.selectImageOrVideo');
         }
-        return 'Select an image and describe the video you want to create...';
+        return t('prompt.selectImageDescribeVideo');
       }
       if (usingFal && isUpscaleModel) {
-        return `Prompt disabled for ${getFalModelLabel(falModelId as FalModelId)}. Select an image and scale factor.`;
+        return t('prompt.upscaleInputs', { model: getFalModelLabel(falModelId as FalModelId) });
       }
       return isTextToImage
-        ? 'Describe the image you want to create... (Cmd/Ctrl + Enter to generate)'
-        : 'Describe your edit... (Cmd/Ctrl + Enter to generate)';
+        ? t('prompt.textToImage')
+        : t('prompt.describeEdit');
     })();
     const disablePromptInput = usingFal && (isUpscaleModel || isLipsyncVideoModel || isWanAnimateVideoModel);
 
     return {
       submitDisabled,
       submitDisabledReason: flux3SmartUnsupportedSelectionReason
-        ?? (usingFal && isKlingV4EditMode && !hasSourceVideo ? 'Select a source video for Kling v4 Edit.' : null)
+        ?? (usingFal && isKlingV4EditMode && !hasSourceVideo ? t('prompt.klingSourceRequired') : null)
         ?? (usingFal && isFlux3VideoModel ? flux3ValidationError : null)
         ?? jimengMultiframeDisabledReason,
       promptPlaceholderText,

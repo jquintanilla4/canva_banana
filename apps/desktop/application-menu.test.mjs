@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { APPLICATION_MENU_ITEM_IDS, buildApplicationMenuTemplate } from './application-menu.mjs';
+import { APPLICATION_MENU_ITEM_IDS, buildApplicationMenuTemplate as buildTemplate } from './application-menu.mjs';
+import { formatMessage, localeOptions } from '../../packages/localization/index.mjs';
+
+const buildApplicationMenuTemplate = ({ locale = 'en', ...options }) => buildTemplate({
+  ...options,
+  locale,
+  localeOptions,
+  t: (key, values) => formatMessage(locale, key, values),
+});
 
 const buildHandlers = () => ({
   importSnapshot: vi.fn(),
@@ -14,6 +22,7 @@ const buildHandlers = () => ({
   openChangeIcon: vi.fn(),
   openJimengCanvasSetup: vi.fn(),
   clearChatHistory: vi.fn(),
+  setLocale: vi.fn(),
 });
 
 describe('application menu template', () => {
@@ -32,10 +41,10 @@ describe('application menu template', () => {
     expect(template.map(item => item.label ?? item.role)).toEqual([
       'The Institute',
       'File',
-      'editMenu',
+      'Edit',
       'View',
       'History',
-      'windowMenu',
+      'Window',
     ]);
   });
 
@@ -199,10 +208,10 @@ describe('Windows and Linux application menu template', () => {
   it('keeps the standard menu on linux', () => {
     expect(buildStandardTemplate('linux').map(item => item.label ?? item.role)).toEqual([
       'File',
-      'editMenu',
+      'Edit',
       'View',
       'History',
-      'windowMenu',
+      'Window',
     ]);
   });
 
@@ -227,7 +236,7 @@ describe('Windows and Linux application menu template', () => {
   it('wires the native File, View, and Help menus on win32', () => {
     const handlers = buildHandlers();
     const template = buildStandardTemplate('win32', handlers);
-    expect(template.map(item => item.label ?? item.role)).toEqual(['File', 'editMenu', 'View', 'History', 'windowMenu', 'Help']);
+    expect(template.map(item => item.label ?? item.role)).toEqual(['File', 'Edit', 'View', 'History', 'Window', 'Help']);
     const commands = [
       ['File', 'Import Snapshot...', 'importSnapshot'],
       ['File', 'Export Snapshot...', 'exportSnapshot'],
@@ -271,4 +280,29 @@ describe('Windows and Linux application menu template', () => {
       'togglefullscreen',
     ]);
   });
+});
+
+it.each(['win32', 'darwin', 'linux'])('keeps language choices reachable in the translated %s View menu', platform => {
+  const handlers = buildHandlers();
+  const template = buildApplicationMenuTemplate({
+    platform,
+    appName: 'The Institute',
+    fileMenuState: {},
+    handlers,
+    locale: 'ja',
+  });
+  const view = template.find(item => item.id === 'view');
+  expect(view.label).toBe('表示');
+  const language = view.submenu.find(item => item.id === 'language');
+  expect(language.label).toBe('言語');
+  expect(language.submenu.map(item => [item.label, item.type, item.checked])).toEqual([
+    ['English', 'radio', false],
+    ['日本語', 'radio', true],
+    ['简体中文', 'radio', false],
+    ['한국어', 'radio', false],
+  ]);
+  language.submenu[2].click();
+  expect(handlers.setLocale).toHaveBeenCalledWith('zh-CN');
+  language.submenu[3].click();
+  expect(handlers.setLocale).toHaveBeenCalledWith('ko-KR');
 });

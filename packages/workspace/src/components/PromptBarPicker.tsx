@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/LocaleProvider';
 import { getWorkspacePortal } from '../services/runtimeConfig';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -97,6 +98,7 @@ export const PromptBarPicker: React.FC<PromptBarPickerProps> = ({
   displayLabel,
   title,
 }) => {
+  const { t } = useLocale();
   const listboxId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
@@ -373,7 +375,7 @@ export const PromptBarPicker: React.FC<PromptBarPickerProps> = ({
   return (
     <>
       <span id={accessibleLabelId} className="sr-only">{ariaLabel}</span>
-      <span id={accessibleValueId} className="sr-only">Current value: {selectedValueLabel}</span>
+      <span id={accessibleValueId} className="sr-only">{t('prompt.currentValue')} {selectedValueLabel}</span>
       <button
         id={id}
         ref={triggerRef}

@@ -57,7 +57,7 @@ export function useKeyboardShortcuts({
     };
 
     const handleKeyboardShortcuts = (event: KeyboardEvent) => {
-      if (disabled) return;
+      if (disabled || event.isComposing || event.keyCode === 229) return;
       if (!isWorkspaceEventTarget(event.target)) return;
       const focusedInTextInput = isTextInput(event.target);
       const key = event.key.toLowerCase();

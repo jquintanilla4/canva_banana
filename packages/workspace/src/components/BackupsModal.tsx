@@ -1,6 +1,8 @@
+import { useLocale } from '../localization/LocaleProvider';
 import React, { useEffect } from 'react';
 import type { BackupSessionSummary } from '../services/backupService';
 import { OVERLAY_LAYER_CLASS_NAMES } from '../utils/overlayLayers';
+import type { Locale } from '../../../localization/index.mjs';
 
 type BackupsModalProps = {
   isOpen: boolean;
@@ -10,7 +12,7 @@ type BackupsModalProps = {
   onRestore: (sessionId: string) => void;
 };
 
-const formatBytes = (bytes: number): string => {
+const formatBytes = (bytes: number, locale: Locale): string => {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '0 B';
   }
@@ -24,10 +26,8 @@ const formatBytes = (bytes: number): string => {
     size /= 1024;
     unitIndex += 1;
   }
-  return `${size.toFixed(1)} ${units[unitIndex]}`;
+  return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(size)} ${units[unitIndex]}`;
 };
-
-const formatTimestamp = (value: number): string => new Date(value).toLocaleString();
 
 export const BackupsModal: React.FC<BackupsModalProps> = ({
   isOpen,
@@ -36,6 +36,7 @@ export const BackupsModal: React.FC<BackupsModalProps> = ({
   onClose,
   onRestore,
 }) => {
+  const { locale, t } = useLocale();
   const handleBackdropClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) {
       onClose();
@@ -78,7 +79,7 @@ export const BackupsModal: React.FC<BackupsModalProps> = ({
       onKeyDown={handleBackdropKeyDown}
       role="button"
       tabIndex={0}
-      aria-label="Close backups modal"
+      aria-label={t('backups.closeModal')}
     >
       <div
         className="w-full max-w-md rounded-lg border border-gray-700 bg-gray-900 text-white shadow-xl"
@@ -86,23 +87,23 @@ export const BackupsModal: React.FC<BackupsModalProps> = ({
         aria-modal="true"
       >
         <div className="flex items-center justify-between border-b border-gray-700 px-4 py-3">
-          <h2 className="text-base font-semibold">Autosave Backups</h2>
+          <h2 className="text-base font-semibold">{t('backups.heading')}</h2>
           <button
             type="button"
             onClick={onClose}
             className="rounded-md px-2 py-1 text-sm text-gray-300 hover:text-white"
-            aria-label="Close backups"
+            aria-label={t('backups.close')}
           >
-            Close
+            {t('menu.close')}
           </button>
         </div>
         <div className="px-4 py-3">
           {isLoading && (
-            <p className="text-sm text-gray-400">Loading backups...</p>
+            <p className="text-sm text-gray-400">{t('backups.loading')}</p>
           )}
           {!isLoading && sessions.length === 0 && (
             <p className="text-sm text-gray-400">
-              No backups yet. Export or import a writable .bcsnap file to start autosaving.
+              {t('backups.empty')}
             </p>
           )}
           {!isLoading && sessions.length > 0 && (
@@ -116,10 +117,10 @@ export const BackupsModal: React.FC<BackupsModalProps> = ({
                     <div>
                       <p className="text-sm font-medium">{session.fileName}</p>
                       <p className="text-xs text-gray-400">
-                        Updated {formatTimestamp(session.updatedAt)}
+                        {t('common.updated')} {new Date(session.updatedAt).toLocaleString(locale)}
                       </p>
                       <p className="text-xs text-gray-500">
-                        Size {formatBytes(session.size)}
+                        {t('common.size')} {formatBytes(session.size, locale)}
                       </p>
                     </div>
                     <button
@@ -127,7 +128,7 @@ export const BackupsModal: React.FC<BackupsModalProps> = ({
                       onClick={() => onRestore(session.id)}
                       className="rounded-md border border-gray-600 px-3 py-1 text-xs font-semibold uppercase text-gray-200 hover:border-gray-400 hover:text-white"
                     >
-                      Load
+                      {t('common.load')}
                     </button>
                   </div>
                 </div>

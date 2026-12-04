@@ -473,7 +473,7 @@ describe('useGeneration (seedance 2)', () => {
       await act(async () => { await result.current.handleGenerate(mode === 'saved' ? {
         kind: 'video', provider: 'fal', modelMode: 'video', modelId: KLING_V4_VIDEO_MODEL_ID, prompt: 'Saved run', referenceAudioIds: [audio.id],
       } : undefined); });
-      expect(setError).toHaveBeenCalledWith(expect.stringContaining('does not support audio references'));
+      expect(setError).toHaveBeenCalledWith({ key: 'generation.klingNoAudio' });
       expect(generateImageToVideo).not.toHaveBeenCalled();
       expect(uploadVideoToFal).not.toHaveBeenCalled();
     });
@@ -486,14 +486,14 @@ describe('useGeneration (seedance 2)', () => {
         referenceImageIds: mode === 'tagged' ? [image2.id] : [], videoLastFrameImageId: image2.id,
       } });
       await act(async () => { await result.current.handleGenerate(); });
-      expect(setError).toHaveBeenCalledWith(expect.stringContaining('cannot combine an end frame with references'));
+      expect(setError).toHaveBeenCalledWith({ key: 'generation.klingEndConflict' });
       expect(generateImageToVideo).not.toHaveBeenCalled();
     });
 
     it('rejects Edit without a source video before upload', async () => {
       const { result, setError } = setupKling({ fal: { klingV4Variant: 'edit' } });
       await act(async () => { await result.current.handleGenerate(); });
-      expect(setError).toHaveBeenCalledWith(expect.stringContaining('Edit requires a source video'));
+      expect(setError).toHaveBeenCalledWith({ key: 'generation.klingSourceRequired' });
       expect(generateImageToVideo).not.toHaveBeenCalled();
       expect(uploadVideoToFal).not.toHaveBeenCalled();
     });
@@ -503,7 +503,7 @@ describe('useGeneration (seedance 2)', () => {
       const reference = buildCanvasMedia('reference', 'video', 15);
       const { result, setError } = setupKling({ images: [source, reference], fal: { klingV4Variant: 'edit' }, selection: { sourceVideoId: source.id, referenceVideoIds: [reference.id] } });
       await act(async () => { await result.current.handleGenerate(); });
-      expect(setError).toHaveBeenCalledWith(expect.stringContaining('Edit supports image references only'));
+      expect(setError).toHaveBeenCalledWith({ key: 'generation.klingOnlyImage' });
       expect(generateImageToVideo).not.toHaveBeenCalled();
       expect(uploadVideoToFal).not.toHaveBeenCalled();
     });
@@ -1647,8 +1647,8 @@ describe('useGeneration (seedance 2)', () => {
   });
 
   it.each([
-    ['a MOV file', 'video/quicktime', 5, 'MP4 source videos only'],
-    ['a 15-second MP4 file', 'video/mp4', 15, 'under 15 seconds'],
+    ['a MOV file', 'video/quicktime', 5, expect.stringContaining('MP4 source videos only')],
+    ['a 15-second MP4 file', 'video/mp4', 15, { key: 'generation.fluxLength' }],
   ])('rejects %s before a Flux Extend upload', async (_case, fileType, durationSeconds, expectedError) => {
     const video = buildCanvasMedia('flux-extend-source', 'video', durationSeconds);
     video.file = new File(['video'], 'source-video', { type: fileType });
@@ -1681,7 +1681,7 @@ describe('useGeneration (seedance 2)', () => {
       await result.current.handleGenerate();
     });
 
-    expect(setError).toHaveBeenCalledWith(expect.stringContaining(expectedError));
+    expect(setError).toHaveBeenCalledWith(expectedError);
     expect(uploadVideoToFal).not.toHaveBeenCalled();
     expect(generateImageToVideo).not.toHaveBeenCalled();
   });
@@ -2264,7 +2264,7 @@ describe('useGeneration (seedance 2)', () => {
       const args = createJimengArgs({ resolveJimengCanvasVideoModel: resolver });
       const { result } = renderHook(() => useGeneration(args));
       await act(async () => { await result.current.handleGenerate(savedJimengVideo({ jimengOptions: { canvasModel: '../invalid' } })); });
-      expect(args.setError).toHaveBeenCalledWith(expect.stringMatching(/saved Jimeng Canvas video model is invalid/));
+      expect(args.setError).toHaveBeenCalledWith({ key: 'generation.jimengModelInvalid' });
       expect(resolver).not.toHaveBeenCalled();
       expect(runJimengCanvasGeneration).not.toHaveBeenCalled();
     });
@@ -2355,7 +2355,7 @@ describe('useGeneration (seedance 2)', () => {
       const args = createJimengArgs();
       const { result } = renderHook(() => useGeneration(args));
       await act(async () => { await result.current.handleGenerate(savedJimengVideo({ primaryImageId: 'removed-first-frame' })); });
-      expect(args.setError).toHaveBeenCalledWith(expect.stringMatching(/could not find the saved primary image/));
+      expect(args.setError).toHaveBeenCalledWith({ key: 'generation.jimengRestoreImage' });
       expect(runJimengCanvasGeneration).not.toHaveBeenCalled();
       expect(args.setFalJobs).not.toHaveBeenCalled();
     });
@@ -2561,7 +2561,7 @@ describe('useGeneration (seedance 2)', () => {
       await Promise.resolve();
     });
 
-    expect(setError.mock.calls).toEqual([['This video model is no longer supported. Select a supported video model and create a new generation.']]);
+    expect(setError.mock.calls).toEqual([[{ key: 'generation.videoModelRetired' }]]);
     expect(uploadVideoToFal).not.toHaveBeenCalled();
     expect(generateImageToVideo).not.toHaveBeenCalled();
     expect(generateSeedanceVideo).not.toHaveBeenCalled();
@@ -2602,7 +2602,7 @@ describe('useGeneration (seedance 2)', () => {
     }
 
     expect(setError.mock.calls).toEqual(Array.from({ length: 2 }, () => [
-      'This image model is no longer supported. Select a supported image model and create a new generation.',
+      { key: 'generation.imageModelRetired' },
     ]));
     expect(generateFalImage).not.toHaveBeenCalled();
     expect(generateFalImageEdit).not.toHaveBeenCalled();

@@ -1086,7 +1086,7 @@ describe('App video prompt area gating', () => {
       const titleBar = screen.getByRole('navigation', { name: 'Application menus' });
       expect(Array.from(titleBar.querySelectorAll('button'), button => button.textContent)).toEqual(['File', 'Edit', 'View', 'History', 'Window', 'Help']);
       fireEvent.click(screen.getByRole('button', { name: 'File' }));
-      await waitFor(() => expect(showTitleBarMenu).toHaveBeenCalledWith('File', 0));
+      await waitFor(() => expect(showTitleBarMenu).toHaveBeenCalledWith('file', 0));
       const editor = screen.getByRole('textbox', { name: 'Edit target' });
       const edit = screen.getByRole('button', { name: 'Edit' });
       act(() => {
@@ -1097,7 +1097,7 @@ describe('App video prompt area gating', () => {
       showTitleBarMenu.mockResolvedValueOnce(true);
       fireEvent.keyDown(edit, { key: 'ArrowDown' });
       expect(document.activeElement).toBe(editor);
-      expect(showTitleBarMenu).toHaveBeenCalledWith('Edit', 0, undefined, true);
+      expect(showTitleBarMenu).toHaveBeenCalledWith('edit', 0, undefined, true);
       await waitFor(() => expect(document.activeElement).toBe(edit));
       showTitleBarMenu.mockResolvedValueOnce(false);
       fireEvent.keyDown(edit, { key: 'ArrowDown' });
@@ -1135,7 +1135,7 @@ describe('App video prompt area gating', () => {
       render(<WindowsTitleBar showMenu={showMenu} hideMenus={false} />);
       expect(screen.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['File', 'Edit', 'More menus']);
       fireEvent.click(screen.getByRole('button', { name: 'More menus' }));
-      await waitFor(() => expect(showMenu).toHaveBeenCalledWith('More', 0, 2));
+      await waitFor(() => expect(showMenu).toHaveBeenCalledWith('more', 0, 2));
       available = 400;
       act(() => resize?.());
       expect(screen.queryByRole('button', { name: 'More menus' })).toBeNull();

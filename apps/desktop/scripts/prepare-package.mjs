@@ -24,6 +24,7 @@ const pythonResourceDir = resolve(desktopDir, 'resources/python-backend');
 const appIconResourceDir = resolve(desktopDir, 'resources', APP_ICON_RESOURCE_DIR_NAME);
 const generatedSecureBackendDir = resolve(desktopDir, 'generated/secure-backend');
 const generatedBuildVariantPath = resolve(desktopDir, 'generated', BUILD_VARIANT_FILE_NAME);
+const generatedLocalizationDir = resolve(desktopDir, 'generated/localization');
 
 const runNpm = (label, args, extraEnv = {}) => new Promise((resolveRun, rejectRun) => {
   const invocation = resolveNpmInvocation(args);
@@ -64,7 +65,9 @@ export const preparePackage = async ({ buildMetadata }) => {
   await resetDir(pythonResourceDir);
   await resetDir(appIconResourceDir);
   await resetDir(generatedSecureBackendDir);
+  await resetDir(generatedLocalizationDir);
   await cp(webDistDir, webResourceDir, { recursive: true });
+  await cp(resolve(repoRoot, 'packages/localization'), generatedLocalizationDir, { recursive: true });
   await cp(pythonDistDir, pythonResourceDir, { recursive: true });
   await stageSecureBackend(generatedSecureBackendDir);
   await writeBuildVariantMetadata(generatedBuildVariantPath, metadata);

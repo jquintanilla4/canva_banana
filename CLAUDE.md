@@ -1,0 +1,14 @@
+# Claude guidelines
+
+Follow the project guidelines in [AGENTS.md](AGENTS.md).
+
+## No code comments
+
+- Do not add code comments, including inline, trailing, block, or documentation comments.
+- Use clear names, types, and small functions to make code understandable without comments.
+
+## UI localization
+
+- For every new UI label, tooltip, or validation message, add a stable key to the [shared translation catalogs](packages/localization/) and reference it from the UI. Add the same key and placeholders to every supported locale.
+- When editing an older control that finds translations by its English wording, migrate that control to a stable key as part of the same change.
+- Apply translations when rendering UI text. Preserve backend request values, model IDs, and stored option values.

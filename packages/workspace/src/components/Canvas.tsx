@@ -1,3 +1,5 @@
+import { useLocale } from '../localization/LocaleProvider';
+import { localizeModelStatus } from '../localization/modelUiCopy';
 import { SeedanceDraftActions } from './SeedanceDraftActions';
 import { hasVolcengineLastFrame } from '../services/volcengineMedia';
 import type { BlindTestMapping } from '../services/blindTestService';
@@ -361,6 +363,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   onScaleChange,
   isPresentationMode = false,
 }) => {
+  const { locale, t } = useLocale();
   type VideoPromptAreaDragMode = 'move' | 'resize-tl' | 'resize-tr' | 'resize-bl' | 'resize-br'; // Area resizing should track which corner the user grabbed.
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // The dot grid gets its own canvas beneath the DOM overlays, matching the paint order
@@ -726,6 +729,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       isWanAnimateVideoInputMode,
       isWan27VideoMode,
       showMetadataOverlay,
+      translate: t,
       blindTestMapping,
       cropMode: effectiveCropMode,
       transformMode: effectiveTransformMode,
@@ -740,7 +744,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     if (perfHudEnabled) {
       recordCanvasDraw(performance.now() - drawStart);
     }
-  }, [blindTestMapping, gifPlaybackRef, reconcileGifs, disabledMediaIds, effectiveCropMode, effectiveTransformMode, elementImageIds, elementImageOrderLabels, frameRoleLabelsEnabled, images, isKlingO3ReferenceMode, isPresentationMode, isSeedance15FflfMode, isKlingO3VideoInputMode, isKlingV3ControlVideoInputMode, isVeo31ExtendMode, isWanAnimateVideoInputMode, isWan27VideoMode, notes, paths, perfHudEnabled, referenceAudioIds, referenceImageIds, referenceImageOrderLabels, referenceVideoIds, selectedImageIds, showMetadataOverlay, sourceVideoId, tailSelectionEnabled, videoLastFrameImageId]);
+  }, [blindTestMapping, gifPlaybackRef, reconcileGifs, disabledMediaIds, effectiveCropMode, effectiveTransformMode, elementImageIds, elementImageOrderLabels, frameRoleLabelsEnabled, images, isKlingO3ReferenceMode, isPresentationMode, isSeedance15FflfMode, isKlingO3VideoInputMode, isKlingV3ControlVideoInputMode, isVeo31ExtendMode, isWanAnimateVideoInputMode, isWan27VideoMode, notes, paths, perfHudEnabled, referenceAudioIds, referenceImageIds, referenceImageOrderLabels, referenceVideoIds, selectedImageIds, showMetadataOverlay, sourceVideoId, t, tailSelectionEnabled, videoLastFrameImageId]);
 
   useEffect(() => {
     drawRef.current = draw;
@@ -1600,7 +1604,7 @@ export const Canvas: React.FC<CanvasProps> = ({
           <div className={`pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-inset ${!isPresentationMode && selectedVideoPromptAreaId === area.id ? 'ring-sky-300/45' : 'ring-white/8'}`} />
           {!isPresentationMode && !area.promptBarId && area.orderedMediaIds.length === 0 && (
             <div className="pointer-events-none absolute inset-x-6 top-20 rounded-xl border border-dashed border-white/15 bg-black/10 px-4 py-5 text-sm text-gray-400">
-              Drag a video prompt bar here to activate this area.
+              {t('canvas.activateArea')}
             </div>
           )}
         </div>
@@ -1774,10 +1778,10 @@ export const Canvas: React.FC<CanvasProps> = ({
                 onMouseDown={handleVideoPromptBarPointerDown(bar.id)}
                 className="mb-3 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left text-xs font-semibold uppercase tracking-[0.18em] text-gray-300"
               >
-                Seedance 2 video prompt bar
+                {t('canvas.seedanceBar')}
               </button>
               <div className="rounded-xl border border-dashed border-white/10 bg-black/20 px-4 py-5 text-sm text-gray-400">
-                Drag this into a video prompt area to make it editable.
+                {t('canvas.dragIntoArea')}
               </div>
             </div>
           );
@@ -1809,12 +1813,12 @@ export const Canvas: React.FC<CanvasProps> = ({
               >
                 {selectedEmbeddedModelLabel}
               </button>
-              <Tooltip label="Delete video prompt bar" wrapperClassName="absolute left-[-2.6rem] bottom-[0.2rem] inline-flex">
+              <Tooltip label={t('canvas.deleteVideoBar')} wrapperClassName="absolute left-[-2.6rem] bottom-[0.2rem] inline-flex">
                 <button
                   type="button"
                   onClick={() => handleDeleteVideoPromptBar(bar.id)}
                   className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-black/55 text-gray-200 transition-colors duration-200 hover:bg-red-500/25 hover:text-red-100"
-                  aria-label={`Delete ${assignedArea?.label ?? 'video prompt bar'}`}
+                  aria-label={assignedArea?.label ? t('canvas.deleteArea', { label: assignedArea.label }) : t('canvas.deleteVideoBar')}
                 >
                   <MinusIcon className="h-3 w-3" />
                 </button>
@@ -1852,16 +1856,16 @@ export const Canvas: React.FC<CanvasProps> = ({
                   modelModeDisabled
                   showModeSwitch={false}
                   modelControls={buildVideoPromptBarControls(bar, arkAssetMentions)}
-                  promptPlaceholder={isKlingV3EmbeddedModel ? 'Describe the first Kling 3.0 Pro shot using staged media... (Cmd/Ctrl + Enter to generate)' : `Describe the ${selectedEmbeddedModelLabel} video using staged media... (Cmd/Ctrl + Enter to generate)`}
+                  promptPlaceholder={isKlingV3EmbeddedModel ? t('prompt.firstKling') : t('prompt.stagedVideo', { model: selectedEmbeddedModelLabel })}
                   showMultiPrompt={isKlingV3EmbeddedModel && Boolean(bar.klingV3MultiPromptEnabled)}
                   multiPrompt={bar.klingV3MultiPrompt ?? ''}
                   onMultiPromptChange={(nextPrompt) => onVideoPromptBarUpdate(bar.id, currentBar => ({ ...currentBar, klingV3MultiPrompt: nextPrompt }))}
-                  multiPromptPlaceholder="Describe the second Kling 3.0 Pro shot..."
+                  multiPromptPlaceholder={t('prompt.secondKling')}
                   multiPromptOutlineColor={isKlingV3EmbeddedModel && bar.klingV3MultiPromptEnabled ? '#38bdf8' : undefined}
                   showNegativePrompt={showEmbeddedNegativePrompt}
                   negativePrompt={bar.negativePrompt}
                   onNegativePromptChange={(nextPrompt) => onVideoPromptBarUpdate(bar.id, currentBar => ({ ...currentBar, negativePrompt: nextPrompt }))}
-                  negativePromptPlaceholder="Describe what the video should avoid... (optional)"
+                  negativePromptPlaceholder={t('prompt.avoid')}
                   negativePromptOutlineColor={showEmbeddedNegativePrompt ? '#f87171' : undefined}
                   klingSuggestionsEnabled
                   klingReferenceCount={barMembership ? Object.keys(barMembership.orderLabels).length + arkAssetMentions.length : 0}
@@ -1926,7 +1930,7 @@ export const Canvas: React.FC<CanvasProps> = ({
             <ActionButton
               onClick={() => setIsVideoPromptAreaColorPickerOpen(prev => !prev)}
               disabled={false}
-              title="Video Prompt Area Border Color"
+              title={t('canvas.areaBorder')}
             >
               <span
                 className="block h-4 w-4 rounded-sm border border-white/70"
@@ -1982,10 +1986,10 @@ export const Canvas: React.FC<CanvasProps> = ({
             <ActionButton
               onClick={() => onRetryVolcengineLastFrame(selectedImage.id)}
               disabled={isDownloadingLastFrame}
-              title={isDownloadingLastFrame ? 'Downloading last frame' : 'Retry last frame'}
-              ariaLabel="Retry last frame"
+              title={isDownloadingLastFrame ? t('canvas.downloadingFrame') : t('canvas.retryFrame')}
+              ariaLabel={t('canvas.retryFrame')}
             >
-              <span className="whitespace-nowrap text-xs">{isDownloadingLastFrame ? 'Downloading frame…' : 'Retry last frame'}</span>
+              <span className="whitespace-nowrap text-xs">{t(isDownloadingLastFrame ? 'canvas.downloadingFrameShort' : 'canvas.retryFrame')}</span>
             </ActionButton>
           )}
         </div>
@@ -2003,10 +2007,10 @@ export const Canvas: React.FC<CanvasProps> = ({
         >
           {isImageOverlapping && (
             <>
-              <ActionButton onClick={() => onImageOrderChange(selectedImage.id, 'down')} disabled={!canMoveDown} title="Move Down (Layer Back)">
+              <ActionButton onClick={() => onImageOrderChange(selectedImage.id, 'down')} disabled={!canMoveDown} title={t('canvas.layerBack')}>
                 <LayerDownIcon className="w-4 h-4" />
               </ActionButton>
-              <ActionButton onClick={() => onImageOrderChange(selectedImage.id, 'up')} disabled={!canMoveUp} title="Move Up (Layer Forward)">
+              <ActionButton onClick={() => onImageOrderChange(selectedImage.id, 'up')} disabled={!canMoveUp} title={t('canvas.layerForward')}>
                 <LayerUpIcon className="w-4 h-4" />
               </ActionButton>
             </>
@@ -2015,7 +2019,7 @@ export const Canvas: React.FC<CanvasProps> = ({
             <ActionButton
               onClick={() => toggleMediaPlayback(selectedImage.id)}
               disabled={false}
-              title={selectedMediaIsPlaying ? 'Pause' : 'Play'}
+              title={selectedMediaIsPlaying ? t('common.pause') : t('common.play')}
             >
               {selectedMediaIsPlaying ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
             </ActionButton>
@@ -2024,7 +2028,7 @@ export const Canvas: React.FC<CanvasProps> = ({
             <ActionButton
               onClick={() => captureVideoFrame(selectedImage.id)}
               disabled={isCapturingFrame}
-              title={isCapturingFrame ? 'Capturing frame...' : 'Capture current frame as image'}
+              title={isCapturingFrame ? t('canvas.capturingFrame') : t('canvas.captureFrame')}
             >
               <SnapshotIcon className="w-4 h-4" />
             </ActionButton>
@@ -2032,50 +2036,52 @@ export const Canvas: React.FC<CanvasProps> = ({
           <ActionButton
             onClick={() => onStartTransform(selectedImage.id)}
             disabled={selectedImageIsAudio}
-            title={selectedImageIsAudio ? 'Transform is not available for audio' : 'Transform Image (Shift for free transform)'}
+            title={selectedImageIsAudio ? t('canvas.noAudioTransform') : t('canvas.transformImage')}
           >
             <TransformIcon className="w-4 h-4" />
           </ActionButton>
           <ActionButton
             onClick={() => onStartCrop(selectedImage.id)}
             disabled={selectedImageIsVideo || selectedImageIsAudio}
-            title={selectedImageIsVideo || selectedImageIsAudio ? 'Cropping is not available for this media type' : 'Crop Image'}
+            title={selectedImageIsVideo || selectedImageIsAudio ? t('canvas.noMediaCrop') : t('canvas.crop')}
           >
             <CropIcon className="w-4 h-4" />
           </ActionButton>
           <ActionButton
             onClick={() => onRerunGeneration(selectedImage.id)}
             disabled={!selectedImageHasGeneration}
-            title={selectedImageHasGeneration ? 'Re-run this generation' : 'No saved generation data'}
+            title={selectedImageHasGeneration ? t('canvas.rerun') : t('canvas.noRunData')}
           >
             <RerunIcon className="w-4 h-4" />
           </ActionButton>
           <ActionButton
             onClick={() => onMetadataToPromptBar(selectedImage.id)}
             disabled={!selectedImageHasGeneration || Boolean(metadataTransferBlockReason)}
-            title={metadataTransferBlockReason ?? 'Metadata to Prompt Bar'}
-            ariaLabel="Metadata to Prompt Bar"
+            title={metadataTransferBlockReason
+              ? locale === 'en' ? metadataTransferBlockReason : localizeModelStatus(metadataTransferBlockReason, t)
+              : t('canvas.transferMetadata')}
+            ariaLabel={t('canvas.transferMetadata')}
           >
             <MetadataToPromptBarIcon className="w-4 h-4 translate-x-px" />
           </ActionButton>
           <ActionButton
             onClick={() => onImagePromptCopy(selectedImage.id)}
             disabled={!selectedImagePrompt}
-            title={selectedImagePrompt ? 'Copy Generation Prompt' : 'No prompt available to copy'}
+            title={selectedImagePrompt ? t('canvas.copyPrompt') : t('canvas.noPrompt')}
           >
             <CopyIcon className="w-4 h-4" />
           </ActionButton>
           <ActionButton
             onClick={() => onImageDuplicate(selectedImage.id)}
             disabled={false}
-            title="Duplicate Media"
+            title={t('canvas.duplicate')}
           >
             <DuplicateIcon className="w-4 h-4" />
           </ActionButton>
           <ActionButton
             onClick={() => toggleImageFavorite(selectedImage.id)}
             disabled={false}
-            title={selectedImage.isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+            title={selectedImage.isFavorite ? t('canvas.removeFavorite') : t('canvas.addFavorite')}
           >
             <StarIcon className={`w-4 h-4${selectedImage.isFavorite ? ' text-yellow-400' : ''}`} />
           </ActionButton>
@@ -2092,19 +2098,19 @@ export const Canvas: React.FC<CanvasProps> = ({
             zIndex: 100,
           }}
         >
-          <Tooltip label="Cancel Crop" shortcut={KEYBOARD_SHORTCUT_LABELS.cancel}>
+          <Tooltip label={t('canvas.cancelCrop')} shortcut={KEYBOARD_SHORTCUT_LABELS.cancel}>
             <button
               onClick={onCancelCrop}
-              aria-label="Cancel Crop (Esc)"
+              aria-label={t('canvas.cancelCropKeyboard')}
               className="p-2.5 rounded-md transition-colors duration-200 bg-red-600 hover:bg-red-500 text-white shadow-lg"
             >
               <CancelIcon className="w-4 h-4" />
             </button>
           </Tooltip>
-          <Tooltip label="Confirm Crop" shortcut={KEYBOARD_SHORTCUT_LABELS.confirm}>
+          <Tooltip label={t('canvas.confirmCrop')} shortcut={KEYBOARD_SHORTCUT_LABELS.confirm}>
             <button
               onClick={onConfirmCrop}
-              aria-label="Confirm Crop (Enter)"
+              aria-label={t('canvas.confirmCropKeyboard')}
               className="p-2.5 rounded-md transition-colors duration-200 bg-green-600 hover:bg-green-500 text-white shadow-lg"
             >
               <ConfirmIcon className="w-4 h-4" />
@@ -2123,10 +2129,10 @@ export const Canvas: React.FC<CanvasProps> = ({
             zIndex: 100,
           }}
         >
-          <Tooltip label="Exit Transform" shortcut={KEYBOARD_SHORTCUT_LABELS.confirm} detail="Hold Shift for free transform">
+          <Tooltip label={t('canvas.exitTransform')} shortcut={KEYBOARD_SHORTCUT_LABELS.confirm} detail="Hold Shift for free transform">
             <button
               onClick={onExitTransform}
-              aria-label="Exit Transform (Enter) • Hold Shift for free transform"
+              aria-label={t('canvas.exitTransformKeyboard')}
               className="p-2.5 rounded-md transition-colors duration-200 bg-orange-500 hover:bg-orange-400 text-white shadow-lg"
             >
               <TransformIcon className="w-4 h-4" />
@@ -2137,16 +2143,16 @@ export const Canvas: React.FC<CanvasProps> = ({
       {!isPresentationMode && !hasCanvasVisualContent && !isDraggingOver && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center px-4 sm:px-6">
           <div className="w-full max-w-xl text-center p-6 sm:p-8 bg-black/30 rounded-lg backdrop-blur-sm">
-            <h2 className="text-xl sm:text-2xl font-bold text-white">Welcome to the Infinite Canvas</h2>
-            <p className="text-sm sm:text-base text-gray-300 mt-2">Click "Upload Image", drop a note pin, or drag &amp; drop to start.</p>
+            <h2 className="text-xl sm:text-2xl font-bold text-white">{t('canvas.welcome')}</h2>
+            <p className="text-sm sm:text-base text-gray-300 mt-2">{t('canvas.start')}</p>
           </div>
         </div>
       )}
       {!isPresentationMode && isDraggingOver && (
         <div className="absolute inset-0 bg-sky-500/30 border-4 border-dashed border-sky-300 rounded-2xl flex items-center justify-center pointer-events-none z-20 m-4">
           <div className="text-center p-8 bg-black/50 rounded-lg">
-            <h2 className="text-3xl font-bold text-white">Drop to Upload</h2>
-            <p className="text-gray-200 mt-2">Release your images to add them to the canvas.</p>
+            <h2 className="text-3xl font-bold text-white">{t('canvas.dropUpload')}</h2>
+            <p className="text-gray-200 mt-2">{t('canvas.releaseImages')}</p>
           </div>
         </div>
       )}

@@ -2234,7 +2234,7 @@ export const buildPromptBarModelControls = (
       : getSeedreamAspectRatioOptions(falModelId);
     controls.push({
       id: 'fal-aspect-ratio-select',
-      ariaLabel: 'Select aspect ratio',
+      ariaLabel: { key: 'picker.aspectRatio' },
       options: aspectRatioOptions.map(option => ({ value: option.value, label: option.label })),
       value: falAspectRatioSelection,
       onChange: onFalAspectRatioChange,
@@ -2250,8 +2250,8 @@ export const buildPromptBarModelControls = (
     const falNumImageOptions = getFalNumImageOptionsForModel(falModelId); // Match picker values to model limits.
     controls.push({
       id: 'fal-num-images-select',
-      prefixLabel: isSeedreamV5Lite || isSeedreamV5Pro || isFalSeedream55 || isJimengSeedream55 ? 'Images' : (isGrokImagineModel ? 'Num' : undefined), // Seedream 5 uses prefixed controls.
-      ariaLabel: 'Select number of images to generate',
+      prefixLabel: isSeedreamV5Lite || isSeedreamV5Pro || isFalSeedream55 || isJimengSeedream55 ? { key: 'model.label.images' } : undefined,
+      ariaLabel: { key: 'picker.imageCount' },
       options: falNumImageOptions.map(option => ({ value: `${option}`, label: `${option}` })),
       value: gptImage26SvgOutput ? '1' : falNumImages.toString(),
       onChange: (value: string) => onFalNumImagesChange(Number(value)),

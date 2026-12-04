@@ -28,7 +28,6 @@ export type SeedanceDraftRenderResult = {
 
 export type SeedanceDraftFinalizer = {
   providerLabel: string;
-  taskIdLabel: string;
   finalModelLabel: (resolution: SeedanceFinalResolution) => string;
   render: (command: SeedanceDraftRenderCommand, options: SeedanceDraftRenderOptions) => Promise<SeedanceDraftRenderResult>;
   outputFormat: (generation: GenerationInputs) => Seedance2OutputFormat;
@@ -39,7 +38,6 @@ export type SeedanceDraftFinalizer = {
 
 const volcengineFinalizer: SeedanceDraftFinalizer = {
   providerLabel: 'Ark',
-  taskIdLabel: 'Ark final video task ID',
   finalModelLabel: resolution => `Seedance 2.5 (VE) Final · ${formatSeedanceFinalResolution(resolution)}`,
   render: (command, options) => {
     if (command.kind === 'resume') return renderVolcengineDraft({ kind: 'resume', requestId: command.requestId }, options);
@@ -73,7 +71,6 @@ const volcengineFinalizer: SeedanceDraftFinalizer = {
 
 const falFinalizer: SeedanceDraftFinalizer = {
   providerLabel: 'fal',
-  taskIdLabel: 'fal final video request ID',
   finalModelLabel: resolution => `Seedance 2.5 (FAL) Final · ${formatSeedanceFinalResolution(resolution)}`,
   render: (command, options) => completeFalSeedanceDraft(
     command.kind === 'finalize'

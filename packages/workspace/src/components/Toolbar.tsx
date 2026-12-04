@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/LocaleProvider';
 import React, { useEffect, useRef, useState } from "react";
 import { Tool, AppMode } from "../types";
 import {
@@ -29,11 +30,12 @@ import {
 } from "../utils/cameraSettings";
 import { KEYBOARD_SHORTCUT_LABELS } from "../utils/keyboardShortcutLabels";
 import type { CanvasMediaDownloadProgress } from "../services/canvasMediaDownloadService";
+import type { MessageKey } from '../../../localization/index.mjs';
 
-const DOWNLOAD_PHASE_LABELS: Record<CanvasMediaDownloadProgress["phase"], string> = {
-  preparing: "Preparing",
-  archiving: "Archiving",
-  saving: "Saving",
+const DOWNLOAD_PHASE_LABELS: Record<CanvasMediaDownloadProgress["phase"], MessageKey> = {
+  preparing: 'canvas.downloadPreparing',
+  archiving: 'canvas.downloadArchiving',
+  saving: 'canvas.downloadSaving',
 };
 
 interface ToolbarProps {
@@ -172,6 +174,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onCameraSettingsChange,
   cameraSettingsEnabled,
 }) => {
+  const { t } = useLocale();
   // Main control bar: switches modes/tools and exposes canvas actions (undo, clear, upload, background removal).
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
   const closeTimeoutRef = useRef<number | null>(null);
@@ -187,23 +190,27 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     }
   };
   const inactiveMode = isCanvasMode ? "ANNOTATE" : "CANVAS";
-  const inactiveModeLabel = isCanvasMode ? "Annotate" : "Canvas";
-  const inactiveModeTitle = isCanvasMode ? "Annotate Mode" : "Canvas Mode";
+  const inactiveModeLabel = isCanvasMode ? t('canvas.annotate') : t('canvas.canvas');
+  const inactiveModeTitle = isCanvasMode ? t('canvas.annotateMode') : t('canvas.canvasMode');
   const isInactiveModeDisabled = isCanvasMode ? isAnnotateModeDisabled : false;
-  const activeModeLabel = isCanvasMode ? "Canvas" : "Annotate";
-  const activeModeTitle = isCanvasMode ? "Canvas Mode" : "Annotate Mode";
+  const activeModeLabel = isCanvasMode ? t('canvas.canvas') : t('canvas.annotate');
+  const activeModeTitle = isCanvasMode ? t('canvas.canvasMode') : t('canvas.annotateMode');
   const videoPromptAreaToolDetail = isVideoPromptAreaToolEnabled
     ? undefined
-    : "Switch to a video model to create video prompt areas";
+    : t('canvas.switchVideo');
   const downloadItemCount = downloadProgress?.totalItems ?? selectedMediaCount;
   const downloadLabel = downloadItemCount > 1
-    ? `Download ${downloadItemCount} Selected Items as ZIP`
-    : "Download Selected Item";
+    ? t('canvas.downloadMany', { count: downloadItemCount })
+    : t('canvas.downloadOne');
   const downloadDetail = downloadProgress
     ? `${downloadProgress.completedItems}/${downloadProgress.totalItems}`
     : undefined;
   const downloadStatus = downloadProgress
-    ? `${DOWNLOAD_PHASE_LABELS[downloadProgress.phase]} selected media, ${downloadProgress.completedItems} of ${downloadProgress.totalItems}`
+    ? t('canvas.downloadProgress', {
+        phase: t(DOWNLOAD_PHASE_LABELS[downloadProgress.phase]),
+        completed: downloadProgress.completedItems,
+        total: downloadProgress.totalItems,
+      })
     : "";
   const modeMenuVisibility = isModeMenuOpen
     ? "opacity-100 pointer-events-auto"
@@ -308,7 +315,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
       <div className="flex h-full items-center space-x-2 border-r border-gray-600 pr-4">
         <ToolButton
-          label="Select"
+          label={t('canvas.select')}
           shortcut={KEYBOARD_SHORTCUT_LABELS.select}
           isActive={activeTool === Tool.SELECTION}
           onClick={() => onToolChange(Tool.SELECTION)}
@@ -316,7 +323,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <SelectionIcon className="w-4 h-4" />
         </ToolButton>
         <ToolButton
-          label="Free Select"
+          label={t('canvas.freeSelect')}
           shortcut={KEYBOARD_SHORTCUT_LABELS.freeSelect}
           isActive={activeTool === Tool.FREE_SELECTION}
           onClick={() => onToolChange(Tool.FREE_SELECTION)}
@@ -324,7 +331,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <FreeSelectionIcon className="w-4 h-4" />
         </ToolButton>
         <ToolButton
-          label="Pan"
+          label={t('canvas.pan')}
           shortcut={KEYBOARD_SHORTCUT_LABELS.pan}
           isActive={activeTool === Tool.PAN}
           onClick={() => onToolChange(Tool.PAN)}
@@ -332,14 +339,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <PanIcon className="w-4 h-4" />
         </ToolButton>
         <ToolButton
-          label="Note"
+          label={t('canvas.note')}
           shortcut={KEYBOARD_SHORTCUT_LABELS.note}
           isActive={activeTool === Tool.NOTE}
           onClick={() => onToolChange(Tool.NOTE)}
         >
           <NoteIcon className="w-4 h-4" />
         </ToolButton>
-        <Tooltip label={isRecording ? "Stop Recording" : "Record Audio"} shortcut={KEYBOARD_SHORTCUT_LABELS.recordAudio}>
+        <Tooltip label={isRecording ? t('canvas.stopRecording') : t('canvas.recordAudio')} shortcut={KEYBOARD_SHORTCUT_LABELS.recordAudio}>
           <button
             onClick={onRecordToggle}
             className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors duration-200 ${
@@ -347,7 +354,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 ? "bg-red-600 animate-pulse text-white"
                 : "bg-gray-700 hover:bg-gray-600 text-white"
             }`}
-            aria-label={isRecording ? `Stop Recording (${KEYBOARD_SHORTCUT_LABELS.recordAudio})` : `Record Audio (${KEYBOARD_SHORTCUT_LABELS.recordAudio})`}
+            aria-label={`${t(isRecording ? 'canvas.stopRecording' : 'canvas.recordAudio')} (${KEYBOARD_SHORTCUT_LABELS.recordAudio})`}
           >
             {isRecording ? (
               <StopIcon className="w-4 h-4" />
@@ -357,7 +364,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </button>
         </Tooltip>
         <ToolButton
-          label="Video Prompt Area"
+          label={t('canvas.videoPromptArea')}
           shortcut={KEYBOARD_SHORTCUT_LABELS.videoPromptArea}
           detail={videoPromptAreaToolDetail}
           isActive={activeTool === Tool.VIDEO_PROMPT_AREA}
@@ -368,7 +375,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </ToolButton>
         <div ref={cameraPanelRef} className="flex h-full items-center">
           <ToolButton
-            label="Camera Settings"
+            label={t('camera.heading')}
             onClick={() => setIsCameraPanelOpen((prev) => !prev)}
             isActive={
               cameraSettingsEnabled &&
@@ -393,7 +400,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           />
         </div>
         <ToolButton
-          label="Brush"
+          label={t('canvas.brush')}
           shortcut={KEYBOARD_SHORTCUT_LABELS.brush}
           isActive={activeTool === Tool.BRUSH}
           onClick={() => onToolChange(Tool.BRUSH)}
@@ -402,16 +409,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <BrushIcon className="w-4 h-4" />
         </ToolButton>
         <ToolButton
-          label="Erase"
+          label={t('canvas.erase')}
           shortcut={KEYBOARD_SHORTCUT_LABELS.erase}
-          detail={appMode === "CANVAS" ? "Only available in Annotate mode" : undefined}
+          detail={appMode === 'CANVAS' ? t('canvas.annotateOnly') : undefined}
           isActive={activeTool === Tool.ERASE}
           onClick={() => onToolChange(Tool.ERASE)}
           disabled={appMode === "CANVAS"}
         >
           <EraseIcon className="w-4 h-4" />
         </ToolButton>
-        <Tooltip label="Clear Markings">
+        <Tooltip label={t('canvas.clearMarkings')}>
           <button
             onClick={onClear}
             disabled={!hasClearablePaths}
@@ -420,7 +427,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 ? "bg-[#E1B927] hover:bg-[#d4a51f] text-black"
                 : "bg-[#222937] text-white"
             } disabled:cursor-not-allowed`}
-            aria-label="Clear Markings"
+            aria-label={t('canvas.clearMarkings')}
           >
             <ClearIcon className="w-[1.20rem] h-[1.20rem]" />
           </button>
@@ -429,7 +436,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
       <div className="flex h-full items-center space-x-2 border-r border-gray-600 pr-4">
         <ToolButton
-          label="Undo"
+          label={t('menu.undo')}
           shortcut={KEYBOARD_SHORTCUT_LABELS.undo}
           onClick={onUndo}
           disabled={!canUndo}
@@ -438,7 +445,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <UndoIcon className="w-4 h-4" />
         </ToolButton>
         <ToolButton
-          label="Redo"
+          label={t('menu.redo')}
           shortcut={KEYBOARD_SHORTCUT_LABELS.redo}
           onClick={onRedo}
           disabled={!canRedo}
@@ -452,7 +459,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <div className="flex h-full items-center space-x-4 border-r border-gray-600 pr-4">
           <div className="flex h-full items-center space-x-2">
             <label htmlFor="brushSize" className="text-xs text-gray-300">
-              Size
+              {t('common.size')}
             </label>
             <input
               id="brushSize"
@@ -467,7 +474,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           {isBrushToolActive && appMode === "ANNOTATE" && (
             <div className="flex h-full items-center space-x-2">
               <label htmlFor="brushColor" className="text-xs text-gray-300">
-                Color
+                {t('common.color')}
               </label>
               <input
                 id="brushColor"
@@ -483,23 +490,23 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       )}
 
       <div className="flex h-full items-center space-x-2">
-        {hasSelectedSvg && <span className="rounded border border-indigo-400/40 px-1.5 py-0.5 text-xs text-indigo-200" aria-label="Selected SVG vector image">SVG</span>}
-        <Tooltip label="Resize Selected Image">
+        {hasSelectedSvg && <span className="rounded border border-indigo-400/40 px-1.5 py-0.5 text-xs text-indigo-200" aria-label={t('canvas.svg')}>SVG</span>}
+        <Tooltip label={t('canvas.resizeSelected')}>
           <button
             onClick={onResize}
             disabled={isResizeDisabled}
             className="flex h-8 w-8 items-center justify-center rounded-md transition-colors duration-200 bg-gray-700 hover:bg-gray-600 active:bg-blue-600 text-white disabled:bg-gray-700 disabled:text-gray-300 disabled:opacity-50 disabled:cursor-not-allowed"
-            aria-label="Resize Selected Image"
+            aria-label={t('canvas.resizeSelected')}
           >
             <ResizeIcon className="w-4 h-4" />
           </button>
         </Tooltip>
-        <Tooltip label="Remove Background">
+        <Tooltip label={t('canvas.removeBackground')}>
           <button
             onClick={onRemoveBackground}
             disabled={isBackgroundRemovalDisabled}
             className="flex h-8 w-8 items-center justify-center rounded-md transition-colors duration-200 bg-gray-700 hover:bg-gray-600 active:bg-[#9334EB] text-white disabled:bg-gray-700 disabled:text-gray-300 disabled:opacity-50 disabled:cursor-not-allowed"
-            aria-label="Remove Background"
+            aria-label={t('canvas.removeBackground')}
           >
             {isBackgroundRemovalLoading ? (
               <svg
@@ -527,11 +534,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             )}
           </button>
         </Tooltip>
-        <Tooltip label="Upload Image">
+        <Tooltip label={t('canvas.upload')}>
           <button
             onClick={onUploadClick}
             className="flex h-8 w-8 items-center justify-center rounded-md transition-colors duration-200 bg-gray-700 hover:bg-gray-600 active:bg-[#2663EB] text-white"
-            aria-label="Upload Image"
+            aria-label={t('canvas.upload')}
           >
             <UploadIcon className="w-4 h-4" />
           </button>
@@ -561,12 +568,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {downloadStatus}
         </span>
-        <Tooltip label="Delete Selected Object" shortcut={KEYBOARD_SHORTCUT_LABELS.deleteObject}>
+        <Tooltip label={t('canvas.deleteSelected')} shortcut={KEYBOARD_SHORTCUT_LABELS.deleteObject}>
           <button
             onClick={onDelete}
             disabled={!isObjectSelected}
             className="flex h-8 w-8 items-center justify-center rounded-md transition-colors duration-200 bg-red-600 hover:bg-red-500 disabled:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
-            aria-label={`Delete Selected Object (${KEYBOARD_SHORTCUT_LABELS.deleteObject})`}
+            aria-label={`${t('canvas.deleteSelected')} (${KEYBOARD_SHORTCUT_LABELS.deleteObject})`}
           >
             <DeleteIcon className="w-4 h-4" />
           </button>

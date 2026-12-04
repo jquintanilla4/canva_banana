@@ -12,11 +12,11 @@ interface NanoBananaControlsInput extends Omit<NanoBananaRunSettingsInput, 'kind
 export const buildNanoBananaControls = (input: NanoBananaControlsInput): ReadonlyArray<PromptBarSelectControl> => {
   const settings = resolveNanoBananaRunSettings({ ...input, kind: 'text_to_image' }, 'restore');
   const controls: PromptBarSelectControl[] = [{
-    id: 'fal-aspect-ratio-select', ariaLabel: 'Select aspect ratio',
+    id: 'fal-aspect-ratio-select', ariaLabel: { key: 'picker.aspectRatio' },
     options: getNanoBananaAspectRatioOptions(settings.modelId), value: settings.aspectRatioSelection,
     onChange: input.onAspectRatioChange, disabled: input.isLoading,
   }, {
-    id: 'fal-resolution-select', ariaLabel: 'Select resolution',
+    id: 'fal-resolution-select', ariaLabel: { key: 'picker.resolution' },
     options: FAL_RESOLUTION_OPTIONS,
     value: settings.resolution, onChange: input.onResolutionChange, disabled: input.isLoading,
   }];

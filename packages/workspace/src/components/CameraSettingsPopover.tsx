@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/LocaleProvider';
 import React, { useEffect, useMemo, useState } from 'react';
 import { MetadataIcon, CancelIcon } from './Icons';
 import {
@@ -25,6 +26,7 @@ export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
   onApply,
   onClose,
 }) => {
+  const { t } = useLocale();
   const [draft, setDraft] = useState<CameraSettingsSelection>(() => cloneCameraSelection(selection));
 
   useEffect(() => {
@@ -75,19 +77,19 @@ export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
   return (
     <div
       role="dialog"
-      aria-label="Camera settings"
+      aria-label={t('camera.accessible')}
       className="absolute left-1/2 top-full z-30 mt-4 w-[min(92vw,1200px)] -translate-x-1/2 rounded-2xl border border-amber-700/40 bg-black/95 shadow-[0_30px_80px_rgba(0,0,0,0.6)] backdrop-blur-xl"
     >
       <div className="flex items-start justify-between gap-4 border-b border-amber-700/30 px-6 py-4">
         <div>
-          <h2 className="text-xl font-semibold text-white">Camera Settings</h2>
-          <p className="text-sm text-amber-200/70">Configure your camera package and lens kit</p>
+          <h2 className="text-xl font-semibold text-white">{t('camera.heading')}</h2>
+          <p className="text-sm text-amber-200/70">{t('camera.configure')}</p>
         </div>
         <button
           type="button"
           onClick={onClose}
           className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-800/80 text-white transition hover:bg-amber-500 hover:text-black"
-          aria-label="Close camera settings"
+          aria-label={t('camera.close')}
         >
           <CancelIcon className="h-4 w-4" />
         </button>
@@ -97,7 +99,7 @@ export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
         <section className="flex min-h-0 flex-col">
           <div className="flex items-center gap-2 border-b border-amber-700/20 px-5 py-3">
             <span className="h-2 w-2 rounded-full bg-amber-400" />
-            <h3 className="text-base font-semibold text-white">Camera Body</h3>
+            <h3 className="text-base font-semibold text-white">{t('camera.body')}</h3>
           </div>
           <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
             {CAMERA_BODIES.map(option => {
@@ -139,7 +141,7 @@ export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
         <section className="flex min-h-0 flex-col">
           <div className="flex items-center gap-2 border-b border-amber-700/20 px-5 py-3">
             <span className="h-2 w-2 rounded-full bg-amber-400" />
-            <h3 className="text-base font-semibold text-white">Lens Family</h3>
+            <h3 className="text-base font-semibold text-white">{t('camera.lens')}</h3>
           </div>
           <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
             {LENS_FAMILIES.map(option => {
@@ -188,9 +190,9 @@ export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
         <section className="flex min-h-0 flex-col">
           <div className="flex items-center gap-2 border-b border-amber-700/20 px-5 py-3">
             <span className="h-2 w-2 rounded-full bg-amber-400" />
-            <h3 className="text-base font-semibold text-white">Focal Lengths</h3>
+            <h3 className="text-base font-semibold text-white">{t('camera.focalLengths')}</h3>
             <span className="ml-auto rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] uppercase tracking-wide text-amber-300">
-              Multi-select
+              {t('camera.multiSelect')}
             </span>
           </div>
           <div className="grid flex-1 grid-cols-2 gap-3 overflow-y-auto px-5 py-4">
@@ -227,7 +229,7 @@ export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
             <MetadataIcon className="h-4 w-4" />
           </div>
           <div className="flex flex-col">
-            <p className="text-sm font-medium text-white">Selection Summary</p>
+            <p className="text-sm font-medium text-white">{t('camera.summary')}</p>
             <p className="text-sm text-amber-200/70">{summary}</p>
           </div>
         </div>
@@ -237,21 +239,21 @@ export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
             onClick={handleClear}
             className="h-10 rounded-lg border border-amber-700/40 px-4 text-sm font-semibold text-amber-200 transition hover:border-amber-400 hover:text-white"
           >
-            Clear
+            {t('common.clear')}
           </button>
           <button
             type="button"
             onClick={onClose}
             className="h-10 rounded-lg border border-amber-700/40 px-4 text-sm font-semibold text-amber-200 transition hover:border-amber-400 hover:text-white"
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button"
             onClick={handleConfirm}
             className="h-10 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-black shadow-[0_0_24px_rgba(251,146,60,0.35)] transition hover:bg-amber-400"
           >
-            Confirm Package
+            {t('camera.confirm')}
           </button>
         </div>
       </div>

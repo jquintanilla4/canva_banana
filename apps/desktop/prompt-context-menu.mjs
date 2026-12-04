@@ -12,7 +12,7 @@ const EDIT_MENU_ITEMS = Object.freeze([
 
 export const isTextEntryContextMenuTarget = ({ isEditable } = {}) => isEditable === true;
 
-export const buildPromptContextMenuTemplate = (params, { replaceMisspelling, addWordToDictionary }) => {
+export const buildPromptContextMenuTemplate = (params, { replaceMisspelling, addWordToDictionary, t }) => {
   const template = [];
   const suggestions = Array.isArray(params.dictionarySuggestions)
     ? params.dictionarySuggestions.filter(suggestion => typeof suggestion === 'string' && suggestion.length > 0)
@@ -28,7 +28,7 @@ export const buildPromptContextMenuTemplate = (params, { replaceMisspelling, add
 
   if (misspelledWord) {
     template.push({
-      label: 'Add to Dictionary',
+      label: t?.('menu.addToDictionary') ?? 'Add to Dictionary',
       click: () => addWordToDictionary(misspelledWord),
     });
   }
@@ -44,6 +44,7 @@ export const buildPromptContextMenuTemplate = (params, { replaceMisspelling, add
     }
     template.push({
       role: item.role,
+      ...(t ? { label: t(`menu.${item.role}`) } : {}),
       enabled: Boolean(params.editFlags?.[item.flag]),
     });
   });

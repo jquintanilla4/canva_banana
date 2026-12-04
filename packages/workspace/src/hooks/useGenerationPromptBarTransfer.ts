@@ -9,6 +9,8 @@ import type { ApiProviderId, CanvasImage, GenerationInputs } from '../types';
 import { cloneCameraSelection, EMPTY_CAMERA_SELECTION, type CameraSettingsSelection } from '../utils/cameraSettings';
 import { getGenerationTransferBlockReason, resolveGenerationInputSelection } from '../utils/generationPromptBarTransfer';
 import type { SelectionStateResult } from './useSelectionState';
+import { useLocale } from '../localization/LocaleProvider';
+import type { Translate } from '../../../localization/index.mjs';
 
 type TransferSelectionSetters = Pick<
   SelectionStateResult,
@@ -47,14 +49,15 @@ const buildTransferToastMessage = (
   missingInputCount: number,
   hasSavedEditStrokes: boolean,
   skippedNegativePrompt: boolean,
+  t: Translate,
 ): string => {
   const warnings: string[] = [];
-  if (missingInputCount > 0) warnings.push(`${missingInputCount} saved canvas input(s) were unavailable.`);
-  if (hasSavedEditStrokes) warnings.push('Saved edit strokes were not restored.');
-  if (skippedNegativePrompt) warnings.push('The saved negative prompt was not restored.');
+  if (missingInputCount > 0) warnings.push(t('transfer.inputsMissing', { count: missingInputCount }));
+  if (hasSavedEditStrokes) warnings.push(t('transfer.strokesMissing'));
+  if (skippedNegativePrompt) warnings.push(t('transfer.negativeMissing'));
   return warnings.length > 0
-    ? `Metadata loaded; ${warnings.join(' ')}`
-    : 'Generation metadata loaded into prompt bar.'; // One toaster summarizes every partial restore.
+    ? t('transfer.partial', { warnings: warnings.join(' ') })
+    : t('transfer.complete'); // One toaster summarizes every partial restore.
 };
 
 export const useGenerationPromptBarTransfer = ({
@@ -71,6 +74,7 @@ export const useGenerationPromptBarTransfer = ({
   setToastMessage,
   resetEditContext,
 }: UseGenerationPromptBarTransferArgs): UseGenerationPromptBarTransferResult => {
+  const { t } = useLocale();
   const [promptFocusRequestToken, setPromptFocusRequestToken] = useState(0);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showTransferToast = useCallback((message: string, durationMs: number) => {
@@ -104,7 +108,7 @@ export const useGenerationPromptBarTransfer = ({
     const targetImage = displayedImages.find(image => image.id === imageId);
     const generation = targetImage?.metadata?.generation;
     if (!generation) {
-      showTransferToast('No generation metadata found for this media.', 2000);
+      showTransferToast(t('transfer.noMetadata'), 2000);
       return;
     }
 
@@ -115,7 +119,7 @@ export const useGenerationPromptBarTransfer = ({
 
     const requestedApiProvider: ApiProviderId = generation.provider === 'google' ? 'google' : 'fal';
     if (getGenerationTransferBlockReason(generation, providerAvailability) || !applyGenerationSettings(generation)) {
-      showTransferToast('Prompt loaded and camera settings cleared, but the saved model or provider is unavailable.', 3500); // The toolbar already blocks this, so it only backstops a settings apply that fails late.
+      showTransferToast(t('transfer.unavailable'), 3500); // The toolbar already blocks this, so it only backstops a settings apply that fails late.
       return;
     }
 
@@ -147,6 +151,7 @@ export const useGenerationPromptBarTransfer = ({
       restoredSelection.missingInputCount,
       Boolean(generation.editPaths?.length),
       skippedNegativePrompt,
+      t,
     ), 3500);
   }, [
     applyGenerationSettings,
@@ -167,6 +172,7 @@ export const useGenerationPromptBarTransfer = ({
     setSourceAudioId,
     setSourceVideoId,
     showTransferToast,
+    t,
     setVideoLastFrameImageId,
     setVideoNegativePromptForModel,
   ]);

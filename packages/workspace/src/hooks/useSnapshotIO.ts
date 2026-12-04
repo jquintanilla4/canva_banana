@@ -3,6 +3,7 @@ import { getWorkspaceSignal } from '../services/workspaceSession';
 import { getDesktopBridge } from '../services/runtimeConfig';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import type { UiMessage } from '../localization/uiMessage';
 import type {
   ApiProviderId,
   AppMode,
@@ -107,8 +108,8 @@ type SnapshotUIBindings = {
   setBrushColor: Dispatch<SetStateAction<string>>;
   setPrompt: Dispatch<SetStateAction<string>>;
   setApiProvider: Dispatch<SetStateAction<ApiProvider>>;
-  setError: Dispatch<SetStateAction<string | null>>;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setError: (message: UiMessage | null) => void;
+  setToastMessage: (message: UiMessage | null) => void;
   setIsFileMenuOpen: Dispatch<SetStateAction<boolean>>;
 };
 
@@ -168,7 +169,6 @@ const isDesktopAutosaveTarget = (target: AutosavePrimaryTarget): target is Deskt
   Boolean(target) && 'kind' in target && target.kind === 'desktop';
 
 const DESKTOP_SNAPSHOT_CHUNK_BYTES = 8 * 1024 * 1024;
-const READ_ONLY_SNAPSHOT_IMPORT_ERROR = 'Snapshot imported read-only. Export it to a new .bcsnap file before making changes to enable autosave.';
 
 const getSnapshotSourceFileName = (file: SnapshotByteSource): string => {
   const fileName = 'fileName' in file ? file.fileName : file.name;
@@ -247,10 +247,16 @@ const abortDesktopSnapshotWrite = async (writeId: string, fileMenu: NonNullable<
   await fileMenu?.abortSnapshotWrite?.({ writeId });
 };
 
-const getSnapshotExportToast = (fallbackCount: number): string =>
+const getSnapshotExportToast = (fallbackCount: number): UiMessage =>
   fallbackCount > 0
-    ? `Snapshot exported with ${fallbackCount} unavailable media ${fallbackCount === 1 ? 'preview' : 'previews'}`
-    : 'Snapshot exported';
+    ? { key: fallbackCount === 1 ? 'snapshot.exportedOnePreview' : 'snapshot.exportedPreviews', values: { count: fallbackCount } }
+    : { key: 'snapshot.exported' };
+
+const autosavePreviewWarningKeys = {
+  preview: ['snapshot.autosaveOnePreview', 'snapshot.autosavePreviews'],
+  backup: ['snapshot.autosaveOnePreviewNoBackup', 'snapshot.autosavePreviewsNoBackup'],
+  cleanup: ['snapshot.autosaveOnePreviewNoCleanup', 'snapshot.autosavePreviewsNoCleanup'],
+} as const;
 
 export function useSnapshotIO({
   ui,
@@ -840,22 +846,17 @@ export function useSnapshotIO({
       }
       const maintenanceUnavailable = persistence.maintenanceError !== undefined;
       if (fallbackCount > 0 || backupUnavailable || maintenanceUnavailable) {
-        const fallbackMessage = fallbackCount > 0
-          ? ` with ${fallbackCount} unavailable media ${fallbackCount === 1 ? 'preview' : 'previews'}`
-          : '';
-        const backupMessage = backupUnavailable
-          ? '; backup unavailable'
-          : maintenanceUnavailable
-            ? '; backup cleanup unavailable'
-            : '';
-        setToastMessage(`Autosaved${fallbackMessage}${backupMessage}`);
+        const warning = backupUnavailable ? 'backup' : maintenanceUnavailable ? 'cleanup' : 'preview';
+        setToastMessage(fallbackCount > 0
+          ? { key: autosavePreviewWarningKeys[warning][fallbackCount === 1 ? 0 : 1], values: { count: fallbackCount } }
+          : { key: backupUnavailable ? 'snapshot.autosaveNoBackup' : 'snapshot.autosaveNoCleanup' });
         setTimeout(() => setToastMessage(null), 2000);
       }
     })
       .catch(err => {
         console.error(err);
         if (autosaveSessionRef.current?.id !== session.id) return;
-        const message = err instanceof Error ? err.message : 'Autosave failed.';
+        const message: UiMessage = err instanceof Error ? err.message : { key: 'snapshot.autosaveFailed' };
         setError(message);
       });
   }, [
@@ -998,14 +999,14 @@ export function useSnapshotIO({
       }
 
       if (isSnapshotOperationCurrent(operationId)) {
-        setError(shouldClearError ? null : 'Snapshot exported, but the autosave backup could not be stored.');
+        setError(shouldClearError ? null : { key: 'snapshot.exportPartial' });
         setToastMessage(getSnapshotExportToast(fallbackCount));
         setTimeout(() => setToastMessage(null), 2000);
       }
     } catch (err) {
       console.error(err);
       if (isSnapshotOperationCurrent(operationId)) {
-        const message = err instanceof Error ? err.message : 'Failed to export snapshot.';
+        const message: UiMessage = err instanceof Error ? err.message : { key: 'snapshot.exportFailed' };
         setError(message);
       }
     } finally {
@@ -1403,17 +1404,20 @@ export function useSnapshotIO({
       setActiveSnapshotFileName(importedFileName);
       sourceActivated = true;
       setError(!options?.hostManagedPersistence && isCurrentSnapshotFileName(importedFileName) && !importedAutosaveTarget
-        ? READ_ONLY_SNAPSHOT_IMPORT_ERROR
+        ? { key: 'snapshot.readOnly' }
         : null); // Keep every targetless .bcsnap import visibly read-only, regardless of its detected format.
       setToastMessage(restored.droppedLegacyNoteCount > 0
-        ? `Snapshot imported — ${restored.droppedLegacyNoteCount} canvas ${restored.droppedLegacyNoteCount === 1 ? 'note' : 'notes'} from an older version could not be kept`
-        : 'Snapshot imported');
+        ? {
+            key: restored.droppedLegacyNoteCount === 1 ? 'snapshot.importedLostNote' : 'snapshot.importedLostNotes',
+            values: { count: restored.droppedLegacyNoteCount },
+          }
+        : { key: 'snapshot.imported' });
       setTimeout(() => setToastMessage(null), restored.droppedLegacyNoteCount > 0 ? 5000 : 2000);
       void Promise.all(previousClosers.map(close => close().catch(error => console.error(error)))); // Cleanup cannot delay document activation.
     } catch (err) {
       console.error(err);
       if (isSnapshotOperationCurrent(operationId)) {
-        setError(err instanceof Error ? err.message : 'Failed to import snapshot.');
+        setError(err instanceof Error ? err.message : { key: 'snapshot.importFailed' });
       }
       if (!sourceActivated) {
         await closeUnactivatedSource(); // Failed imports should not keep staged or desktop handles open.
@@ -1536,7 +1540,7 @@ export function useSnapshotIO({
         if (err instanceof Error) {
           setError(err.message);
         } else {
-          setError('Failed to import snapshot.');
+          setError({ key: 'snapshot.importFailed' });
         }
       }
       return;
@@ -1591,7 +1595,7 @@ export function useSnapshotIO({
         if (err instanceof Error) {
           setError(err.message);
         } else {
-          setError('Failed to import snapshot.');
+          setError({ key: 'snapshot.importFailed' });
         }
       }
     } else {

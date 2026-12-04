@@ -533,7 +533,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       expect.objectContaining({ message: 'Browser snapshot working storage is unavailable.' }),
     );
     expect(setError).toHaveBeenLastCalledWith(
-      'Snapshot imported read-only. Export it to a new .bcsnap file before making changes to enable autosave.',
+      { key: 'snapshot.readOnly' },
     );
   });
 
@@ -564,7 +564,7 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(requestPermission).toHaveBeenCalledWith({ mode: 'readwrite' });
     expect(createWritable).not.toHaveBeenCalled();
     expect(setError).toHaveBeenLastCalledWith(
-      'Snapshot imported read-only. Export it to a new .bcsnap file before making changes to enable autosave.',
+      { key: 'snapshot.readOnly' },
     );
   });
 
@@ -603,7 +603,7 @@ describe('useSnapshotIO (Kling v3)', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(createWritable).not.toHaveBeenCalled();
     expect(setError).toHaveBeenLastCalledWith(
-      'Snapshot imported read-only. Export it to a new .bcsnap file before making changes to enable autosave.',
+      { key: 'snapshot.readOnly' },
     );
   });
 
@@ -638,7 +638,7 @@ describe('useSnapshotIO (Kling v3)', () => {
 
     expect(createWritable).not.toHaveBeenCalled();
     expect(setError).toHaveBeenLastCalledWith(
-      'Snapshot imported read-only. Export it to a new .bcsnap file before making changes to enable autosave.',
+      { key: 'snapshot.readOnly' },
     );
   });
 
@@ -739,7 +739,7 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(selectedCreateWritable).not.toHaveBeenCalled();
     expect(workingDirectory.removeEntry).toHaveBeenCalledTimes(1); // The stale OPFS copy is released instead of being adopted.
     expect(setError).toHaveBeenLastCalledWith(
-      'Snapshot imported read-only. Export it to a new .bcsnap file before making changes to enable autosave.',
+      { key: 'snapshot.readOnly' },
     );
   });
 
@@ -1164,7 +1164,7 @@ describe('useSnapshotIO (Kling v3)', () => {
 
     expect(readCandidate).not.toHaveBeenCalled();
     expect(resetHistory).not.toHaveBeenCalled();
-    expect(setToastMessage).not.toHaveBeenCalledWith('Snapshot imported');
+    expect(setToastMessage).not.toHaveBeenCalledWith({ key: 'snapshot.imported' });
     expect(setError).toHaveBeenCalledWith('Snapshot source retention failed.');
     expect(closeCandidate).toHaveBeenCalledTimes(1);
     expect(closeCurrent).not.toHaveBeenCalled();
@@ -1440,7 +1440,7 @@ describe('useSnapshotIO (Kling v3)', () => {
     });
 
     await waitFor(() => expect(beginAutosaveSnapshot).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(setToastMessage).toHaveBeenCalledWith('Autosaved; backup unavailable'));
+    await waitFor(() => expect(setToastMessage).toHaveBeenCalledWith({ key: 'snapshot.autosaveNoBackup' }));
     expect(result.current.activeSnapshotFileName).toBe('scene.bcsnap');
     expect(beginSaveSnapshot).toHaveBeenCalledWith({
       suggestedName: expect.stringMatching(/^banana-canvas-snapshot-.*\.bcsnap$/),
@@ -1603,7 +1603,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       fallbackReason: 'source-unreadable',
     }));
     expect(setError).toHaveBeenCalledWith(null);
-    expect(setToastMessage).toHaveBeenCalledWith('Snapshot exported with 2 unavailable media previews');
+    expect(setToastMessage).toHaveBeenCalledWith({ key: 'snapshot.exportedPreviews', values: { count: 2 } });
   });
 
   it('uses a PNG fallback for download-link exports when source media cannot be read', async () => {
@@ -1718,7 +1718,7 @@ describe('useSnapshotIO (Kling v3)', () => {
         fallbackReason: 'source-unreadable',
       }));
       expect(setError).toHaveBeenCalledWith(null);
-      expect(setToastMessage).toHaveBeenCalledWith('Snapshot exported with 1 unavailable media preview');
+      expect(setToastMessage).toHaveBeenCalledWith({ key: 'snapshot.exportedOnePreview', values: { count: 1 } });
     } finally {
       if (originalCreateObjectURL) {
         Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreateObjectURL });

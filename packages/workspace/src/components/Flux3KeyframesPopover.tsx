@@ -1,3 +1,5 @@
+import { useLocale } from '../localization/LocaleProvider';
+import { localizeModelStatus } from '../localization/modelUiCopy';
 import { getWorkspacePortal } from '../services/runtimeConfig';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -28,6 +30,7 @@ const parseTimestamp = (raw: string): number | null => {
 export const Flux3KeyframesPopover: React.FC<Flux3KeyframesPopoverProps> = ({
   id, label, ariaLabel, entries, durationSeconds, disabled, errorMessage, onChange,
 }) => {
+  const { locale, t } = useLocale();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -77,7 +80,7 @@ export const Flux3KeyframesPopover: React.FC<Flux3KeyframesPopoverProps> = ({
         disabled={disabled}
         aria-label={ariaLabel}
         aria-expanded={open}
-        title={errorMessage}
+        title={errorMessage && locale !== 'en' ? localizeModelStatus(errorMessage, t) : errorMessage}
         onClick={() => setOpen(current => !current)}
         className={`rounded-full border px-3 py-1 text-xs font-semibold transition focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50 ${
           errorMessage
@@ -92,22 +95,22 @@ export const Flux3KeyframesPopover: React.FC<Flux3KeyframesPopoverProps> = ({
           {...CANVAS_INTERACTION_BOUNDARY_PROPS}
           ref={panelRef}
           role="dialog"
-          aria-label="Flux 3 keyframe timing"
+          aria-label={t('flux.timingAccessible')}
           data-placement={position.placement}
           className="fixed z-[10000] w-72 overflow-y-auto rounded-2xl border border-cyan-200/25 bg-[#111820]/95 p-3 text-white shadow-2xl shadow-black/50 backdrop-blur-xl"
           style={{ left: position.left, top: position.top, maxHeight: position.maxHeight || undefined }}
         >
           <div className="mb-3 flex items-baseline justify-between border-b border-white/10 pb-2">
-            <span className="text-sm font-semibold">Keyframe timing</span>
+            <span className="text-sm font-semibold">{t('flux.timing')}</span>
             <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200/70">24 fps</span>
           </div>
           {errorMessage ? (
             <p role="alert" className="mb-2 rounded-lg border border-rose-300/20 bg-rose-400/10 px-2.5 py-2 text-[11px] leading-4 text-rose-100">
-              {errorMessage}
+              {locale === 'en' ? errorMessage : localizeModelStatus(errorMessage, t)}
             </p>
           ) : null}
           {entries.length === 0 ? (
-            <p className="text-xs leading-5 text-slate-300">Select still images on the canvas to place keyframes.</p>
+            <p className="text-xs leading-5 text-slate-300">{t('flux.selectStill')}</p>
           ) : (
             <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
               {entries.map((entry, index) => (
@@ -136,9 +139,9 @@ export const Flux3KeyframesPopover: React.FC<Flux3KeyframesPopoverProps> = ({
                         });
                       }}
                       className="w-full rounded-lg border border-white/15 bg-black/25 py-1.5 pl-2 pr-5 text-right font-mono text-xs text-white outline-none focus:border-cyan-300/60"
-                      aria-label={`@Image${index + 1} timestamp in seconds`}
+                      aria-label={t('flux.timestamp', { tag: `@Image${index + 1}` })}
                     />
-                    <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400">s</span>
+                    <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400">{t('flux.secondsUnit')}</span>
                   </span>
                 </label>
               ))}

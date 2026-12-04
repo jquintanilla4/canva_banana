@@ -27,6 +27,7 @@ const createSnapshotOperationBudget = ({ maxOperations, maxBytes, errorMessage }
 
 const openManageKeysChannel = 'canva-banana:open-manage-keys';
 const fileMenuCommandChannel = 'canva-banana:file-menu-command';
+const localeChangeChannel = 'canva-banana:locale-change';
 const chatHistoryClearedChannel = 'canva-banana:chat-history-cleared';
 const canvasMediaDownloadFinishedChannel = 'canva-banana:canvas-media-download-finished';
 const maxSnapshotChunkBytes = 16 * 1024 * 1024; // Keep each snapshot IPC message bounded.
@@ -227,6 +228,10 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
   clearSettings: keys => ipcRenderer.invoke('canva-banana:clear-settings', keys), // Remove selected managed keys.
   restartServices: () => ipcRenderer.invoke('canva-banana:restart-services'), // QA can retry local services after edits.
   onOpenManageKeys: callback => subscribeToMainChannel(openManageKeysChannel, callback),
+  locale: {
+    get: () => ipcRenderer.invoke('canva-banana:get-locale'),
+    onChange: callback => subscribeToMainChannel(localeChangeChannel, callback),
+  },
   clipboard: {
     writeText: text => ipcRenderer.invoke('canva-banana:clipboard-write-text', assertClipboardText(text)), // Native writes require a user gesture.
   },
@@ -237,7 +242,7 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
   fileMenu: {
     ...(process.argv.includes('--canva-banana-native-windows-menu') ? {
       isNativeWindowsMenu: true,
-      showTitleBarMenu: (label, x, overflowFrom, keyboard) => ipcRenderer.invoke('canva-banana:show-title-bar-menu', label, x, overflowFrom, keyboard),
+      showTitleBarMenu: (menuId, x, overflowFrom, keyboard) => ipcRenderer.invoke('canva-banana:show-title-bar-menu', menuId, x, overflowFrom, keyboard),
     } : {}),
     onCommand: callback => subscribeToMainChannel(fileMenuCommandChannel, callback),
     onMediaDownloadFinished: callback => subscribeToMainChannel(canvasMediaDownloadFinishedChannel, callback), // Release Blob URLs only after native downloads finish.

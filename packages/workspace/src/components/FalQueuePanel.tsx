@@ -1,3 +1,5 @@
+import { useLocale } from '../localization/LocaleProvider';
+import { localizeModelStatus } from '../localization/modelUiCopy';
 import React, { useEffect, useRef, useState } from 'react';
 import type { FalQueueJob } from '../types';
 import { isSuppressedFalLogMessage } from '../services/falConstants';
@@ -7,6 +9,7 @@ import { getSeedream55ModelProvider } from '../services/seedream55Config';
 import { getSeedance2VolcengineModelCapabilities } from '../services/volcengineModels';
 import { getJimengCanvasResumeId } from '../services/jimengCanvasRecovery';
 import { ChevronDownIcon, RerunIcon } from './Icons';
+import type { MessageKey } from '../../../localization/index.mjs';
 
 interface FalQueuePanelProps {
   jobs: FalQueueJob[];
@@ -24,21 +27,21 @@ const statusStyles: Record<FalQueueJob['status'], string> = {
   FAILED: 'bg-red-500/20 text-red-300 border border-red-500/40',
 };
 
-const statusLabels: Record<FalQueueJob['status'], string> = {
-  IN_QUEUE: 'Queued',
-  IN_PROGRESS: 'Processing',
-  COMPLETED: 'Done',
-  FAILED: 'Failed',
+const statusLabels: Record<FalQueueJob['status'], MessageKey> = {
+  IN_QUEUE: 'queue.queued',
+  IN_PROGRESS: 'queue.processing',
+  COMPLETED: 'common.done',
+  FAILED: 'queue.failed',
 };
 
-const phaseLabels: Record<NonNullable<FalQueueJob['phase']>, string> = {
-  uploading: 'Uploading',
-  submitting: 'Submitting',
-  queued: 'Queued',
-  processing: 'Processing',
-  downloading: 'Downloading',
-  completed: 'Done',
-  failed: 'Failed',
+const phaseLabels: Record<NonNullable<FalQueueJob['phase']>, MessageKey> = {
+  uploading: 'queue.uploading',
+  submitting: 'queue.submitting',
+  queued: 'queue.queued',
+  processing: 'queue.processing',
+  downloading: 'queue.downloading',
+  completed: 'common.done',
+  failed: 'queue.failed',
 }; // User-facing queue phase labels.
 
 const getProviderLabel = ({ provider, retryInputs }: FalQueueJob): string => {
@@ -62,6 +65,8 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
   openSourceAliasEnabled,
   blindTestMapping,
 }) => {
+  const { locale, t } = useLocale();
+  const modelStatus = (source: string) => locale === 'en' ? source : localizeModelStatus(source, t);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [retryingJobIds, setRetryingJobIds] = useState<ReadonlySet<string>>(() => new Set());
   const jobsRef = useRef(jobs); // Tracks latest rows during async retry cleanup.
@@ -102,7 +107,7 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
 
   // Keep the latest requests at the top so users can watch active generations.
   const sortedJobs = [...jobs].sort((a, b) => b.createdAt - a.createdAt);
-  const jobCountLabel = `${jobs.length} job${jobs.length === 1 ? '' : 's'}`;
+  const jobCountLabel = t(jobs.length === 1 ? 'queue.job' : 'queue.jobs', { count: jobs.length });
 
   if (isCollapsed) {
     return (
@@ -110,13 +115,13 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
         <div className="rounded-lg border border-gray-700/60 bg-gray-900/80 p-3 shadow-2xl backdrop-blur-sm">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="truncate text-xs font-semibold uppercase tracking-wide text-gray-300">Queue Notifications</h2>
+              <h2 className="truncate text-xs font-semibold uppercase tracking-wide text-gray-300">{t('queue.heading')}</h2>
               <span className="text-xs text-gray-400">{jobCountLabel}</span>
             </div>
             <button
               type="button"
               onClick={() => setIsCollapsed(false)}
-              aria-label="Expand queue notifications"
+              aria-label={t('queue.expand')}
               aria-expanded={false}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gray-700/70 text-gray-300 transition-colors hover:border-gray-500 hover:text-gray-100"
             >
@@ -133,13 +138,13 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
       <div className="rounded-lg border border-gray-700/60 bg-gray-900/80 p-3 shadow-2xl backdrop-blur-sm">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="truncate text-xs font-semibold uppercase tracking-wide text-gray-300">Queue Notifications</h2>
+            <h2 className="truncate text-xs font-semibold uppercase tracking-wide text-gray-300">{t('queue.heading')}</h2>
             <span className="text-xs text-gray-400">{jobCountLabel}</span>
           </div>
           <button
             type="button"
             onClick={() => setIsCollapsed(true)}
-            aria-label="Collapse queue notifications"
+            aria-label={t('queue.collapse')}
             aria-expanded={true}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gray-700/70 text-gray-300 transition-colors hover:border-gray-500 hover:text-gray-100"
           >
@@ -182,7 +187,7 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
                     </p>
                     {job.requestId && (
                       <p className="text-[11px] text-gray-400 mt-1 break-all">
-                        Generation ID: {job.requestId}
+                        {t('queue.generationId')} {job.requestId}
                       </p>
                     )}
                     {!blindSeedream && (
@@ -192,22 +197,22 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
                     )}
                   </div>
                   <span className={`text-[11px] px-2 py-1 rounded-full whitespace-nowrap ${statusStyles[job.status]}`}>
-                    {job.phase ? phaseLabels[job.phase] : statusLabels[job.status]}
+                    {t(job.phase ? phaseLabels[job.phase] : statusLabels[job.status])}
                   </span>
                 </div>
                 {phaseMessage && (
                   <p className="text-[11px] text-gray-300 mt-2 leading-snug">
-                    {phaseMessage}
+                    {modelStatus(phaseMessage)}
                   </p>
                 )}
                 {lastLog && (
                   <p className="text-[11px] text-gray-300 mt-2 leading-snug">
-                    {lastLog}
+                    {modelStatus(lastLog)}
                   </p>
                 )}
                 {job.error && !blindSeedream && (
                   <p className="text-[11px] text-red-300 mt-2 leading-snug">
-                    {job.error}
+                    {modelStatus(job.error)}
                   </p>
                 )}
                 {job.status === 'COMPLETED' && job.outputUrl && (
@@ -217,12 +222,12 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
                     rel="noreferrer"
                     className="text-[11px] text-blue-300 hover:text-blue-200 transition-colors block mt-2 break-all"
                   >
-                    Open result
+                    {t('queue.open')}
                   </a>
                 )}
                 {job.status === 'COMPLETED' && job.description && (
                   <p className="text-[11px] text-gray-300 mt-2 leading-snug">
-                    {job.description}
+                    {modelStatus(job.description)}
                   </p>
                 )}
                 {(job.status === 'COMPLETED' || job.status === 'FAILED') && (
@@ -248,7 +253,7 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-300 transition-colors hover:text-blue-200 disabled:cursor-not-allowed disabled:text-gray-500"
                       >
                         <RerunIcon className="h-3 w-3" aria-hidden="true" />
-                        {getJimengCanvasResumeId(job) ? 'Resume here' : 'Retry'}
+                        {t(getJimengCanvasResumeId(job) ? 'queue.resumeHere' : 'common.retry')}
                       </button>
                     )}
                     <button
@@ -256,7 +261,7 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
                       onClick={() => onDismiss(job.id)}
                       className="text-[11px] text-gray-400 transition-colors hover:text-gray-200"
                     >
-                      Dismiss
+                      {t('common.dismiss')}
                     </button>
                   </div>
                 )}

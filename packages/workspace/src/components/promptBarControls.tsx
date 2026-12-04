@@ -4,6 +4,9 @@ import type { VolcengineAssetMention, VolcengineSettings } from '../services/vol
 import { VolcengineSettingsPopover } from './VolcengineSettingsPopover';
 import { Flux3KeyframesPopover } from './Flux3KeyframesPopover';
 import { PromptBarPicker } from './PromptBarPicker';
+import { useLocale } from '../localization/LocaleProvider';
+import { renderUiMessage, type UiMessage } from '../localization/uiMessage';
+import { localizeModelOption, localizeModelText, localizeModelStatus } from '../localization/modelUiCopy';
 
 export interface PromptBarControlOption {
   value: string;
@@ -16,9 +19,9 @@ export interface PromptBarControlOption {
 export interface PromptBarSelectControl {
   kind?: 'select';
   id: string;
-  prefixLabel?: string;
+  prefixLabel?: UiMessage;
   hideSelectedValue?: boolean;
-  ariaLabel: string;
+  ariaLabel: UiMessage;
   options: ReadonlyArray<PromptBarControlOption>;
   value: string;
   onChange: (value: string) => void;
@@ -92,14 +95,18 @@ export const isDraftModePromptBarControl = (control: PromptBarControl): boolean 
 const getControlTooltip = (control: PromptBarSelectControl): string | undefined =>
   control.tooltip ?? control.options.find(option => option.value === control.value)?.tooltip; // Prefer selected option guidance.
 
-export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<PromptBarControl> }> = ({ controls }) => (
+export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<PromptBarControl> }> = ({ controls }) => {
+  const { t, locale } = useLocale();
+  const modelText = (source: string) => locale === 'en' ? source : localizeModelText(source, t);
+  return (
   <>
     {controls?.map(control => {
       if (control.kind === 'volcengine-settings') {
         return <VolcengineSettingsPopover key={control.id} {...control} />;
       }
       if (control.kind === 'keyframes') {
-        return <Flux3KeyframesPopover key={control.id} {...control} onChange={control.onTimingChange} />;
+        return <Flux3KeyframesPopover key={control.id} {...control} label={modelText(control.label)}
+          ariaLabel={modelText(control.ariaLabel)} onChange={control.onTimingChange} />;
       }
       if (control.kind === 'action') {
         return (
@@ -110,17 +117,17 @@ export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<Prom
             onClick={control.onClick}
             disabled={control.disabled}
             className="text-sm text-white px-[0.4rem] py-[0.34rem] focus:outline-none focus:ring-0 disabled:text-gray-400 disabled:cursor-not-allowed"
-            aria-label={control.ariaLabel}
+            aria-label={modelText(control.ariaLabel)}
           >
-            {control.label}
+            {modelText(control.label)}
           </button>
         );
       }
       if (control.kind === 'color') {
         return (
           <div className="relative flex items-center gap-2" key={control.id}>
-            <span className="text-sm text-gray-200">{control.prefixLabel}</span>
-            <label className="sr-only" htmlFor={control.id}>{control.ariaLabel}</label>
+            <span className="text-sm text-gray-200">{modelText(control.prefixLabel)}</span>
+            <label className="sr-only" htmlFor={control.id}>{modelText(control.ariaLabel)}</label>
             <input
               id={control.id}
               type="color"
@@ -129,35 +136,44 @@ export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<Prom
               disabled={control.disabled}
               className="h-7 w-7 cursor-pointer appearance-none rounded-md border border-white/20 bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-60"
               style={{ colorScheme: 'light dark' }}
-              aria-label={control.ariaLabel}
+              aria-label={modelText(control.ariaLabel)}
             />
           </div>
         );
       }
 
-      const controlTooltip = getControlTooltip(control);
+      const tooltip = getControlTooltip(control);
+      const controlTooltip = tooltip ? modelText(tooltip) : undefined;
+      const ariaLabel = typeof control.ariaLabel === 'string' ? modelText(control.ariaLabel) : renderUiMessage(control.ariaLabel, t);
+      const prefixLabel = typeof control.prefixLabel === 'string' ? modelText(control.prefixLabel)
+        : control.prefixLabel ? renderUiMessage(control.prefixLabel, t) : undefined;
+      const options = locale === 'en' ? control.options : control.options.map(option => ({
+        ...option,
+        label: localizeModelOption(option.label, t),
+        tooltip: option.tooltip ? modelText(option.tooltip) : undefined,
+      }));
       return (
         <div className="relative flex items-center gap-1" key={control.id} title={controlTooltip}>
           {control.hideSelectedValue ? (
             <div className={`inline-flex items-center focus-within:outline-none ${control.disabled ? 'opacity-60' : ''}`} title={controlTooltip}>
               <PromptBarPicker
                 id={control.id}
-                ariaLabel={control.ariaLabel}
-                options={control.options}
+                ariaLabel={ariaLabel}
+                options={options}
                 value={control.value}
                 onChange={control.onChange}
                 disabled={control.disabled}
-                displayLabel={control.prefixLabel ?? ''}
+                displayLabel={prefixLabel ?? ''}
                 title={controlTooltip}
               />
             </div>
           ) : (
             <>
-              {control.prefixLabel && <span className="text-sm text-gray-200">{control.prefixLabel}</span>}
+              {prefixLabel && <span className="text-sm text-gray-200">{prefixLabel}</span>}
               <PromptBarPicker
                 id={control.id}
-                ariaLabel={control.ariaLabel}
-                options={control.options}
+                ariaLabel={ariaLabel}
+                options={options}
                 value={control.value}
                 onChange={control.onChange}
                 disabled={control.disabled}
@@ -169,12 +185,18 @@ export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<Prom
       );
     })}
   </>
-);
+  );
+};
 
-export const PromptBarModelControlErrors: React.FC<{ controls?: ReadonlyArray<PromptBarControl> }> = ({ controls }) => (
-  <>
-    {controls?.map(control => 'errorMessage' in control && control.errorMessage ? (
-      <p key={`${control.id}-error`} className="text-xs text-red-400">{control.errorMessage}</p>
-    ) : null)}
-  </>
-);
+export const PromptBarModelControlErrors: React.FC<{ controls?: ReadonlyArray<PromptBarControl> }> = ({ controls }) => {
+  const { locale, t } = useLocale();
+  return (
+    <>
+      {controls?.map(control => 'errorMessage' in control && control.errorMessage ? (
+        <p key={`${control.id}-error`} className="text-xs text-red-400">
+          {locale === 'en' ? control.errorMessage : localizeModelStatus(control.errorMessage, t)}
+        </p>
+      ) : null)}
+    </>
+  );
+};

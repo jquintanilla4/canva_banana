@@ -212,6 +212,10 @@ declare global {
       clearSettings?: (keys: DesktopSettingsKey[]) => Promise<DesktopSettingsStatus>;
       restartServices?: () => Promise<DesktopSettingsStatus>;
       onOpenManageKeys?: (callback: () => void) => () => void;
+      locale?: {
+        get: () => Promise<string>;
+        onChange: (callback: (locale: string) => void) => () => void;
+      };
       clipboard?: {
         writeText?: (text: string) => Promise<unknown>;
       };
@@ -221,7 +225,7 @@ declare global {
       };
       fileMenu?: {
         isNativeWindowsMenu?: boolean;
-        showTitleBarMenu?: (label: string, x: number, overflowFrom?: number, keyboard?: boolean) => Promise<boolean | void>;
+        showTitleBarMenu?: (menuId: string, x: number, overflowFrom?: number, keyboard?: boolean) => Promise<boolean | void>;
         onCommand?: (callback: (command: DesktopFileMenuCommand) => void) => () => void;
         onMediaDownloadFinished?: (callback: (payload: { url: string; state: 'completed' | 'cancelled' | 'interrupted' }) => void) => () => void;
         setState?: (state: DesktopFileMenuState) => Promise<unknown>;

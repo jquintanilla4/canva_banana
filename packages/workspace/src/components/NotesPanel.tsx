@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/LocaleProvider';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { DeleteIcon, MapPinIcon, NoteIcon, PlusIcon } from './Icons';
 import type { CanvasNote, Point } from '../types';
@@ -42,6 +43,7 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
   onDeleteNote,
   onJumpToAnchor,
 }) => {
+  const { t } = useLocale();
   const textareaRefs = useRef(new Map<string, HTMLTextAreaElement>());
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
   // One stable ref callback per role, reading the note id off the element, so re-renders never
@@ -110,8 +112,8 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
         type="button"
         onClick={onToggle}
         aria-pressed={isOpen}
-        aria-label={isOpen ? 'Close notes' : 'Open notes'}
-        title={isOpen ? 'Close notes' : 'Open notes'}
+        aria-label={isOpen ? t('notes.close') : t('notes.open')}
+        title={isOpen ? t('notes.close') : t('notes.open')}
         className={`fixed top-1/2 ${OVERLAY_LAYER_CLASS_NAMES.floatingPanel} flex -translate-y-1/2 items-center justify-center rounded-full border border-cyan-300/25 bg-gray-950/92 text-cyan-100 shadow-2xl shadow-black/40 backdrop-blur-md transition-[background-color,border-color,right] duration-200 hover:border-cyan-200/60 hover:bg-cyan-300/12`}
         style={{
           right: toggleRight,
@@ -125,7 +127,7 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
         </span>
       </button>
       <aside
-        aria-label="Notes"
+        aria-label={t('canvas.notes')}
         aria-hidden={!isOpen}
         className={`fixed ${OVERLAY_LAYER_CLASS_NAMES.floatingPanel} flex max-w-[calc(100vw-4.75rem)] flex-col overflow-hidden rounded-lg border border-white/10 bg-[#01030B]/98 text-gray-100 shadow-[-10px_0_24px_rgba(0,0,0,0.18),0_10px_18px_rgba(0,0,0,0.16)] backdrop-blur-xl transition-transform duration-200`}
         style={{
@@ -140,12 +142,12 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
         {isOpen && (
           <>
             <div className="flex items-center justify-between gap-2 border-b border-[#18304f] bg-[#040917] px-4 py-3">
-              <h2 className="text-sm font-bold uppercase tracking-wide text-gray-200">Notes</h2>
+              <h2 className="text-sm font-bold uppercase tracking-wide text-gray-200">{t('canvas.notes')}</h2>
               <button
                 type="button"
                 onClick={onAddNote}
-                aria-label="Add note"
-                title="Add note"
+                aria-label={t('notes.add')}
+                title={t('notes.add')}
                 className="flex h-8 w-8 items-center justify-center rounded-md bg-transparent text-gray-200 transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300/70"
               >
                 <PlusIcon className="h-3.5 w-3.5" />
@@ -154,7 +156,7 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
             <div className="min-h-0 flex-1 overflow-y-auto bg-[#01030B] px-4">
               {notes.length === 0 ? (
                 <p className="py-4 text-base leading-7 text-gray-400">
-                  No notes yet. Use the Note tool to drop a pin on the canvas, or add a note here with the + button.
+                  {t('notes.empty')}
                 </p>
               ) : (
                 <ul className="divide-y divide-[#18304f]">
@@ -172,8 +174,8 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => onJumpToAnchor(anchor)}
-                              title="Go to pin on canvas"
-                              aria-label={`Go to pin ${note.label} on canvas`}
+                              title={t('notes.goToPin')}
+                              aria-label={t('notes.goToNamedPin', { label: note.label })}
                               className="flex items-center gap-1.5 rounded-md bg-sky-300/10 px-2 py-1 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300/70"
                             >
                               <MapPinIcon className="h-3.5 w-3.5" />
@@ -182,14 +184,14 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
                           ) : (
                             <span className="flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
                               <NoteIcon className="h-3.5 w-3.5" />
-                              Note
+                              {t('canvas.note')}
                             </span>
                           )}
                           <button
                             type="button"
                             onClick={() => onDeleteNote(note.id)}
-                            aria-label="Delete note"
-                            title="Delete note"
+                            aria-label={t('notes.delete')}
+                            title={t('notes.delete')}
                             className="flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-gray-400 transition-colors hover:bg-red-400/10 hover:text-red-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300/70"
                           >
                             <DeleteIcon className="h-3 w-3" />
@@ -199,8 +201,8 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
                           ref={setTextareaRef}
                           data-note-id={note.id}
                           value={note.text}
-                          placeholder="Write a note…"
-                          aria-label={note.label !== undefined ? `Note for pin ${note.label}` : 'Note'}
+                          placeholder={t('notes.write')}
+                          aria-label={note.label !== undefined ? t('notes.forPin', { label: note.label }) : t('canvas.note')}
                           onChange={event => {
                             onTextChange(note.id, event.target.value);
                             resizeTextareaToContent(event.currentTarget);

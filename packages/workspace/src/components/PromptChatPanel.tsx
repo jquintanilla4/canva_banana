@@ -1,3 +1,5 @@
+import { useLocale } from '../localization/LocaleProvider';
+import type { Locale, Translate } from '../../../localization/index.mjs';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -52,19 +54,19 @@ const HEADER_BODY_GAP_PX = 12; // Keeps scroll content clear of the floating hea
 const DEFAULT_HEADER_CLEARANCE_PX = 56; // One 32px header row plus top/gap spacing before measurement.
 const HEADER_ACTION_BUTTON_CLASS = 'pointer-events-auto flex h-8 items-center gap-2 rounded-md border border-white/10 bg-[#080A16] px-2.5 text-xs font-semibold text-gray-200 shadow-[5px_0_12px_rgba(0,0,0,0.12),0_6px_10px_rgba(0,0,0,0.14)] backdrop-blur-md transition-colors hover:bg-white/10'; // Shared pill style for the panel header buttons.
 
-const formatRelativeTime = (timestamp: number) => {
+const formatRelativeTime = (timestamp: number, locale: Locale, t: Translate) => {
   const date = new Date(timestamp);
   const now = new Date();
-  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const time = date.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
   if (date.toDateString() === now.toDateString()) {
     return time; // Same-day conversations only need the clock time.
   }
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (date.toDateString() === yesterday.toDateString()) {
-    return `Yesterday ${time}`;
+    return t('chat.yesterday', { time });
   }
-  return `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+  return `${date.toLocaleDateString(locale, { month: 'short', day: 'numeric' })} ${time}`;
 };
 
 const capPromptChatMessages = (messages: OpenRouterChatMessage[]) => {
@@ -208,6 +210,7 @@ const ConversationMenuItems: React.FC<{
   onDelete: () => void;
   close: () => void;
 }> = ({ conversation, folders, onStartRename, onTogglePin, onMove, onCreateFolderAndMove, onDelete, close }) => {
+  const { t } = useLocale();
   const [view, setView] = useState<'main' | 'move' | 'create'>('main');
   const [newFolderName, setNewFolderName] = useState('');
   const newFolderInputRef = useRef<HTMLInputElement>(null);
@@ -231,17 +234,17 @@ const ConversationMenuItems: React.FC<{
     return (
       <>
         <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onStartRename(); close(); }}>
-          <RenameIcon className="h-3 w-3 text-gray-400" /> Rename
+          <RenameIcon className="h-3 w-3 text-gray-400" /> {t('common.rename')}
         </button>
         <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onTogglePin(); close(); }}>
           <PinIcon className="h-3 w-3 text-gray-400" /> {conversation.pinned ? 'Unpin' : 'Pin to top'}
         </button>
         <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => setView('move')}>
-          <FolderIcon className="h-3 w-3 text-gray-400" /> Move to folder
+          <FolderIcon className="h-3 w-3 text-gray-400" /> {t('chat.move')}
           <ChevronDownIcon className="ml-auto h-2.5 w-2.5 -rotate-90 text-gray-500" />
         </button>
         <button type="button" role="menuitem" className={`${MENU_ITEM_CLASS} text-red-200 hover:bg-red-400/10 hover:text-red-100`} onClick={() => { onDelete(); close(); }}>
-          <DeleteIcon className="h-3 w-3" /> Delete
+          <DeleteIcon className="h-3 w-3" /> {t('menu.delete')}
         </button>
       </>
     );
@@ -250,11 +253,11 @@ const ConversationMenuItems: React.FC<{
   return (
     <>
       <button type="button" className={`${MENU_ITEM_CLASS} text-gray-400`} onClick={() => setView('main')}>
-        <ChevronDownIcon className="h-2.5 w-2.5 rotate-90" /> Back
+        <ChevronDownIcon className="h-2.5 w-2.5 rotate-90" /> {t('common.back')}
       </button>
       <div className="my-1 border-t border-white/10" />
       {folders.length === 0 && view !== 'create' && (
-        <p className="px-3 py-1.5 text-xs text-gray-500">No folders yet.</p>
+        <p className="px-3 py-1.5 text-xs text-gray-500">{t('chat.noFolders')}</p>
       )}
       {folders.map(folder => (
         <button key={folder.id} type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onMove(folder.id); close(); }}>
@@ -265,7 +268,7 @@ const ConversationMenuItems: React.FC<{
       ))}
       {conversation.folderId != null && (
         <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onMove(null); close(); }}>
-          <span className="h-3 w-3" /> Remove from folder
+          <span className="h-3 w-3" /> {t('chat.removeFromFolder')}
         </button>
       )}
       <div className="my-1 border-t border-white/10" />
@@ -286,13 +289,13 @@ const ConversationMenuItems: React.FC<{
                 setNewFolderName('');
               }
             }}
-            placeholder="Folder name"
+            placeholder={t('chat.folderName')}
             className="w-full rounded border border-white/10 bg-black/40 px-2 py-1 text-xs text-gray-100 outline-none focus:border-cyan-300/60"
           />
         </div>
       ) : (
         <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => setView('create')}>
-          <NewFolderIcon className="h-3 w-3 text-gray-400" /> New folder…
+          <NewFolderIcon className="h-3 w-3 text-gray-400" /> {t('chat.newFolderEllipsis')}
         </button>
       )}
     </>
@@ -314,20 +317,23 @@ const ChatRowMenu: React.FC<{
 );
 
 // Folder-header kebab (Rename folder / Delete folder).
-const FolderHeaderMenu: React.FC<{ onStartRename: () => void; onDelete: () => void }> = ({ onStartRename, onDelete }) => (
+const FolderHeaderMenu: React.FC<{ onStartRename: () => void; onDelete: () => void }> = ({ onStartRename, onDelete }) => {
+  const { t } = useLocale();
+  return (
   <KebabMenu ariaLabel="Folder actions" menuClassName="min-w-[10rem]">
     {close => (
       <>
         <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onStartRename(); close(); }}>
-          <RenameIcon className="h-3 w-3 text-gray-400" /> Rename folder
+          <RenameIcon className="h-3 w-3 text-gray-400" /> {t('chat.renameFolder')}
         </button>
         <button type="button" role="menuitem" className={`${MENU_ITEM_CLASS} text-red-200 hover:bg-red-400/10 hover:text-red-100`} onClick={() => { onDelete(); close(); }}>
-          <DeleteIcon className="h-3 w-3" /> Delete folder
+          <DeleteIcon className="h-3 w-3" /> {t('chat.deleteFolder')}
         </button>
       </>
     )}
   </KebabMenu>
 );
+};
 
 export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
   isOpen,
@@ -335,6 +341,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
   currentPrompt,
   onToggle,
 }) => {
+  const { locale, t } = useLocale();
   const [model, setModel] = useState<OpenRouterChatModelId>('google/gemini-3.5-flash');
   const [messages, setMessages] = useState<OpenRouterChatMessage[]>([]);
   const [draft, setDraft] = useState('');
@@ -630,7 +637,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                 onCancel={() => setEditing(null)}
                 className="w-full rounded border border-cyan-300/40 bg-black/40 px-1.5 py-0.5 text-sm font-semibold text-gray-100 outline-none focus:border-cyan-300/70"
               />
-              <span className="text-xs text-gray-400">{formatRelativeTime(conversation.updatedAt)}</span>
+              <span className="text-xs text-gray-400">{formatRelativeTime(conversation.updatedAt, locale, t)}</span>
             </div>
           ) : (
             <button
@@ -642,7 +649,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                 {conversation.pinned && <PinIcon className="h-3 w-3 shrink-0 text-cyan-200/80" aria-hidden="true" />}
                 <span className="truncate text-sm font-semibold text-gray-100">{conversation.title}</span>
               </span>
-              <span className="text-xs text-gray-400">{formatRelativeTime(conversation.updatedAt)}</span>
+              <span className="text-xs text-gray-400">{formatRelativeTime(conversation.updatedAt, locale, t)}</span>
             </button>
           )}
           <ChatRowMenu
@@ -816,7 +823,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
   const headerAwareBodyStyle: React.CSSProperties = { paddingTop: `${headerClearancePx}px` };
   const modelPicker = (
     <div className="flex min-w-0 items-center gap-2">
-      <span className="text-sm font-bold text-white">Model:</span>
+      <span className="text-sm font-bold text-white">{t('common.model')}</span>
       <div className="relative inline-flex min-w-0 items-center gap-1.5 py-1">
         <span className="truncate text-sm font-semibold text-white">{selectedModelLabel}</span>
         <ChevronDownIcon className="h-3 w-3 shrink-0 text-white/80" aria-hidden="true" />
@@ -825,7 +832,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
           value={model}
           onChange={event => setModel(event.target.value as OpenRouterChatModelId)}
           disabled={activeConversationIsSending}
-          aria-label="Prompt chat model"
+          aria-label={t('chat.model')}
           className="absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent text-transparent opacity-0 outline-none disabled:cursor-not-allowed"
           style={{ colorScheme: 'dark' }}
         >
@@ -847,8 +854,8 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
         type="button"
         onClick={onToggle}
         aria-pressed={isOpen}
-        aria-label={isOpen ? 'Close prompt chat' : 'Open prompt chat'}
-        title={isOpen ? 'Close prompt chat' : 'Open prompt chat'}
+        aria-label={isOpen ? t('chat.close') : t('chat.open')}
+        title={isOpen ? t('chat.close') : t('chat.open')}
         className={`fixed top-1/2 ${OVERLAY_LAYER_CLASS_NAMES.floatingPanel} flex -translate-y-1/2 items-center justify-center rounded-full border border-cyan-300/25 bg-gray-950/92 text-cyan-100 shadow-2xl shadow-black/40 backdrop-blur-md transition-[background-color,border-color,left] duration-200 hover:border-cyan-200/60 hover:bg-cyan-300/12`}
         style={{
           left: toggleLeft,
@@ -864,7 +871,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
       </button>
       <aside
         ref={panelRef}
-        aria-label="Prompt chat"
+        aria-label={t('chat.heading')}
         aria-hidden={!isOpen}
         className={`fixed ${OVERLAY_LAYER_CLASS_NAMES.floatingPanel} flex max-w-[calc(100vw-4.75rem)] flex-col overflow-hidden rounded-lg border border-white/10 bg-[#050917]/96 text-gray-100 shadow-[10px_0_24px_rgba(0,0,0,0.18),0_10px_18px_rgba(0,0,0,0.16)] backdrop-blur-xl transition-transform duration-200`}
         style={{
@@ -884,22 +891,22 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                 type="button"
                 onClick={() => setIsHistoryOpen(prev => !prev)}
                 aria-pressed={isHistoryOpen}
-                title={isHistoryOpen ? 'Back to chat' : 'Chat history'}
+                title={isHistoryOpen ? t('chat.back') : t('chat.history')}
                 className={`pointer-events-auto flex h-8 items-center gap-2 rounded-md border px-2.5 text-xs font-semibold shadow-[5px_0_12px_rgba(0,0,0,0.12),0_6px_10px_rgba(0,0,0,0.14)] backdrop-blur-md transition-colors ${isHistoryOpen ? 'border-cyan-300/50 bg-cyan-300/15 text-cyan-100 hover:bg-cyan-300/25' : 'border-white/10 bg-[#080A16] text-gray-200 hover:bg-white/10'}`}
               >
                 <HistoryIcon className="h-3.5 w-3.5" />
-                {isHistoryOpen ? 'Back to chat' : 'History'}
+                {isHistoryOpen ? t('chat.back') : t('menu.history')}
               </button>
               {!isHistoryOpen && (
                 <>
                   <button
                     type="button"
                     onClick={handleNewChat}
-                    title="Start a new chat"
+                    title={t('chat.startNew')}
                     className={HEADER_ACTION_BUTTON_CLASS}
                   >
                     <PlusIcon className="h-3.5 w-3.5" />
-                    New chat
+                    {t('chat.newChat')}
                   </button>
                   <button
                     type="button"
@@ -907,7 +914,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                     className={HEADER_ACTION_BUTTON_CLASS}
                   >
                     <CopyIcon className="h-3.5 w-3.5" />
-                    Copy prompt
+                    {t('chat.copyPrompt')}
                   </button>
                   <button
                     type="button"
@@ -916,7 +923,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                     className={`${HEADER_ACTION_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-45`}
                   >
                     <CopyIcon className="h-3.5 w-3.5" />
-                    Copy latest reply
+                    {t('chat.copyReply')}
                   </button>
                 </>
               )}
@@ -925,19 +932,19 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
             {isHistoryOpen && (
               <div className="min-h-0 flex-1 overflow-y-auto bg-[#01030a]/96 px-3 pb-4" style={headerAwareBodyStyle}>
                 {conversations.length === 0 && folders.length === 0 ? (
-                  <p className="text-sm leading-6 text-gray-400">No saved conversations yet. Your prompt chats are saved here automatically.</p>
+                  <p className="text-sm leading-6 text-gray-400">{t('chat.noConversations')}</p>
                 ) : (
                   <>
                     <div className="mb-3 flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Chat history</span>
+                      <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">{t('chat.history')}</span>
                       <button
                         type="button"
                         onClick={handleNewFolderFromHeader}
-                        title="Create a folder"
+                        title={t('chat.createFolder')}
                         className="flex h-7 items-center gap-1.5 rounded-md border border-white/10 bg-transparent px-2 text-xs font-semibold text-gray-400 transition-colors hover:border-cyan-300/30 hover:bg-cyan-300/10 hover:text-cyan-100"
                       >
                         <NewFolderIcon className="h-3 w-3" />
-                        New folder
+                        {t('chat.newFolder')}
                       </button>
                     </div>
 
@@ -945,7 +952,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                       <section className="mb-4">
                         <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
                           <PinIcon className="h-3 w-3" />
-                          Pinned
+                          {t('chat.pinned')}
                         </div>
                         <ul className="space-y-2">
                           {historyGroups.pinned.map(renderConversationRow)}
@@ -995,7 +1002,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                                 {items.map(renderConversationRow)}
                               </ul>
                             ) : (
-                              <p className="mt-1 pl-3 text-xs text-gray-500">No chats in this folder.</p>
+                              <p className="mt-1 pl-3 text-xs text-gray-500">{t('chat.emptyFolder')}</p>
                             )
                           )}
                         </section>
@@ -1005,7 +1012,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                     {historyGroups.unfiled.length > 0 && (
                       <section>
                         {folders.length > 0 && (
-                          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Other chats</div>
+                          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{t('chat.other')}</div>
                         )}
                         <ul className="space-y-2">
                           {historyGroups.unfiled.map(renderConversationRow)}
@@ -1025,7 +1032,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
               style={headerAwareBodyStyle}
             >
               {messages.length === 0 ? (
-                <p className="max-w-[18rem] break-words text-wrap text-sm leading-6 text-gray-400">Ask for a sharper prompt, alternate versions, or a cleaner structure.</p>
+                <p className="max-w-[18rem] break-words text-wrap text-sm leading-6 text-gray-400">{t('chat.intro')}</p>
               ) : (
                 <div className="space-y-4">
                   {messages.map((message, index) => (
@@ -1058,7 +1065,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                       )}
                     </div>
                   ))}
-                  {activeConversationIsSending && <p className="text-sm text-gray-400">Thinking...</p>}
+                  {activeConversationIsSending && <p className="text-sm text-gray-400">{t('chat.thinking')}</p>}
                 </div>
               )}
             </div>
@@ -1074,14 +1081,14 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                   onChange={event => setDraft(event.target.value)}
                   onKeyDown={handleDraftKeyDown}
                   disabled={activeConversationIsSending}
-                  aria-label="Prompt chat message"
-                  placeholder="Ask for prompt help..."
+                  aria-label={t('chat.message')}
+                  placeholder={t('chat.placeholder')}
                   rows={3}
                   className="min-h-20 w-full resize-none rounded-md border border-white/10 bg-black/35 py-2 pl-3 pr-16 text-sm leading-5 text-white outline-none transition-colors placeholder:text-gray-500 focus:border-cyan-300/60 disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 <button
                   type="submit"
-                  aria-label="Send"
+                  aria-label={t('common.send')}
                   disabled={hasPendingChatRequest || draft.trim().length === 0}
                   className="absolute bottom-[0.875rem] right-3 flex items-center justify-center rounded-full bg-green-600 text-sm font-semibold text-white transition-colors hover:bg-green-500 disabled:cursor-not-allowed disabled:bg-gray-500"
                   style={{ height: `${CHAT_ACTION_BUTTON_SIZE_REM}rem`, width: `${CHAT_ACTION_BUTTON_SIZE_REM}rem` }}

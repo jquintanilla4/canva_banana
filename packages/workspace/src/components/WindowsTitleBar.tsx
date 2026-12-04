@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { titleBarMenuIds, type TitleBarMenuId } from '../../../localization/index.mjs';
+import { useLocale } from '../localization/LocaleProvider';
 
 export const WINDOWS_TITLE_BAR_HEIGHT = 'env(titlebar-area-height, 32px)';
 
-const menuLabels = ['File', 'Edit', 'View', 'History', 'Window', 'Help'] as const;
-const moreLabel = 'More';
+const moreId = 'more';
 const moreGlyph = '…';
-type MenuLabel = typeof menuLabels[number] | typeof moreLabel;
+type MenuId = TitleBarMenuId | typeof moreId;
 
 const dragRegion = { WebkitAppRegion: 'drag' } as CSSProperties;
 const menuButton = { WebkitAppRegion: 'no-drag' } as CSSProperties;
@@ -13,13 +14,14 @@ const menuSizing = 'shrink-0 px-2 text-[13px] leading-none';
 
 export function WindowsTitleBar({ showMenu, hideMenus }: {
   hideMenus: boolean;
-  showMenu: (label: string, x: number, overflowFrom?: number, keyboard?: boolean) => Promise<boolean | void>;
+  showMenu: (menuId: MenuId, x: number, overflowFrom?: number, keyboard?: boolean) => Promise<boolean | void>;
 }) {
-  const [openMenu, setOpenMenu] = useState<MenuLabel | null>(null);
+  const { t } = useLocale();
+  const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
   const editorBeforeMenuFocus = useRef<HTMLElement | null>(null);
   const navRef = useRef<HTMLElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
-  const [visibleCount, setVisibleCount] = useState<number>(menuLabels.length);
+  const [visibleCount, setVisibleCount] = useState(titleBarMenuIds.length);
 
   useLayoutEffect(() => {
     const nav = navRef.current;
@@ -29,11 +31,11 @@ export function WindowsTitleBar({ showMenu, hideMenus }: {
     const update = () => {
       const available = nav.clientWidth - parseFloat(getComputedStyle(nav).paddingLeft || '0');
       const widths = Array.from(ruler.children, item => item.getBoundingClientRect().width);
-      const fullWidth = widths.slice(0, menuLabels.length).reduce((sum, width) => sum + width, 0);
-      let count: number = menuLabels.length;
+      const fullWidth = widths.slice(0, titleBarMenuIds.length).reduce((sum, width) => sum + width, 0);
+      let count = titleBarMenuIds.length;
       if (fullWidth > available) {
-        let used = widths[menuLabels.length];
-        for (count = 0; count < menuLabels.length && used + widths[count] <= available; count += 1) {
+        let used = widths[titleBarMenuIds.length];
+        for (count = 0; count < titleBarMenuIds.length && used + widths[count] <= available; count += 1) {
           used += widths[count];
         }
       }
@@ -45,47 +47,48 @@ export function WindowsTitleBar({ showMenu, hideMenus }: {
     observer.observe(ruler);
     update();
     return () => observer.disconnect();
-  }, []);
+  }, [t]);
 
-  const displayedMenus: readonly MenuLabel[] = visibleCount < menuLabels.length
-    ? [...menuLabels.slice(0, visibleCount), moreLabel]
-    : menuLabels;
+  const displayedMenus: readonly MenuId[] = visibleCount < titleBarMenuIds.length
+    ? [...titleBarMenuIds.slice(0, visibleCount), moreId]
+    : titleBarMenuIds;
 
-  const open = async (label: MenuLabel, button: HTMLButtonElement, keyboard: boolean) => {
+  const open = async (menuId: MenuId, button: HTMLButtonElement, keyboard: boolean) => {
     if (navRef.current?.contains(document.activeElement)) {
       const editor = editorBeforeMenuFocus.current;
       if (editor?.isConnected) editor.focus({ preventScroll: true });
     }
-    setOpenMenu(label);
+    setOpenMenu(menuId);
     try {
       const focusDuringPopup = document.activeElement;
       const x = button.getBoundingClientRect().left;
-      const overflowFrom = label === moreLabel ? visibleCount : undefined;
+      const overflowFrom = menuId === moreId ? visibleCount : undefined;
       if (keyboard) {
-        const dismissed = await showMenu(label, x, overflowFrom, true);
+        const dismissed = await showMenu(menuId, x, overflowFrom, true);
         if (dismissed && button.isConnected && document.activeElement === focusDuringPopup) {
           button.focus({ preventScroll: true });
         }
       } else if (overflowFrom !== undefined) {
-        await showMenu(label, x, overflowFrom);
+        await showMenu(menuId, x, overflowFrom);
       } else {
-        await showMenu(label, x);
+        await showMenu(menuId, x);
       }
     } catch (error) {
       console.error('Could not open the Windows menu:', error);
     } finally {
-      setOpenMenu(current => current === label ? null : current);
+      setOpenMenu(current => current === menuId ? null : current);
     }
   };
 
   return (
     <div className="relative z-20 overflow-hidden bg-[#202020] text-zinc-100" style={{ height: WINDOWS_TITLE_BAR_HEIGHT }}>
       <span ref={measureRef} aria-hidden="true" className="pointer-events-none invisible absolute flex w-max">
-        {[...menuLabels, moreGlyph].map(label => <span key={label} className={menuSizing}>{label}</span>)}
+        {titleBarMenuIds.map(id => <span key={id} className={menuSizing}>{t(`menu.${id}`)}</span>)}
+        <span className={menuSizing}>{moreGlyph}</span>
       </span>
       <nav
         ref={navRef}
-        aria-label="Application menus"
+        aria-label={t('menu.application')}
         className="flex h-full items-stretch pl-1"
         style={{ ...dragRegion, width: 'env(titlebar-area-width, 100%)' }}
         onFocus={event => {
@@ -95,24 +98,24 @@ export function WindowsTitleBar({ showMenu, hideMenus }: {
             && (previous.matches('input, textarea') || previous.isContentEditable) ? previous : null;
         }}
       >
-        {!hideMenus && displayedMenus.map(label => (
+        {!hideMenus && displayedMenus.map(id => (
           <button
-            key={label}
+            key={id}
             type="button"
-            aria-label={label === moreLabel ? 'More menus' : undefined}
+            aria-label={id === moreId ? t('menu.more') : undefined}
             aria-haspopup="menu"
-            aria-expanded={openMenu === label}
+            aria-expanded={openMenu === id}
             className={menuSizing + ' hover:bg-white/10 aria-expanded:bg-white/15 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-white'}
             style={menuButton}
             onMouseDown={event => event.preventDefault()}
-            onClick={event => void open(label, event.currentTarget, event.detail === 0 && document.activeElement === event.currentTarget)}
+            onClick={event => void open(id, event.currentTarget, event.detail === 0 && document.activeElement === event.currentTarget)}
             onKeyDown={event => {
               if (event.key !== 'ArrowDown') return;
               event.preventDefault();
-              void open(label, event.currentTarget, true);
+              void open(id, event.currentTarget, true);
             }}
           >
-            {label === moreLabel ? moreGlyph : label}
+            {id === moreId ? moreGlyph : t(`menu.${id}`)}
           </button>
         ))}
       </nav>

@@ -50,7 +50,8 @@ export const buildGrokImageControls = (input: GrokImageControlsInput): ReadonlyA
     tooltip: 'Disabling the safety checker requires authorization on your Fal account.',
     onChange: value => input.onEnableSafetyCheckerChange(value === 'true'), disabled: input.isLoading,
   }, {
-    id: 'grok-image-num-images-select', prefixLabel: 'Images', ariaLabel: 'Select Grok image output count',
+    id: 'grok-image-num-images-select', prefixLabel: { key: 'model.label.images' },
+    ariaLabel: { key: 'model.access.grokImageCount' },
     options: GROK_IMAGE_NUM_IMAGE_OPTIONS.map(value => ({ value: String(value), label: String(value) })),
     value: String(settings.numImages),
     onChange: value => input.onNumImagesChange(Number(value)), disabled: input.isLoading,

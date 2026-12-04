@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/LocaleProvider';
 import React from 'react';
 import { MetadataIcon, ZoomToFitIcon, BlindTestIcon } from './Icons';
 import { Tooltip } from './Tooltip';
@@ -23,6 +24,7 @@ export const ViewToolbar: React.FC<ViewToolbarProps> = ({
   openSourceAliasEnabled,
   onToggleBlindTest,
 }) => {
+  const { t } = useLocale();
   // Lightweight view controls separate from the main tool palette.
   const metadataButtonClasses = metadataVisible
     ? 'bg-blue-500 hover:bg-blue-400'
@@ -32,11 +34,11 @@ export const ViewToolbar: React.FC<ViewToolbarProps> = ({
     ? 'bg-blue-500 hover:bg-blue-400'
     : 'bg-gray-700 hover:bg-gray-600';
   const blindTestTitle = blindTestEnabled
-    ? 'Disable Blind Test Mode'
+    ? t('view.disableBlind')
     : openSourceAliasEnabled
-      ? 'Disable Open Source Alias Mode'
-      : 'Enable Blind Test Mode (Option/Alt + click for aliases)';
-  const metadataTitle = metadataVisible ? 'Hide Generation Prompt Metadata' : 'Show Generation Prompt Metadata';
+      ? t('view.disableAlias')
+      : t('view.enableBlind');
+  const metadataTitle = metadataVisible ? t('view.hideMetadata') : t('view.showMetadata');
 
   return (
     <div
@@ -66,12 +68,12 @@ export const ViewToolbar: React.FC<ViewToolbarProps> = ({
           <MetadataIcon className="w-5 h-5" />
         </button>
       </Tooltip>
-      <Tooltip label="Zoom to Fit" shortcut={KEYBOARD_SHORTCUT_LABELS.zoomToFit}>
+      <Tooltip label={t('view.zoomFit')} shortcut={KEYBOARD_SHORTCUT_LABELS.zoomToFit}>
         <button
           type="button"
           onClick={onZoomToFit}
           disabled={disabled}
-          aria-label={`Zoom to Fit (${KEYBOARD_SHORTCUT_LABELS.zoomToFit})`}
+          aria-label={`${t('view.zoomFit')} (${KEYBOARD_SHORTCUT_LABELS.zoomToFit})`}
           className="p-2 rounded-md border-none outline-none focus:outline-none focus:ring-0 shadow-none transition-colors duration-200 bg-gray-700 hover:bg-gray-600 text-white disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <ZoomToFitIcon className="w-5 h-5" />

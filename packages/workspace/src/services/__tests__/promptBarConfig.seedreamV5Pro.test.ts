@@ -39,7 +39,7 @@ describe('promptBarConfig (Seedream 5 Pro)', () => {
       'auto_1K',
       'auto_2K',
     ]);
-    expect(numImagesControl && 'prefixLabel' in numImagesControl ? numImagesControl.prefixLabel : undefined).toBe('Images');
+    expect(numImagesControl && 'prefixLabel' in numImagesControl ? numImagesControl.prefixLabel : undefined).toEqual({ key: 'model.label.images' });
     expect(numImagesControl && 'options' in numImagesControl ? numImagesControl.options.map(option => option.value) : []).toEqual(['1', '2', '3', '4', '5', '6']);
   });
 });

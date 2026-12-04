@@ -1,3 +1,4 @@
+import { useLocale } from '../../localization/LocaleProvider';
 import React from 'react';
 import { PromptBar } from '../PromptBar';
 import { ProviderSwitcher } from '../ProviderSwitcher';
@@ -79,6 +80,7 @@ export function AppFooter({
   onCreateVideoPromptBar,
   focusRequestToken,
 }: AppFooterProps) {
+  const { t } = useLocale();
   if (hidden) {
     return null;
   }
@@ -103,10 +105,10 @@ export function AppFooter({
         onPromptChange={onPromptChange}
         onSubmit={onSubmit}
         submitAccessory={onLayerize && !isEmbeddedPromptBarActive ? (
-          <Tooltip label="Layerize Image">
+          <Tooltip label={t('prompt.layerize')}>
             <button
               type="button"
-              aria-label="Layerize Image"
+              aria-label={t('prompt.layerize')}
               onClick={onLayerize}
               disabled={isLoading}
               className="flex size-[2.64rem] shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-blue-400 disabled:cursor-not-allowed disabled:opacity-50"
@@ -132,11 +134,11 @@ export function AppFooter({
         showMultiPrompt={fal.isKlingV3VideoModel && fal.klingV3MultiPromptEnabled}
         multiPrompt={fal.klingV3MultiPrompt}
         onMultiPromptChange={fal.handleKlingV3MultiPromptChange}
-        multiPromptPlaceholder="Describe the second Kling 3.0 Pro shot... (Cmd/Ctrl + Enter to generate)"
+        multiPromptPlaceholder={t('prompt.secondKlingShortcut')}
         multiPromptOutlineColor={fal.isKlingV3VideoModel && fal.klingV3MultiPromptEnabled ? '#38bdf8' : undefined}
         negativePrompt={negativePrompt}
         onNegativePromptChange={onNegativePromptChange}
-        negativePromptPlaceholder="Describe what the video should avoid... (optional)"
+        negativePromptPlaceholder={t('prompt.avoid')}
         promptOutlineColor={promptOutlineColor}
         negativePromptOutlineColor={negativePromptOutlineColor}
         cameraThemeActive={cameraThemeActive}
@@ -145,13 +147,13 @@ export function AppFooter({
         klingSuggestionOptions={klingSuggestionOptions}
         sizeMode={isEmbeddedPromptBarActive ? 'mini' : 'full'}
         leadingAccessory={showCreateVideoPromptBarButton ? (
-          <Tooltip label="Create video prompt bar">
+          <Tooltip label={t('prompt.createBar')}>
             <button
               type="button"
               onClick={onCreateVideoPromptBar}
               disabled={isLoading}
               className={`flex shrink-0 self-start items-center justify-center rounded-2xl bg-gray-900/70 text-white shadow-xl transition-all duration-300 ease-out hover:bg-gray-800/80 disabled:cursor-not-allowed disabled:opacity-45 ${isEmbeddedPromptBarActive ? 'h-[2.28rem] w-[2.28rem]' : 'h-[3.2rem] w-[3.2rem]'}`}
-              aria-label="Create video prompt bar"
+              aria-label={t('prompt.createBar')}
             >
               <PlusIcon className="h-4 w-4" />
             </button>

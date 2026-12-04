@@ -1657,7 +1657,7 @@ describe('useGeneration placement notifications', () => {
       }),
     );
     expect(submittedOptions).not.toHaveProperty('tailImage');
-    expect(setError).not.toHaveBeenCalledWith('Seedance 2 first/last-frame mode requires a starting still image.');
+    expect(setError).not.toHaveBeenCalledWith({ key: 'generation.seedanceFirstFrame' });
     expect(queuedJobs[0].retryInputs).toMatchObject({
       kind: 'video',
       prompt: 'retry text-only video',

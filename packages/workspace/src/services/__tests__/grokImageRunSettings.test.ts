@@ -8,6 +8,7 @@ import {
 import { resolveGrokImageRunSettings, serializeGrokImageGenerationOptions } from '../grokImageRunSettings';
 import { resolveGrokImageSettingsForRequest, serializeGrokImageInput } from '../fal/grokImage';
 import { buildGrokImageControls } from '../promptBar/grokImageControls';
+import { englishMessage, renderUiMessage } from '../../localization/uiMessage';
 
 describe('Grok image settings and controls', () => {
   it('uses the verified input and output limits and keeps endpoints operation-specific', () => {
@@ -100,7 +101,7 @@ describe('Grok image settings and controls', () => {
     expect(new Set(controls.map(control => control.id)).size).toBe(7);
     for (const control of controls) {
       expect(control.disabled).toBe(isLoading);
-      expect(control.ariaLabel).toContain('Grok image');
+      expect(renderUiMessage(control.ariaLabel, englishMessage)).toContain('Grok image');
       expect(control.options.some(option => option.value === control.value)).toBe(true);
     }
     controls[0].onChange('21:9');

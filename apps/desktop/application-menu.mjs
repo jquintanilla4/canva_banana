@@ -21,117 +21,171 @@ export const APPLICATION_MENU_ITEM_IDS = Object.freeze({
   TRACKPAD_MODE: 'canva-banana-view-trackpad-mode',
 });
 
-const buildHistoryMenu = (handlers) => ({
-  label: 'History',
+const buildHistoryMenu = (handlers, t) => ({
+  id: 'history',
+  label: t('menu.history'),
   submenu: [
-    { label: 'Clear Chat History...', click: handlers.clearChatHistory },
+    { label: `${t('menu.clearChat')}...`, click: handlers.clearChatHistory },
   ],
 });
 
-const buildViewRoles = () => [
-  { role: 'reload' },
-  { role: 'forceReload' },
-  { role: 'toggleDevTools' },
+const buildViewRoles = t => [
+  { role: 'reload', label: t('menu.reload') },
+  { role: 'forceReload', label: t('menu.forceReload') },
+  { role: 'toggleDevTools', label: t('menu.devTools') },
   { type: 'separator' },
-  { role: 'resetZoom' },
-  { role: 'zoomIn' },
-  { role: 'zoomOut' },
+  { role: 'resetZoom', label: t('menu.resetZoom') },
+  { role: 'zoomIn', label: t('menu.zoomIn') },
+  { role: 'zoomOut', label: t('menu.zoomOut') },
   { type: 'separator' },
-  { role: 'togglefullscreen' },
+  { role: 'togglefullscreen', label: t('menu.fullscreen') },
 ];
 
-const buildSnapshotFileItems = ({ fileMenuState, handlers }) => [
-  { label: 'Import Snapshot...', click: handlers.importSnapshot },
-  { label: 'Export Snapshot...', click: handlers.exportSnapshot },
-  { label: 'Backups...', click: handlers.openBackups },
+const buildSnapshotFileItems = ({ fileMenuState, handlers, t }) => [
+  { label: `${t('menu.importSnapshot')}...`, click: handlers.importSnapshot },
+  { label: `${t('menu.exportSnapshot')}...`, click: handlers.exportSnapshot },
+  { label: `${t('menu.backups')}...`, click: handlers.openBackups },
   { type: 'separator' },
   {
     id: APPLICATION_MENU_ITEM_IDS.AUTOSAVE,
-    label: 'Autosave',
+    label: t('menu.autosave'),
     type: 'checkbox',
     checked: fileMenuState.autosaveEnabled,
     click: handlers.toggleAutosave,
   },
   { type: 'separator' },
-  { label: 'Debug Log', click: handlers.openDebugLog },
-  { label: 'Jimeng Canvas Setup...', click: handlers.openJimengCanvasSetup },
+  { label: t('menu.debugLog'), click: handlers.openDebugLog },
+  { label: `${t('menu.jimeng')}...`, click: handlers.openJimengCanvasSetup },
 ];
 
-const buildViewMenu = ({ fileMenuState, handlers }) => ({
-  label: 'View',
+const buildViewMenu = ({ fileMenuState, handlers, t, locale, localeOptions, includeDisplayControls = true }) => ({
+  id: 'view',
+  label: t('menu.view'),
   submenu: [
+    ...(includeDisplayControls ? [
+      {
+        id: APPLICATION_MENU_ITEM_IDS.FILE_NAME,
+        label: t('menu.showFileName'),
+        type: 'checkbox',
+        checked: fileMenuState.showFileName,
+        click: handlers.toggleFileName,
+      },
+      {
+        id: APPLICATION_MENU_ITEM_IDS.ZOOM_LEVEL_BADGE,
+        label: t('menu.showZoom'),
+        type: 'checkbox',
+        checked: fileMenuState.showZoomLevelBadge,
+        click: handlers.toggleZoomLevelBadge,
+      },
+      {
+        id: APPLICATION_MENU_ITEM_IDS.TRACKPAD_MODE,
+        label: t('menu.trackpad'),
+        type: 'checkbox',
+        checked: fileMenuState.trackpadMode,
+        click: handlers.toggleTrackpadMode,
+      },
+    ] : []),
     {
-      id: APPLICATION_MENU_ITEM_IDS.FILE_NAME,
-      label: 'Show File Name',
-      type: 'checkbox',
-      checked: fileMenuState.showFileName,
-      click: handlers.toggleFileName,
-    },
-    {
-      id: APPLICATION_MENU_ITEM_IDS.ZOOM_LEVEL_BADGE,
-      label: 'Display Zoom Level',
-      type: 'checkbox',
-      checked: fileMenuState.showZoomLevelBadge,
-      click: handlers.toggleZoomLevelBadge,
-    },
-    {
-      id: APPLICATION_MENU_ITEM_IDS.TRACKPAD_MODE,
-      label: 'Trackpad Mode',
-      type: 'checkbox',
-      checked: fileMenuState.trackpadMode,
-      click: handlers.toggleTrackpadMode,
+      id: 'language',
+      label: t('menu.language'),
+      submenu: localeOptions.map(({ id, name }) => ({
+        id: `language-${id}`,
+        label: name,
+        type: 'radio',
+        checked: locale === id,
+        click: () => handlers.setLocale(id),
+      })),
     },
     { type: 'separator' },
-    ...buildViewRoles(),
+    ...buildViewRoles(t),
   ],
 });
 
-const buildStandardApplicationMenuTemplate = ({ fileMenuState, handlers, nativeWindowsMenu }) => [
+const buildEditMenu = (t, mac) => ({
+  id: 'edit',
+  role: 'editMenu',
+  label: t('menu.edit'),
+  submenu: [
+    { role: 'undo', label: t('menu.undo') },
+    { role: 'redo', label: t('menu.redo') },
+    { type: 'separator' },
+    { role: 'cut', label: t('menu.cut') },
+    { role: 'copy', label: t('menu.copy') },
+    { role: 'paste', label: t('menu.paste') },
+    ...(mac ? [{ role: 'pasteAndMatchStyle', label: t('menu.pasteMatchStyle') }] : []),
+    { role: 'delete', label: t('menu.delete') },
+    { type: 'separator' },
+    { role: 'selectAll', label: t('menu.selectAll') },
+    ...(mac ? [{ type: 'separator' }, {
+      label: t('menu.speech'),
+      submenu: [
+        { role: 'startSpeaking', label: t('menu.startSpeaking') },
+        { role: 'stopSpeaking', label: t('menu.stopSpeaking') },
+      ],
+    }] : []),
+  ],
+});
+
+const buildWindowMenu = (t, mac) => ({
+  id: 'window',
+  role: 'windowMenu',
+  label: t('menu.window'),
+  submenu: [
+    { role: 'minimize', label: t('menu.minimize') },
+    { role: 'zoom', label: t('menu.zoomWindow') },
+    ...(mac ? [{ type: 'separator' }, { role: 'front', label: t('menu.front') }] : [{ role: 'close', label: t('menu.close') }]),
+  ],
+});
+
+const buildStandardApplicationMenuTemplate = ({ handlers, nativeWindowsMenu, t, ...options }) => [
   {
-    label: 'File',
+    id: 'file',
+    label: t('menu.file'),
     submenu: [
-      ...(nativeWindowsMenu ? [...buildSnapshotFileItems({ fileMenuState, handlers }), { type: 'separator' }] : []),
-      { role: 'quit', label: 'Exit' },
+      ...(nativeWindowsMenu ? [...buildSnapshotFileItems({ ...options, handlers, t }), { type: 'separator' }] : []),
+      { role: 'quit', label: t('menu.exit') },
     ],
   },
-  { role: 'editMenu' },
-  nativeWindowsMenu ? buildViewMenu({ fileMenuState, handlers }) : { label: 'View', submenu: buildViewRoles() },
-  buildHistoryMenu(handlers),
-  { role: 'windowMenu' },
+  buildEditMenu(t, false),
+  buildViewMenu({ ...options, handlers, t, includeDisplayControls: nativeWindowsMenu }),
+  buildHistoryMenu(handlers, t),
+  buildWindowMenu(t, false),
   ...(nativeWindowsMenu ? [{
-    label: 'Help',
+    id: 'help',
+    label: t('menu.help'),
     submenu: [
-      { label: 'Manage Keys...', click: handlers.openManageKeys },
-      { label: 'Change Icon...', click: handlers.openChangeIcon },
+      { label: `${t('menu.manageKeys')}...`, click: handlers.openManageKeys },
+      { label: `${t('menu.changeIcon')}...`, click: handlers.openChangeIcon },
     ],
   }] : []),
 ];
 
 const buildMacApplicationMenuTemplate = ({
   appName,
-  fileMenuState,
   handlers,
+  t,
+  ...options
 }) => [
   {
     label: appName,
     submenu: [
-      { label: 'Manage Keys...', click: handlers.openManageKeys },
-      { label: 'Change Icon...', click: handlers.openChangeIcon },
+      { label: `${t('menu.manageKeys')}...`, click: handlers.openManageKeys },
+      { label: `${t('menu.changeIcon')}...`, click: handlers.openChangeIcon },
       { type: 'separator' },
-      { role: 'services' },
+      { role: 'services', label: t('menu.services') },
       { type: 'separator' },
-      { role: 'hide' },
-      { role: 'hideOthers' },
-      { role: 'unhide' },
+      { role: 'hide', label: t('menu.hide', { app: appName }) },
+      { role: 'hideOthers', label: t('menu.hideOthers') },
+      { role: 'unhide', label: t('menu.unhide') },
       { type: 'separator' },
-      { role: 'quit' },
+      { role: 'quit', label: t('menu.quit', { app: appName }) },
     ],
   },
-  { label: 'File', submenu: buildSnapshotFileItems({ fileMenuState, handlers }) },
-  { role: 'editMenu' },
-  buildViewMenu({ fileMenuState, handlers }),
-  buildHistoryMenu(handlers),
-  { role: 'windowMenu' },
+  { id: 'file', label: t('menu.file'), submenu: buildSnapshotFileItems({ ...options, handlers, t }) },
+  buildEditMenu(t, true),
+  buildViewMenu({ ...options, handlers, t }),
+  buildHistoryMenu(handlers, t),
+  buildWindowMenu(t, true),
 ];
 
 export const buildApplicationMenuTemplate = ({ platform = 'darwin', ...options }) => (

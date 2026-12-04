@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { ImageExportDialog } from '../ImageExportDialog';
 import { useBlockingOverlays } from '../../hooks/useBlockingOverlays';
+import { LocaleProvider } from '../../localization/LocaleProvider';
 
 afterEach(cleanup);
 it('defaults to SVG, traps focus, submits once and restores focus', () => {
@@ -25,6 +26,18 @@ it.each(['Escape', 'backdrop', 'cancel'])('cancels through %s', method => {
   else if (method === 'backdrop') fireEvent.click(screen.getByRole('dialog').parentElement!);
   else fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(onResolve).toHaveBeenCalledExactlyOnceWith(null);
+});
+it('translates export options while submitting the original format value', () => {
+  const onResolve = vi.fn();
+  localStorage.setItem('canva-banana:locale', 'ko-KR');
+  try {
+    render(<LocaleProvider standalone hasDesktopBridge={false}><ImageExportDialog onResolve={onResolve} /></LocaleProvider>);
+    fireEvent.click(screen.getByRole('radio', { name: '원본 SVG(자르기, 크기 조절, 회전 전)' }));
+    fireEvent.submit(screen.getByRole('dialog'));
+    expect(onResolve).toHaveBeenCalledExactlyOnceWith('original');
+  } finally {
+    localStorage.removeItem('canva-banana:locale');
+  }
 });
 it('settles pending choices when another overlay opens, a request replaces it, or the host unmounts', async () => {
   const { result, unmount } = renderHook(() => useBlockingOverlays());

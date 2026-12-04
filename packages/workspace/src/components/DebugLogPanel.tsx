@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/LocaleProvider';
 import React, { useEffect, useRef, useState } from 'react';
 import type { DebugLogEntry } from '../services/debugLog';
 import { OVERLAY_LAYER_CLASS_NAMES } from '../utils/overlayLayers';
@@ -34,6 +35,7 @@ export const DebugLogPanel: React.FC<DebugLogPanelProps> = ({
   onClear,
   onCopy,
 }) => {
+  const { t } = useLocale();
   const [copyFeedback, setCopyFeedback] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -70,7 +72,7 @@ export const DebugLogPanel: React.FC<DebugLogPanelProps> = ({
     >
       <button
         type="button"
-        aria-label="Close debug log"
+        aria-label={t('debug.close')}
         onClick={onClose}
         className="absolute inset-0 cursor-default"
       />
@@ -94,21 +96,21 @@ export const DebugLogPanel: React.FC<DebugLogPanelProps> = ({
               onClick={onClear}
               className="px-3 py-1 text-xs font-mono rounded bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white transition-colors border border-gray-600"
             >
-              Clear
+              {t('common.clear')}
             </button>
             <button
               type="button"
               onClick={handleCopy}
               className="px-3 py-1 text-xs font-mono rounded bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white transition-colors border border-gray-600"
             >
-              {copyFeedback ? 'Copied!' : 'Copy'}
+              {t(copyFeedback ? 'debug.copied' : 'menu.copy')}
             </button>
             <button
               type="button"
               onClick={onClose}
               className="px-3 py-1 text-xs font-mono rounded bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white transition-colors border border-gray-600"
             >
-              Close
+              {t('menu.close')}
             </button>
           </div>
         </header>
@@ -119,7 +121,7 @@ export const DebugLogPanel: React.FC<DebugLogPanelProps> = ({
           className="flex-1 overflow-y-auto p-4 font-mono text-xs bg-black"
         >
           {sortedEntries.length === 0 ? (
-            <p className="text-gray-500">No debug events logged yet.</p>
+            <p className="text-gray-500">{t('debug.empty')}</p>
           ) : (
             sortedEntries.map(entry => {
               const entryJson = JSON.stringify(entry, null, 2);

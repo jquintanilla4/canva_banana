@@ -1,3 +1,5 @@
+import { useLocale } from '../localization/LocaleProvider';
+import { localizeModelStatus } from '../localization/modelUiCopy';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   checkJimengCanvasLogin,
@@ -37,6 +39,7 @@ const loginExpired = (expiresAt: JimengCanvasSetupAction['expiresAt']): boolean 
 type SetupAction = 'check' | 'install' | 'login' | { removeLegacy: JimengLegacyCliLocation };
 
 export const JimengCanvasSetup: React.FC<JimengCanvasSetupProps> = ({ onDismiss, onReadyChange }) => {
+  const { locale, t } = useLocale();
   const [status, setStatus] = useState<JimengCanvasSetupStatus | null>(null);
   const [action, setAction] = useState<SetupAction | null>('check');
   const [login, setLogin] = useState<JimengCanvasSetupAction | null>(null);
@@ -123,33 +126,38 @@ export const JimengCanvasSetup: React.FC<JimengCanvasSetupProps> = ({ onDismiss,
 
   const verificationUri = authorizationUrl(login?.verificationUri);
   const legacyCliInstallations = status?.legacyCliInstallations ?? [];
+  const statusMessage = notice?.message || status?.message;
+  const installationState = status?.cliAvailable
+    ? status.version ? t('jimeng.installedVersion', { version: status.version }) : t('jimeng.installed')
+    : status ? t('jimeng.notInstalled') : t(action === 'check' ? 'jimeng.checking' : 'jimeng.unavailable');
+  const accountState = status ? t(status.authenticated ? 'jimeng.signedIn' : 'jimeng.signInRequired') : t('settings.unknown');
   const buttonClass = 'rounded-md border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-gray-100 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45';
 
   return (
-    <section aria-label="Jimeng Canvas setup" className={`fixed right-4 top-20 ${OVERLAY_LAYER_CLASS_NAMES.floatingPanel} max-h-[calc(100%-6rem)] w-[23rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-cyan-300/25 bg-gray-950/95 p-4 text-gray-100 shadow-2xl`}>
+    <section aria-label={t('jimeng.setup')} className={`fixed right-4 top-20 ${OVERLAY_LAYER_CLASS_NAMES.floatingPanel} max-h-[calc(100%-6rem)] w-[23rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-cyan-300/25 bg-gray-950/95 p-4 text-gray-100 shadow-2xl`}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-white">Jimeng Canvas CLI</h2>
-          <p className="mt-1 text-xs text-gray-400">Image and video generation with credit approval.</p>
+          <p className="mt-1 text-xs text-gray-400">{t('jimeng.tagline')}</p>
         </div>
-        <button type="button" onClick={onDismiss} className={buttonClass}>Close</button>
+        <button type="button" onClick={onDismiss} className={buttonClass}>{t('menu.close')}</button>
       </div>
       <dl className="mt-4 space-y-2 text-xs">
-        <div className="flex justify-between"><dt className="text-gray-400">Installation</dt><dd>{status ? status.cliAvailable ? `Installed${status.version ? ` · ${status.version}` : ''}` : 'Not installed' : action === 'check' ? 'Checking…' : 'Unavailable'}</dd></div>
-        <div className="flex justify-between"><dt className="text-gray-400">Account</dt><dd>{status ? status.authenticated ? 'Signed in' : 'Sign-in required' : 'Unknown'}</dd></div>
+        <div className="flex justify-between"><dt className="text-gray-400">{t('jimeng.installation')}</dt><dd>{installationState}</dd></div>
+        <div className="flex justify-between"><dt className="text-gray-400">{t('jimeng.account')}</dt><dd>{accountState}</dd></div>
       </dl>
-      {(notice?.message || status?.message) && <p ref={noticeRef} role={notice?.kind === 'error' ? 'alert' : 'status'} className="mt-3 whitespace-pre-wrap rounded-md border border-white/10 bg-white/5 p-3 text-xs text-gray-200">{notice?.message || status?.message}</p>}
+      {statusMessage && <p ref={noticeRef} role={notice?.kind === 'error' ? 'alert' : 'status'} className="mt-3 whitespace-pre-wrap rounded-md border border-white/10 bg-white/5 p-3 text-xs text-gray-200">{locale === 'en' ? statusMessage : localizeModelStatus(statusMessage, t)}</p>}
       {login && verificationUri && (
         <div className="mt-3 rounded-md border border-emerald-300/25 bg-emerald-300/10 p-3 text-xs text-emerald-100">
-          {login.userCode && <p>Authorization code <code className="select-all font-semibold">{login.userCode}</code></p>}
-          <a href={verificationUri} target="_blank" rel="noreferrer" className="mt-2 inline-block underline">Open authorization page</a>
-          {action === 'login' && <p className="mt-2" role="status">Waiting for authorization…</p>}
+          {login.userCode && <p>{t('jimeng.authCode')} <code className="select-all font-semibold">{login.userCode}</code></p>}
+          <a href={verificationUri} target="_blank" rel="noreferrer" className="mt-2 inline-block underline">{t('jimeng.openAuth')}</a>
+          {action === 'login' && <p className="mt-2" role="status">{t('jimeng.waitAuth')}</p>}
         </div>
       )}
       <div className="mt-4 flex gap-2">
-        <button type="button" disabled={action !== null} onClick={() => void perform('install')} className={buttonClass}>{action === 'install' ? 'Installing…' : 'Install / update'}</button>
-        <button type="button" disabled={action !== null || !status?.cliAvailable} onClick={() => void perform('login')} className={buttonClass}>{action === 'login' ? 'Signing in…' : 'Sign in'}</button>
-        <button type="button" disabled={action !== null} onClick={() => void perform('check')} className={buttonClass}>Refresh</button>
+        <button type="button" disabled={action !== null} onClick={() => void perform('install')} className={buttonClass}>{t(action === 'install' ? 'jimeng.installing' : 'jimeng.installUpdate')}</button>
+        <button type="button" disabled={action !== null || !status?.cliAvailable} onClick={() => void perform('login')} className={buttonClass}>{t(action === 'login' ? 'jimeng.signingIn' : 'jimeng.signIn')}</button>
+        <button type="button" disabled={action !== null} onClick={() => void perform('check')} className={buttonClass}>{t('common.refresh')}</button>
       </div>
       {legacyCliInstallations.length > 0 && (
         <JimengLegacyCliRemoval

@@ -1,3 +1,5 @@
+import { useLocale } from '../localization/LocaleProvider';
+import { localizeModelStatus } from '../localization/modelUiCopy';
 import { getWorkspaceSize, getWorkspacePortal } from '../services/runtimeConfig';
 import React, { useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -232,6 +234,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   onPromptBlur,
   focusRequestToken,
 }) => {
+  const { locale, t } = useLocale();
   const resolvedSizeMode = sizeMode as 'full' | 'mini';
   // Prompt input surface with dynamic model selectors and optional negative prompt for video flows.
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -266,6 +269,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   }, []); // Keeps every dismissal path in the same fully reset state.
 
   const handleSubmitShortcut = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
       if (!isLoading && !inputDisabled && !submitDisabled) {
@@ -544,6 +548,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   };
 
   const handlePromptKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       handleSubmitShortcut(event);
       return;
@@ -610,11 +615,11 @@ export const PromptBar: React.FC<PromptBarProps> = ({
 
   const resolvedPlaceholder = promptPlaceholder ?? (
     inputDisabled
-      ? "Upload or select an image to begin editing..."
-      : "Describe your edit or image idea... (Cmd/Ctrl + Enter to generate)"
+      ? t('prompt.uploadFirst')
+      : t('prompt.editIdea')
   );
-  const resolvedMultiPromptPlaceholder = multiPromptPlaceholder ?? 'Describe the second shot...';
-  const resolvedNegativePromptPlaceholder = negativePromptPlaceholder ?? 'What should the video avoid? (negative prompt)';
+  const resolvedMultiPromptPlaceholder = multiPromptPlaceholder ?? t('prompt.secondShot');
+  const resolvedNegativePromptPlaceholder = negativePromptPlaceholder ?? t('prompt.negativeHint');
   const activeModeClassName = cameraThemeActive ? 'bg-amber-500 text-white' : 'bg-blue-500 text-white';
   const isMiniMode = resolvedSizeMode === 'mini';
   const textareaPaintStyle: React.CSSProperties = { backgroundColor: 'transparent', colorScheme: 'dark' }; // Keep native textarea paint dark before CSS settles.
@@ -622,12 +627,12 @@ export const PromptBar: React.FC<PromptBarProps> = ({
     cameraThemeActive ? 'caret-amber-400' : ''
   }`;
 
-  const modelSelectLabel = modelMode === 'video' ? 'Select video model' : 'Select image edit model';
+  const modelSelectLabel = t(modelMode === 'video' ? 'picker.videoModel' : 'picker.imageModel');
   const resolvedModeDisabled = modelModeDisabled || modelSelectDisabled;
   const resolvedInlineWidthPx = Math.max(0, Math.min(promptBarMaxWidthPx, maxInlineWidthPx ?? Number.POSITIVE_INFINITY)); // Inline bars reuse the shared width logic before the area cap trims them.
   const modelModeOptions: Array<{ value: 'image' | 'video'; label: string }> = [
-    { value: 'image', label: 'Image' },
-    { value: 'video', label: 'Video' },
+    { value: 'image', label: t('common.image') },
+    { value: 'video', label: t('common.video') },
   ];
   const isDraftMode = modelControls?.some(isDraftModePromptBarControl) === true;
   const submitButtonAccentClassName = isDraftMode
@@ -650,7 +655,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
           <div className={multiPromptContainerClass} style={multiPromptContainerStyle}>
             <div className="flex flex-1 flex-col">
               <div className="flex items-center justify-between pr-1">
-                <span className="text-xs font-semibold text-sky-200 uppercase tracking-wide">Multi prompt</span>
+                <span className="text-xs font-semibold text-sky-200 uppercase tracking-wide">{t('prompt.multi')}</span>
               </div>
               <textarea
                 ref={multiPromptTextareaRef}
@@ -662,7 +667,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
                 rows={3}
                 className="w-full appearance-none border-0 bg-transparent text-white shadow-none placeholder-gray-400 focus:outline-none px-[0.79rem] pb-[0.34rem] resize-none overflow-y-auto disabled:text-gray-400 disabled:placeholder-gray-500 disabled:cursor-not-allowed"
                 style={{ minHeight: `${PROMPT_TEXTAREA_MIN_HEIGHT_REM}rem`, maxHeight: `${PROMPT_TEXTAREA_MAX_HEIGHT_REM}rem`, ...textareaPaintStyle }}
-                aria-label="Multi prompt input"
+                aria-label={t('prompt.multiInput')}
               />
             </div>
           </div>
@@ -671,7 +676,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
           <div className={negativePromptContainerClass} style={negativePromptContainerStyle}>
             <div className="flex flex-1 flex-col">
               <div className="flex items-center justify-between pr-1">
-                <span className="text-xs font-semibold text-red-200 uppercase tracking-wide">Negative prompt</span>
+                <span className="text-xs font-semibold text-red-200 uppercase tracking-wide">{t('prompt.negative')}</span>
               </div>
               <textarea
                 ref={negativeTextareaRef}
@@ -683,7 +688,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
                 rows={3}
                 className="w-full appearance-none border-0 bg-transparent text-white shadow-none placeholder-gray-400 focus:outline-none px-[0.79rem] pb-[0.34rem] resize-none overflow-y-auto disabled:text-gray-400 disabled:placeholder-gray-500 disabled:cursor-not-allowed"
                 style={{ minHeight: `${PROMPT_TEXTAREA_MIN_HEIGHT_REM}rem`, maxHeight: `${PROMPT_TEXTAREA_MAX_HEIGHT_REM}rem`, ...textareaPaintStyle }}
-                aria-label="Negative prompt input"
+                aria-label={t('prompt.negativeInput')}
               />
             </div>
           </div>
@@ -702,7 +707,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
               rows={isMiniMode ? 1 : 3}
               className={`${promptTextareaClassName} transition-[min-height,max-height,padding-top,font-size] duration-300 ease-out ${isMiniMode ? 'pt-[0.22rem] text-[0.98rem]' : ''}`}
               style={{ minHeight: `${textareaMinHeightRem}rem`, maxHeight: `${textareaMaxHeightRem}rem`, ...textareaPaintStyle }}
-              aria-label="Prompt input"
+              aria-label={t('prompt.input')}
               aria-autocomplete={klingAutocompleteAvailable ? 'list' : undefined}
               aria-haspopup={klingAutocompleteAvailable ? 'listbox' : undefined}
               aria-controls={klingSuggestionsOpen ? klingSuggestionListId : undefined}
@@ -710,7 +715,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
             />
             {submitDisabledReason && (
               <p id={submitDisabledReasonId} className="px-[0.79rem] pb-1 text-xs text-amber-300">
-                {submitDisabledReason}
+                {locale === 'en' ? submitDisabledReason : localizeModelStatus(submitDisabledReason, t)}
               </p>
             )}
             {klingSuggestionsOpen && createPortal(
@@ -782,7 +787,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
                               disabled={resolvedModeDisabled}
                               className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors duration-150 ${isActive ? activeModeClassName : 'text-gray-300 hover:text-white'} disabled:opacity-60 disabled:cursor-not-allowed`}
                               aria-pressed={isActive}
-                              aria-label={`Switch to ${option.label} models`}
+                              aria-label={t(option.value === 'image' ? 'picker.switchImage' : 'picker.switchVideo')}
                             >
                               {option.label}
                             </button>
@@ -809,10 +814,10 @@ export const PromptBar: React.FC<PromptBarProps> = ({
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {submitAccessory}
-            <Tooltip label="Generate" shortcut={KEYBOARD_SHORTCUT_LABELS.generate}>
+            <Tooltip label={t('prompt.generate')} shortcut={KEYBOARD_SHORTCUT_LABELS.generate}>
               <button
                 type="button"
-                aria-label="Generate"
+                aria-label={t('prompt.generate')}
                 aria-describedby={submitDisabledReason ? submitDisabledReasonId : undefined}
                 onClick={onSubmit}
                 disabled={isLoading || submitDisabled}

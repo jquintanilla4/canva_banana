@@ -1,3 +1,4 @@
+import type { UiMessage } from '../localization/uiMessage';
 import { getActiveVolcengineSettings, getVolcengineAssetCounts } from '../services/volcengineSettings';
 import { downloadVolcengineLastFrame } from '../services/volcengineMedia';
 import { getSeedance2VolcengineModelCapabilities } from '../services/volcengineModels';
@@ -267,12 +268,12 @@ type UseGenerationArgs = {
   images: CanvasImage[];
   paths: Path[];
   videoNegativePrompt: string;
-  setError: (message: string | null, modelId?: string) => void;
+  setError: (message: UiMessage | null, modelId?: string) => void;
   setIsLoading: (value: boolean) => void;
   setFalJobs: Dispatch<SetStateAction<FalQueueJob[]>>;
   setState: (updater: (prevState: AppState) => AppState) => void;
   getCanvasDocument?: () => { version: number; images?: readonly CanvasImage[] };
-  setToastMessage: (message: string | null) => void;
+  setToastMessage: (message: UiMessage | null) => void;
   setTool: (tool: Tool) => void;
   onGenerationComplete?: () => void;
   onGenerationPlaced?: (payload: GenerationPlacedPayload) => void;
@@ -775,7 +776,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const overrideModelId = normalizeFalModelId(rawOverrideModelId); // Accept legacy saved model ids.
     const isSavedTokenHubImage = isTokenHubImageModel(overrideModelId);
     if (generationOverride?.provider === 'tokenhub' && !isSavedTokenHubImage) {
-      setError('Select a supported TokenHub image model and create a new generation.');
+      setError({ key: 'generation.tokenhubModel' });
       return;
     }
     const falModelModeForRun = isSavedTokenHubImage ? 'image'
@@ -795,11 +796,11 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? generationOverride.kind === 'video' || generationOverride.modelMode === 'video'
       : falModelMode === 'video';
     if (apiProviderForRun === 'fal' && isRetiredImageModelId(rawOverrideModelId ?? (!isVideoRun ? falImageModelIdForRun : undefined))) {
-      setError('This image model is no longer supported. Select a supported image model and create a new generation.');
+      setError({ key: 'generation.imageModelRetired' });
       return; // Reject saved image ids before a missing selector can fall back to another paid model.
     }
     if (isVideoRun && isRetiredVideoModelId(rawOverrideModelId ?? falVideoModelIdForRun)) {
-      setError('This video model is no longer supported. Select a supported video model and create a new generation.');
+      setError({ key: 'generation.videoModelRetired' });
       return; // Check explicit saved ids before substitution, or the resolved model for provider-only reruns.
     }
     const falModelIdForRun: FalModelId = falModelModeForRun === 'video' ? falVideoModelIdForRun : falImageModelIdForRun;
@@ -1336,7 +1337,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           }, validation);
         }
       } catch (error) {
-        setError(error instanceof Error ? error.message : 'Unable to resolve image generation settings.');
+        setError(error instanceof Error ? error.message : { key: 'generation.imageOptions' });
         return;
       }
     }
@@ -1359,7 +1360,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           },
         });
       } catch (error) {
-        setError(error instanceof Error ? error.message : 'Unable to resolve image generation settings.');
+        setError(error instanceof Error ? error.message : { key: 'generation.imageOptions' });
         return;
       }
     }
@@ -1375,7 +1376,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ?? (isVideoMode ? 'video' : isTextToImage ? 'text_to_image' : isUpscaleModel ? 'upscale' : 'image_edit');
 
     if (isUnsupportedLegacyKlingO1RefV2VRerun) {
-      setError('This video model is no longer supported. Select a supported video model and create a new generation.');
+      setError({ key: 'generation.videoModelRetired' });
       return;
     }
 
@@ -1404,17 +1405,17 @@ export const useGeneration = (args: UseGenerationArgs) => {
     }
 
     if (usingFal && isKlingV3VideoModel && klingV3MultiPromptEnabledForRun && !klingV3MultiPromptForRun.trim()) {
-      setError('Kling 3.0 Pro multi prompt requires a second prompt.');
+      setError({ key: 'generation.klingSecondPrompt' });
       return;
     }
 
     if (usingFal && isVideoMode && isWan27ReferenceModeForRun && referenceImageIdsForRun.length + referenceVideoIdsForRun.length === 0) {
-      setError('Wan 2.7 Reference requires at least one tagged reference image or video.');
+      setError({ key: 'generation.wanReference' });
       return;
     }
 
     if (requiresVideoSourceImage && !activePrimary) {
-      setError('Select an image to use as the first frame for your video.');
+      setError({ key: 'generation.pickFirstFrame' });
       return;
     }
 
@@ -1424,7 +1425,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         || (!generationOverride && selectedImageIds.some(id => images.find(image => image.id === id)?.mediaType === 'audio'))
         || /(?<![A-Za-z0-9_@])@Audio\d+(?![A-Za-z0-9_])/.test(normalizedKlingV4Prompt);
       if (hasUnsupportedAudio) {
-        setError('Kling 4 does not support audio references. Remove selected or tagged audio and audio prompt mentions.');
+        setError({ key: 'generation.klingNoAudio' });
         return;
       }
       if (referenceImageIdsForRun.length > KLING_V4_REFERENCE_IMAGE_LIMIT || referenceVideoIdsForRun.length > KLING_V4_REFERENCE_VIDEO_LIMIT) {
@@ -1435,26 +1436,26 @@ export const useGeneration = (args: UseGenerationArgs) => {
         || referenceImageIdsForRun.some(id => !isImageCanvasMedia(images.find(image => image.id === id)))
         || baseReferenceVideoIdsForRun.some(id => images.find(image => image.id === id)?.mediaType !== 'video')
         || referenceVideoIdsForRun.some(id => images.find(image => image.id === id)?.mediaType !== 'video')) {
-        setError('Kling 4 could not find its image or video references on the canvas. Select the references again.');
+        setError({ key: 'generation.klingMissingRefs' });
         return;
       }
       if (isKlingV4EditModeForRun) {
         if (!sourceVideoIdForRun || !images.some(image => image.id === sourceVideoIdForRun && image.mediaType === 'video')) {
-          setError('Kling 4 Edit requires a source video. Select a video on the canvas to edit.');
+          setError({ key: 'generation.klingSourceRequired' });
           return;
         }
         if (referenceVideoIdsForRun.length > 0) {
-          setError('Kling 4 Edit supports image references only. Remove tagged video references.');
+          setError({ key: 'generation.klingOnlyImage' });
           return;
         }
       } else if (videoLastFrameImageIdForRun && isKlingV4ReferenceModeForRun) {
-        setError('Kling 4 cannot combine an end frame with references. Clear the end frame or remove the references and prompt labels.');
+        setError({ key: 'generation.klingEndConflict' });
         return;
       } else if (videoLastFrameImageIdForRun && !activePrimary) {
-        setError('Kling 4 requires a starting still image when using an end frame.');
+        setError({ key: 'generation.klingFirstFrame' });
         return;
       } else if (!isKlingV4ReferenceModeForRun && primaryImageIdForRun && !activePrimary) {
-        setError('Kling 4 could not find its starting image. Select a still image or use video references.');
+        setError({ key: 'generation.klingMissingFirstFrame' });
         return;
       }
       const promptMentionError = getSeedanceReferencePromptMentionError(normalizedKlingV4Prompt, {
@@ -1469,16 +1470,16 @@ export const useGeneration = (args: UseGenerationArgs) => {
     }
 
     if (usingFal && isVideoMode && isWanAnimateVideoModel && !activePrimary) {
-      setError('Select a still image to replace the character.');
+      setError({ key: 'generation.replaceCharacter' });
       return;
     }
 
     if (usingFal && isVideoMode && isKlingV3ControlVideoModel && !activePrimary) {
-      setError('Select a character image to guide the motion.');
+      setError({ key: 'generation.motionCharacter' });
       return;
     }
     if (usingFal && isVideoMode && isScailVideoModel && !activePrimary) {
-      setError('Select a still image to animate with Scail.');
+      setError({ key: 'generation.scailStill' });
       return;
     }
 
@@ -1512,7 +1513,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       if (isFlux3ExtendModeForRun) {
         const source = sourceVideoIdForRun ? images.find(image => image.id === sourceVideoIdForRun && image.mediaType === 'video') : null;
         if (!source) {
-          setError('Flux 3 Extend requires exactly one source video.');
+          setError({ key: 'generation.fluxSource' });
           return;
         }
         const sourceFileError = getFlux3ExtendVideoFileError(source.file);
@@ -1523,7 +1524,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         const sourceDuration = await resolveOptionalCanvasMediaDurationSeconds(source);
         if (workspaceSignal?.aborted) return;
         if (sourceDuration !== null && sourceDuration >= FLUX3_EXTEND_MAX_SECONDS) {
-          setError('Flux 3 Extend supports source videos under 15 seconds.');
+          setError({ key: 'generation.fluxLength' });
           return;
         }
       }
@@ -1568,7 +1569,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         const isVolcengineSeedance25 = usingVolcengine && volcengineModel.family === '2.5';
         const supportsOutputFormat = usingVolcengine && volcengineModel.supportsOutputFormat;
         if (usingVolcengine && volcengineModel.provider === 'tokenhub' && !tokenHubSeedanceEnabled) {
-          setError('TokenHub Seedance is unavailable. Configure TokenHub on the backend to use this model.');
+          setError({ key: 'generation.tokenhubUnavailable' });
           return;
         }
         const safeVolcengineSettings = getVolcengineSafeSeedance2Settings(seedance2VolcengineModelForRun, {
@@ -1595,7 +1596,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         const localModelVersion = isJimeng25 ? 'seedance2.5' : seedance2JimengModelVersionForRun;
         const savedJimengCanvasModel = getSavedJimengCanvasVideoModel(generationOverride);
         if (usingJimeng && generationOverride?.jimengOptions?.canvasModel !== undefined && !savedJimengCanvasModel) {
-          setError('The saved Jimeng Canvas video model is invalid. Open Jimeng Canvas Setup to select an available model.');
+          setError({ key: 'generation.jimengModelInvalid' });
           return;
         }
         const jimengCanvasModel = usingJimeng
@@ -1641,11 +1642,11 @@ export const useGeneration = (args: UseGenerationArgs) => {
           : trimmedPrompt;
 
         if (usingJimeng && localAspectRatio === 'adaptive') {
-          setError('Seedance 2 (Jimeng Canvas) does not support adaptive aspect ratio yet.');
+          setError({ key: 'generation.adaptiveUnsupported' });
           return;
         }
         if (usingJimeng && !isJimeng25 && localResolution === '480p') {
-          setError('Seedance 2 (Jimeng Canvas) supports 720p, plus 1080p and 4K on the VIP channel.');
+          setError({ key: 'generation.jimengResolution' });
           return;
         }
         if (usingJimeng && !isJimeng25 && (localResolution === '1080p' || localResolution === '4k') && seedance2JimengModelVersionForRun !== 'seedance2.0_vip') {
@@ -1654,27 +1655,27 @@ export const useGeneration = (args: UseGenerationArgs) => {
         }
         const seedance25RequiresAdaptiveRatio = isSeedance2EditMode || isSeedance2ExtendMode || (localVariant === 'smart' && Boolean(activePrimary));
         if (isVolcengineSeedance25 && seedance25RequiresAdaptiveRatio && localAspectRatio !== 'adaptive') {
-          setError('Seedance 2.5 first-frame, Edit, and Extend tasks require the Adaptive aspect ratio.');
+          setError({ key: 'generation.seedanceAdaptiveRequired' });
           return;
         }
         if (isVolcengineSeedance25 && localVariant === 'edit' && seedance2VolcengineDurationForRun !== 'auto') {
-          setError('Seedance 2.5 Edit requires the Auto duration.');
+          setError({ key: 'generation.seedanceAutoDuration' });
           return;
         }
         if (!resumeJobId && usingJimeng && generationOverride?.primaryImageId && !activePrimary) {
-          setError('Jimeng Canvas could not find the saved primary image. Restore it on the canvas or select new inputs before generating.');
+          setError({ key: 'generation.jimengRestoreImage' });
           return;
         }
         if (!resumeJobId && !isSeedance2MultimodalMode && primarySelection && primarySelection.mediaType !== 'image') {
-          setError('Seedance 2 Smart uses a still image as the first frame. Select an image or clear the selection.');
+          setError({ key: 'generation.seedanceStill' });
           return;
         }
         if (!resumeJobId && !isSeedance2MultimodalMode && videoLastFrameImageIdForRun && !activePrimary) {
-          setError('Seedance 2 first/last-frame mode requires a starting still image.');
+          setError({ key: 'generation.seedanceFirstFrame' });
           return;
         }
         if (!resumeJobId && isSeedance2ReferenceMode && referenceAssetCount === 0) {
-          setError('Seedance 2 Reference requires at least one tagged reference asset.');
+          setError({ key: 'generation.seedanceReference' });
           return;
         }
         if (!resumeJobId && (isSeedance2EditMode || isSeedance2ExtendMode) && localReferenceVideoCount === 0) {
@@ -1686,7 +1687,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           return;
         }
         if (!resumeJobId && usingVolcengine && !isVolcengineSeedance25 && localReferenceAudioCount > 0 && localReferenceImageCount + localReferenceVideoCount === 0) {
-          setError('Seedance 2.0 audio references require an image or a video.');
+          setError({ key: 'generation.audioWithMedia' });
           return;
         }
         if (!resumeJobId && usingJimeng && !isJimeng25 && isSeedance2ReferenceMode && localReferenceAudioIds.length > 0 && localReferenceImageCount + localReferenceVideoIds.length === 0) {
@@ -1774,7 +1775,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         }; // Queue retry uses the same request metadata as saved videos.
 
         if (!resumeJobId && tailFrame && !isImageCanvasMedia(tailFrame)) {
-          setError('Select a still image on the canvas to use as the ending frame.');
+          setError({ key: 'generation.pickLastFrame' });
           return;
         }
 
@@ -1782,7 +1783,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           .map(id => images.find(img => img.id === id))
           .filter(isImageCanvasMedia);
         if (!resumeJobId && referenceImageCanvasItems.length !== localReferenceImageIds.length) {
-          setError('Seedance 2 image references must be still images.');
+          setError({ key: 'generation.seedanceImageRef' });
           return;
         }
 
@@ -1790,7 +1791,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           .map(id => images.find(img => img.id === id))
           .filter((img): img is CanvasImage => Boolean(img && img.mediaType === 'video'));
         if (!resumeJobId && referenceVideoCanvasItems.length !== localReferenceVideoIds.length) {
-          setError('Seedance 2 video references must be videos on the canvas.');
+          setError({ key: 'generation.seedanceVideoRef' });
           return;
         }
         const localReferenceMinDuration = isJimeng25 ? JIMENG_SEEDANCE25_REFERENCE_MEDIA_MIN_DURATION_SECONDS : volcengineReferenceLimits.clipMinDurationSeconds;
@@ -1824,7 +1825,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           .map(id => images.find(img => img.id === id))
           .filter((img): img is CanvasImage => Boolean(img && img.mediaType === 'audio'));
         if (!resumeJobId && referenceAudioCanvasItems.length !== localReferenceAudioIds.length) {
-          setError('Seedance 2 audio references must be audio clips on the canvas.');
+          setError({ key: 'generation.seedanceAudioRef' });
           return;
         }
         const referenceAudioDurations = resumeJobId ? [] : referenceAudioCanvasItems.map(getCanvasMediaDurationSeconds);
@@ -1928,7 +1929,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           })));
           if (isVolcengineSeedance25) {
             if (referenceImageFiles.some(file => file.size > SEEDANCE25_REFERENCE_IMAGE_MAX_BYTES)) {
-              setError('Seedance 2.5 reference images must be 30 MB or smaller.');
+              setError({ key: 'generation.seedanceImageSize' });
               return;
             }
             const referenceVideoFileErrors = await awaitActive(async () => Promise.all(referenceVideoFiles.map(async (file, index) => {
@@ -2144,7 +2145,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                 });
               } catch (error) {
                 if (!workspaceSignal?.aborted && getCanvasDocument?.().version === originatingDocumentVersion) {
-                  setToastMessage(error instanceof Error ? error.message : 'Could not save the final frame.');
+                  setToastMessage(error instanceof Error ? error.message : { key: 'generation.cannotSaveFrame' });
                 }
               }
             }
@@ -2153,7 +2154,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             if (workspaceSignal?.aborted) return;
             if (jimengCanvasModel) throw loadErr;
             console.error('Failed to load generated Seedance 2 video into canvas', loadErr);
-            setToastMessage('Video ready! Open from the queue panel.');
+            setToastMessage({ key: 'generation.videoReady' });
             setTimeout(() => setToastMessage(null), 2000);
           }
         } catch (err) {
@@ -2479,7 +2480,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         if (isWan27ReferenceModeForRun) {
           const referenceAssetCount = referenceImageIdsForRun.length + referenceVideoIdsForRun.length;
           if (referenceAssetCount === 0) {
-            setError('Wan 2.7 Reference requires at least one tagged reference image or video.');
+            setError({ key: 'generation.wanReference' });
             return;
           }
           if (referenceAudioIdsForRun.length > 0) {
@@ -2781,7 +2782,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           if (isWanVisionEnhancerVideoModel) {
             const durationSeconds = await awaitActive(async () => resolveOptionalCanvasMediaDurationSeconds(sourceVideo));
             if (typeof durationSeconds === 'number' && Number.isFinite(durationSeconds) && durationSeconds > 16) {
-              setToastMessage('Videos longer than 500 frames will have only the first 500 frames processed');
+              setToastMessage({ key: 'generation.videoLimit' });
               setTimeout(() => setToastMessage(null), 10000);
             }
           }
@@ -2792,7 +2793,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             if (!sourceVideo.file) {
               throw new Error('The selected video does not have a file to upload.');
             }
-            setToastMessage('Uploading video...');
+            setToastMessage({ key: 'generation.uploadVideo' });
             sourceVideoUrlForRequest = await awaitActive(async () => uploadVideoToFal(await awaitActive(async () => ensureRealSnapshotFile(sourceVideo.file)), {
               jobId: falJobId,
               onPhaseUpdate: handleFalPhaseUpdate,
@@ -2820,12 +2821,12 @@ export const useGeneration = (args: UseGenerationArgs) => {
           if (!sourceAudio.file) {
             throw new Error('The selected audio does not have a file to upload.');
           }
-          setToastMessage('Preparing audio...');
+          setToastMessage({ key: 'generation.prepareAudio' });
           const realSourceAudioFile = await awaitActive(async () => ensureRealSnapshotFile(sourceAudio.file));
           const audioFileForUpload = realSourceAudioFile.type === 'audio/webm'
             ? new File([await awaitActive(async () => convertAudioBlobToWav(realSourceAudioFile))], `fal-audio-${Date.now()}.wav`, { type: 'audio/wav' })
             : realSourceAudioFile;
-          setToastMessage('Uploading audio...');
+          setToastMessage({ key: 'generation.uploadAudio' });
           sourceAudioUrlForRequest = await awaitActive(async () => uploadVideoToFal(audioFileForUpload, {
             jobId: falJobId,
             onPhaseUpdate: handleFalPhaseUpdate,
@@ -2836,7 +2837,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
 
         if (isHeygenV3LipsyncVideoModel && trimmedUserPrompt && !heygenTimingResolvedForRequest) {
           const videoDurationSeconds = sourceVideo ? await awaitActive(async () => resolveOptionalCanvasMediaDurationSeconds(sourceVideo)) : null;
-          setToastMessage('Reading HeyGen timing intent...');
+          setToastMessage({ key: 'generation.readHeygenTiming' });
           try {
             const clipIntent = await awaitActive(async () => extractHeygenClipIntent(trimmedUserPrompt, {
               videoDurationSeconds: typeof videoDurationSeconds === 'number' && Number.isFinite(videoDurationSeconds)
@@ -3270,7 +3271,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
               updatedAt: Date.now(),
             };
           }));
-          setToastMessage('Video ready! Open from the Fal Queue panel.');
+          setToastMessage({ key: 'generation.falVideoReady' });
           setTimeout(() => setToastMessage(null), 2000);
         }
       } catch (err) {
@@ -3306,7 +3307,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     }
 
     if (usingFal && isUpscaleModel && isTextToImage) {
-      setError('Please select an image to upscale.');
+      setError({ key: 'generation.upscaleImage' });
       return;
     }
 
@@ -3332,13 +3333,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const resumeJimengImageJobId = usingJimengCanvasImage ? options.resumeJimengCanvasJobId : undefined;
     if (!isTextToImage && !resumeJimengImageJobId) {
       if (!primaryImageIdForRun || !activePrimary) {
-        setError('Please select an image to edit.');
+        setError({ key: 'generation.editImage' });
         return;
       }
 
       if (!isUpscaleModel) {
         if (editAppModeForRun === 'CANVAS' && editToolForRun !== Tool.SELECTION && editToolForRun !== Tool.FREE_SELECTION) {
-          setError('In Canvas Mode, please use the Select tool to perform a general image edit.');
+          setError({ key: 'generation.useSelect' });
           return;
         }
 

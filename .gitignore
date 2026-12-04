@@ -78,10 +78,6 @@ Thumbs.db
 # OS generated files
 .DS_Store
 
-# Agents
-AGENTS.md
-CLAUDE.md
-
 # Claude Code
 .claude/
 

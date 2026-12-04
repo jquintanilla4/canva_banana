@@ -1,5 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { HamburgerIcon } from './Icons';
+import { LanguageMenu } from './LanguageMenu';
+import { useLocale } from '../localization/LocaleProvider';
+import { focusMenuOption } from './focusMenuOption';
 
 type FileMenuProps = {
   isOpen: boolean;
@@ -37,6 +40,15 @@ export const FileMenu: React.FC<FileMenuProps> = ({
   onOpenJimengCanvasSetup,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
+  const itemsRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const focusOnOpen = useRef(false);
+  const { t, setBrowserLocale } = useLocale();
+
+  useLayoutEffect(() => {
+    if (isOpen && focusOnOpen.current) itemsRef.current?.querySelector('button')?.focus();
+    focusOnOpen.current = false;
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -53,6 +65,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose();
+        if (menuRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
       }
     };
 
@@ -68,19 +81,35 @@ export const FileMenu: React.FC<FileMenuProps> = ({
   return (
     <div ref={menuRef} className="relative z-30 pointer-events-auto">
       <button
+        ref={triggerRef}
         type="button"
         onClick={onToggle}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowDown') return;
+          event.preventDefault();
+          if (isOpen) {
+            itemsRef.current?.querySelector('button')?.focus();
+          } else {
+            focusOnOpen.current = true;
+            onToggle();
+          }
+        }}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        aria-label="Snapshot menu"
+        aria-label={setBrowserLocale ? t('menu.webApplication') : t('menu.snapshot')}
         className="p-2 text-white bg-transparent hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-md transition-colors"
       >
         <HamburgerIcon className="w-6 h-6" />
       </button>
       {isOpen && (
         <div
+          ref={itemsRef}
           role="menu"
-          className="absolute left-0 top-full mt-2 inline-flex max-w-[calc(100vw-2rem)] flex-col items-stretch overflow-hidden rounded-md border border-gray-700 bg-gray-900/95 shadow-lg"
+          onKeyDown={event => {
+            const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > button'));
+            focusMenuOption(event, options);
+          }}
+          className="absolute left-0 top-full mt-2 inline-flex max-h-[calc(100dvh-4rem)] max-w-[calc(100vw-2rem)] flex-col items-stretch overflow-y-auto rounded-md border border-gray-700 bg-gray-900/95 shadow-lg"
         >
           <button
             type="button"
@@ -88,7 +117,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
             onClick={onImportSnapshot}
             className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
           >
-            Import Snapshot
+            {t('menu.importSnapshot')}
           </button>
           <button
             type="button"
@@ -96,7 +125,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
             onClick={onExportSnapshot}
             className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
           >
-            Export Snapshot
+            {t('menu.exportSnapshot')}
           </button>
           <button
             type="button"
@@ -104,7 +133,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
             onClick={onOpenBackups}
             className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
           >
-            Backups...
+            {t('menu.backups')}...
           </button>
           <button
             type="button"
@@ -114,8 +143,8 @@ export const FileMenu: React.FC<FileMenuProps> = ({
             className="flex items-center justify-between gap-[18px] px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
           >
             {/* Toggle to opt out of autosave (default is enabled). */}
-            <span>Autosave</span>
-            <span className="shrink-0 text-xs uppercase text-gray-400">{autosaveEnabled ? 'On' : 'Off'}</span>
+            <span>{t('menu.autosave')}</span>
+            <span className="shrink-0 text-xs uppercase text-gray-400">{t(autosaveEnabled ? 'common.on' : 'common.off')}</span>
           </button>
           <button
             type="button"
@@ -124,8 +153,8 @@ export const FileMenu: React.FC<FileMenuProps> = ({
             onClick={onToggleZoomLevelBadge}
             className="flex items-center justify-between gap-[18px] px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
           >
-            <span>{showZoomLevelBadge ? 'Hide Zoom Level' : 'Display Zoom Level'}</span>
-            <span className="shrink-0 text-xs uppercase text-gray-400">{showZoomLevelBadge ? 'On' : 'Off'}</span>
+            <span>{t(showZoomLevelBadge ? 'menu.hideZoom' : 'menu.showZoom')}</span>
+            <span className="shrink-0 text-xs uppercase text-gray-400">{t(showZoomLevelBadge ? 'common.on' : 'common.off')}</span>
           </button>
           <button
             type="button"
@@ -134,16 +163,20 @@ export const FileMenu: React.FC<FileMenuProps> = ({
             onClick={onToggleTrackpadMode}
             className="flex items-center justify-between gap-[18px] px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
           >
-            <span>Trackpad Mode</span>
-            <span className="shrink-0 text-xs uppercase text-gray-400">{trackpadMode ? 'On' : 'Off'}</span>
+            <span>{t('menu.trackpad')}</span>
+            <span className="shrink-0 text-xs uppercase text-gray-400">{t(trackpadMode ? 'common.on' : 'common.off')}</span>
           </button>
+          {setBrowserLocale && <LanguageMenu select={setBrowserLocale} close={() => {
+            onClose();
+            triggerRef.current?.focus();
+          }} />}
           <button
             type="button"
             role="menuitem"
             onClick={onOpenDebugLog}
             className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
           >
-            Debug Log
+            {t('menu.debugLog')}
           </button>
           {onOpenDesktopSettings && (
             <button
@@ -152,7 +185,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
               onClick={onOpenDesktopSettings}
               className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
             >
-              Manage Keys
+              {t('menu.manageKeys')}
             </button>
           )}
           <button
@@ -161,7 +194,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
             onClick={onOpenJimengCanvasSetup}
             className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
           >
-            Jimeng Canvas Setup
+            {t('menu.jimeng')}
           </button>
         </div>
       )}

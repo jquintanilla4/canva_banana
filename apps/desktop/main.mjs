@@ -36,6 +36,7 @@ import {
 import { SecretStoreReadError, createSettingsSecretStore, resolveDesktopSecretsPath } from './settings-secret-store.mjs';
 import { discardStaleSettingsCopies, migratePlaintextSecrets, removeOrphanedSettingsTempFiles } from './settings-secret-migration.mjs';
 import { APPLICATION_MENU_ITEM_IDS, FILE_MENU_COMMANDS, buildApplicationMenuTemplate } from './application-menu.mjs';
+import { readLocalePreference, writeLocalePreference } from './locale-preference.mjs';
 import { buildPromptContextMenuTemplate, isTextEntryContextMenuTarget } from './prompt-context-menu.mjs';
 import { createAppQuitBarrier } from './app-quit-barrier.mjs';
 import { createBoundedHttpServerShutdown } from './bounded-http-server-shutdown.mjs';
@@ -98,6 +99,7 @@ import { WINDOWS_APP_USER_MODEL_ID, handleSquirrelStartupEvent } from './squirre
 
 const { createSnapshotOperationBudget } = snapshotOperationBudget;
 const runDesktopSettingsMutation = createDesktopSettingsMutationQueue();
+const runLocaleMutation = createDesktopSettingsMutationQueue();
 
 const isHandlingSquirrelStartupEvent = handleSquirrelStartupEvent({ app });
 if (isWindows()) {
@@ -126,6 +128,7 @@ const devTokenHubSettings = devRendererUrl && process.env.CANVA_BANANA_DEV_TOKEN
   : [];
 const devTokenHubShellSettings = new Set(devTokenHubSettings.filter(key => process.env[key] !== undefined));
 const fileMenuCommandChannel = 'canva-banana:file-menu-command';
+const localeChangeChannel = 'canva-banana:locale-change';
 const chatHistoryClearedChannel = 'canva-banana:chat-history-cleared';
 const canvasMediaDownloadFinishedChannel = 'canva-banana:canvas-media-download-finished';
 const desktopAuthToken = randomBytes(32).toString('base64url'); // Per-launch secret for desktop-only backend calls.
@@ -141,6 +144,9 @@ let mainWindow = null;
 let mainWindowPromise = null;
 let runtimeConfig = null;
 let startupPromise = null;
+let localization;
+let appLocale;
+const t = (key, values) => localization.formatMessage(appLocale, key, values);
 let fileMenuState = {
   autosaveEnabled: true,
   showZoomLevelBadge: true,
@@ -194,7 +200,7 @@ const getAppIconPath = () => getAppIconPreferencePath(app.getPath('userData')); 
 
 const nativeWindowsMenu = isWindows();
 const windowsTitleBarHeight = 32;
-const windowsTitleBarMenus = ['File', 'Edit', 'View', 'History', 'Window', 'Help'];
+const getLocalePreferencePath = () => join(app.getPath('userData'), 'locale.json');
 
 const supportsDockIcon = () => isMac() && typeof app.dock?.setIcon === 'function';
 
@@ -1463,11 +1469,11 @@ const clearChatHistoryFromMenu = async () => {
   const targetWindow = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
   const dialogOptions = {
     type: 'warning',
-    buttons: ['Clear History', 'Cancel'],
+    buttons: [t('desktop.clearHistory'), t('common.cancel')],
     defaultId: 1,
     cancelId: 1,
-    message: 'Clear all prompt chat history?',
-    detail: 'This permanently deletes every saved prompt chat conversation. This cannot be undone.',
+    message: t('desktop.chatClearMessage'),
+    detail: t('desktop.chatClearDetail'),
   };
   const { response } = targetWindow
     ? await dialog.showMessageBox(targetWindow, dialogOptions)
@@ -1484,7 +1490,11 @@ const installApplicationMenu = () => {
     platform: process.platform,
     appName: app.name,
     fileMenuState,
+    locale: appLocale,
+    localeOptions: localization.localeOptions,
+    t,
     handlers: {
+      setLocale: locale => void changeAppLocale(locale),
       importSnapshot: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.IMPORT_SNAPSHOT),
       exportSnapshot: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.EXPORT_SNAPSHOT),
       openBackups: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_BACKUPS),
@@ -1501,6 +1511,20 @@ const installApplicationMenu = () => {
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template)); // Replace Electron's default with the QA key entry.
 };
+
+const changeAppLocale = locale => runLocaleMutation(async () => {
+  if (locale === appLocale) return;
+  try {
+    await writeLocalePreference(getLocalePreferencePath(), locale);
+    appLocale = locale;
+    installApplicationMenu();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(localeChangeChannel, appLocale);
+  } catch (error) {
+    installApplicationMenu();
+    console.error('Could not change the app language.', error);
+    await dialog.showMessageBox({ type: 'error', message: t('desktop.languageSaveError') });
+  }
+});
 
 const createMainWindow = async () => {
   const icon = nativeWindowsMenu ? await loadSavedWindowsIconImage() : null;
@@ -1549,6 +1573,7 @@ const createMainWindow = async () => {
     }
 
     const template = buildPromptContextMenuTemplate(params, {
+      t,
       replaceMisspelling: suggestion => {
         if (!createdWindow.isDestroyed() && !createdWindow.webContents.isDestroyed()) {
           createdWindow.webContents.replaceMisspelling(suggestion); // Chromium replaces the word selected by the native context-menu event.
@@ -1630,6 +1655,8 @@ const settleStaleReplacedFilesAtStartup = async () => {
 
 const startDesktopApp = async () => {
   await settleStaleReplacedFilesAtStartup();
+  localization = await import(app.isPackaged ? './generated/localization/index.mjs' : '../../packages/localization/index.mjs');
+  appLocale = await readLocalePreference(getLocalePreferencePath(), localization.normalizeLocale);
   if (!await desktopTrialGate.initialize()) return;
   await loadDesktopEnv();
   await reconcileSnapshotBackupDirectory(getSnapshotBackupDir()).catch(error => console.error('Snapshot backup recovery failed.', error));
@@ -1685,6 +1712,7 @@ ipcMain.on('canva-banana:get-runtime-config', event => {
 });
 
 ipcMain.handle('canva-banana:get-service-status', () => getServiceStatusSnapshot());
+ipcMain.handle('canva-banana:get-locale', () => appLocale);
 
 const trackTitleBarMenuSelection = (source, markSelected) => {
   const menu = new Menu();
@@ -1710,7 +1738,7 @@ const trackTitleBarMenuSelection = (source, markSelected) => {
   return menu;
 };
 
-ipcMain.handle('canva-banana:show-title-bar-menu', (event, label, x, overflowFrom, keyboard) => {
+ipcMain.handle('canva-banana:show-title-bar-menu', (event, menuId, x, overflowFrom, keyboard) => {
   const window = mainWindow;
   if (!nativeWindowsMenu || !window || window.isDestroyed() || event.sender !== window.webContents
     || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isAllowedNavigationUrl(event.senderFrame.url)
@@ -1719,15 +1747,16 @@ ipcMain.handle('canva-banana:show-title-bar-menu', (event, label, x, overflowFro
   if (anchor < 0 || anchor >= window.getContentBounds().width) return;
   const items = Menu.getApplicationMenu()?.items;
   if (!items) return;
+  const { titleBarMenuIds } = localization;
   let submenu;
-  if (label === 'More') {
-    if (!Number.isInteger(overflowFrom) || overflowFrom < 0 || overflowFrom >= windowsTitleBarMenus.length) return;
-    const overflowLabels = windowsTitleBarMenus.slice(overflowFrom);
+  if (menuId === 'more') {
+    if (!Number.isInteger(overflowFrom) || overflowFrom < 0 || overflowFrom >= titleBarMenuIds.length) return;
+    const overflowIds = titleBarMenuIds.slice(overflowFrom);
     submenu = Menu.buildFromTemplate(items
-      .filter(item => overflowLabels.includes(item.label) && item.submenu)
+      .filter(item => overflowIds.includes(item.id) && item.submenu)
       .map(item => ({ label: item.label, submenu: item.submenu })));
-  } else if (windowsTitleBarMenus.includes(label)) {
-    submenu = items.find(item => item.label === label)?.submenu;
+  } else if (titleBarMenuIds.includes(menuId)) {
+    submenu = items.find(item => item.id === menuId)?.submenu;
   }
   if (!submenu) return;
   let selected = false;
@@ -1757,7 +1786,7 @@ ipcMain.handle('canva-banana:file-menu-open-snapshot', async (event) => {
   const dialogOptions = {
     properties: ['openFile'],
     filters: [
-      { name: 'Canvas Snapshot', extensions: ['bcsnap', 'json'] },
+      { name: t('desktop.snapshotFilter'), extensions: ['bcsnap', 'json'] },
     ],
   };
   const result = targetWindow
@@ -1781,7 +1810,7 @@ ipcMain.handle('canva-banana:file-menu-begin-save-snapshot', async (event, paylo
   const targetWindow = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
   const dialogOptions = {
     defaultPath: join(app.getPath('documents'), suggestedName),
-    filters: [{ name: 'Canvas Snapshot', extensions: ['bcsnap'] }],
+    filters: [{ name: t('desktop.snapshotFilter'), extensions: ['bcsnap'] }],
   };
   const result = targetWindow
     ? await dialog.showSaveDialog(targetWindow, dialogOptions)
@@ -1804,7 +1833,7 @@ ipcMain.handle('canva-banana:file-menu-begin-media-archive-write', async (event,
   const targetWindow = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
   const dialogOptions = {
     defaultPath: join(app.getPath('documents'), suggestedName),
-    filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
+    filters: [{ name: t('desktop.mediaArchiveFilter'), extensions: ['zip'] }],
   };
   const result = targetWindow
     ? await dialog.showSaveDialog(targetWindow, dialogOptions)

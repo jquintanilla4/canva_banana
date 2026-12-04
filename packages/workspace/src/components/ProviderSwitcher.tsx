@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/LocaleProvider';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiProviderId } from '../types';
 import { Tooltip } from './Tooltip';
@@ -18,6 +19,7 @@ export const ProviderSwitcher: React.FC<ProviderSwitcherProps> = ({
   disabled = false,
   onSelect,
 }) => {
+  const { t } = useLocale();
   // Auto-dismiss the provider popout so it doesn't linger after the click.
   const [isPopoutOpen, setIsPopoutOpen] = useState(false);
   const hideTimeoutRef = useRef<number | null>(null);
@@ -60,16 +62,16 @@ export const ProviderSwitcher: React.FC<ProviderSwitcherProps> = ({
     >
       <div className="relative flex items-center">
         {/* Cloud label stays fixed while provider details appear in the temporary popout */}
-        <Tooltip label="Cloud Provider" placement="top">
+        <Tooltip label={t('provider.cloudLabel')} placement="top">
           <button
             type="button"
             onClick={showPopout}
             disabled={disabled}
-            aria-label="Cloud"
+            aria-label={t('provider.cloud')}
             aria-expanded={isPopoutOpen}
             className="rounded-md border border-slate-500/60 bg-slate-900/90 px-3 py-1.5 text-sm font-semibold uppercase tracking-[0.06em] text-slate-100 shadow-lg transition-colors duration-200 hover:border-slate-300/80 hover:text-white disabled:border-slate-500/40 disabled:text-slate-400 disabled:cursor-not-allowed"
           >
-            Cloud
+            {t('provider.cloud')}
           </button>
         </Tooltip>
         <div

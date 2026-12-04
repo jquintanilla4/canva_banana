@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/LocaleProvider';
 import React from 'react';
 
 type ImageResizeToastProps = {
@@ -25,6 +26,7 @@ export const ImageResizeToast: React.FC<ImageResizeToastProps> = ({
   onCancel,
   onConfirm,
 }) => {
+  const { t } = useLocale();
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -37,11 +39,11 @@ export const ImageResizeToast: React.FC<ImageResizeToastProps> = ({
 
   return (
     <div className="absolute top-20 left-1/2 -translate-x-1/2 bg-gray-900 text-white px-4 py-3 rounded-md shadow-lg z-30 w-72 border border-gray-700">
-      <p className="text-sm font-semibold mb-3">Resize image</p>
+      <p className="text-sm font-semibold mb-3">{t('resize.image')}</p>
       {sourceSizeHint && <p className="text-xs text-gray-300 mb-3">{sourceSizeHint}</p>}
       <div className="space-y-2">
         <label className="flex items-center space-x-2 text-xs text-gray-300" htmlFor="resize-width">
-          <span className="w-14">Width</span>
+          <span className="w-14">{t('common.width')}</span>
           <input
             id="resize-width"
             type="number"
@@ -55,7 +57,7 @@ export const ImageResizeToast: React.FC<ImageResizeToastProps> = ({
           />
         </label>
         <label className="flex items-center space-x-2 text-xs text-gray-300" htmlFor="resize-height">
-          <span className="w-14">Height</span>
+          <span className="w-14">{t('common.height')}</span>
           <input
             id="resize-height"
             type="number"
@@ -76,7 +78,7 @@ export const ImageResizeToast: React.FC<ImageResizeToastProps> = ({
             className="h-4 w-4 accent-blue-500"
             disabled={isProcessing}
           />
-          <span>Keep aspect ratio</span>
+          <span>{t('resize.aspect')}</span>
         </label>
       </div>
       <div className="flex justify-end space-x-2 mt-3">
@@ -85,7 +87,7 @@ export const ImageResizeToast: React.FC<ImageResizeToastProps> = ({
           className="px-3 py-1 rounded-md bg-gray-700 hover:bg-gray-600 text-sm"
           disabled={isProcessing}
         >
-          Cancel
+          {t('common.cancel')}
         </button>
         <button
           onClick={onConfirm}

@@ -1,28 +1,30 @@
 import type { DesktopSettingsKey, DesktopSettingsStatus } from '../services/runtimeConfig';
+import type { Translate } from '../../../localization/index.mjs';
+import { englishMessage } from '../localization/uiMessage';
 
-export const getSecretStorageNotices = (status: DesktopSettingsStatus | null): string[] => {
+export const getSecretStorageNotices = (status: DesktopSettingsStatus | null, t: Translate = englishMessage): string[] => {
   const secretStorage = status?.secretStorage;
   if (!secretStorage) {
     return [];
   }
   const notices: string[] = [];
   if (secretStorage.state === 'sessionOnly' && secretStorage.encryptionAvailable !== true) {
-    notices.push('Secure key storage is unavailable on this system. New API keys are kept only until you quit the app, and any previously saved key is used again after a restart.');
+    notices.push(t('settings.storageUnavailable'));
   }
   if (secretStorage.encryptionAvailable === true && (secretStorage.sessionOnlyKeys ?? []).length > 0) {
-    notices.push('Some API keys could not be saved securely and are kept only until you quit the app. Apply them again to retry.');
+    notices.push(t('settings.storageRetry'));
   }
   if (secretStorage.migrationPending) {
-    notices.push('Saved API keys could not be moved to secure storage yet. They will be moved the next time secure storage is available.');
+    notices.push(t('settings.storageMigration'));
   }
   if ((secretStorage.lockedKeys ?? []).length > 0) {
-    notices.push('Saved API keys are locked because secure storage is unavailable. They will load when it is available again.');
+    notices.push(t('settings.storageLocked'));
   }
   if (secretStorage.storeReadFailed) {
-    notices.push('The secure storage file could not be read. Restart the app to retry.');
+    notices.push(t('settings.storageReadFailed'));
   }
   if (secretStorage.unreadableKeys.length > 0) {
-    notices.push('Some saved API keys could not be unlocked. Re-enter them to keep using them.');
+    notices.push(t('settings.storageUnreadable'));
   }
   return notices;
 };
@@ -36,15 +38,15 @@ export const getStoredKeyIssue = (status: DesktopSettingsStatus | null, key: Des
   return status?.secretStorage?.lockedKeys?.includes(key) ? 'locked' : null;
 };
 
-export const getFieldStateLabel = (saved: boolean, issue: StoredKeyIssue, required: boolean): string => {
+export const getFieldStateLabel = (saved: boolean, issue: StoredKeyIssue, required: boolean, t: Translate = englishMessage): string => {
   if (saved) {
-    return 'Saved';
+    return t('common.saved');
   }
   if (issue === 'unreadable') {
-    return 'Re-enter';
+    return t('settings.reenter');
   }
   if (issue === 'locked') {
-    return 'Locked';
+    return t('settings.locked');
   }
-  return required ? 'Required' : 'Optional';
+  return t(required ? 'settings.required' : 'settings.optional');
 };
