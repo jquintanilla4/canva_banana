@@ -1332,6 +1332,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     ensureSelectionTool,
     retryJob: handleRetryFalJob,
     loadItemSettings: handleMetadataToPromptBar,
+    mutateCanvas: setState,
+    undoCanvas: undo,
+    dismissJob: handleDismissFalJob,
     t,
     locale,
   });

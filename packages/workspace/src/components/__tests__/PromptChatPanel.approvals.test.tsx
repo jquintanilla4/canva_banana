@@ -61,6 +61,9 @@ describe('PromptChatPanel approvals', () => {
     expect(fake.state.runs).toHaveLength(1);
     expect(screen.getByText('Approved')).toBeTruthy();
     expect(screen.getByText('Added 1 with Image A')).toBeTruthy();
+    const approvedLine = screen.getByText('Approved');
+    const mediaCard = screen.getByText('Added 1 with Image A');
+    expect(approvedLine.compareDocumentPosition(mediaCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(fake.state.removed).toEqual(['gen-1']);
     expect(screen.getByText('No longer on the canvas.')).toBeTruthy();
@@ -147,5 +150,46 @@ describe('PromptChatPanel approvals', () => {
 
     expect(screen.getByText('Done')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Select on canvas' })).toBeTruthy();
+  });
+
+  it('asks before deleting even with auto-approve on, and disables Undo after an unrelated edit', async () => {
+    agentScript.queue(
+      fauxAssistantMessage([fauxToolCall('delete_items', { ids: ['a', 'b'] }, { id: 'call-delete' })], { stopReason: 'toolUse' }),
+      reply('Deleted them.'),
+    );
+    const fake = createFakeAgentHost({ items: [fakeCanvasItem('a'), fakeCanvasItem('b'), fakeCanvasItem('c')] });
+    renderPanel(fake);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto-approve' }));
+    sendMessage('Delete the first two');
+    const card = await screen.findByRole('region', { name: 'Delete items' });
+    expect(within(card).getByText('Inputs (2)')).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Deleted them.')).toBeTruthy();
+    expect(fake.state.items.map(item => item.id)).toEqual(['c']);
+    expect(screen.getByText('Deleted 2 items')).toBeTruthy();
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    expect((undo as HTMLButtonElement).disabled).toBe(false);
+
+    act(() => fake.editCanvas([...fake.state.items, fakeCanvasItem('d')]));
+    expect((screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('undoes a deletion from the card', async () => {
+    agentScript.queue(
+      fauxAssistantMessage([fauxToolCall('delete_items', { ids: ['a'] }, { id: 'call-delete' })], { stopReason: 'toolUse' }),
+      reply('Deleted it.'),
+    );
+    const fake = createFakeAgentHost({ items: [fakeCanvasItem('a'), fakeCanvasItem('b')] });
+    renderPanel(fake);
+
+    sendMessage('Delete a');
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Delete items' })).getByRole('button', { name: 'Delete' }));
+    await screen.findByText('Deleted it.');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(fake.state.items.map(item => item.id)).toEqual(['a', 'b']);
+    expect(screen.getByText('Undone')).toBeTruthy();
   });
 });

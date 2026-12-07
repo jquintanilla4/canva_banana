@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useLocale } from '../../localization/LocaleProvider';
 import { CopyIcon } from '../Icons';
 import { writeClipboardText } from '../../services/clipboardService';
-import type { ChatTranscriptEntry, ToolEntry } from '../../services/canvasAgent/transcriptTypes';
+import type { ApprovalEntry, ChatTranscriptEntry, ToolEntry } from '../../services/canvasAgent/transcriptTypes';
 import { AssistantMarkdown } from './AssistantMarkdown';
 import { ChatToolSteps } from './ChatToolSteps';
 import { ChatResultCard, type ResultCardActions } from './ChatResultCard';
@@ -12,15 +12,19 @@ export type TranscriptActions = ResultCardActions & ApprovalCardActions;
 
 type TranscriptBlock =
   | { kind: 'entry'; entry: Exclude<ChatTranscriptEntry, ToolEntry> }
-  | { kind: 'tools'; id: string; entries: ToolEntry[] };
+  | { kind: 'tools'; id: string; entries: ToolEntry[]; approvals: ApprovalEntry[]; sealed: boolean };
 
 export const groupTranscript = (entries: readonly ChatTranscriptEntry[]): TranscriptBlock[] => {
   const blocks: TranscriptBlock[] = [];
   for (const entry of entries) {
     const last = blocks.at(-1);
     if (entry.kind === 'tool') {
-      if (last?.kind === 'tools') last.entries.push(entry);
-      else blocks.push({ kind: 'tools', id: entry.id, entries: [entry] });
+      if (last?.kind === 'tools' && !last.sealed) last.entries.push(entry);
+      else blocks.push({ kind: 'tools', id: entry.id, entries: [entry], approvals: [], sealed: false });
+    } else if (entry.kind === 'approval' && entry.status !== 'pending' && last?.kind === 'tools'
+      && last.entries.some(tool => tool.id === entry.toolCallId)) {
+      last.approvals.push(entry);
+      last.sealed = true;
     } else {
       blocks.push({ kind: 'entry', entry });
     }
@@ -83,9 +87,10 @@ const EntryView: React.FC<{ entry: Exclude<ChatTranscriptEntry, ToolEntry>; acti
   }
 };
 
-const ToolBlock: React.FC<{ entries: ToolEntry[]; actions: ResultCardActions }> = ({ entries, actions }) => (
+const ToolBlock: React.FC<{ entries: ToolEntry[]; approvals: ApprovalEntry[]; actions: TranscriptActions }> = ({ entries, approvals, actions }) => (
   <div className="space-y-2">
     <ChatToolSteps entries={entries} />
+    {approvals.map(approval => <ChatApprovalCard key={approval.id} entry={approval} actions={actions} />)}
     {entries.flatMap(entry => entry.card ? [<ChatResultCard key={`${entry.id}-card`} card={entry.card} actions={actions} />] : [])}
   </div>
 );
@@ -105,7 +110,7 @@ export const ChatTranscript: React.FC<{
   return (
     <div className="space-y-3">
       {blocks.map(block => block.kind === 'tools'
-        ? <ToolBlock key={block.id} entries={block.entries} actions={actions} />
+        ? <ToolBlock key={block.id} entries={block.entries} approvals={block.approvals} actions={actions} />
         : <EntryView key={block.entry.id} entry={block.entry} actions={actions} />)}
       {streamingText && <AssistantMarkdown text={streamingText} />}
       {showWorking && <p role="status" className="text-xs text-gray-500">{t('agent.status.working')}</p>}

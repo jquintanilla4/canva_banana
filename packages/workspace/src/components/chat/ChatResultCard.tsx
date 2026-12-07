@@ -15,10 +15,20 @@ export type ResultCardActions = {
   getJob: (jobId: string) => FalQueueJob | undefined;
   getPlacedMediaIds: (jobId: string) => string[];
   subscribeJobs: (listener: () => void) => () => void;
+  canUndoEdit: (editId: string) => boolean;
+  undoEdit: (editId: string) => boolean;
+  subscribeCanvas: (listener: () => void) => () => void;
 };
 
 type MediaCard = Extract<ResultCard, { kind: 'media' }>;
 type JobCard = Extract<ResultCard, { kind: 'job' }>;
+type CanvasEditCard = Extract<ResultCard, { kind: 'canvasEdit' }>;
+
+const EDIT_LABEL_KEYS: Record<CanvasEditCard['action'], { one: MessageKey; other: MessageKey }> = {
+  arrange: { one: 'agent.result.edit.arrange.one', other: 'agent.result.edit.arrange.other' },
+  delete: { one: 'agent.result.edit.delete.one', other: 'agent.result.edit.delete.other' },
+  tidy: { one: 'agent.result.edit.tidy.one', other: 'agent.result.edit.tidy.other' },
+};
 
 const JOB_STATUS_KEYS: Record<FalQueueJob['status'], MessageKey> = {
   IN_QUEUE: 'queue.queued',
@@ -127,6 +137,41 @@ const MediaCardView: React.FC<{ card: MediaCard; actions: ResultCardActions }> =
   );
 };
 
+const neverSubscribe = () => () => {};
+
+const CanvasEditCardView: React.FC<{ card: CanvasEditCard; actions: ResultCardActions }> = ({ card, actions }) => {
+  const { t } = useLocale();
+  const [undone, setUndone] = useState(false);
+  const { editId } = card;
+  const { canUndoEdit, subscribeCanvas } = actions;
+  const canUndo = useSyncExternalStore(
+    editId ? subscribeCanvas : neverSubscribe,
+    useCallback(() => (editId ? canUndoEdit(editId) : false), [canUndoEdit, editId]),
+  );
+  const keys = EDIT_LABEL_KEYS[card.action];
+  const undo = () => {
+    if (editId && actions.undoEdit(editId)) setUndone(true);
+  };
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+      <p className="text-xs font-semibold text-gray-300">{t(card.itemCount === 1 ? keys.one : keys.other, { count: card.itemCount })}</p>
+      {undone ? (
+        <span role="status" className="text-xs text-gray-500">{t('agent.result.edit.undone')}</span>
+      ) : (
+        <button
+          type="button"
+          onClick={undo}
+          disabled={!canUndo}
+          title={canUndo ? undefined : t('agent.result.edit.stale')}
+          className={`${CARD_BUTTON_CLASS} bg-white/5 text-gray-200 hover:bg-white/10 disabled:bg-transparent disabled:text-gray-600`}
+        >
+          {t('agent.result.edit.undo')}
+        </button>
+      )}
+    </div>
+  );
+};
+
 const JobCardView: React.FC<{ card: JobCard; actions: ResultCardActions }> = ({ card, actions }) => {
   const { t } = useLocale();
   const { getJob, subscribeJobs, getPlacedMediaIds } = actions;
@@ -165,6 +210,8 @@ export const ChatResultCard: React.FC<{ card: ResultCard; actions: ResultCardAct
       return <MediaCardView card={card} actions={actions} />;
     case 'job':
       return <JobCardView card={card} actions={actions} />;
+    case 'canvasEdit':
+      return <CanvasEditCardView card={card} actions={actions} />;
     default:
       return null;
   }

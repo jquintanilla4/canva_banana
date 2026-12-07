@@ -132,10 +132,12 @@ export const useCanvasHistory = (
   const [liveVideoPromptBars, setLiveVideoPromptBars] = useState<CanvasVideoPromptBar[] | null>(null);
   const imageDraftRef = useRef<CanvasImageDraft | null>(null);
   const currentImagesRef = useRef<CanvasImage[]>(initialState.images);
+  const currentStateRef = useRef<AppState>(initialState);
   const documentVersion = useRef(0);
   const getCanvasDocument = useCallback(() => ({
     version: documentVersion.current,
     images: currentImagesRef.current,
+    state: currentStateRef.current,
   }), []);
   const pendingImageMergeLogRef = useRef<{ baselineIds: Set<string> } | null>(null);
 
@@ -152,6 +154,7 @@ export const useCanvasHistory = (
 
   useLayoutEffect(() => {
     currentImagesRef.current = currentState.images; // Event handlers only read image state from a committed render.
+    currentStateRef.current = currentState;
     const currentDraft = imageDraftRef.current;
     if (!currentDraft) {
       return;

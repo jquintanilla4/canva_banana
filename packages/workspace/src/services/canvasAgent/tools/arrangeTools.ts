@@ -1,0 +1,55 @@
+import { Type } from '@earendil-works/pi-ai';
+import { planArrangement } from '../arrangeLayout';
+import { findUnknownIds } from '../canvasItems';
+import { AgentToolError, defineTool } from './defineTool';
+
+const MAX_ARRANGE_IDS = 200;
+const MIN_SELECTION_TO_ARRANGE = 2;
+
+export const arrangeItemsTool = defineTool({
+  name: 'arrange_items',
+  toolClass: 'free',
+  description: 'Arrange items on the canvas into tidy rows. by "recency" puts the newest first, "prompt" groups items with the same prompt, and "source" groups each item with the image it came from (edits, variations, and videos made from it). Works on ids, else the current selection when two or more items are selected, else every item. Moves that would take an item into or out of a video prompt area are skipped. The user can undo the whole arrangement in one step.',
+  parameters: Type.Object({
+    by: Type.Union([Type.Literal('recency'), Type.Literal('prompt'), Type.Literal('source')]),
+    ids: Type.Optional(Type.Array(Type.String({ maxLength: 128 }), { maxItems: MAX_ARRANGE_IDS })),
+    columns: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
+  }),
+  run: async ({ by, ids, columns }, { host }) => {
+    const snapshot = host.getSnapshot();
+    if (ids) {
+      const unknownIds = findUnknownIds(snapshot.items, ids);
+      if (unknownIds.length > 0) throw new AgentToolError('unknown_item', 'Some ids are not on the canvas. Call list_items to get current ids.', { unknownIds });
+    }
+    const selected = snapshot.selection.selectedIds;
+    const targetIds = ids ?? (selected.length >= MIN_SELECTION_TO_ARRANGE ? [...selected] : snapshot.items.map(item => item.id));
+    const plan = planArrangement(snapshot.items, targetIds, by, { columns, areas: host.getVideoPromptAreas() });
+    const groups = plan.groups.map(group => ({ key: group.key.slice(0, 80), count: group.ids.length }));
+    if (plan.positions.size === 0) {
+      return { result: { moved: 0, groups, skipped: plan.skipped, message: 'Everything was already in place.' } };
+    }
+    const editId = await host.applyCanvasEdit({ kind: 'move', positions: plan.positions });
+    return {
+      result: { moved: plan.positions.size, groups, skipped: plan.skipped },
+      ...(editId ? { card: { kind: 'canvasEdit' as const, action: 'arrange' as const, itemCount: plan.positions.size, editId } } : {}),
+    };
+  },
+});
+
+export const undoLastChangeTool = defineTool({
+  name: 'undo_last_change',
+  toolClass: 'free',
+  description: 'Undo the last canvas change the assistant made (an arrangement or a deletion). Only works while nothing else has changed the canvas since.',
+  parameters: Type.Object({}),
+  run: async (_args, { host }) => {
+    const editId = host.getLastEditId();
+    if (!editId) throw new AgentToolError('nothing_to_undo', 'The assistant has not changed the canvas in this session.');
+    if (!host.undoEdit(editId)) {
+      throw new AgentToolError('canvas_changed', 'The canvas changed after that edit, so it cannot be undone safely. The user can still use Undo in the toolbar.');
+    }
+    await host.waitForRender();
+    return { result: { undone: true } };
+  },
+});
+
+export const arrangeTools = [arrangeItemsTool, undoLastChangeTool];

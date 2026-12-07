@@ -20,6 +20,10 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   generate_video: 'agent.tool.generate_video',
   wait_for_jobs: 'agent.tool.wait_for_jobs',
   retry_job: 'agent.tool.retry_job',
+  arrange_items: 'agent.tool.arrange_items',
+  undo_last_change: 'agent.tool.undo_last_change',
+  delete_items: 'agent.tool.delete_items',
+  clear_failed_jobs: 'agent.tool.clear_failed_jobs',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -30,6 +34,7 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   generate_video: 'agent.tool.running.generate_video',
   wait_for_jobs: 'agent.tool.running.wait_for_jobs',
   retry_job: 'agent.tool.running.retry_job',
+  delete_items: 'agent.tool.running.delete_items',
 };
 
 const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
@@ -39,6 +44,7 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   create_variations: 'agent.approval.title.create_variations',
   generate_video: 'agent.approval.title.generate_video',
   retry_job: 'agent.approval.title.retry_job',
+  delete_items: 'agent.approval.title.delete_items',
 };
 
 export const getApprovalTitle = (name: string, t: Translate): string => {

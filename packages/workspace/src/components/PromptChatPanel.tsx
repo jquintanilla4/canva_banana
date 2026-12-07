@@ -110,6 +110,9 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
     getJob: jobId => agentHost.getJob(jobId),
     getPlacedMediaIds: jobId => agentHost.getPlacedMediaIds(jobId),
     subscribeJobs: listener => agentHost.subscribeJobs(listener),
+    canUndoEdit: editId => agentHost.canUndoEdit(editId),
+    undoEdit: editId => agentHost.undoEdit(editId),
+    subscribeCanvas: listener => agentHost.subscribeCanvas(listener),
     decide: session.decideApproval,
   }), [agentHost, session.decideApproval]);
 

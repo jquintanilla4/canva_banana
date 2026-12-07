@@ -18,6 +18,8 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   runs: FakeGenerationRun[];
   removed: string[];
   savedSettings: Record<string, FakeSavedSettings>;
+  videoPromptAreas: Array<{ id: string; x: number; y: number; width: number; height: number }>;
+  dismissedJobs: string[];
   supportsLastFrame: boolean;
   placements: Record<string, string[]>;
 };
@@ -74,6 +76,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     runs: [],
     removed: [],
     savedSettings: {},
+    videoPromptAreas: [],
+    dismissedJobs: [],
     supportsLastFrame: true,
     placements: {},
     settingsByModel: {
@@ -89,6 +93,10 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
   };
   const activeModel = () => (state.mode === 'video' ? state.videoModelId : state.imageModelId);
   const jobListeners = new Set<() => void>();
+  const canvasListeners = new Set<() => void>();
+  const notifyCanvas = () => canvasListeners.forEach(listener => listener());
+  const edits = new Map<string, { after: readonly CanvasImage[]; before: readonly CanvasImage[] }>();
+  let lastEditId: string | null = null;
   const notifyJobs = () => jobListeners.forEach(listener => listener());
   const updateJob = (jobId: string, status: FalQueueJob['status'], error?: string) => {
     state.jobs = state.jobs.map(job => (job.id === jobId ? { ...job, status, ...(error ? { error } : {}) } : job));
@@ -174,6 +182,40 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       state.selection = { ...state.selection, selectedIds: [...saved.selectedIds], primaryId: saved.selectedIds[0] ?? null, tailFrameId: null };
       return true;
     },
+    applyCanvasEdit: async edit => {
+      const before = state.items;
+      const after = edit.kind === 'move'
+        ? before.map(item => {
+          const target = edit.positions.get(item.id);
+          return target ? { ...item, x: target.x, y: target.y } : item;
+        })
+        : before.filter(item => !edit.ids.includes(item.id));
+      if (edit.kind === 'delete') state.removed.push(...edit.ids);
+      state.items = after;
+      const editId = `edit-${edits.size + 1}`;
+      edits.set(editId, { after, before });
+      lastEditId = editId;
+      notifyCanvas();
+      return editId;
+    },
+    canUndoEdit: editId => edits.get(editId)?.after === state.items,
+    undoEdit: editId => {
+      const edit = edits.get(editId);
+      if (!edit || edit.after !== state.items) return false;
+      state.items = edit.before;
+      notifyCanvas();
+      return true;
+    },
+    getLastEditId: () => lastEditId,
+    subscribeCanvas: listener => {
+      canvasListeners.add(listener);
+      return () => { canvasListeners.delete(listener); };
+    },
+    getVideoPromptAreas: () => state.videoPromptAreas,
+    dismissJobs: jobIds => {
+      state.dismissedJobs.push(...jobIds);
+      state.jobs = state.jobs.filter(job => !jobIds.includes(job.id));
+    },
     setLastFrame: id => {
       if (!state.supportsLastFrame && id) return;
       state.selection = { ...state.selection, tailFrameId: id };
@@ -195,7 +237,11 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     state.placements[jobId] = mediaIds;
     updateJob(jobId, 'COMPLETED');
   };
-  return { host, state, finishJob };
+  const editCanvas = (items: CanvasImage[]) => {
+    state.items = items;
+    notifyCanvas();
+  };
+  return { host, state, finishJob, editCanvas };
 };
 
 export const createToolContext = (host: CanvasAgentHost, decide: ApprovalDecision | ((summary: ApprovalSummary) => Promise<ApprovalDecision>) = 'approved') => {

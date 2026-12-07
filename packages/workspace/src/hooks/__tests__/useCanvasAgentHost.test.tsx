@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { formatMessage, type Translate } from '../../../../localization/index.mjs';
 import type { PromptBarControl } from '../../components/promptBarControls';
 import { describeSettingsForDisplay, useCanvasAgentHost, type CanvasAgentHostInput } from '../useCanvasAgentHost';
+import type { AppState } from '../useCanvasHistory';
 
 const englishT: Translate = (key, values) => formatMessage('en', key, values);
 
@@ -60,5 +61,29 @@ describe('useCanvasAgentHost', () => {
       { key: 'Select aspect ratio', value: '16:9' },
       { key: 'Select resolution', value: 'Image' },
     ]);
+  });
+
+  it('records a canvas edit only when the state changed, and guards undo by that state', async () => {
+    const document = { version: 1, images: [] as never[], state: { images: [], videoPromptAreas: [] } as unknown as AppState };
+    const undoCanvas = vi.fn();
+    const input = hostInput({
+      getCanvasDocument: () => document,
+      mutateCanvas: update => { document.state = update(document.state); },
+      undoCanvas,
+    });
+    const { result } = renderHook(() => useCanvasAgentHost(input));
+
+    const editId = await result.current.applyCanvasEdit({ kind: 'move', positions: new Map([['a', { x: 1, y: 2 }]]) });
+    expect(editId).not.toBeNull();
+    expect(result.current.getLastEditId()).toBe(editId);
+    expect(result.current.canUndoEdit(editId ?? '')).toBe(true);
+
+    document.state = { ...document.state };
+    expect(result.current.undoEdit(editId ?? '')).toBe(false);
+    expect(undoCanvas).not.toHaveBeenCalled();
+
+    const ignored = hostInput({ getCanvasDocument: () => document, mutateCanvas: () => {} });
+    const { result: unchanged } = renderHook(() => useCanvasAgentHost(ignored));
+    expect(await unchanged.current.applyCanvasEdit({ kind: 'move', positions: new Map() })).toBeNull();
   });
 });

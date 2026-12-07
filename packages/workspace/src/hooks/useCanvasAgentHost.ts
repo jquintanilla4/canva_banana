@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiProviderId, CanvasImage, FalQueueJob } from '../types';
+import type { AppState } from './useCanvasHistory';
 import type { PromptBarControl, PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
 import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seedanceVideoPicker';
 import type { AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { GenerationRunObserver } from './useGeneration';
 import { createJobTracker } from '../services/canvasAgent/jobTracker';
+import { createCanvasEditLog } from '../services/canvasAgent/canvasEditLog';
+import { applyPositions } from '../services/canvasAgent/arrangeLayout';
 import type { UiMessage } from '../localization/uiMessage';
 import { localizeModelOption, localizeModelText } from '../localization/modelUiCopy';
 import type { Translate } from '../../../localization/index.mjs';
@@ -22,7 +25,10 @@ type AgentSelection = Pick<ReturnType<typeof useSelectionState>,
   | 'setVideoLastFrameImageId' | 'handleImageSelection'>;
 
 export type CanvasAgentHostInput = {
-  getCanvasDocument: () => { version: number; images: readonly CanvasImage[] };
+  getCanvasDocument: () => { version: number; images: readonly CanvasImage[]; state: AppState };
+  mutateCanvas: (update: (state: AppState) => AppState) => void;
+  undoCanvas: () => void;
+  dismissJob: (jobId: string) => void;
   prompt: string;
   setPrompt: (text: string) => void;
   apiProvider: ApiProviderId;
@@ -120,16 +126,32 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
   const latest = useRef(input);
   const renderWaiters = useRef<Array<() => void>>([]);
   const [jobTracker] = useState(createJobTracker);
+  const [canvasEdits] = useState(createCanvasEditLog);
   useEffect(() => {
     jobTracker.notify();
   }, [input.falJobs, jobTracker]);
+  const canvasState = input.getCanvasDocument().state;
+  useEffect(() => {
+    canvasEdits.notify();
+  }, [canvasState, canvasEdits]);
   useLayoutEffect(() => {
     latest.current = input;
     const waiters = renderWaiters.current;
     renderWaiters.current = [];
     waiters.forEach(resolve => resolve());
   });
-  return useMemo<CanvasAgentHost>(() => ({
+  return useMemo<CanvasAgentHost>(() => {
+    const waitForRender = () => new Promise<void>(resolve => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      renderWaiters.current.push(finish);
+      setTimeout(finish, RENDER_WAIT_MS);
+    });
+    return {
     getSnapshot: () => buildCanvasAgentSnapshot(latest.current),
     getModelOptions: mode => latest.current.getModelOptions(mode).map(toAgentOption),
     setPrompt: text => latest.current.setPrompt(text),
@@ -156,6 +178,27 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       latest.current.loadItemSettings(id);
       return true;
     },
+    applyCanvasEdit: async edit => {
+      const before = latest.current.getCanvasDocument().state;
+      if (edit.kind === 'move') {
+        latest.current.mutateCanvas(state => ({ ...state, images: applyPositions(state.images, edit.positions) }));
+      } else {
+        latest.current.deleteItems(edit.ids);
+      }
+      await waitForRender();
+      const after = latest.current.getCanvasDocument().state;
+      return after === before ? null : canvasEdits.record(after);
+    },
+    canUndoEdit: editId => canvasEdits.stateOf(editId) === latest.current.getCanvasDocument().state,
+    undoEdit: editId => {
+      if (canvasEdits.stateOf(editId) !== latest.current.getCanvasDocument().state) return false;
+      latest.current.undoCanvas();
+      return true;
+    },
+    getLastEditId: () => canvasEdits.lastId(),
+    subscribeCanvas: listener => canvasEdits.subscribe(listener),
+    getVideoPromptAreas: () => latest.current.getCanvasDocument().state.videoPromptAreas.map(({ id, x, y, width, height }) => ({ id, x, y, width, height })),
+    dismissJobs: jobIds => jobIds.forEach(jobId => latest.current.dismissJob(jobId)),
     setLastFrame: id => {
       if (id) latest.current.selection.handleImageSelection(id, { lastFrame: true });
       else latest.current.selection.setVideoLastFrameImageId(null);
@@ -163,15 +206,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     removeItems: ids => latest.current.deleteItems(ids),
     getItemPreview: id => getItemPreview(latest.current.getCanvasDocument().images, id),
     getSettingsDisplay: () => describeSettingsForDisplay(latest.current.modelControls, latest.current.t, latest.current.locale),
-    waitForRender: () => new Promise<void>(resolve => {
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        resolve();
-      };
-      renderWaiters.current.push(finish);
-      setTimeout(finish, RENDER_WAIT_MS);
-    }),
-  }), [jobTracker]);
+    waitForRender,
+    };
+  }, [canvasEdits, jobTracker]);
 };

@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../../test/fakeAgentHost';
+import type { CanvasImage, FalQueueJob } from '../../../types';
+import { arrangeItemsTool, undoLastChangeTool } from '../tools/arrangeTools';
+import { clearFailedJobsTool, deleteItemsTool } from '../tools/tidyTools';
+import { AgentToolError } from '../tools/defineTool';
+
+const linked = (id: string, x: number, primaryImageId?: string) => fakeCanvasItem(id, {
+  x, y: 0, width: 100, height: 100,
+  ...(primaryImageId ? { metadata: { source: 'generated', generation: { primaryImageId } } } : {}),
+} as Partial<CanvasImage>);
+
+const errorCode = async (promise: unknown) => {
+  try {
+    await promise;
+  } catch (error) {
+    return error instanceof AgentToolError ? error.code : 'other';
+  }
+  return 'none';
+};
+
+const setup = () => {
+  const fake = createFakeAgentHost({ items: [linked('root', 900), linked('other', 0), linked('edit', 400, 'root')] });
+  return { ...fake, ...createToolContext(fake.host) };
+};
+
+describe('arrange_items', () => {
+  it('groups by source as one undoable edit', async () => {
+    const { context, state } = setup();
+    const outcome = await arrangeItemsTool.run({ by: 'source' }, context);
+
+    expect(outcome.result).toMatchObject({ moved: 3, groups: [{ key: 'root', count: 2 }, { key: 'ungrouped', count: 1 }], skipped: [] });
+    expect(outcome.card).toEqual({ kind: 'canvasEdit', action: 'arrange', itemCount: 3, editId: 'edit-1' });
+    expect(state.items.map(item => [item.id, item.x])).toEqual([['root', 0], ['other', 0], ['edit', 132]]);
+
+    await undoLastChangeTool.run({}, context);
+    expect(state.items.map(item => [item.id, item.x])).toEqual([['root', 900], ['other', 0], ['edit', 400]]);
+  });
+
+  it('refuses to undo after an unrelated change, and when there is nothing to undo', async () => {
+    const { context, state, editCanvas } = setup();
+    expect(await errorCode(undoLastChangeTool.run({}, context))).toBe('nothing_to_undo');
+
+    await arrangeItemsTool.run({ by: 'recency' }, context);
+    editCanvas(state.items.map(item => ({ ...item, y: item.y + 5 })));
+    expect(await errorCode(undoLastChangeTool.run({}, context))).toBe('canvas_changed');
+  });
+
+  it('arranges only the selection when no ids are given, and rejects unknown ids', async () => {
+    const { context, state, host } = setup();
+    host.select(['root', 'edit']);
+    const outcome = await arrangeItemsTool.run({ by: 'recency', columns: 1 }, context);
+    expect(outcome.result).toMatchObject({ groups: [{ key: 'recency', count: 2 }] });
+    expect(state.items.find(item => item.id === 'other')?.x).toBe(0);
+    expect(await errorCode(arrangeItemsTool.run({ by: 'recency', ids: ['ghost'] }, context))).toBe('unknown_item');
+  });
+
+  it('arranges everything when only one item is selected', async () => {
+    const { context, host } = setup();
+    host.select(['root']);
+    const outcome = await arrangeItemsTool.run({ by: 'recency' }, context);
+    expect(outcome.result).toMatchObject({ groups: [{ key: 'recency', count: 3 }] });
+  });
+});
+
+describe('delete_items', () => {
+  it('asks first and records an undoable deletion', async () => {
+    const { context, state, approvals } = setup();
+    const outcome = await deleteItemsTool.run({ ids: ['other', 'other', 'edit'] }, context);
+
+    expect(approvals).toEqual([{ tool: 'delete_items', toolClass: 'destructive', inputIds: ['other', 'edit'], details: [] }]);
+    expect(outcome.result).toEqual({ deleted: 2 });
+    expect(state.items.map(item => item.id)).toEqual(['root']);
+    expect(outcome.card).toMatchObject({ kind: 'canvasEdit', action: 'delete', itemCount: 2 });
+  });
+
+  it('keeps everything when the user declines', async () => {
+    const fake = createFakeAgentHost({ items: [linked('a', 0)] });
+    const outcome = await deleteItemsTool.run({ ids: ['a'] }, createToolContext(fake.host, 'denied').context);
+    expect(outcome.denied).toBe(true);
+    expect(fake.state.items).toHaveLength(1);
+  });
+});
+
+describe('clear_failed_jobs', () => {
+  it('dismisses only failed jobs', async () => {
+    const job = (id: string, status: FalQueueJob['status']) => ({ id, status, prompt: '', modelId: 'm', modelLabel: 'M', provider: 'fal', logs: [], createdAt: 0, updatedAt: 0 }) as FalQueueJob;
+    const fake = createFakeAgentHost({ jobs: [job('a', 'FAILED'), job('b', 'IN_PROGRESS'), job('c', 'FAILED')] });
+    const { context } = createToolContext(fake.host);
+
+    expect((await clearFailedJobsTool.run({ jobIds: ['a', 'b'] }, context)).result).toEqual({ dismissed: 1, notFailedOrMissing: ['b'], undoable: false });
+    expect((await clearFailedJobsTool.run({}, context)).result).toEqual({ dismissed: 1, undoable: false });
+    expect(fake.state.dismissedJobs).toEqual(['a', 'c']);
+  });
+});

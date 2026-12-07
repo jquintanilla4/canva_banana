@@ -1,5 +1,5 @@
 import type { ApprovalDetail } from './transcriptTypes';
-import type { ApiProviderId, CanvasImage, CanvasMediaType, FalQueueJob } from '../../types';
+import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasRect, FalQueueJob } from '../../types';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
 
 export type AgentMode = 'image' | 'video';
@@ -60,4 +60,15 @@ export type CanvasAgentHost = {
   getJob: (jobId: string) => FalQueueJob | undefined;
   getPlacedMediaIds: (jobId: string) => string[];
   subscribeJobs: (listener: () => void) => () => void;
+  applyCanvasEdit: (edit: CanvasEdit) => Promise<string | null>;
+  canUndoEdit: (editId: string) => boolean;
+  undoEdit: (editId: string) => boolean;
+  getLastEditId: () => string | null;
+  subscribeCanvas: (listener: () => void) => () => void;
+  getVideoPromptAreas: () => Array<CanvasRect & { id: string }>;
+  dismissJobs: (jobIds: string[]) => void;
 };
+
+export type CanvasEdit =
+  | { kind: 'move'; positions: ReadonlyMap<string, { x: number; y: number }> }
+  | { kind: 'delete'; ids: string[] };

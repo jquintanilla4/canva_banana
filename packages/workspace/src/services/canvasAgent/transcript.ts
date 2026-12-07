@@ -56,7 +56,8 @@ const normalizeCard = (value: unknown): ResultCard | undefined => {
     case 'canvasEdit': {
       const action = value.action === 'arrange' || value.action === 'delete' || value.action === 'tidy' ? value.action : null;
       const itemCount = count(value.itemCount);
-      return action && itemCount !== null ? { kind: 'canvasEdit', action, itemCount } : undefined;
+      const editId = id(value.editId);
+      return action && itemCount !== null ? { kind: 'canvasEdit', action, itemCount, ...(editId ? { editId } : {}) } : undefined;
     }
     case 'job': {
       const jobId = id(value.jobId);
