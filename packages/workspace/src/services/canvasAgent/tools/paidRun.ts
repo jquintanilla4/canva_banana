@@ -1,0 +1,190 @@
+import { englishMessage, renderUiMessage } from '../../../localization/uiMessage';
+import type { GenerationRunObserver } from '../../../hooks/useGeneration';
+import type { GenerationPlacedPayload } from '../../../types';
+import { findUnknownIds } from '../canvasItems';
+import type { ApprovalSummary, ResultCard } from '../transcriptTypes';
+import type { AgentMode, CanvasAgentHost, CanvasAgentSnapshot } from '../types';
+import { AgentToolError, type AgentToolContext, type AgentToolOutcome } from './defineTool';
+import { applyModelAndMode, applySettingChanges, type SettingChange } from './settingsTools';
+
+export const PLACEMENT_WAIT_MS = 180_000;
+export const QUEUE_WAIT_MS = 60_000;
+const MAX_DETAILS = 12;
+
+export type WaitFor = 'placed' | 'queued';
+
+export type GenerationRunResult =
+  | { status: 'placed'; mediaIds: string[]; mediaType: 'image' | 'video'; modelLabel?: string; jobId?: string }
+  | { status: 'submitted'; jobId: string }
+  | { status: 'running'; mediaIds: string[]; jobId?: string }
+  | { status: 'failed'; message: string; mediaIds: string[]; jobId?: string }
+  | { status: 'not_started' };
+
+export type PreparedPaidRun = {
+  summary: ApprovalSummary;
+  fingerprint: () => string;
+  waitFor: WaitFor;
+  start: (observer: GenerationRunObserver) => Promise<unknown>;
+  extras?: Record<string, unknown>;
+};
+
+export type SettingOutcome = { applied: SettingChange[]; unsupported: unknown[] };
+
+export const runFingerprint = (snapshot: CanvasAgentSnapshot) => JSON.stringify({
+  prompt: snapshot.prompt,
+  mode: snapshot.mode,
+  model: snapshot.selectedModelId,
+  settings: snapshot.settings.map(control => [control.id, control.value]),
+  selected: snapshot.selection.selectedIds,
+  tail: snapshot.selection.tailFrameId,
+});
+
+export const activeModelLabel = (host: CanvasAgentHost, snapshot: CanvasAgentSnapshot) => (
+  host.getModelOptions(snapshot.mode).find(option => option.value === snapshot.selectedModelId)?.label ?? snapshot.selectedModelId
+);
+
+export const buildApprovalSummary = (host: CanvasAgentHost, snapshot: CanvasAgentSnapshot, toolName: string, options: { includePrompt?: boolean } = {}): ApprovalSummary => ({
+  tool: toolName,
+  toolClass: 'paid',
+  modelLabel: activeModelLabel(host, snapshot),
+  mode: snapshot.mode,
+  ...(options.includePrompt === false ? {} : { prompt: snapshot.prompt }),
+  inputIds: [...snapshot.selection.selectedIds, ...(snapshot.selection.tailFrameId ? [snapshot.selection.tailFrameId] : [])],
+  details: host.getSettingsDisplay().slice(0, MAX_DETAILS),
+});
+
+export const settingExtras = ({ applied, unsupported }: SettingOutcome) => ({
+  ...(applied.length ? { appliedSettings: applied } : {}),
+  ...(unsupported.length ? { unsupportedSettings: unsupported } : {}),
+});
+
+export const assertKnownIds = (host: CanvasAgentHost, ids: readonly string[]) => {
+  const unknownIds = findUnknownIds(host.getSnapshot().items, ids);
+  if (unknownIds.length > 0) throw new AgentToolError('unknown_item', 'Some ids are not on the canvas. Call list_items to get current ids.', { unknownIds });
+};
+
+export const assertFal = (host: CanvasAgentHost) => {
+  if (host.getSnapshot().provider !== 'fal') throw new AgentToolError('unsupported_provider', 'The assistant can only generate with the FAL provider.');
+};
+
+export const assertReady = (host: CanvasAgentHost, details: Record<string, unknown> = {}) => {
+  const snapshot = host.getSnapshot();
+  if (!snapshot.generation.ready) {
+    throw new AgentToolError('not_ready', snapshot.generation.blockedReason ?? 'The prompt bar cannot generate with these inputs.', details);
+  }
+  return snapshot;
+};
+
+export type PromptBarSetup = {
+  mode: AgentMode;
+  modelId?: string;
+  selectIds: string[];
+  lastFrameId?: string;
+  prompt?: string;
+  settings?: SettingChange[];
+};
+
+export const setUpPromptBar = async (host: CanvasAgentHost, setup: PromptBarSetup) => {
+  assertKnownIds(host, [...setup.selectIds, ...(setup.lastFrameId ? [setup.lastFrameId] : [])]);
+  assertFal(host);
+  await applyModelAndMode(host, { mode: setup.mode, modelId: setup.modelId });
+  host.select(setup.selectIds);
+  await host.waitForRender();
+  if (setup.lastFrameId) {
+    host.setLastFrame(setup.lastFrameId);
+    await host.waitForRender();
+    if (host.getSnapshot().selection.tailFrameId !== setup.lastFrameId) {
+      throw new AgentToolError('last_frame_unsupported', 'The active video model does not take a last frame. Pick a model that supports first and last frames.');
+    }
+  }
+  if (setup.prompt !== undefined) host.setPrompt(setup.prompt);
+  await host.waitForRender();
+  return applySettingChanges(host, setup.settings ?? []);
+};
+
+export const preparePromptBarRun = (host: CanvasAgentHost, toolName: string, waitFor: WaitFor, outcome: SettingOutcome, options: { includePrompt?: boolean } = {}): PreparedPaidRun => {
+  const snapshot = assertReady(host, outcome.unsupported.length ? { unsupported: outcome.unsupported } : {});
+  return {
+    summary: buildApprovalSummary(host, snapshot, toolName, options),
+    fingerprint: () => runFingerprint(host.getSnapshot()),
+    waitFor,
+    start: observer => host.runGeneration(observer),
+    extras: settingExtras(outcome),
+  };
+};
+
+export const startAndWait = (prepared: Pick<PreparedPaidRun, 'start' | 'waitFor'>, waitMs: number, signal?: AbortSignal) => new Promise<GenerationRunResult>(resolve => {
+  let jobId: string | undefined;
+  let settled = false;
+  const placed: GenerationPlacedPayload[] = [];
+  const mediaIds = () => placed.flatMap(payload => payload.mediaIds);
+  const finish = (result: GenerationRunResult) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+    resolve(result);
+  };
+  const pending = () => finish({ status: 'running', mediaIds: mediaIds(), jobId });
+  const onAbort = pending;
+  const timer = setTimeout(pending, waitMs);
+  signal?.addEventListener('abort', onAbort, { once: true });
+  prepared.start({
+    onJobQueued: id => {
+      jobId ??= id;
+      if (prepared.waitFor === 'queued') finish({ status: 'submitted', jobId: id });
+    },
+    onPlaced: payload => { placed.push(payload); },
+    onError: message => finish({ status: 'failed', message: renderUiMessage(message, englishMessage), mediaIds: mediaIds(), jobId }),
+  }).then(
+    () => {
+      const first = placed[0];
+      if (first) finish({ status: 'placed', mediaIds: mediaIds(), mediaType: first.mediaType, modelLabel: first.modelLabel, jobId });
+      else finish(jobId ? { status: 'failed', message: 'The generation finished without a result.', mediaIds: [], jobId } : { status: 'not_started' });
+    },
+    error => finish({ status: 'failed', message: error instanceof Error ? error.message : String(error), mediaIds: mediaIds(), jobId }),
+  );
+});
+
+const toOutcome = (result: GenerationRunResult, prepared: PreparedPaidRun): AgentToolOutcome => {
+  const extras = prepared.extras ?? {};
+  const modelLabel = prepared.summary.modelLabel ?? '';
+  switch (result.status) {
+    case 'placed': {
+      const card: ResultCard = { kind: 'media', mediaIds: result.mediaIds, mediaType: result.mediaType, modelLabel: result.modelLabel ?? modelLabel };
+      return { result: { status: 'placed', mediaIds: result.mediaIds, jobId: result.jobId, ...extras }, card };
+    }
+    case 'submitted':
+      return {
+        result: { status: 'submitted', jobId: result.jobId, message: 'Submitted. Call wait_for_jobs to wait for it, or tell the user it is running.', ...extras },
+        card: { kind: 'job', jobId: result.jobId, modelLabel },
+      };
+    case 'running':
+      return {
+        result: { status: 'running', jobId: result.jobId, mediaIds: result.mediaIds, message: 'Still running. Call wait_for_jobs or list_jobs later.', ...extras },
+        ...(result.jobId ? { card: { kind: 'job', jobId: result.jobId, modelLabel } as ResultCard } : {}),
+      };
+    case 'failed':
+      throw new AgentToolError('generation_failed', result.message, { jobId: result.jobId });
+    default:
+      throw new AgentToolError('not_started', 'The app did not start this generation. A confirmation in the app may have been declined.');
+  }
+};
+
+export const runPaidTool = async (prepare: () => Promise<PreparedPaidRun>, { signal, requestApproval }: AgentToolContext): Promise<AgentToolOutcome> => {
+  const prepared = await prepare();
+  const fingerprint = prepared.fingerprint();
+  const decision = await requestApproval(prepared.summary);
+  if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
+  if (decision !== 'approved') {
+    return {
+      result: { denied: true, message: 'The user declined this request. Do not retry unless they ask again.' },
+      denied: true,
+    };
+  }
+  if (prepared.fingerprint() !== fingerprint) {
+    throw new AgentToolError('inputs_changed', 'The prompt bar or selection changed while waiting for approval. Prepare the request again.');
+  }
+  const waitMs = prepared.waitFor === 'queued' ? QUEUE_WAIT_MS : PLACEMENT_WAIT_MS;
+  return toOutcome(await startAndWait(prepared, waitMs, signal), prepared);
+};

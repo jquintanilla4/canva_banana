@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState, useSyncExternalStore } from 'react';
+import type { MessageKey } from '../../../../localization/index.mjs';
+import type { FalQueueJob } from '../../types';
 import { useLocale } from '../../localization/LocaleProvider';
 import { writeClipboardText } from '../../services/clipboardService';
 import type { ResultCard } from '../../services/canvasAgent/transcriptTypes';
@@ -10,9 +12,27 @@ export type ResultCardActions = {
   getPreview: (id: string) => AgentItemPreview | null;
   select: (ids: string[]) => void;
   remove: (ids: string[]) => void;
+  getJob: (jobId: string) => FalQueueJob | undefined;
+  getPlacedMediaIds: (jobId: string) => string[];
+  subscribeJobs: (listener: () => void) => () => void;
 };
 
 type MediaCard = Extract<ResultCard, { kind: 'media' }>;
+type JobCard = Extract<ResultCard, { kind: 'job' }>;
+
+const JOB_STATUS_KEYS: Record<FalQueueJob['status'], MessageKey> = {
+  IN_QUEUE: 'queue.queued',
+  IN_PROGRESS: 'queue.processing',
+  COMPLETED: 'common.done',
+  FAILED: 'queue.failed',
+};
+
+const JOB_STATUS_TONE: Record<FalQueueJob['status'], string> = {
+  IN_QUEUE: 'text-gray-400',
+  IN_PROGRESS: 'text-cyan-200/80',
+  COMPLETED: 'text-green-300/80',
+  FAILED: 'text-red-200',
+};
 
 type PromptDraftCard = Extract<ResultCard, { kind: 'promptDraft' }>;
 
@@ -107,12 +127,44 @@ const MediaCardView: React.FC<{ card: MediaCard; actions: ResultCardActions }> =
   );
 };
 
+const JobCardView: React.FC<{ card: JobCard; actions: ResultCardActions }> = ({ card, actions }) => {
+  const { t } = useLocale();
+  const { getJob, subscribeJobs, getPlacedMediaIds } = actions;
+  const readJob = useCallback(() => getJob(card.jobId), [card.jobId, getJob]);
+  const job = useSyncExternalStore(subscribeJobs, readJob);
+  const placedIds = useSyncExternalStore(subscribeJobs, useCallback(() => getPlacedMediaIds(card.jobId).join(' '), [card.jobId, getPlacedMediaIds]));
+  const present = placedIds ? placedIds.split(' ').filter(id => actions.getPreview(id)) : [];
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5">
+      <p className="flex items-baseline justify-between gap-2 text-[11px] font-semibold text-gray-400">
+        <span className="truncate">{card.modelLabel}</span>
+        <span role="status" className={job ? JOB_STATUS_TONE[job.status] : 'text-gray-500'}>
+          {job ? t(JOB_STATUS_KEYS[job.status]) : t('agent.result.job.gone')}
+        </span>
+      </p>
+      {job?.status === 'FAILED' && job.error && <p className="mt-1 line-clamp-2 text-xs text-red-200/80">{job.error}</p>}
+      {present.length > 0 && (
+        <>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {present.map(id => <AgentMediaThumb key={id} preview={actions.getPreview(id)} />)}
+          </div>
+          <button type="button" onClick={() => actions.select(present)} className={`${CARD_BUTTON_CLASS} mt-2 bg-white/5 text-gray-200 hover:bg-white/10`}>
+            {t('agent.result.media.select')}
+          </button>
+        </>
+      )}
+    </div>
+  );
+};
+
 export const ChatResultCard: React.FC<{ card: ResultCard; actions: ResultCardActions }> = ({ card, actions }) => {
   switch (card.kind) {
     case 'promptDraft':
       return <PromptDraftView card={card} actions={actions} />;
     case 'media':
       return <MediaCardView card={card} actions={actions} />;
+    case 'job':
+      return <JobCardView card={card} actions={actions} />;
     default:
       return null;
   }

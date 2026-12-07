@@ -1,131 +1,21 @@
 import { Type } from '@earendil-works/pi-ai';
-import { englishMessage, renderUiMessage } from '../../../localization/uiMessage';
-import type { GenerationPlacedPayload } from '../../../types';
-import { findUnknownIds } from '../canvasItems';
-import type { ApprovalSummary } from '../transcriptTypes';
-import type { CanvasAgentHost, CanvasAgentSnapshot } from '../types';
-import { AgentToolError, defineTool, type AgentToolContext, type AgentToolOutcome } from './defineTool';
-import { applyModelAndMode, applySettingChanges, settingChangesParameter, type SettingChange } from './settingsTools';
+import { CRYSTAL_UPSCALER_MODEL_ID, SEEDVR_UPSCALER_MODEL_ID } from '../../modelConfig';
+import { AgentToolError, defineTool } from './defineTool';
+import { applySettingChanges, settingChangesParameter } from './settingsTools';
 import { MAX_PROMPT_CHARS } from './promptTools';
+import { assertFal, assertKnownIds, preparePromptBarRun, runPaidTool, setUpPromptBar } from './paidRun';
 
-export const IMAGE_WAIT_MS = 180_000;
-const MAX_DETAILS = 12;
 const MAX_REFERENCES = 8;
-
-export type GenerationRunResult =
-  | { status: 'placed'; mediaIds: string[]; mediaType: 'image' | 'video'; modelLabel?: string; jobId?: string }
-  | { status: 'running'; mediaIds: string[]; jobId?: string }
-  | { status: 'failed'; message: string; mediaIds: string[]; jobId?: string }
-  | { status: 'not_started' };
-
-type PreparedRun = {
-  toolName: string;
-  prompt: string;
-  selectIds: string[];
-  modelId?: string;
-  settings?: SettingChange[];
-};
-
-export const runFingerprint = (snapshot: CanvasAgentSnapshot) => JSON.stringify({
-  prompt: snapshot.prompt,
-  mode: snapshot.mode,
-  model: snapshot.selectedModelId,
-  settings: snapshot.settings.map(control => [control.id, control.value]),
-  selected: snapshot.selection.selectedIds,
-});
-
-const activeModelLabel = (host: CanvasAgentHost, snapshot: CanvasAgentSnapshot) => (
-  host.getModelOptions(snapshot.mode).find(option => option.value === snapshot.selectedModelId)?.label ?? snapshot.selectedModelId
-);
-
-export const buildApprovalSummary = (host: CanvasAgentHost, snapshot: CanvasAgentSnapshot, toolName: string): ApprovalSummary => ({
-  tool: toolName,
-  toolClass: 'paid',
-  modelLabel: activeModelLabel(host, snapshot),
-  mode: snapshot.mode,
-  prompt: snapshot.prompt,
-  inputIds: [...snapshot.selection.selectedIds],
-  details: host.getSettingsDisplay().slice(0, MAX_DETAILS),
-});
-
-export const runGenerationAndWait = (host: CanvasAgentHost, waitMs: number, signal?: AbortSignal) => new Promise<GenerationRunResult>(resolve => {
-  let jobId: string | undefined;
-  let settled = false;
-  const placed: GenerationPlacedPayload[] = [];
-  const mediaIds = () => placed.flatMap(payload => payload.mediaIds);
-  const finish = (result: GenerationRunResult) => {
-    if (settled) return;
-    settled = true;
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
-    resolve(result);
-  };
-  const onAbort = () => finish({ status: 'running', mediaIds: mediaIds(), jobId });
-  const timer = setTimeout(() => finish({ status: 'running', mediaIds: mediaIds(), jobId }), waitMs);
-  signal?.addEventListener('abort', onAbort, { once: true });
-  host.runGeneration({
-    onJobQueued: id => { jobId ??= id; },
-    onPlaced: payload => { placed.push(payload); },
-    onError: message => finish({ status: 'failed', message: renderUiMessage(message, englishMessage), mediaIds: mediaIds(), jobId }),
-  }).then(
-    () => {
-      const first = placed[0];
-      if (first) finish({ status: 'placed', mediaIds: mediaIds(), mediaType: first.mediaType, modelLabel: first.modelLabel, jobId });
-      else finish(jobId ? { status: 'failed', message: 'The generation finished without a result.', mediaIds: [], jobId } : { status: 'not_started' });
-    },
-    error => finish({ status: 'failed', message: error instanceof Error ? error.message : String(error), mediaIds: mediaIds(), jobId }),
-  );
-});
-
-const prepareRun = async (host: CanvasAgentHost, run: PreparedRun) => {
-  const unknownIds = findUnknownIds(host.getSnapshot().items, run.selectIds);
-  if (unknownIds.length > 0) throw new AgentToolError('unknown_item', 'Some ids are not on the canvas. Call list_items to get current ids.', { unknownIds });
-  if (host.getSnapshot().provider !== 'fal') throw new AgentToolError('unsupported_provider', 'The assistant can only generate with the FAL provider.');
-  await applyModelAndMode(host, { mode: 'image', modelId: run.modelId });
-  host.select(run.selectIds);
-  host.setPrompt(run.prompt);
-  await host.waitForRender();
-  const { applied, unsupported } = await applySettingChanges(host, run.settings ?? []);
-  const snapshot = host.getSnapshot();
-  if (!snapshot.generation.ready) {
-    throw new AgentToolError('not_ready', snapshot.generation.blockedReason ?? 'The prompt bar cannot generate with these inputs.', { unsupported });
-  }
-  return { snapshot, applied, unsupported };
-};
-
-export const runPaidImageTool = async (run: PreparedRun, { host, signal, requestApproval }: AgentToolContext): Promise<AgentToolOutcome> => {
-  const { snapshot, applied, unsupported } = await prepareRun(host, run);
-  const fingerprint = runFingerprint(snapshot);
-  const decision = await requestApproval(buildApprovalSummary(host, snapshot, run.toolName));
-  if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
-  if (decision !== 'approved') {
-    return {
-      result: { denied: true, message: 'The user declined this request. Do not retry unless they ask again.' },
-      denied: true,
-    };
-  }
-  if (runFingerprint(host.getSnapshot()) !== fingerprint) {
-    throw new AgentToolError('inputs_changed', 'The prompt bar or selection changed while waiting for approval. Prepare the request again.');
-  }
-  const outcome = await runGenerationAndWait(host, IMAGE_WAIT_MS, signal);
-  const extras = { ...(applied.length ? { appliedSettings: applied } : {}), ...(unsupported.length ? { unsupportedSettings: unsupported } : {}) };
-  switch (outcome.status) {
-    case 'placed':
-      return {
-        result: { status: 'placed', mediaIds: outcome.mediaIds, jobId: outcome.jobId, ...extras },
-        card: { kind: 'media', mediaIds: outcome.mediaIds, mediaType: outcome.mediaType, modelLabel: outcome.modelLabel ?? activeModelLabel(host, snapshot) },
-      };
-    case 'running':
-      return { result: { status: 'running', jobId: outcome.jobId, mediaIds: outcome.mediaIds, message: 'Still generating. Check list_jobs later.', ...extras } };
-    case 'failed':
-      throw new AgentToolError('generation_failed', outcome.message, { jobId: outcome.jobId });
-    default:
-      throw new AgentToolError('not_started', 'The app did not start this generation. A confirmation in the app may have been declined.');
-  }
-};
+const MAX_VARIATIONS = 4;
+const IMAGE_COUNT_CONTROL = 'fal-num-images-select';
+const UPSCALE_MODEL_IDS: readonly string[] = [CRYSTAL_UPSCALER_MODEL_ID, SEEDVR_UPSCALER_MODEL_ID];
 
 const promptParameter = Type.String({ minLength: 1, maxLength: MAX_PROMPT_CHARS });
 const modelParameter = Type.Optional(Type.String({ maxLength: 160 }));
+const idParameter = Type.String({ maxLength: 128 });
+const idListParameter = Type.Optional(Type.Array(idParameter, { maxItems: MAX_REFERENCES }));
+
+const withoutId = (ids: readonly string[], id?: string) => ids.filter(candidate => candidate !== id);
 
 export const generateImageTool = defineTool({
   name: 'generate_image',
@@ -136,7 +26,10 @@ export const generateImageTool = defineTool({
     modelId: modelParameter,
     settings: settingChangesParameter,
   }),
-  run: ({ prompt, modelId, settings }, context) => runPaidImageTool({ toolName: 'generate_image', prompt, modelId, settings, selectIds: [] }, context),
+  run: ({ prompt, modelId, settings }, context) => runPaidTool(async () => {
+    const outcome = await setUpPromptBar(context.host, { mode: 'image', modelId, selectIds: [], prompt, settings });
+    return preparePromptBarRun(context.host, 'generate_image', 'placed', outcome);
+  }, context),
 });
 
 export const editImageTool = defineTool({
@@ -144,16 +37,89 @@ export const editImageTool = defineTool({
   toolClass: 'paid',
   description: 'Edit an image on the canvas with a text instruction, optionally guided by reference images. The source becomes the primary selection and references follow it. Pick a model that edits images (for example NanoBanana Pro). The user approves the cost first. Returns the placed media ids.',
   parameters: Type.Object({
-    sourceId: Type.String({ maxLength: 128 }),
+    sourceId: idParameter,
     prompt: promptParameter,
-    referenceIds: Type.Optional(Type.Array(Type.String({ maxLength: 128 }), { maxItems: MAX_REFERENCES })),
+    referenceIds: idListParameter,
     modelId: modelParameter,
     settings: settingChangesParameter,
   }),
-  run: ({ sourceId, prompt, referenceIds = [], modelId, settings }, context) => {
-    const selectIds = [sourceId, ...referenceIds.filter(id => id !== sourceId)];
-    return runPaidImageTool({ toolName: 'edit_image', prompt, modelId, settings, selectIds }, context);
-  },
+  run: ({ sourceId, prompt, referenceIds = [], modelId, settings }, context) => runPaidTool(async () => {
+    const selectIds = [sourceId, ...withoutId(referenceIds, sourceId)];
+    const outcome = await setUpPromptBar(context.host, { mode: 'image', modelId, selectIds, prompt, settings });
+    return preparePromptBarRun(context.host, 'edit_image', 'placed', outcome);
+  }, context),
 });
 
-export const generationTools = [generateImageTool, editImageTool];
+export const upscaleImageTool = defineTool({
+  name: 'upscale_image',
+  toolClass: 'paid',
+  description: 'Upscale one image on the canvas. Uses Crystal Upscaler unless you name another upscale model from list_models. Pass settings by control id to change the scale or other upscaler options. The user approves the cost first.',
+  parameters: Type.Object({
+    sourceId: idParameter,
+    modelId: modelParameter,
+    settings: settingChangesParameter,
+  }),
+  run: ({ sourceId, modelId, settings }, context) => runPaidTool(async () => {
+    const { host } = context;
+    const available = host.getModelOptions('image').map(option => option.value).filter(id => UPSCALE_MODEL_IDS.includes(id));
+    const chosen = modelId ?? available[0];
+    if (!chosen || !available.includes(chosen)) {
+      throw new AgentToolError('not_an_upscaler', 'That model does not upscale images.', { upscaleModels: available });
+    }
+    const outcome = await setUpPromptBar(host, { mode: 'image', modelId: chosen, selectIds: [sourceId], settings });
+    return preparePromptBarRun(host, 'upscale_image', 'placed', outcome, { includePrompt: false });
+  }, context),
+});
+
+export const createVariationsTool = defineTool({
+  name: 'create_variations',
+  toolClass: 'paid',
+  description: 'Make variations of an item. When the item has saved generation settings, they are loaded into the prompt bar (model, settings, inputs, and prompt) and run again with the image count you ask for; pass prompt to change the wording. Without saved settings, prompt is required and the item is edited with the active image model. The user approves the cost first.',
+  parameters: Type.Object({
+    sourceId: idParameter,
+    count: Type.Integer({ minimum: 1, maximum: MAX_VARIATIONS }),
+    prompt: Type.Optional(promptParameter),
+  }),
+  run: ({ sourceId, count, prompt }, context) => runPaidTool(async () => {
+    const { host } = context;
+    assertKnownIds(host, [sourceId]);
+    assertFal(host);
+    const countSetting = count > 1 ? [{ control: IMAGE_COUNT_CONTROL, value: String(count) }] : [];
+    if (host.loadItemSettings(sourceId)) {
+      await host.waitForRender();
+      if (prompt !== undefined) host.setPrompt(prompt);
+      await host.waitForRender();
+      const isVideo = host.getSnapshot().mode === 'video';
+      const outcome = await applySettingChanges(host, isVideo ? [] : countSetting);
+      const prepared = preparePromptBarRun(host, 'create_variations', isVideo ? 'queued' : 'placed', outcome);
+      return { ...prepared, extras: { ...prepared.extras, loadedSavedSettings: true } };
+    }
+    if (prompt === undefined) {
+      throw new AgentToolError('no_saved_settings', 'This item has no saved generation settings. Pass a prompt to make variations as an edit.');
+    }
+    const outcome = await setUpPromptBar(host, { mode: 'image', selectIds: [sourceId], prompt, settings: countSetting });
+    const prepared = preparePromptBarRun(host, 'create_variations', 'placed', outcome);
+    return { ...prepared, extras: { ...prepared.extras, loadedSavedSettings: false } };
+  }, context),
+});
+
+export const generateVideoTool = defineTool({
+  name: 'generate_video',
+  toolClass: 'paid',
+  description: 'Generate a video. firstFrameId becomes the primary selection (the start frame or main input), referenceIds follow it, and lastFrameId sets the end frame on models that take one. Choose a video model from list_models and settings from get_generation_settings after switching. The user approves the cost first. Returns once the job is queued; use wait_for_jobs to wait for the result.',
+  parameters: Type.Object({
+    prompt: promptParameter,
+    modelId: modelParameter,
+    firstFrameId: Type.Optional(idParameter),
+    lastFrameId: Type.Optional(idParameter),
+    referenceIds: idListParameter,
+    settings: settingChangesParameter,
+  }),
+  run: ({ prompt, modelId, firstFrameId, lastFrameId, referenceIds = [], settings }, context) => runPaidTool(async () => {
+    const selectIds = [...(firstFrameId ? [firstFrameId] : []), ...withoutId(withoutId(referenceIds, firstFrameId), lastFrameId)];
+    const outcome = await setUpPromptBar(context.host, { mode: 'video', modelId, selectIds, lastFrameId, prompt, settings });
+    return preparePromptBarRun(context.host, 'generate_video', 'queued', outcome);
+  }, context),
+});
+
+export const generationTools = [generateImageTool, editImageTool, upscaleImageTool, createVariationsTool, generateVideoTool];

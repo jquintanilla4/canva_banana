@@ -15,16 +15,30 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   set_generation_settings: 'agent.tool.set_generation_settings',
   generate_image: 'agent.tool.generate_image',
   edit_image: 'agent.tool.edit_image',
+  upscale_image: 'agent.tool.upscale_image',
+  create_variations: 'agent.tool.create_variations',
+  generate_video: 'agent.tool.generate_video',
+  wait_for_jobs: 'agent.tool.wait_for_jobs',
+  retry_job: 'agent.tool.retry_job',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   generate_image: 'agent.tool.running.generate_image',
   edit_image: 'agent.tool.running.edit_image',
+  upscale_image: 'agent.tool.running.upscale_image',
+  create_variations: 'agent.tool.running.create_variations',
+  generate_video: 'agent.tool.running.generate_video',
+  wait_for_jobs: 'agent.tool.running.wait_for_jobs',
+  retry_job: 'agent.tool.running.retry_job',
 };
 
 const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   generate_image: 'agent.approval.title.generate_image',
   edit_image: 'agent.approval.title.edit_image',
+  upscale_image: 'agent.approval.title.upscale_image',
+  create_variations: 'agent.approval.title.create_variations',
+  generate_video: 'agent.approval.title.generate_video',
+  retry_job: 'agent.approval.title.retry_job',
 };
 
 export const getApprovalTitle = (name: string, t: Translate): string => {

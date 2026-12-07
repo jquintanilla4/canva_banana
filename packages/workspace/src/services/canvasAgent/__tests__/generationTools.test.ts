@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { FalQueueJob } from '../../../types';
 import { createFakeAgentHost, createToolContext, fakeCanvasItem, type FakeAgentHostState } from '../../../test/fakeAgentHost';
-import { editImageTool, generateImageTool } from '../tools/generationTools';
+import { createVariationsTool, editImageTool, generateImageTool, generateVideoTool, upscaleImageTool } from '../tools/generationTools';
+import { retryJobTool, waitForJobsTool } from '../tools/jobTools';
+import { listJobsTool } from '../tools/inspectTools';
 import { AgentToolError } from '../tools/defineTool';
 import type { ApprovalSummary } from '../transcriptTypes';
 import type { ApprovalDecision } from '../approvals';
@@ -28,7 +31,7 @@ describe('generate_image', () => {
     const { context, state, approvals } = setup();
     const outcome = await generateImageTool.run({ prompt: 'a red kite', modelId: 'image-model-b', settings: [{ control: 'aspect-ratio-select', value: '16:9' }] }, context);
 
-    expect(state.runs).toEqual([{ prompt: 'a red kite', modelId: 'image-model-b', selectedIds: [], settings: { 'aspect-ratio-select': '16:9' } }]);
+    expect(state.runs).toEqual([{ prompt: 'a red kite', modelId: 'image-model-b', selectedIds: [], tailFrameId: null, settings: { 'aspect-ratio-select': '16:9' } }]);
     expect(approvals).toEqual([{
       tool: 'generate_image', toolClass: 'paid', modelLabel: 'Image B', mode: 'image', prompt: 'a red kite', inputIds: [],
       details: [{ key: 'Aspect Ratio', value: '16:9' }],
@@ -85,5 +88,106 @@ describe('edit_image', () => {
     expect(await errorCode(editImageTool.run({ sourceId: 'missing', prompt: 'x' }, context))).toBe('unknown_item');
     expect(state.prompt).toBe('keep me');
     expect(approvals).toEqual([]);
+  });
+});
+
+describe('generate_video', () => {
+  it('returns as soon as the job is queued, with a job card', async () => {
+    const { context, state, approvals } = setup({ nextGeneration: 'hang' });
+    const outcome = await generateVideoTool.run({ prompt: 'the kite flies', firstFrameId: 'src', lastFrameId: 'ref', settings: [{ control: 'video-duration-select', value: '10' }] }, context);
+
+    expect(outcome.result).toMatchObject({ status: 'submitted', jobId: 'job-1' });
+    expect(outcome.card).toEqual({ kind: 'job', jobId: 'job-1', modelLabel: 'Video A' });
+    expect(state.runs[0]).toMatchObject({ modelId: 'video-model-a', selectedIds: ['src'], tailFrameId: 'ref', settings: { 'video-duration-select': '10' } });
+    expect(approvals[0]).toMatchObject({ tool: 'generate_video', mode: 'video', inputIds: ['src', 'ref'] });
+  });
+
+  it('fails before approval when the model takes no last frame', async () => {
+    const { context, approvals } = setup({ supportsLastFrame: false });
+
+    expect(await errorCode(generateVideoTool.run({ prompt: 'x', firstFrameId: 'src', lastFrameId: 'ref' }, context))).toBe('last_frame_unsupported');
+    expect(approvals).toEqual([]);
+  });
+});
+
+describe('wait_for_jobs', () => {
+  it('returns finished jobs with the media they placed', async () => {
+    const { context } = setup();
+    await generateVideoTool.run({ prompt: 'the kite flies', firstFrameId: 'src' }, context);
+    const outcome = await waitForJobsTool.run({ jobIds: ['job-1'], timeoutSeconds: 5 }, context);
+
+    expect(outcome.result).toEqual({ finished: true, jobs: [{ jobId: 'job-1', status: 'COMPLETED', model: 'Video A', placedMediaIds: ['gen-1'] }] });
+    const listed = await listJobsTool.run({}, context);
+    expect(listed.result).toMatchObject({ jobs: [{ jobId: 'job-1', placedMediaIds: ['gen-1'] }] });
+  });
+
+  it('gives up at the timeout and reports the job as still running', async () => {
+    vi.useFakeTimers();
+    try {
+      const { context } = setup({ nextGeneration: 'hang' });
+      await generateVideoTool.run({ prompt: 'x' }, context);
+      const waiting = waitForJobsTool.run({ jobIds: ['job-1', 'missing'], timeoutSeconds: 3 }, context);
+      await vi.advanceTimersByTimeAsync(3500);
+
+      expect((await waiting).result).toEqual({
+        finished: false,
+        jobs: [{ jobId: 'job-1', status: 'IN_PROGRESS', model: 'Video A' }, { jobId: 'missing', status: 'unknown' }],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('create_variations', () => {
+  it('reruns saved settings with the requested image count', async () => {
+    const { context, state } = setup({
+      savedSettings: { src: { prompt: 'original prompt', modelId: 'image-model-b', selectedIds: ['ref'] } },
+      settingsByModel: {
+        'image-model-a': [],
+        'image-model-b': [{ id: 'fal-num-images-select', label: 'Images', value: '1', options: ['1', '2', '3', '4'].map(value => ({ value, label: value })), disabled: false }],
+        'video-model-a': [],
+      },
+    });
+    const outcome = await createVariationsTool.run({ sourceId: 'src', count: 3 }, context);
+
+    expect(state.runs[0]).toMatchObject({ prompt: 'original prompt', modelId: 'image-model-b', selectedIds: ['ref'], settings: { 'fal-num-images-select': '3' } });
+    expect(outcome.result).toMatchObject({ status: 'placed', mediaIds: ['gen-1-1', 'gen-1-2', 'gen-1-3'], loadedSavedSettings: true });
+  });
+
+  it('edits the item when it has no saved settings, and needs a prompt for that', async () => {
+    expect(await errorCode(createVariationsTool.run({ sourceId: 'src', count: 2 }, setup().context))).toBe('no_saved_settings');
+
+    const { context, state } = setup();
+    const outcome = await createVariationsTool.run({ sourceId: 'src', count: 2, prompt: 'same scene, different light' }, context);
+    expect(state.runs[0]).toMatchObject({ prompt: 'same scene, different light', selectedIds: ['src'] });
+    expect(outcome.result).toMatchObject({ status: 'placed', loadedSavedSettings: false, unsupportedSettings: [{ control: 'fal-num-images-select', reason: 'not_available_for_model' }] });
+  });
+});
+
+describe('upscale_image', () => {
+  it('uses the first available upscaler and rejects other models', async () => {
+    const upscaler = { value: 'clarityai/crystal-upscaler', label: 'Crystal Upscaler' };
+    const overrides = { modelOptions: { image: [{ value: 'image-model-a', label: 'Image A' }, upscaler], video: [] } };
+    const { context, state, approvals } = setup(overrides);
+    await upscaleImageTool.run({ sourceId: 'src' }, context);
+
+    expect(state.runs[0]).toMatchObject({ modelId: 'clarityai/crystal-upscaler', selectedIds: ['src'] });
+    expect(approvals[0].prompt).toBeUndefined();
+    expect(await errorCode(upscaleImageTool.run({ sourceId: 'src', modelId: 'image-model-a' }, setup(overrides).context))).toBe('not_an_upscaler');
+  });
+});
+
+describe('retry_job', () => {
+  it('reruns a failed job under the same id after approval', async () => {
+    const { context, state } = setup({ nextGeneration: 'fail' });
+    expect(await errorCode(generateImageTool.run({ prompt: 'a red kite' }, context))).toBe('generation_failed');
+    state.jobs = state.jobs.map(job => ({ ...job, retryInputs: { modelMode: 'image' } as FalQueueJob['retryInputs'] }));
+    state.nextGeneration = 'place';
+
+    const outcome = await retryJobTool.run({ jobId: 'job-1' }, context);
+    expect(outcome.result).toMatchObject({ status: 'placed', jobId: 'job-1' });
+    expect(state.runs[1].retryOf).toBe('job-1');
+    expect(await errorCode(retryJobTool.run({ jobId: 'job-1' }, context))).toBe('not_retryable');
   });
 });

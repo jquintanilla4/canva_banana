@@ -1072,7 +1072,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     void handleGenerate(generation);
   }, [acceptsRepeatClick, handleGenerate, images, setToastMessage]);
 
-  const handleRetryFalJob = useCallback(async (jobId: string) => {
+  const handleRetryFalJob = useCallback(async (jobId: string, runObserver?: GenerationRunObserver) => {
     if (retryingFalJobIdsRef.current.has(jobId)) {
       return true;
     }
@@ -1111,6 +1111,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         ...(resumeJimengCanvasJobId
           ? { originalJimengCanvasDocumentName: job.jimengCanvasDocumentName ?? null } : {}),
         ...(job.provider === 'volcengine' && job.providerJobId ? { resumeSeedanceJobId: job.providerJobId } : {}),
+        ...(runObserver ? { runObserver } : {}),
       });
       return true;
     } finally {
@@ -1329,6 +1330,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     submitPromptBar,
     deleteItems: deleteCanvasItems,
     ensureSelectionTool,
+    retryJob: handleRetryFalJob,
+    loadItemSettings: handleMetadataToPromptBar,
     t,
     locale,
   });

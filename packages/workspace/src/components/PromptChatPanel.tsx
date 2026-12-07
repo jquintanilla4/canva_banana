@@ -107,6 +107,9 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
     getPreview: id => agentHost.getItemPreview(id),
     select: ids => agentHost.select(ids),
     remove: ids => agentHost.removeItems(ids),
+    getJob: jobId => agentHost.getJob(jobId),
+    getPlacedMediaIds: jobId => agentHost.getPlacedMediaIds(jobId),
+    subscribeJobs: listener => agentHost.subscribeJobs(listener),
     decide: session.decideApproval,
   }), [agentHost, session.decideApproval]);
 

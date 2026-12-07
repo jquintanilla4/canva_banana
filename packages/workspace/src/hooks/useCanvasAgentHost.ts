@@ -1,10 +1,11 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiProviderId, CanvasImage, FalQueueJob } from '../types';
 import type { PromptBarControl, PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
 import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seedanceVideoPicker';
 import type { AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { GenerationRunObserver } from './useGeneration';
+import { createJobTracker } from '../services/canvasAgent/jobTracker';
 import type { UiMessage } from '../localization/uiMessage';
 import { localizeModelOption, localizeModelText } from '../localization/modelUiCopy';
 import type { Translate } from '../../../localization/index.mjs';
@@ -17,7 +18,8 @@ const RENDER_WAIT_MS = 150;
 type AgentFalSettings = ModelPickerTarget & Pick<ReturnType<typeof useFalSettings>, 'falImageModelId' | 'falVideoModelId' | 'isVideoMode'>;
 type AgentSelection = Pick<ReturnType<typeof useSelectionState>,
   'selectedImageIds' | 'primaryImageId' | 'referenceImageIds' | 'referenceVideoIds' | 'referenceAudioIds'
-  | 'videoLastFrameImageId' | 'elementImageIds' | 'sourceVideoId' | 'sourceAudioId' | 'replaceCanvasSelection'>;
+  | 'videoLastFrameImageId' | 'elementImageIds' | 'sourceVideoId' | 'sourceAudioId' | 'replaceCanvasSelection'
+  | 'setVideoLastFrameImageId' | 'handleImageSelection'>;
 
 export type CanvasAgentHostInput = {
   getCanvasDocument: () => { version: number; images: readonly CanvasImage[] };
@@ -36,6 +38,8 @@ export type CanvasAgentHostInput = {
   submitPromptBar: (runObserver: GenerationRunObserver) => Promise<void>;
   deleteItems: (ids: readonly string[]) => void;
   ensureSelectionTool: () => void;
+  retryJob: (jobId: string, runObserver: GenerationRunObserver) => Promise<boolean>;
+  loadItemSettings: (id: string) => void;
   t: Translate;
   locale: string;
 };
@@ -115,6 +119,10 @@ export const getItemPreview = (items: readonly CanvasImage[], id: string): Agent
 export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost => {
   const latest = useRef(input);
   const renderWaiters = useRef<Array<() => void>>([]);
+  const [jobTracker] = useState(createJobTracker);
+  useEffect(() => {
+    jobTracker.notify();
+  }, [input.falJobs, jobTracker]);
   useLayoutEffect(() => {
     latest.current = input;
     const waiters = renderWaiters.current;
@@ -137,7 +145,21 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       control.onChange(value);
       return true;
     },
-    runGeneration: observer => latest.current.submitPromptBar(observer),
+    runGeneration: observer => latest.current.submitPromptBar(jobTracker.wrap(observer)),
+    retryJob: (jobId, observer) => latest.current.retryJob(jobId, jobTracker.wrap(observer)),
+    getJob: jobId => latest.current.falJobs.find(job => job.id === jobId),
+    getPlacedMediaIds: jobId => jobTracker.getPlacedMediaIds(jobId),
+    subscribeJobs: listener => jobTracker.subscribe(listener),
+    loadItemSettings: id => {
+      const item = latest.current.getCanvasDocument().images.find(candidate => candidate.id === id);
+      if (!item?.metadata?.generation) return false;
+      latest.current.loadItemSettings(id);
+      return true;
+    },
+    setLastFrame: id => {
+      if (id) latest.current.selection.handleImageSelection(id, { lastFrame: true });
+      else latest.current.selection.setVideoLastFrameImageId(null);
+    },
     removeItems: ids => latest.current.deleteItems(ids),
     getItemPreview: id => getItemPreview(latest.current.getCanvasDocument().images, id),
     getSettingsDisplay: () => describeSettingsForDisplay(latest.current.modelControls, latest.current.t, latest.current.locale),
@@ -151,5 +173,5 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       renderWaiters.current.push(finish);
       setTimeout(finish, RENDER_WAIT_MS);
     }),
-  }), []);
+  }), [jobTracker]);
 };

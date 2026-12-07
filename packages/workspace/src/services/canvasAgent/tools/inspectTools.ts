@@ -105,13 +105,17 @@ export const listJobsTool = defineTool({
     }).slice(0, MAX_JOBS);
     return {
       result: {
-        jobs: jobs.map(job => ({
-          jobId: job.id,
-          status: job.status,
-          model: job.modelLabel,
-          prompt: job.prompt.slice(0, 160),
-          ...(job.error ? { error: job.error.slice(0, 200) } : {}),
-        })),
+        jobs: jobs.map(job => {
+          const placedMediaIds = host.getPlacedMediaIds(job.id);
+          return {
+            jobId: job.id,
+            status: job.status,
+            model: job.modelLabel,
+            prompt: job.prompt.slice(0, 160),
+            ...(placedMediaIds.length ? { placedMediaIds } : {}),
+            ...(job.error ? { error: job.error.slice(0, 200) } : {}),
+          };
+        }),
       },
     };
   },

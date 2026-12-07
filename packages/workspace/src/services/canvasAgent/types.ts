@@ -54,4 +54,10 @@ export type CanvasAgentHost = {
   removeItems: (ids: string[]) => void;
   getItemPreview: (id: string) => AgentItemPreview | null;
   getSettingsDisplay: () => ApprovalDetail[];
+  loadItemSettings: (id: string) => boolean;
+  setLastFrame: (id: string | null) => void;
+  retryJob: (jobId: string, observer: GenerationRunObserver) => Promise<boolean>;
+  getJob: (jobId: string) => FalQueueJob | undefined;
+  getPlacedMediaIds: (jobId: string) => string[];
+  subscribeJobs: (listener: () => void) => () => void;
 };

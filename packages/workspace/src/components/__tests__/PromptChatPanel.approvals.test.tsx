@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { PromptChatPanel } from '../PromptChatPanel';
@@ -125,5 +125,27 @@ describe('PromptChatPanel approvals', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
     expect(screen.getByRole('switch', { name: 'Auto-approve' }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('shows a live job card for a submitted video', async () => {
+    agentScript.queue(
+      fauxAssistantMessage([fauxToolCall('generate_video', { prompt: 'the kite flies', firstFrameId: 'existing' }, { id: 'call-video' })], { stopReason: 'toolUse' }),
+      reply('The video is on its way.'),
+    );
+    const fake = createFakeAgentHost({ items: [fakeCanvasItem('existing')], nextGeneration: 'hang' });
+    renderPanel(fake);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto-approve' }));
+    sendMessage('Animate it');
+
+    expect(await screen.findByText('The video is on its way.')).toBeTruthy();
+    expect(screen.getByText('Started a video')).toBeTruthy();
+    expect(screen.getByRole('status', { name: '' }).textContent).toBe('Processing');
+
+    fake.state.items = [...fake.state.items, fakeCanvasItem('video-1', { mediaType: 'video' } as Partial<ReturnType<typeof fakeCanvasItem>>)];
+    act(() => fake.finishJob('job-1', ['video-1']));
+
+    expect(screen.getByText('Done')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Select on canvas' })).toBeTruthy();
   });
 });

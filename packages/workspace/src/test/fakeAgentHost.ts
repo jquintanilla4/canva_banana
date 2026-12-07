@@ -1,4 +1,5 @@
-import type { CanvasImage } from '../types';
+import type { CanvasImage, FalQueueJob } from '../types';
+import type { GenerationRunObserver } from '../hooks/useGeneration';
 import type { AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
@@ -6,7 +7,9 @@ import type { AgentToolContext } from '../services/canvasAgent/tools/defineTool'
 
 export type FakeGenerationBehavior = 'place' | 'fail' | 'hang' | 'not_started';
 
-export type FakeGenerationRun = { prompt: string; modelId: string; selectedIds: string[]; settings: Record<string, string> };
+export type FakeGenerationRun = { prompt: string; modelId: string; selectedIds: string[]; tailFrameId: string | null; settings: Record<string, string>; retryOf?: string };
+
+export type FakeSavedSettings = { prompt: string; modelId: string; selectedIds: string[] };
 
 export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   settingsByModel: Record<string, AgentSettingsControl[]>;
@@ -14,6 +17,9 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   nextGeneration: FakeGenerationBehavior;
   runs: FakeGenerationRun[];
   removed: string[];
+  savedSettings: Record<string, FakeSavedSettings>;
+  supportsLastFrame: boolean;
+  placements: Record<string, string[]>;
 };
 
 export const fakeCanvasItem = (id: string, extra: Partial<CanvasImage> & { prompt?: string } = {}): CanvasImage => {
@@ -67,6 +73,9 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     nextGeneration: 'place',
     runs: [],
     removed: [],
+    savedSettings: {},
+    supportsLastFrame: true,
+    placements: {},
     settingsByModel: {
       'image-model-a': [aspectRatioControl()],
       'image-model-b': [aspectRatioControl()],
@@ -79,6 +88,47 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     ...overrides,
   };
   const activeModel = () => (state.mode === 'video' ? state.videoModelId : state.imageModelId);
+  const jobListeners = new Set<() => void>();
+  const notifyJobs = () => jobListeners.forEach(listener => listener());
+  const updateJob = (jobId: string, status: FalQueueJob['status'], error?: string) => {
+    state.jobs = state.jobs.map(job => (job.id === jobId ? { ...job, status, ...(error ? { error } : {}) } : job));
+    notifyJobs();
+  };
+  const execute = async (observer: GenerationRunObserver, retryOf?: string) => {
+    const settings = Object.fromEntries((state.settingsByModel[activeModel()] ?? []).map(control => [control.id, control.value]));
+    state.runs.push({ prompt: state.prompt, modelId: activeModel(), selectedIds: [...state.selection.selectedIds], tailFrameId: state.selection.tailFrameId, settings, ...(retryOf ? { retryOf } : {}) });
+    if (state.nextGeneration === 'not_started') return;
+    const jobId = retryOf ?? `job-${state.runs.length}`;
+    const mediaType = state.mode === 'video' ? 'video' : 'image';
+    if (retryOf) updateJob(jobId, 'IN_PROGRESS');
+    else {
+      state.jobs = [...state.jobs, {
+        id: jobId, prompt: state.prompt, modelId: activeModel(), modelLabel: mediaType === 'video' ? 'Video A' : 'Image A', provider: 'fal',
+        status: 'IN_PROGRESS', logs: [], createdAt: 0, updatedAt: 0,
+      } as FalQueueJob];
+    }
+    observer.onJobQueued?.(jobId);
+    if (state.nextGeneration === 'hang') {
+      await new Promise(() => {});
+      return;
+    }
+    if (state.nextGeneration === 'fail') {
+      updateJob(jobId, 'FAILED', 'Provider is down');
+      observer.onError?.('Provider is down');
+      return;
+    }
+    const count = mediaType === 'image' ? Number(settings['fal-num-images-select'] ?? '1') : 1;
+    const sourceId = state.selection.selectedIds[0];
+    const placed = Array.from({ length: count }, (_, index) => fakeCanvasItem(`gen-${state.runs.length}${count > 1 ? `-${index + 1}` : ''}`, {
+      mediaType,
+      metadata: { source: 'generated', prompt: state.prompt, ...(sourceId ? { generation: { primaryImageId: sourceId } } : {}) },
+    } as unknown as Partial<CanvasImage>));
+    state.items = [...state.items, ...placed];
+    state.documentVersion += 1;
+    state.placements[jobId] = placed.map(item => item.id);
+    updateJob(jobId, 'COMPLETED');
+    observer.onPlaced?.({ mediaIds: placed.map(item => item.id), mediaType, modelLabel: mediaType === 'video' ? 'Video A' : 'Image A' });
+  };
   const host: CanvasAgentHost = {
     getSnapshot: () => ({ ...state, selectedModelId: activeModel(), settings: state.settingsByModel[activeModel()] ?? [] }),
     getModelOptions: mode => state.modelOptions[mode],
@@ -103,27 +153,30 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return true;
     },
     waitForRender: async () => {},
-    runGeneration: async observer => {
-      const settings = Object.fromEntries((state.settingsByModel[activeModel()] ?? []).map(control => [control.id, control.value]));
-      state.runs.push({ prompt: state.prompt, modelId: activeModel(), selectedIds: [...state.selection.selectedIds], settings });
-      if (state.nextGeneration === 'not_started') return;
-      const jobId = `job-${state.runs.length}`;
-      observer.onJobQueued?.(jobId);
-      if (state.nextGeneration === 'hang') {
-        await new Promise(() => {});
-        return;
-      }
-      if (state.nextGeneration === 'fail') {
-        observer.onError?.('Provider is down');
-        return;
-      }
-      const sourceId = state.selection.selectedIds[0];
-      const placed = fakeCanvasItem(`gen-${state.runs.length}`, {
-        metadata: { source: 'generated', prompt: state.prompt, ...(sourceId ? { generation: { primaryImageId: sourceId } } : {}) },
-      } as unknown as Partial<CanvasImage>);
-      state.items = [...state.items, placed];
-      state.documentVersion += 1;
-      observer.onPlaced?.({ mediaIds: [placed.id], mediaType: 'image', modelLabel: 'Image A' });
+    runGeneration: observer => execute(observer),
+    retryJob: async (jobId, observer) => {
+      const job = state.jobs.find(candidate => candidate.id === jobId);
+      if (!job || job.status !== 'FAILED') return false;
+      await execute(observer, jobId);
+      return true;
+    },
+    getJob: jobId => state.jobs.find(job => job.id === jobId),
+    getPlacedMediaIds: jobId => state.placements[jobId] ?? [],
+    subscribeJobs: listener => {
+      jobListeners.add(listener);
+      return () => { jobListeners.delete(listener); };
+    },
+    loadItemSettings: id => {
+      const saved = state.savedSettings[id];
+      if (!saved) return false;
+      host.setModel(saved.modelId);
+      state.prompt = saved.prompt;
+      state.selection = { ...state.selection, selectedIds: [...saved.selectedIds], primaryId: saved.selectedIds[0] ?? null, tailFrameId: null };
+      return true;
+    },
+    setLastFrame: id => {
+      if (!state.supportsLastFrame && id) return;
+      state.selection = { ...state.selection, tailFrameId: id };
     },
     removeItems: ids => {
       state.removed.push(...ids);
@@ -138,7 +191,11 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return item ? { mediaType: item.mediaType, src: `blob:${id}` } : null;
     },
   };
-  return { host, state };
+  const finishJob = (jobId: string, mediaIds: string[]) => {
+    state.placements[jobId] = mediaIds;
+    updateJob(jobId, 'COMPLETED');
+  };
+  return { host, state, finishJob };
 };
 
 export const createToolContext = (host: CanvasAgentHost, decide: ApprovalDecision | ((summary: ApprovalSummary) => Promise<ApprovalDecision>) = 'approved') => {
