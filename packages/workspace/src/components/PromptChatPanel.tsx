@@ -1,9 +1,8 @@
 import { useLocale } from '../localization/LocaleProvider';
-import type { Locale, Translate } from '../../../localization/index.mjs';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ChevronDownIcon, CopyIcon, DeleteIcon, FolderIcon, HistoryIcon, KebabIcon, LayerUpIcon, NewFolderIcon, PinIcon, PlusIcon, RenameIcon, RobotIcon } from './Icons';
+import { ChevronDownIcon, CopyIcon, HistoryIcon, LayerUpIcon, PlusIcon, RobotIcon } from './Icons';
 import {
   OPENROUTER_CHAT_MODELS,
   OPENROUTER_MAX_CHAT_MESSAGES,
@@ -20,16 +19,9 @@ import { pickAgentCsv, previewFluxBatchCsv, type CsvFile } from '../services/flu
 import { isCanvasCsvPickerRequest, parseCanvasBatchAction, type FluxBatchResultRow } from '../services/fluxBatchService';
 import { getDesktopBridge } from '../services/runtimeConfig';
 import { writeClipboardText } from '../services/clipboardService';
-import {
-  createConversationId,
-  deriveConversationTitle,
-  loadChatHistory,
-  markChatHistorySnapshotAdopted,
-  saveChatHistory,
-  subscribeToHistoryCleared,
-  type ChatConversation,
-  type ChatFolder,
-} from '../services/chatHistoryService';
+import { createConversationId, type ChatConversation } from '../services/chatHistoryService';
+import { useChatHistory } from '../hooks/useChatHistory';
+import { ChatHistoryList } from './chat/ChatHistoryList';
 import { OVERLAY_LAYER_CLASS_NAMES } from '../utils/overlayLayers';
 import {
   SIDE_PANEL_BOTTOM_OFFSET,
@@ -70,285 +62,14 @@ const HEADER_BODY_GAP_PX = 12; // Keeps scroll content clear of the floating hea
 const DEFAULT_HEADER_CLEARANCE_PX = 56; // One 32px header row plus top/gap spacing before measurement.
 const HEADER_ACTION_BUTTON_CLASS = 'pointer-events-auto flex h-8 items-center gap-2 rounded-md border border-white/10 bg-[#080A16] px-2.5 text-xs font-semibold text-gray-200 shadow-[5px_0_12px_rgba(0,0,0,0.12),0_6px_10px_rgba(0,0,0,0.14)] backdrop-blur-md transition-colors hover:bg-white/10'; // Shared pill style for the panel header buttons.
 
-const formatRelativeTime = (timestamp: number, locale: Locale, t: Translate) => {
-  const date = new Date(timestamp);
-  const now = new Date();
-  const time = date.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
-  if (date.toDateString() === now.toDateString()) {
-    return time; // Same-day conversations only need the clock time.
-  }
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) {
-    return t('chat.yesterday', { time });
-  }
-  return `${date.toLocaleDateString(locale, { month: 'short', day: 'numeric' })} ${time}`;
-};
-
 const capPromptChatMessages = (messages: OpenRouterChatMessage[]) => {
   const cappedMessages = messages.slice(-OPENROUTER_MAX_CHAT_MESSAGES); // Keep within backend transcript limit.
   const firstUserIndex = cappedMessages.findIndex(message => message.role === 'user'); // Drop orphaned assistant replies.
   return firstUserIndex === -1 ? [] : cappedMessages.slice(firstUserIndex); // OpenRouter context should start with user intent.
 };
 
-const MENU_ITEM_CLASS = 'flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-gray-200 transition-colors hover:bg-white/10'; // Shared row-menu item style.
-
 const resizeDraftTextarea = (textarea: HTMLTextAreaElement, panelHeight: number) => {
   resizeTextareaToContent(textarea, Math.max(96, Math.floor(panelHeight / 3))); // Composer grows until it uses one third of the panel.
-};
-
-// Self-contained inline rename field: owns its draft, autoselects, and commits on Enter/blur (Escape cancels).
-const InlineRenameInput: React.FC<{
-  initialValue: string;
-  onCommit: (value: string) => void;
-  onCancel: () => void;
-  className?: string;
-  ariaLabel?: string;
-}> = ({ initialValue, onCommit, onCancel, className, ariaLabel }) => {
-  const [value, setValue] = useState(initialValue);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const skipCommitRef = useRef(false); // Set on Enter/Escape so the unavoidable blur does not double-fire.
-  useEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select(); // Select-all so typing replaces the current name.
-  }, []);
-  return (
-    <input
-      ref={inputRef}
-      value={value}
-      aria-label={ariaLabel}
-      onFocus={event => event.currentTarget.select()}
-      onChange={event => setValue(event.target.value)}
-      onKeyDown={event => {
-        event.stopPropagation();
-        if (event.nativeEvent.isComposing) {
-          return;
-        }
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          skipCommitRef.current = true;
-          onCommit(value);
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          skipCommitRef.current = true;
-          onCancel();
-        }
-      }}
-      onBlur={() => {
-        if (skipCommitRef.current) {
-          skipCommitRef.current = false;
-          return;
-        }
-        onCommit(value);
-      }}
-      className={className}
-    />
-  );
-};
-
-// Shared kebab dropdown: owns the trigger, open state, outside-click/Escape dismissal, and viewport flip-up.
-// The body is unmounted while closed, so callers' menu-local state resets automatically on each open.
-const KebabMenu: React.FC<{
-  ariaLabel: string;
-  menuClassName?: string;
-  children: (close: () => void) => React.ReactNode;
-}> = ({ ariaLabel, menuClassName = 'min-w-[12rem]', children }) => {
-  const [open, setOpen] = useState(false);
-  const [openUp, setOpenUp] = useState(false);
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => setOpen(false), []);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const handleMouseDown = (event: MouseEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleMouseDown);
-    window.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
-      window.removeEventListener('keydown', handleEscape);
-    };
-  }, [open]);
-
-  const toggle = () => {
-    if (!open && triggerRef.current) {
-      const rect = triggerRef.current.getBoundingClientRect();
-      setOpenUp(rect.bottom > window.innerHeight * 0.6); // Flip upward near the scroll container's bottom.
-    }
-    setOpen(prev => !prev);
-  };
-
-  return (
-    <div ref={wrapperRef} className="relative shrink-0">
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={toggle}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={ariaLabel}
-        title={ariaLabel}
-        className="flex h-7 w-7 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-white/10 hover:text-gray-200"
-      >
-        <KebabIcon className="h-3.5 w-3.5" />
-      </button>
-      {open && (
-        <div
-          role="menu"
-          className={`absolute right-0 z-30 rounded-md border border-white/10 bg-[#080A16] py-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)] ${openUp ? 'bottom-full mb-1' : 'top-full mt-1'} ${menuClassName}`}
-        >
-          {children(close)}
-        </div>
-      )}
-    </div>
-  );
-};
-
-// Per-row kebab actions (Rename / Pin / Move to folder / Delete). Move-to-folder is an inline second view, not a nested popup.
-const ConversationMenuItems: React.FC<{
-  conversation: ChatConversation;
-  folders: ChatFolder[];
-  onStartRename: () => void;
-  onTogglePin: () => void;
-  onMove: (folderId: string | null) => void;
-  onCreateFolderAndMove: (name: string) => void;
-  onDelete: () => void;
-  close: () => void;
-}> = ({ conversation, folders, onStartRename, onTogglePin, onMove, onCreateFolderAndMove, onDelete, close }) => {
-  const { t } = useLocale();
-  const [view, setView] = useState<'main' | 'move' | 'create'>('main');
-  const [newFolderName, setNewFolderName] = useState('');
-  const newFolderInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (view === 'create') {
-      newFolderInputRef.current?.focus(); // Focus the inline field when the "New folder…" input appears.
-    }
-  }, [view]);
-
-  const submitNewFolder = () => {
-    const trimmed = newFolderName.trim();
-    if (!trimmed) {
-      return;
-    }
-    onCreateFolderAndMove(trimmed);
-    close();
-  };
-
-  if (view === 'main') {
-    return (
-      <>
-        <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onStartRename(); close(); }}>
-          <RenameIcon className="h-3 w-3 text-gray-400" /> {t('common.rename')}
-        </button>
-        <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onTogglePin(); close(); }}>
-          <PinIcon className="h-3 w-3 text-gray-400" /> {conversation.pinned ? 'Unpin' : 'Pin to top'}
-        </button>
-        <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => setView('move')}>
-          <FolderIcon className="h-3 w-3 text-gray-400" /> {t('chat.move')}
-          <ChevronDownIcon className="ml-auto h-2.5 w-2.5 -rotate-90 text-gray-500" />
-        </button>
-        <button type="button" role="menuitem" className={`${MENU_ITEM_CLASS} text-red-200 hover:bg-red-400/10 hover:text-red-100`} onClick={() => { onDelete(); close(); }}>
-          <DeleteIcon className="h-3 w-3" /> {t('menu.delete')}
-        </button>
-      </>
-    );
-  }
-
-  return (
-    <>
-      <button type="button" className={`${MENU_ITEM_CLASS} text-gray-400`} onClick={() => setView('main')}>
-        <ChevronDownIcon className="h-2.5 w-2.5 rotate-90" /> {t('common.back')}
-      </button>
-      <div className="my-1 border-t border-white/10" />
-      {folders.length === 0 && view !== 'create' && (
-        <p className="px-3 py-1.5 text-xs text-gray-500">{t('chat.noFolders')}</p>
-      )}
-      {folders.map(folder => (
-        <button key={folder.id} type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onMove(folder.id); close(); }}>
-          <FolderIcon className="h-3 w-3 shrink-0 text-gray-400" />
-          <span className="min-w-0 truncate">{folder.name}</span>
-          {conversation.folderId === folder.id && <span className="ml-auto text-cyan-200">✓</span>}
-        </button>
-      ))}
-      {conversation.folderId != null && (
-        <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onMove(null); close(); }}>
-          <span className="h-3 w-3" /> {t('chat.removeFromFolder')}
-        </button>
-      )}
-      <div className="my-1 border-t border-white/10" />
-      {view === 'create' ? (
-        <div className="px-2 py-1">
-          <input
-            ref={newFolderInputRef}
-            value={newFolderName}
-            onChange={event => setNewFolderName(event.target.value)}
-            onKeyDown={event => {
-              event.stopPropagation();
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                submitNewFolder();
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                setView('move');
-                setNewFolderName('');
-              }
-            }}
-            placeholder={t('chat.folderName')}
-            className="w-full rounded border border-white/10 bg-black/40 px-2 py-1 text-xs text-gray-100 outline-none focus:border-cyan-300/60"
-          />
-        </div>
-      ) : (
-        <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => setView('create')}>
-          <NewFolderIcon className="h-3 w-3 text-gray-400" /> {t('chat.newFolderEllipsis')}
-        </button>
-      )}
-    </>
-  );
-};
-
-const ChatRowMenu: React.FC<{
-  conversation: ChatConversation;
-  folders: ChatFolder[];
-  onStartRename: () => void;
-  onTogglePin: () => void;
-  onMove: (folderId: string | null) => void;
-  onCreateFolderAndMove: (name: string) => void;
-  onDelete: () => void;
-}> = props => (
-  <KebabMenu ariaLabel="Conversation actions" menuClassName="max-h-[60vh] min-w-[12rem] overflow-y-auto">
-    {close => <ConversationMenuItems {...props} close={close} />}
-  </KebabMenu>
-);
-
-// Folder-header kebab (Rename folder / Delete folder).
-const FolderHeaderMenu: React.FC<{ onStartRename: () => void; onDelete: () => void }> = ({ onStartRename, onDelete }) => {
-  const { t } = useLocale();
-  return (
-  <KebabMenu ariaLabel="Folder actions" menuClassName="min-w-[10rem]">
-    {close => (
-      <>
-        <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onStartRename(); close(); }}>
-          <RenameIcon className="h-3 w-3 text-gray-400" /> {t('chat.renameFolder')}
-        </button>
-        <button type="button" role="menuitem" className={`${MENU_ITEM_CLASS} text-red-200 hover:bg-red-400/10 hover:text-red-100`} onClick={() => { onDelete(); close(); }}>
-          <DeleteIcon className="h-3 w-3" /> {t('chat.deleteFolder')}
-        </button>
-      </>
-    )}
-  </KebabMenu>
-);
 };
 
 export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
@@ -359,21 +80,17 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
   onPlaceCsvImage,
   canvasPromptAgent,
 }) => {
-  const { locale, t } = useLocale();
+  const { t } = useLocale();
   const [model, setModel] = useState<OpenRouterChatModelId>('google/gemini-3.5-flash');
   const [messages, setMessages] = useState<OpenRouterChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
-  const [conversations, setConversations] = useState<ChatConversation[]>([]);
-  const [folders, setFolders] = useState<ChatFolder[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [pendingConversationId, setPendingConversationId] = useState<string | null>(null);
   const [agentProgress, setAgentProgress] = useState<CanvasAgentProgress | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(() => new Set());
-  const [editing, setEditing] = useState<{ type: 'chat' | 'folder'; id: string } | null>(null); // Inline rename target, if any.
   const [headerClearancePx, setHeaderClearancePx] = useState(DEFAULT_HEADER_CLEARANCE_PX);
   const [csvAttachment, setCsvAttachment] = useState<(ChatCsvAttachment & { owner: string | null }) | null>(null);
   const csvFile = csvAttachment?.file;
@@ -389,12 +106,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
   const transcriptRef = useRef<HTMLDivElement>(null);
   const draftTextareaRef = useRef<HTMLTextAreaElement>(null);
   const copyStatusTimeoutRef = useRef<number | null>(null);
-  const conversationsRef = useRef<ChatConversation[]>([]);
-  const foldersRef = useRef<ChatFolder[]>([]);
   const activeConversationIdRef = useRef<string | null>(null);
-  const deletedConversationIdsRef = useRef<Set<string>>(new Set());
-  const historyMutationGenerationRef = useRef(0);
-  const historyClearGenerationRef = useRef(0);
   const sendRequestIdRef = useRef(0);
   const mountedRef = useRef(false);
 
@@ -403,7 +115,6 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
     return () => {
       mountedRef.current = false;
       sendRequestIdRef.current += 1;
-      historyMutationGenerationRef.current += 1; // Late replies and persistence results belong to the closed panel.
       csvRead.current?.abort();
       chatAbort.current?.abort();
     };
@@ -431,6 +142,18 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
     setAgentProgress(null);
   }, []);
 
+  const handleHistoryCleared = useCallback(() => {
+    sendRequestIdRef.current += 1;
+    setIsSending(false);
+    setPendingConversationId(null);
+    resetActiveConversationState();
+  }, [resetActiveConversationState]);
+  const history = useChatHistory({ onCleared: handleHistoryCleared, defaultFolderName: t('chat.newFolder') });
+  const { persistConversation: persistHistoryConversation } = history;
+  const persistConversation = useCallback((conversationId: string, turnMessages: OpenRouterChatMessage[], turnModel: OpenRouterChatModelId) => {
+    persistHistoryConversation(conversationId, { messages: turnMessages, model: turnModel });
+  }, [persistHistoryConversation]);
+
   const latestAssistantMessage = useMemo(
     () => [...messages].reverse().find(message => message.role === 'assistant') ?? null,
     [messages],
@@ -438,120 +161,6 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
   const activeConversationIsSending = isSending && pendingConversationId === activeConversationId;
   const hasPendingChatRequest = isSending;
   const selectedModelLabel = OPENROUTER_CHAT_MODELS.find(option => option.id === model)?.label ?? model;
-  const historyGroups = useMemo(() => {
-    const byRecency = (a: ChatConversation, b: ChatConversation) => b.updatedAt - a.updatedAt;
-    const byPinnedThenRecency = (a: ChatConversation, b: ChatConversation) => {
-      if (Boolean(a.pinned) !== Boolean(b.pinned)) {
-        return a.pinned ? -1 : 1; // Within a folder, pinned chats float to the top.
-      }
-      return b.updatedAt - a.updatedAt;
-    };
-    // One pass buckets each conversation by folder; unknown/dangling folderIds fall into the loose (null) bucket.
-    const buckets = new Map<string | null, ChatConversation[]>();
-    folders.forEach(folder => buckets.set(folder.id, []));
-    conversations.forEach(conversation => {
-      const key = conversation.folderId != null && buckets.has(conversation.folderId) ? conversation.folderId : null;
-      const bucket = buckets.get(key);
-      if (bucket) {
-        bucket.push(conversation);
-      } else {
-        buckets.set(key, [conversation]);
-      }
-    });
-    const loose = buckets.get(null) ?? [];
-    const pinned = loose.filter(conversation => conversation.pinned).sort(byRecency); // Only loose pinned chats are lifted to the global section.
-    const unfiled = loose.filter(conversation => !conversation.pinned).sort(byRecency);
-    const folderGroups = [...folders]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map(folder => ({ folder, items: (buckets.get(folder.id) ?? []).sort(byPinnedThenRecency) })); // Pinned chats stay in their folder, floated to the top.
-    return { pinned, folderGroups, unfiled };
-  }, [conversations, folders]);
-
-  const persistSnapshot = useCallback((nextConversations: ChatConversation[], nextFolders: ChatFolder[]) => {
-    const mutationGeneration = historyMutationGenerationRef.current + 1;
-    historyMutationGenerationRef.current = mutationGeneration;
-    conversationsRef.current = nextConversations;
-    foldersRef.current = nextFolders;
-    setConversations(nextConversations);
-    setFolders(nextFolders);
-    void saveChatHistory({ conversations: nextConversations, folders: nextFolders }).then(saved => {
-      if (!mountedRef.current || historyMutationGenerationRef.current !== mutationGeneration) {
-        return; // A newer local edit owns the visible history now.
-      }
-      conversationsRef.current = saved.conversations;
-      foldersRef.current = saved.folders;
-      setConversations(saved.conversations);
-      setFolders(saved.folders);
-      markChatHistorySnapshotAdopted(saved);
-    }); // Both lists save together as one snapshot.
-  }, []);
-
-  const commitConversations = useCallback((next: ChatConversation[]) => {
-    persistSnapshot(next, foldersRef.current);
-  }, [persistSnapshot]);
-
-  const commitFolders = useCallback((next: ChatFolder[]) => {
-    persistSnapshot(conversationsRef.current, next);
-  }, [persistSnapshot]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const loadGeneration = historyMutationGenerationRef.current;
-    void loadChatHistory().then(loaded => {
-      if (cancelled || loadGeneration !== historyMutationGenerationRef.current) {
-        return;
-      }
-      conversationsRef.current = loaded.conversations;
-      foldersRef.current = loaded.folders;
-      setConversations(loaded.conversations);
-      setFolders(loaded.folders);
-      markChatHistorySnapshotAdopted(loaded);
-    });
-    return () => {
-      cancelled = true; // Avoid setting state after unmount.
-    };
-  }, []);
-
-  useEffect(() => subscribeToHistoryCleared(() => {
-    historyMutationGenerationRef.current += 1;
-    historyClearGenerationRef.current += 1;
-    sendRequestIdRef.current += 1;
-    deletedConversationIdsRef.current.clear();
-    conversationsRef.current = [];
-    foldersRef.current = [];
-    setConversations([]);
-    setFolders([]);
-    setIsSending(false);
-    setPendingConversationId(null);
-    resetActiveConversationState(); // Native clear invalidates active and in-flight transcript state.
-  }), [resetActiveConversationState]);
-
-  const persistConversation = useCallback((conversationId: string, turnMessages: OpenRouterChatMessage[], turnModel: OpenRouterChatModelId) => {
-    if (turnMessages.length === 0) {
-      return; // Nothing meaningful to save yet.
-    }
-    if (deletedConversationIdsRef.current.has(conversationId)) {
-      return; // Do not resurrect a conversation the user deleted while a request was running.
-    }
-    const now = Date.now();
-    const previous = conversationsRef.current;
-    const existingIndex = previous.findIndex(conversation => conversation.id === conversationId);
-    let next: ChatConversation[];
-    if (existingIndex >= 0) {
-      const prev = previous[existingIndex];
-      const updated: ChatConversation = {
-        ...prev,
-        title: prev.titleCustomized ? prev.title : deriveConversationTitle(turnMessages), // Preserve a user-renamed title across saves.
-        model: turnModel,
-        messages: turnMessages,
-        updatedAt: now,
-      };
-      next = [updated, ...previous.filter((_, index) => index !== existingIndex)];
-    } else {
-      next = [{ id: conversationId, title: deriveConversationTitle(turnMessages), model: turnModel, messages: turnMessages, createdAt: now, updatedAt: now }, ...previous];
-    }
-    commitConversations(next);
-  }, [commitConversations]);
 
   const handleNewChat = useCallback(() => {
     abandonPendingChatRequest();
@@ -564,7 +173,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
       setIsHistoryOpen(false); // Keep the live transcript; saved history may lag behind an in-flight turn.
       return;
     }
-    deletedConversationIdsRef.current.delete(conversation.id);
+    history.restoreDeleted(conversation.id);
     setMessages(conversation.messages);
     setModel(conversation.model);
     setDraft('');
@@ -572,137 +181,15 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
     activeConversationIdRef.current = conversation.id;
     setActiveConversationId(conversation.id);
     setIsHistoryOpen(false); // Reopen the live chat to continue the selected conversation.
-  }, []);
+  }, [history]);
 
   const handleDeleteConversation = useCallback((conversationId: string) => {
-    deletedConversationIdsRef.current.add(conversationId);
-    const next = conversationsRef.current.filter(conversation => conversation.id !== conversationId);
-    commitConversations(next);
+    history.deleteConversation(conversationId);
     if (activeConversationIdRef.current === conversationId) {
       abandonPendingChatRequest();
-      resetActiveConversationState(); // The conversation being viewed is gone; start fresh.
+      resetActiveConversationState();
     }
-  }, [abandonPendingChatRequest, commitConversations, resetActiveConversationState]);
-
-  const handleRenameConversation = useCallback((id: string, nextTitle: string) => {
-    const trimmed = nextTitle.trim();
-    if (!trimmed) {
-      return; // Empty rename is treated as cancel; keep the prior title.
-    }
-    const next = conversationsRef.current.map(conversation =>
-      conversation.id === id ? { ...conversation, title: trimmed, titleCustomized: true } : conversation,
-    );
-    commitConversations(next); // No updatedAt bump: renaming must not reorder the row.
-  }, [commitConversations]);
-
-  const handleTogglePin = useCallback((id: string) => {
-    const next = conversationsRef.current.map(conversation =>
-      conversation.id === id ? { ...conversation, pinned: !conversation.pinned } : conversation,
-    );
-    commitConversations(next);
-  }, [commitConversations]);
-
-  const handleMoveToFolder = useCallback((id: string, folderId: string | null) => {
-    const next = conversationsRef.current.map(conversation =>
-      conversation.id === id ? { ...conversation, folderId } : conversation,
-    );
-    commitConversations(next);
-  }, [commitConversations]);
-
-  const handleCreateFolder = useCallback((name: string, moveConversationId?: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) {
-      return;
-    }
-    const folder: ChatFolder = { id: createConversationId(), name: trimmed, createdAt: Date.now() };
-    const nextFolders = [...foldersRef.current, folder];
-    const nextConversations = moveConversationId
-      ? conversationsRef.current.map(conversation =>
-          conversation.id === moveConversationId ? { ...conversation, folderId: folder.id } : conversation,
-        )
-      : conversationsRef.current;
-    persistSnapshot(nextConversations, nextFolders);
-  }, [persistSnapshot]);
-
-  const handleNewFolderFromHeader = useCallback(() => {
-    const folder: ChatFolder = { id: createConversationId(), name: 'New folder', createdAt: Date.now() };
-    persistSnapshot(conversationsRef.current, [...foldersRef.current, folder]);
-    setEditing({ type: 'folder', id: folder.id }); // Drop straight into rename so the user can name it.
-  }, [persistSnapshot]);
-
-  const handleRenameFolder = useCallback((id: string, name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) {
-      return;
-    }
-    const next = foldersRef.current.map(folder =>
-      folder.id === id ? { ...folder, name: trimmed, updatedAt: Date.now() } : folder,
-    );
-    commitFolders(next);
-  }, [commitFolders]);
-
-  const handleDeleteFolder = useCallback((id: string) => {
-    const nextFolders = foldersRef.current.filter(folder => folder.id !== id);
-    const nextConversations = conversationsRef.current.map(conversation =>
-      conversation.folderId === id ? { ...conversation, folderId: null } : conversation, // Reparent chats to unfiled; never delete them.
-    );
-    persistSnapshot(nextConversations, nextFolders);
-  }, [persistSnapshot]);
-
-  const toggleFolderCollapsed = useCallback((id: string) => {
-    setCollapsedFolderIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  }, []);
-
-  const renderConversationRow = (conversation: ChatConversation) => {
-    const isEditingChat = editing?.type === 'chat' && editing.id === conversation.id;
-    return (
-      <li key={conversation.id}>
-        <div className={`group flex items-center gap-2 rounded-md border px-3 py-2 transition-colors ${conversation.id === activeConversationId ? 'border-cyan-300/40 bg-cyan-300/10' : 'border-white/10 bg-[#080A16] hover:bg-white/10'}`}>
-          {isEditingChat ? (
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <InlineRenameInput
-                initialValue={conversation.title}
-                ariaLabel="Conversation title"
-                onCommit={value => { handleRenameConversation(conversation.id, value); setEditing(null); }}
-                onCancel={() => setEditing(null)}
-                className="w-full rounded border border-cyan-300/40 bg-black/40 px-1.5 py-0.5 text-sm font-semibold text-gray-100 outline-none focus:border-cyan-300/70"
-              />
-              <span className="text-xs text-gray-400">{formatRelativeTime(conversation.updatedAt, locale, t)}</span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => handleSelectConversation(conversation)}
-              className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left"
-            >
-              <span className="flex w-full min-w-0 items-center gap-1.5">
-                {conversation.pinned && <PinIcon className="h-3 w-3 shrink-0 text-cyan-200/80" aria-hidden="true" />}
-                <span className="truncate text-sm font-semibold text-gray-100">{conversation.title}</span>
-              </span>
-              <span className="text-xs text-gray-400">{formatRelativeTime(conversation.updatedAt, locale, t)}</span>
-            </button>
-          )}
-          <ChatRowMenu
-            conversation={conversation}
-            folders={folders}
-            onStartRename={() => setEditing({ type: 'chat', id: conversation.id })}
-            onTogglePin={() => handleTogglePin(conversation.id)}
-            onMove={folderId => handleMoveToFolder(conversation.id, folderId)}
-            onCreateFolderAndMove={name => handleCreateFolder(name, conversation.id)}
-            onDelete={() => handleDeleteConversation(conversation.id)}
-          />
-        </div>
-      </li>
-    );
-  };
+  }, [abandonPendingChatRequest, history, resetActiveConversationState]);
 
   useLayoutEffect(() => {
     if (!isOpen || !headerRef.current) {
@@ -785,7 +272,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
       await writeClipboardText(trimmedText);
       showCopyStatus(successMessage);
     } catch {
-      showCopyStatus('Copy failed');
+      showCopyStatus(t('chat.copyFailed'));
     }
   };
 
@@ -843,14 +330,14 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
       return;
     }
     if (content.length > OPENROUTER_MAX_MESSAGE_CHARS) {
-      setError(`Prompt chat messages must be ${OPENROUTER_MAX_MESSAGE_CHARS.toLocaleString()} characters or fewer.`);
+      setError(t('chat.messageTooLong', { count: OPENROUTER_MAX_MESSAGE_CHARS.toLocaleString() }));
       return;
     }
     const conversationId = activeConversationIdRef.current ?? createConversationId();
-    const requestGeneration = historyClearGenerationRef.current;
+    const requestGeneration = history.getClearGeneration();
     const requestId = sendRequestIdRef.current + 1;
     sendRequestIdRef.current = requestId;
-    deletedConversationIdsRef.current.delete(conversationId);
+    history.restoreDeleted(conversationId);
     activeConversationIdRef.current = conversationId;
     setActiveConversationId(conversationId);
     if (visibleCsv && visibleCsv.owner === null) setCsvAttachment({ ...visibleCsv, owner: conversationId });
@@ -868,8 +355,8 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
     const canCommitRequest = () => (
       mountedRef.current &&
       sendRequestIdRef.current === requestId &&
-      historyClearGenerationRef.current === requestGeneration &&
-      !deletedConversationIdsRef.current.has(conversationId)
+      history.getClearGeneration() === requestGeneration &&
+      !history.isDeleted(conversationId)
     );
     try {
       const capturedCanvas = canvasPromptAgent?.capture();
@@ -1049,7 +536,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => copyText(currentPrompt, 'No prompt', 'Prompt copied')}
+                    onClick={() => copyText(currentPrompt, t('chat.noPrompt'), t('chat.promptCopied'))}
                     className={HEADER_ACTION_BUTTON_CLASS}
                   >
                     <CopyIcon className="h-3.5 w-3.5" />
@@ -1057,7 +544,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => copyText(latestAssistantMessage?.content ?? '', 'No reply', 'Reply copied')}
+                    onClick={() => copyText(latestAssistantMessage?.content ?? '', t('chat.noReply'), t('chat.replyCopied'))}
                     disabled={!latestAssistantMessage}
                     className={`${HEADER_ACTION_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-45`}
                   >
@@ -1069,98 +556,13 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
             </div>
 
             {isHistoryOpen && (
-              <div className="min-h-0 flex-1 overflow-y-auto bg-[#01030a]/96 px-3 pb-4" style={headerAwareBodyStyle}>
-                {conversations.length === 0 && folders.length === 0 ? (
-                  <p className="text-sm leading-6 text-gray-400">{t('chat.noConversations')}</p>
-                ) : (
-                  <>
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">{t('chat.history')}</span>
-                      <button
-                        type="button"
-                        onClick={handleNewFolderFromHeader}
-                        title={t('chat.createFolder')}
-                        className="flex h-7 items-center gap-1.5 rounded-md border border-white/10 bg-transparent px-2 text-xs font-semibold text-gray-400 transition-colors hover:border-cyan-300/30 hover:bg-cyan-300/10 hover:text-cyan-100"
-                      >
-                        <NewFolderIcon className="h-3 w-3" />
-                        {t('chat.newFolder')}
-                      </button>
-                    </div>
-
-                    {historyGroups.pinned.length > 0 && (
-                      <section className="mb-4">
-                        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                          <PinIcon className="h-3 w-3" />
-                          {t('chat.pinned')}
-                        </div>
-                        <ul className="space-y-2">
-                          {historyGroups.pinned.map(renderConversationRow)}
-                        </ul>
-                      </section>
-                    )}
-
-                    {historyGroups.folderGroups.map(({ folder, items }) => {
-                      const collapsed = collapsedFolderIds.has(folder.id);
-                      const isEditingFolder = editing?.type === 'folder' && editing.id === folder.id;
-                      return (
-                        <section key={folder.id} className="mb-3">
-                          <div className="flex items-center gap-1 rounded-md px-1 py-1 hover:bg-white/5">
-                            {isEditingFolder ? (
-                              <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                                <ChevronDownIcon className={`h-2.5 w-2.5 shrink-0 text-gray-500 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
-                                <FolderIcon className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-                                <InlineRenameInput
-                                  initialValue={folder.name}
-                                  ariaLabel="Folder name"
-                                  onCommit={value => { handleRenameFolder(folder.id, value); setEditing(null); }}
-                                  onCancel={() => setEditing(null)}
-                                  className="min-w-0 flex-1 rounded border border-cyan-300/40 bg-black/40 px-1.5 py-0.5 text-sm font-semibold text-gray-100 outline-none focus:border-cyan-300/70"
-                                />
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => toggleFolderCollapsed(folder.id)}
-                                aria-expanded={!collapsed}
-                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                              >
-                                <ChevronDownIcon className={`h-2.5 w-2.5 shrink-0 text-gray-500 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
-                                <FolderIcon className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-                                <span className="truncate text-sm font-semibold text-gray-200">{folder.name}</span>
-                                <span className="shrink-0 text-xs text-gray-500">{items.length}</span>
-                              </button>
-                            )}
-                            <FolderHeaderMenu
-                              onStartRename={() => setEditing({ type: 'folder', id: folder.id })}
-                              onDelete={() => handleDeleteFolder(folder.id)}
-                            />
-                          </div>
-                          {!collapsed && (
-                            items.length > 0 ? (
-                              <ul className="mt-2 space-y-2 pl-3">
-                                {items.map(renderConversationRow)}
-                              </ul>
-                            ) : (
-                              <p className="mt-1 pl-3 text-xs text-gray-500">{t('chat.emptyFolder')}</p>
-                            )
-                          )}
-                        </section>
-                      );
-                    })}
-
-                    {historyGroups.unfiled.length > 0 && (
-                      <section>
-                        {folders.length > 0 && (
-                          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{t('chat.other')}</div>
-                        )}
-                        <ul className="space-y-2">
-                          {historyGroups.unfiled.map(renderConversationRow)}
-                        </ul>
-                      </section>
-                    )}
-                  </>
-                )}
-              </div>
+              <ChatHistoryList
+                history={history}
+                activeConversationId={activeConversationId}
+                onSelect={handleSelectConversation}
+                onDelete={handleDeleteConversation}
+                style={headerAwareBodyStyle}
+              />
             )}
 
             {!isHistoryOpen && (
