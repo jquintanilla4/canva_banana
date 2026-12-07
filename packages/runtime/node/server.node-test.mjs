@@ -815,6 +815,7 @@ test('dev health probe advertises secure backend identity and capabilities', asy
       falAssetFetch: true,
       moonshotIntent: true,
       openrouterChat: true,
+      canvasAgentStream: true,
       tokenhubImages: true,
     });
     assert.deepEqual(payload.readiness, {

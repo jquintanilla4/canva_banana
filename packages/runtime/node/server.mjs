@@ -14,6 +14,7 @@ import { MAX_JSON_BODY_BYTES, readJsonBody, readRequestBody } from './http-reque
 import { createFluxImageBatchRoutes, isFluxImageBatchPath } from './flux-image-batch-routes.mjs';
 import { normalizeCanvasCsvAttachment, runCanvasBatchAgent } from './canvas-batch-agent.mjs';
 import { normalizeCanvasPromptContext } from './canvas-prompt-tools.mjs';
+import { CANVAS_AGENT_STREAM_PATH, handleCanvasAgentStream } from './canvas-agent-stream.mjs';
 
 const DEFAULT_PORT = 8787;
 const DEFAULT_HOST = '127.0.0.1';
@@ -51,6 +52,7 @@ export const SECURE_BACKEND_CAPABILITIES = {
   falAssetFetch: true,
   moonshotIntent: true,
   openrouterChat: true,
+  canvasAgentStream: true,
   tokenhubImages: true,
 };
 export const SECURE_BACKEND_REQUIRED_CAPABILITIES = Object.keys(SECURE_BACKEND_CAPABILITIES); // Routes the desktop app needs from a reused backend.
@@ -158,6 +160,7 @@ const shouldRequireDesktopAuth = (request, env) => hasConfiguredDesktopAuthToken
 const isKeyBearingPath = (requestUrl) => (
   requestUrl.pathname === MOONSHOT_INTENT_PATH ||
   requestUrl.pathname === OPENROUTER_CHAT_PATH ||
+  requestUrl.pathname === CANVAS_AGENT_STREAM_PATH ||
   requestUrl.pathname === TOKENHUB_IMAGE_GENERATIONS_PATH ||
   requestUrl.pathname === TOKENHUB_IMAGE_EDITS_PATH ||
   requestUrl.pathname === '/api/fal/proxy' ||
@@ -855,6 +858,10 @@ export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl
       }
       if (requestUrl.pathname === MOONSHOT_INTENT_PATH && request.method === 'POST') {
         await handleMoonshotIntent(request, response, requestEnv, fetchImpl, corsHeaders);
+        return;
+      }
+      if (requestUrl.pathname === CANVAS_AGENT_STREAM_PATH && request.method === 'POST') {
+        await handleCanvasAgentStream({ request, response, env: requestEnv, corsHeaders, sendJson, streamImpl: canvasAgentStream });
         return;
       }
       if (requestUrl.pathname === OPENROUTER_CHAT_PATH && request.method === 'POST') {
