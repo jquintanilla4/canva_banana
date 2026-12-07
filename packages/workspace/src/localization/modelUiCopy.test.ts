@@ -23,6 +23,12 @@ describe('model UI translations', () => {
       .toBe('Seedance 2.5의 각 참조 동영상 길이는 4~30초여야 합니다.');
     expect(localizeModelStatus('@Video2 does not match any selected Seedance 2.5 reference. Check the canvas label and try again.', t))
       .toContain('@Video2');
+    expect(localizeModelStatus('FLUX 3.1 edit supports up to 10 images. Please reduce the number of selected images.', t))
+      .toBe('FLUX 3.1 편집은 이미지를 최대 10개 지원합니다. 선택한 이미지 수를 줄여 주세요.');
+    expect(localizeModelStatus('Fal.ai FLUX 3.1 edit API did not return an image.', t))
+      .toBe('Fal.ai의 FLUX 3.1 편집 API에서 이미지가 반환되지 않았습니다.');
+    expect(localizeModelStatus('Failed to extract image data from Fal.ai FLUX 3.1 edit response.', t))
+      .toBe('Fal.ai의 FLUX 3.1 편집 응답에서 이미지 데이터를 추출하지 못했습니다.');
     expect(localizeModelStatus('Provider diagnostic: job not found', t)).toBe('Provider diagnostic: job not found');
   });
 

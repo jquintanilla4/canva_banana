@@ -1,19 +1,23 @@
+import { resolveFlux3ImageSettingsForRequest, serializeFlux3ImageInput } from './flux3Image';
 import { isSeedream55Model, SEEDREAM_55_ENDPOINTS } from '../seedream55Config';
 import { resolveSeedream55SettingsForRequest, serializeSeedream55Input } from './seedream55';
 import { GPT_IMAGE_26_OUTPUT_MIME_TYPES, isGptImage26Model, type GptImage26OutputFormat } from '../gptImage26Config';
-import { resolveGptImage26SettingsForRequest, serializeGptImage26Input } from './gptImage';
 import { getWorkspaceSignal } from '../workspaceSession';
 import { isKrea3Model } from '../krea3Config';
 import { resolveKrea3SettingsForRequest, serializeKrea3Input } from './krea3';
 import { getNanoBananaSelectorModelId } from '../nanoBananaConfig';
 import { resolveNanoBananaSettingsForRequest, serializeNanoBananaInput } from './nanoBanana';
-import { FLUX3_IMAGE_MAX_INPUTS, resolveFlux3ImageSettings } from '../flux3ImageConfig';
+import { FLUX3_IMAGE_MAX_INPUTS } from '../flux3ImageConfig';
+import { englishMessage } from '../../localization/uiMessage';
 import { IDEOGRAM_45_EDIT_MODEL_ID, isIdeogram45Model } from '../ideogram45Config';
 import { resolveIdeogram45EditInput, type Ideogram45EditRequest } from './ideogram45';
-import { resolveGptImage2SettingsForRequest, resolveGptImage25SettingsForRequest, serializeGptImage2Input, serializeGptImage25Input } from './gptImage';
+import {
+  resolveGptImage2SettingsForRequest, resolveGptImage25SettingsForRequest, resolveGptImage26SettingsForRequest,
+  serializeGptImage2Input, serializeGptImage25Input, serializeGptImage26Input,
+} from './gptImage';
 import { resolveGrokImageSettingsForRequest, serializeGrokImageInput } from './grokImage';
 import { getModelReferenceCapabilities } from '../modelReferenceCapabilities';
-import { Tool, type FalAspectRatioOption, type FalImageSizeOption, type FalResolutionOption, type Flux3ImageAspectRatio, type Flux3ImageResolution, type GptImage25Quality, type GptImage25Background } from '../../types'; // Shared types.
+import { Tool, type FalAspectRatioOption, type FalImageSizeOption, type FalResolutionOption, type GptImage25Quality, type GptImage25Background } from '../../types';
 import type { FalImageGenerationResult, GenerateImageEditOptions, GenerateImageEditParams } from './types'; // Fal request types.
 import { ensureFalClientConfigured } from './client'; // Client configuration helper.
 import { subscribeFalImage } from './queue';
@@ -34,7 +38,6 @@ import {
   resolveSeedreamCustomSizeForModel,
 } from './models'; // Model helpers.
 import {
-  FLUX_3_EDIT_IMAGE_MODEL_ID,
   isGptImage25Model,
   FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
   GROK_IMAGINE_IMAGE_EDIT_MODEL_ID,
@@ -74,8 +77,10 @@ export const generateImageEdit = async (
   const nanoBananaSettings = getNanoBananaSelectorModelId(selectedModelId)
     ? resolveNanoBananaSettingsForRequest('image_edit', { ...options, modelId: selectedModelId }) : undefined;
   const krea3Settings = isKrea3Model(selectedModelId) ? resolveKrea3SettingsForRequest('image_edit', options) : undefined;
+  const flux3Settings = selectedModelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID
+    ? resolveFlux3ImageSettingsForRequest('image_edit', options) : undefined;
   const modelId = (seedream55Settings && SEEDREAM_55_ENDPOINTS[seedream55Settings.kind]) ?? krea3Settings?.endpoint ?? nanoBananaSettings?.endpoint ?? gptImage2Settings?.endpoint ?? gptImage25Settings?.endpoint ?? gptImage26Settings?.endpoint
-    ?? (isIdeogram45Model(selectedModelId) ? IDEOGRAM_45_EDIT_MODEL_ID : selectedModelId);
+    ?? flux3Settings?.endpoint ?? (isIdeogram45Model(selectedModelId) ? IDEOGRAM_45_EDIT_MODEL_ID : selectedModelId);
   const gptImageInput = gptImage2Settings ? serializeGptImage2Input(gptImage2Settings)
     : gptImage25Settings ? serializeGptImage25Input(gptImage25Settings)
     : gptImage26Settings ? serializeGptImage26Input(gptImage26Settings) : undefined;
@@ -92,9 +97,8 @@ export const generateImageEdit = async (
     }
   }
   const isSeedreamAnnotateSingle = tool === Tool.ANNOTATE && isSeedreamEditModelId(modelId);
-  const isFlux3ImageModel = modelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID;
-  if (isFlux3ImageModel && (referenceImages?.length ?? 0) + 1 > FLUX3_IMAGE_MAX_INPUTS) {
-    throw new Error('Flux 3 edit supports up to 10 images. Please reduce the number of selected images.');
+  if (flux3Settings && (referenceImages?.length ?? 0) + 1 > FLUX3_IMAGE_MAX_INPUTS) {
+    throw new Error(englishMessage('model.status.flux31ImageInputLimit', { max: FLUX3_IMAGE_MAX_INPUTS }));
   }
   const imageUrls: string[] = [];
   let annotationImageUrl: string | undefined;
@@ -121,7 +125,7 @@ export const generateImageEdit = async (
     if (!gptImage26Settings) imageUrls.push(annotationImageUrl);
   }
 
-  if (!isFlux3ImageModel && referenceImages && referenceImages.length > 0) {
+  if (!flux3Settings && referenceImages && referenceImages.length > 0) {
     const referenceUrls = await collectReferenceUploadUrls(referenceImages, {
       jobId: options.jobId,
       onPhaseUpdate: options.onPhaseUpdate,
@@ -174,7 +178,7 @@ export const generateImageEdit = async (
     return { imageBase64: primaryBase64, imagesBase64: base64List, imageDataUrls: inlineDataList, text: revisedPrompt, requestId };
   }
 
-  if (isFlux3ImageModel) {
+  if (flux3Settings) {
     const hasReferenceImages = referenceImages && referenceImages.length > 0;
     const primaryImageUrl = tool === Tool.ANNOTATE && annotationImageUrl // Base or annotation image first.
       ? annotationImageUrl
@@ -189,34 +193,20 @@ export const generateImageEdit = async (
       allImageUrls.push(...referenceUrls);
     }
 
-    const settings = resolveFlux3ImageSettings(options);
-    const flux3Body: {
-      prompt: string;
-      image_urls: string[];
-      aspect_ratio: Flux3ImageAspectRatio;
-      resolution: Flux3ImageResolution;
-      output_format?: 'png' | 'jpeg';
-      safety_tolerance?: 4;
-      sync_mode?: boolean;
-    } = {
-      prompt, // Keep @Image1, @Image2, etc. as-is
+    const flux3Body = {
+      ...serializeFlux3ImageInput(prompt, flux3Settings),
       image_urls: allImageUrls,
-      aspect_ratio: settings.flux3ImageAspectRatio,
-      resolution: settings.flux3ImageResolution,
-      output_format: 'png',
-      safety_tolerance: 4, // Flux 3's most permissive supported value.
-      sync_mode: false,
     };
 
-    const result = await subscribeFalImage(FLUX_3_EDIT_IMAGE_MODEL_ID, flux3Body, options);
+    const result = await subscribeFalImage(modelId, flux3Body, options);
 
     const data = result?.data as { images?: Array<{ url: string }> } | undefined;
     const images = data?.images;
     if (!images || images.length === 0) {
-      throw new Error('Fal.ai Flux 3 edit API did not return an image.');
+      throw new Error(englishMessage('model.status.flux31EditNoImage'));
     }
 
-    emitFalPhase(options, FLUX_3_EDIT_IMAGE_MODEL_ID, {
+    emitFalPhase(options, modelId, {
       phase: 'downloading',
       message: 'Downloading generated image...',
       requestId: result?.requestId,
@@ -228,7 +218,7 @@ export const generateImageEdit = async (
       return inlineDataList.map(dataUrl => {
         const base64 = dataUrl.split(',')[1];
         if (!base64) {
-          throw new Error('Failed to extract image data from Fal.ai Flux 3 edit response.');
+          throw new Error(englishMessage('model.status.flux31EditInvalidImage'));
         }
         return base64;
       });
@@ -236,7 +226,7 @@ export const generateImageEdit = async (
 
     const [primaryBase64] = base64List;
     if (!primaryBase64) {
-      throw new Error('Failed to extract image data from Fal.ai Flux 3 edit response.');
+      throw new Error(englishMessage('model.status.flux31EditInvalidImage'));
     }
 
     const requestId = result?.requestId;

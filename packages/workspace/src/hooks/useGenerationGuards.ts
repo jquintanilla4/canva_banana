@@ -9,6 +9,7 @@ import type { Flux3InputKind } from '../utils/flux3';
 import type { UseFalSettingsResult } from './useFalSettings';
 import type { ModelUiCapabilities } from '../services/modelCapabilities';
 import {
+  FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
   isGptImage2EditModelId,
   isGptImage25Model,
@@ -332,7 +333,8 @@ export function useGenerationGuards({
   // Central place for prompt bar UX rules (disable states, placeholders) based on model/tool constraints.
   return (() => {
     const usingFal = apiProvider === 'fal';
-    const isCanvasGenerationTool = tool === Tool.SELECTION || tool === Tool.FREE_SELECTION;
+    const isCanvasGenerationTool = tool === Tool.SELECTION || tool === Tool.FREE_SELECTION
+      || (tool === Tool.BOUNDING_BOXES && usingFal && !isVideoMode && falModelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID);
     const hasPrimaryVideoSelected = primarySelectionMediaType === 'video';
     const isGrokImagineVideoEditMode = isGrokImagineVideoModel && hasPrimaryVideoSelected;
     const hasWanAnimateStillImage = isWanAnimateVideoModel ? hasSelectedStillImage : hasPrimaryImage;

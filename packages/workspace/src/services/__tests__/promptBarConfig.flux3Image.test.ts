@@ -6,7 +6,7 @@ import { buildPromptBarModelControls } from '../promptBarConfig';
 import { buildFooterPromptBarControlsInput } from '../promptBarSettingsView';
 
 const aspectRatios = ['auto', '21:9', '2:1', '16:9', '3:2', '7:5', '4:3', '5:4', '1:1', '4:5', '3:4', '5:7', '2:3', '9:16', '1:2'];
-const resolutions = ['768sq', '1k', '1.5k', '2k', '4k'];
+const resolutions = ['1k', '2k', '4k'];
 const buildInput = (fal: UseFalSettingsResult, isLoading = false) => buildFooterPromptBarControlsInput({
   apiProvider: 'fal',
   fal,
@@ -27,8 +27,9 @@ describe('promptBarConfig (Flux 3 image)', () => {
 
     expect(result.current.isFlux3ImageModel).toBe(true);
     expect(controls.map(control => control.id)).toEqual(['flux3-image-aspect-ratio-select', 'flux3-image-resolution-select']);
-    expect(controls.map(control => control.ariaLabel)).toEqual(['Select Flux 3 image aspect ratio', 'Select Flux 3 image resolution']);
+    expect(controls.map(control => control.ariaLabel)).toEqual([{ key: 'model.access.flux31ImageAspectRatio' }, { key: 'model.access.flux31ImageResolution' }]);
     expect(controls.map(control => 'value' in control ? control.value : undefined)).toEqual(['auto', '1k']);
+    expect(controls.flatMap(control => 'options' in control ? control.options.filter(option => option.value === 'auto') : [])).toEqual([{ value: 'auto', label: 'Auto', labelKey: 'picker.auto' }]);
     expect(controls.map(control => 'options' in control ? control.options.map(option => option.value) : [])).toEqual([aspectRatios, resolutions]);
     expect(imageControls(result.current, true).every(control => control.disabled)).toBe(true);
   });
@@ -49,11 +50,11 @@ describe('promptBarConfig (Flux 3 image)', () => {
       throw new Error('Missing Flux 3 image pickers');
     }
     aspectRatio.onChange('7:5');
-    resolution.onChange('1.5k');
+    resolution.onChange('2k');
     aspectRatio.onChange('landscape_16_9');
     resolution.onChange('1080p');
     expect(onAspectRatioChange.mock.calls).toEqual([['7:5']]);
-    expect(onResolutionChange.mock.calls).toEqual([['1.5k']]);
+    expect(onResolutionChange.mock.calls).toEqual([['2k']]);
 
     const footerControls = imageControls(result.current);
     act(() => {

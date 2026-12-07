@@ -1,4 +1,4 @@
-import type { CanvasImage } from '../types';
+import type { CanvasImage, Point } from '../types';
 
 export const getImageRotation = (img: CanvasImage): number => img.rotation ?? 0;
 
@@ -61,12 +61,13 @@ export const findNonOverlappingPlacement = (
   return { x: rightOfRow, y };
 };
 
-export const placeImagesAfterCanvasTail = (canvasImages: readonly CanvasImage[], images: readonly CanvasImage[]): CanvasImage[] => {
+export const placeImagesAfterCanvasTail = (canvasImages: readonly CanvasImage[], images: readonly CanvasImage[], firstAnchor?: Point): CanvasImage[] => {
   const occupied = [...canvasImages];
-  return images.map(image => {
+  return images.map((image, index) => {
     const tail = occupied.at(-1);
     const bounds = tail && getImageBounds(tail);
-    const position = findNonOverlappingPlacement(occupied, image.width, image.height, bounds ? bounds.maxX + 20 : 100, bounds?.minY ?? 100);
+    const anchor = index === 0 ? firstAnchor : undefined;
+    const position = findNonOverlappingPlacement(occupied, image.width, image.height, anchor?.x ?? (bounds ? bounds.maxX + 20 : 100), anchor?.y ?? bounds?.minY ?? 100);
     const placed = { ...image, ...position };
     occupied.push(placed);
     return placed;

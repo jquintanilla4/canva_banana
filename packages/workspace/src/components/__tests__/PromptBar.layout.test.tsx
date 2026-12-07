@@ -262,7 +262,7 @@ const PromptBarMentionHarness = ({ onPromptBlur }: { onPromptBlur?: () => void }
   );
 };
 
-const PromptBarAutocompleteHarness = () => {
+const PromptBarAutocompleteHarness = ({ options = ['@Image1', '@Video1', '@Audio1'] }: { options?: string[] }) => {
   const [prompt, setPrompt] = React.useState(''); // Start empty so the test uses the real autocomplete insert path.
 
   return (
@@ -283,7 +283,7 @@ const PromptBarAutocompleteHarness = () => {
       onModelModeChange={vi.fn()}
       modelControls={modelControls}
       klingSuggestionsEnabled
-      klingSuggestionOptions={['@Image1', '@Video1', '@Audio1']}
+      klingSuggestionOptions={options}
     />
   );
 };
@@ -1118,6 +1118,37 @@ describe('PromptBar layout', () => {
     expect(onPromptBlur).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(textarea.getAttribute('aria-controls')).toBeNull();
+  });
+
+  it('renders picker options from their stable translation key', async () => {
+    renderPromptBar({ modelControls: [{
+      id: 'flux3-image-aspect-ratio-select',
+      ariaLabel: 'Aspect ratio',
+      options: [{ value: 'auto', label: 'Legacy wording', labelKey: 'picker.auto' }],
+      value: 'auto',
+      onChange: vi.fn(),
+      disabled: false,
+    }] });
+    await flushPromptBarLayout();
+    expect(screen.getByRole('combobox', { name: 'Aspect ratio' }).textContent).toContain('Auto');
+    expect(screen.queryByText('Legacy wording')).toBeNull();
+  });
+
+  it('completes the active object token surrounded by CJK text without removing surrounding prose', async () => {
+    render(<PromptBarAutocompleteHarness options={['@fox']} />);
+    await flushPromptBarLayout();
+
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>('Prompt input');
+    const prompt = '左に@foxを配置';
+    const caret = '左に@fo'.length;
+    fireEvent.change(textarea, { target: { value: prompt, selectionStart: caret } });
+    expect(screen.getByRole('option', { name: '@fox' })).toBeTruthy();
+    textarea.setSelectionRange(caret, caret);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    await flushPromptBarLayout();
+
+    expect(textarea.value).toBe(prompt);
+    expect(textarea.selectionStart).toBe('左に@fox'.length);
   });
 
   it('keeps recognizing later @ mentions after inserting an earlier one from autocomplete', async () => {

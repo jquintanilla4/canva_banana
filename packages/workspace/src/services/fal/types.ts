@@ -1,11 +1,12 @@
 import type { Seedream55RunSettings } from '../seedream55RunSettings';
 import type { Seedream55Background, Seedream55OutputFormat } from '../seedream55Config';
-import type { CanvasRect } from '../../types';
+import type { Flux3ImageRunSettings } from '../flux3ImageRunSettings';
 import type { GptImage26RunSettings } from '../gptImage26RunSettings';
 import type { GptImage26Quality, GptImage26Background, GptImage26ReasoningEffort, GptImage26OutputFormat } from '../gptImage26Config';
 import type { Krea3RunSettings } from '../krea3RunSettings';
 import type { Krea3Variant, Krea3ReasoningLevel } from '../krea3Config';
 import type {
+  CanvasRect,
   GenerationFalOptions,
   NanoBananaThinkingLevel,
   FalJobPhase,
@@ -24,6 +25,7 @@ import type {
   FalVideoDuration,
   Flux3ImageAspectRatio,
   Flux3ImageResolution,
+  FluxImageBoundingBox,
   Flux3AspectRatio,
   Flux3Duration,
   Flux3Resolution,
@@ -128,6 +130,7 @@ export interface GenerateImageEditOptions extends FalPhaseOptions, Pick<Generati
   resolution?: FalResolutionOption;
   flux3ImageAspectRatio?: Flux3ImageAspectRatio;
   flux3ImageResolution?: Flux3ImageResolution;
+  fluxImageBoundingBoxes?: readonly FluxImageBoundingBox[];
   flux2MaxImageSize?: string; // Legacy callers retain their aspect ratio when migrated.
   gptImage2Quality?: FalGptImage2QualityOption;
   gptImage2RunSettings?: GptImage2RunSettings<'image_edit'>;
@@ -152,6 +155,7 @@ export interface GenerateImageEditOptions extends FalPhaseOptions, Pick<Generati
   krea3ReasoningLevel?: Krea3ReasoningLevel;
   krea3RunSettings?: Krea3RunSettings<'image_edit'>;
   grokImageRunSettings?: GrokImageRunSettings<'image_edit'>;
+  flux3ImageRunSettings?: Flux3ImageRunSettings<'image_edit'>;
   ideogram45Quality?: Ideogram45Quality;
   ideogram45EditPrecision?: Ideogram45EditPrecision;
   ideogram45RunSettings?: Ideogram45EditRunSettings; // Resolved settings take precedence over raw picker options.
@@ -192,6 +196,7 @@ export interface GenerateImageOptions extends FalPhaseOptions, Pick<GenerationFa
   krea3ReasoningLevel?: Krea3ReasoningLevel;
   krea3RunSettings?: Krea3RunSettings<'text_to_image'>;
   grokImageRunSettings?: GrokImageRunSettings<'text_to_image'>;
+  flux3ImageRunSettings?: Flux3ImageRunSettings<'text_to_image'>;
   recraftRunSettings?: RecraftRunSettings;
   ideogram45Quality?: Ideogram45Quality;
   ideogram45EditPrecision?: Ideogram45EditPrecision;
@@ -199,6 +204,7 @@ export interface GenerateImageOptions extends FalPhaseOptions, Pick<GenerationFa
   flux2MaxImageSize?: string;
   flux3ImageAspectRatio?: Flux3ImageAspectRatio;
   flux3ImageResolution?: Flux3ImageResolution;
+  fluxImageBoundingBoxes?: readonly FluxImageBoundingBox[];
   recraftImageSize?: RecraftV4ProImageSizeSelectionValue;
   recraftBackgroundColor?: RecraftRgbColor;
   recraftColors?: RecraftRgbColor[];

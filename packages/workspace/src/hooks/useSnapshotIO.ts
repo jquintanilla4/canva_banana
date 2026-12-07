@@ -1,4 +1,5 @@
 import { normalizeVolcengineSettings } from '../services/volcengineSettings';
+import { resolveFlux3ImageSettings } from '../services/flux3ImageConfig';
 import { getWorkspaceSignal } from '../services/workspaceSession';
 import { getDesktopBridge } from '../services/runtimeConfig';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -100,6 +101,7 @@ type SnapshotUIBindings = {
   eraserSize: number;
   brushColor: string;
   prompt: string;
+  fluxImageLayout?: AppState['fluxImageLayout'];
   apiProvider: ApiProvider;
   setAppMode: Dispatch<SetStateAction<AppMode>>;
   setTool: Dispatch<SetStateAction<Tool>>;
@@ -280,6 +282,7 @@ export function useSnapshotIO({
     eraserSize,
     brushColor,
     prompt,
+    fluxImageLayout,
     apiProvider,
     setAppMode,
     setTool,
@@ -386,6 +389,8 @@ export function useSnapshotIO({
     flux3Duration = 'auto',
     flux3GenerateAudio = true,
     flux3KeyframeTimings = [],
+    flux3ImageAspectRatio,
+    flux3ImageResolution,
     klingV4Variant = KLING_V4_DEFAULTS.klingV4Variant,
     klingV4Resolution = KLING_V4_DEFAULTS.klingV4Resolution,
     klingV4AspectRatio = KLING_V4_DEFAULTS.klingV4AspectRatio,
@@ -461,6 +466,8 @@ export function useSnapshotIO({
     setFlux3Duration = () => undefined,
     setFlux3GenerateAudio = () => undefined,
     setFlux3KeyframeTimings = () => undefined,
+    setFlux3ImageAspectRatio,
+    setFlux3ImageResolution,
     setKlingV4Variant = () => undefined,
     setKlingV4Resolution = () => undefined,
     setKlingV4AspectRatio = () => undefined,
@@ -511,6 +518,9 @@ export function useSnapshotIO({
       eraserSize,
       brushColor,
       prompt,
+      ...(fluxImageLayout?.regions.length ? { fluxImageBoundingBoxes: fluxImageLayout.regions, fluxImageLayoutAnchor: fluxImageLayout.anchor } : {}),
+      flux3ImageAspectRatio,
+      flux3ImageResolution,
       apiProvider,
       falModelId,
       falImageSizeSelection,
@@ -668,6 +678,9 @@ export function useSnapshotIO({
     flux3Duration,
     flux3GenerateAudio,
     flux3KeyframeTimings,
+    flux3ImageAspectRatio,
+    flux3ImageResolution,
+    fluxImageLayout,
     klingV4Variant,
     klingV4Resolution,
     klingV4AspectRatio,
@@ -1083,11 +1096,16 @@ export function useSnapshotIO({
         notes: restored.notes,
         videoPromptAreas: restored.videoPromptAreas,
         videoPromptBars: restored.videoPromptBars,
+        fluxImageLayout: restored.meta?.fluxImageBoundingBoxes?.length
+          ? { anchor: restored.meta.fluxImageLayoutAnchor, regions: restored.meta.fluxImageBoundingBoxes } : undefined,
       };
 
       resetHistory(nextState);
 
       const meta = restored.meta;
+      const fluxImageSettings = resolveFlux3ImageSettings(meta);
+      setFlux3ImageAspectRatio?.(fluxImageSettings.flux3ImageAspectRatio);
+      setFlux3ImageResolution?.(fluxImageSettings.flux3ImageResolution);
       const restoredSourceVideoId = typeof meta?.sourceVideoId === 'string'
         && restored.images.some(image => image.id === meta.sourceVideoId && image.mediaType === 'video')
         ? meta.sourceVideoId
@@ -1495,6 +1513,8 @@ export function useSnapshotIO({
     setFalScaleFactor,
     setFalVideoModelId,
     setPrompt,
+    setFlux3ImageAspectRatio,
+    setFlux3ImageResolution,
     setReferenceAudioIds,
     setReferenceImageIds,
     setReferenceVideoIds,

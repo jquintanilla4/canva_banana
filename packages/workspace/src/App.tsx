@@ -17,6 +17,7 @@ import {
   AppMode,
   ApiProviderId,
   type CanvasImage,
+  type CanvasRect,
   type CanvasVideoPromptBar,
   type GenerationPlacedPayload,
 } from './types';
@@ -42,6 +43,7 @@ import {
 } from './services/promptBarConfig';
 import { getSeedanceVideoPickerModelId, withSelectedSeedanceVideoPickerOption } from './services/seedanceVideoPicker';
 import { getModelUiCapabilities } from './services/modelCapabilities';
+import { getFlux3ImageLayoutWidthLimit } from './services/flux3ImageConfig';
 import { getSeedream55ModelProvider, SEEDREAM_55_JIMENG_CANVAS_MODEL_ID } from './services/seedream55Config';
 import { buildFooterPromptBarControlsInput } from './services/promptBarSettingsView';
 import { useBlindTestMode } from './hooks/useBlindTestMode';
@@ -55,7 +57,7 @@ import { GenerationCanvasNotifications } from './components/GenerationCanvasNoti
 import { SnapshotFileName } from './components/SnapshotFileName';
 import { useGeneration } from './hooks/useGeneration';
 import { useCanvasReferenceLabels } from './hooks/useCanvasReferenceLabels';
-import { useCanvasHistory } from './hooks/useCanvasHistory';
+import { useCanvasHistory, type AppState } from './hooks/useCanvasHistory';
 import { useSelectionState } from './hooks/useSelectionState';
 import { useFalSettings } from './hooks/useFalSettings';
 import { useSnapshotIO } from './hooks/useSnapshotIO';
@@ -67,6 +69,7 @@ import { buildGenerationGuardArgs, useGenerationGuards } from './hooks/useGenera
 import { useImageResize } from './hooks/useImageResize';
 import { useDuplicateCanvasMedia } from './hooks/useDuplicateCanvasMedia';
 import { useKlingPromptMentions } from './hooks/useKlingPromptMentions';
+import { useFluxImageLayout } from './hooks/useFluxImageLayout';
 import { useFlux3PromptState } from './hooks/useFlux3PromptState';
 import { useVideoNegativePrompt } from './hooks/useVideoNegativePrompt';
 import { useFalQueueJobs } from './hooks/useFalQueueJobs';
@@ -165,7 +168,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const [brushSize, setBrushSize] = useState(20);
   const [eraserSize, setEraserSize] = useState(20);
   const [brushColor, setBrushColor] = useState('#ff0000');
-  const [prompt, setPrompt] = useState('');
   const [activeEmbeddedPromptBarId, setActiveEmbeddedPromptBarId] = useState<string | null>(null);
   const [cameraSettings, setCameraSettings] = useState<CameraSettingsSelection>(
     () => cloneCameraSelection(EMPTY_CAMERA_SELECTION),
@@ -173,6 +175,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
 
   // Canvas state/history: manages undo/redo, staged edits, and exposes current media slices
   const {
+    prompt,
+    setPrompt,
+    fluxImageLayout,
     images,                // Committed canvas images
     paths,                 // Committed drawing paths (brush/annotate)
     notes,                 // Committed notes
@@ -201,7 +206,17 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     historyStatesRef,
     resetHistory,          // Reset canvas state and undo/redo stack
   } = useCanvasHistory({ images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
-  const hasCanvasVisualContent = displayedImages.length > 0 || displayedNotes.some(note => note.anchor); // Panel-only notes leave the canvas empty.
+  const canvasDocumentVersion = getCanvasDocument().version;
+  const handleDeleteFluxImageLayout = useCallback(() => {
+    setTool(current => current === Tool.BOUNDING_BOXES ? Tool.SELECTION : current);
+  }, []);
+  const {
+    fluxImageBoundingBoxes, fluxImageLayoutAnchor, transferFluxImageLayout, setFluxImageLayoutAnchor,
+    saveBoundingBox, deleteBoundingBox, changeBoundingBoxBounds, moveBoundingBoxLayout, deleteBoundingBoxLayout,
+  } = useFluxImageLayout({
+    fluxImageLayout, setState, replaceState, canvasDocumentVersion,
+    isToolActive: tool === Tool.BOUNDING_BOXES, onDeleteLayout: handleDeleteFluxImageLayout,
+  });
 
   // Brush/annotate layers (paths) are the only things we clear with the eraser button.
   const hasClearablePaths = displayedPaths.some(
@@ -468,6 +483,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     selection,
     setApiProvider,
     setPrompt,
+    transferFluxImageLayout,
     setCameraSettings,
     setActiveEmbeddedPromptBarId,
     setSelectedVideoPromptAreaId,
@@ -516,6 +532,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       eraserSize,
       brushColor,
       prompt,
+      fluxImageLayout,
       apiProvider,
       setAppMode,
       setTool,
@@ -625,10 +642,36 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setReferenceImageIds([]);
   }, [fal.handleModelModeChange, setReferenceImageIds]);
   const canCreateVideoPromptAreas = fal.isVideoMode && fal.falVideoModelId !== WAN_VISION_ENHANCER_MODEL_ID;
+  const canUseBoundingBoxes = apiProvider === 'fal' && fal.isFlux3ImageModel && appMode === 'CANVAS';
+  const hasCanvasVisualContent = displayedImages.length > 0 || displayedNotes.some(note => note.anchor)
+    || (canUseBoundingBoxes && Boolean(fluxImageLayout?.regions.length));
+  const fluxAspectRatio = fal.flux3ImageAspectRatio ?? 'auto';
+  const [fluxRatioWidth, fluxRatioHeight] = fluxAspectRatio.split(':').map(Number);
+  const fluxReferenceRatio = activePrimaryImage?.naturalWidth && activePrimaryImage.naturalHeight
+    ? activePrimaryImage.naturalWidth / activePrimaryImage.naturalHeight : undefined;
+  const fluxGuideRatio = fluxAspectRatio === 'auto' ? fluxReferenceRatio ?? 1 : fluxRatioWidth / fluxRatioHeight;
+  const fluxGuideRatioLabel = fluxAspectRatio === 'auto'
+    ? fluxReferenceRatio ? t('picker.auto') : '1:1'
+    : fluxAspectRatio;
+  const fluxGuideMaxWidth = getFlux3ImageLayoutWidthLimit(fal.flux3ImageResolution ?? '1k', fluxGuideRatio);
+  const fluxImageLayoutFrame = useMemo<CanvasRect | undefined>(() => {
+    if (!fluxImageLayoutAnchor) return undefined;
+    const { x, y } = fluxImageLayoutAnchor;
+    const width = Math.min(fluxImageLayoutAnchor.width, fluxGuideMaxWidth);
+    return { x, y, width, height: width / fluxGuideRatio };
+  }, [fluxImageLayoutAnchor, fluxGuideMaxWidth, fluxGuideRatio]);
+  const boundingBoxesControls = canUseBoundingBoxes ? {
+    ratio: fluxGuideRatio, ratioLabel: fluxGuideRatioLabel, regions: fluxImageBoundingBoxes,
+    frame: fluxImageLayoutFrame, maxWidth: fluxGuideMaxWidth, onChangeFrame: setFluxImageLayoutAnchor,
+    onMoveFrame: moveBoundingBoxLayout,
+    onSave: saveBoundingBox, onDelete: deleteBoundingBox,
+    onChangeBounds: changeBoundingBoxBounds, onDeleteLayout: deleteBoundingBoxLayout,
+  } : undefined;
   const shouldShowVideoPromptBarAccessory = fal.isVideoMode && displayedVideoPromptAreas.length > 0;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const snapshotInputRef = useRef<HTMLInputElement>(null);
+  const promptFooterRef = useRef<HTMLElement>(null);
 
   const handleClear = useCallback(() => {
     setState(prevState => ({ ...prevState, paths: [] }));
@@ -868,18 +911,20 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     if (newTool === Tool.VIDEO_PROMPT_AREA && !canCreateVideoPromptAreas) {
       return;
     }
+    if (newTool === Tool.BOUNDING_BOXES && !canUseBoundingBoxes) return;
     // Changing tools finalizes any in-progress crop sessions to keep state consistent.
     setTool(newTool);
     if (cropMode) {
       handleCancelCrop();
     }
-  }, [canCreateVideoPromptAreas, cropMode, handleCancelCrop]);
+  }, [canCreateVideoPromptAreas, canUseBoundingBoxes, cropMode, handleCancelCrop]);
 
   useEffect(() => {
-    if (!canCreateVideoPromptAreas && tool === Tool.VIDEO_PROMPT_AREA) {
+    if ((!canCreateVideoPromptAreas && tool === Tool.VIDEO_PROMPT_AREA)
+      || (!canUseBoundingBoxes && tool === Tool.BOUNDING_BOXES)) {
       handleToolChange(Tool.SELECTION);
     }
-  }, [canCreateVideoPromptAreas, handleToolChange, tool]);
+  }, [canCreateVideoPromptAreas, canUseBoundingBoxes, handleToolChange, tool]);
 
   const isCameraSettingsEnabled = modelCapabilities.supportsCameraSettings;
 
@@ -894,6 +939,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     appMode,
     tool,
     prompt,
+    fluxImageBoundingBoxes: canUseBoundingBoxes && !isPresentationMode ? fluxImageBoundingBoxes : undefined,
     promptPrefix: cameraPromptPrefix,
     apiProvider,
     tokenHubSeedanceEnabled: runtimeConfig.tokenHubSeedanceEnabled,
@@ -925,8 +971,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const handlePromptSubmit = useCallback(() => {
     if (isJimengCanvasVideoCatalogPending) return;
     if (!acceptsRepeatClick('prompt-submit')) return;
-    void handleGenerate();
-  }, [acceptsRepeatClick, handleGenerate, isJimengCanvasVideoCatalogPending]);
+    const layoutFrame = canUseBoundingBoxes && !isPresentationMode && fluxImageBoundingBoxes.length ? fluxImageLayoutFrame : undefined;
+    if (layoutFrame) void handleGenerate(undefined, { fluxImageLayoutFrame: layoutFrame });
+    else void handleGenerate();
+  }, [acceptsRepeatClick, canUseBoundingBoxes, fluxImageBoundingBoxes.length, fluxImageLayoutFrame, handleGenerate, isJimengCanvasVideoCatalogPending, isPresentationMode]);
 
   const seedreamProvider = getSeedream55ModelProvider(fal.falModelId);
   const layerizeProvider = seedreamProvider === 'jimeng' ? undefined : seedreamProvider;
@@ -1266,7 +1314,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const isTopToolbarSuppressed = cropMode !== null || transformMode !== null; // Keep its grid width while crop or transform controls take over.
 
   useWorkspaceApi({ editorRef, state: { images: displayedImages, paths: displayedPaths, notes: displayedNotes,
-    videoPromptAreas: displayedVideoPromptAreas, videoPromptBars: displayedVideoPromptBars }, prompt, busy: isLoading,
+    videoPromptAreas: displayedVideoPromptAreas, videoPromptBars: displayedVideoPromptBars, fluxImageLayout }, prompt, busy: isLoading,
     error, setPrompt, replaceState: resetHistory, retainedStates, historyStatesRef, detachSnapshotTarget, writeSnapshot, importSnapshot: source => handleImportSnapshotFromFile(source, { throwOnError: true, hostManagedPersistence: true }),
     clearSelection: () => { setSelectedImageIds([]); setReferenceImageIds([]); }, zoomToFit: handleZoomToFit, onStateChange });
 
@@ -1336,6 +1384,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
               activeTool={tool}
               onToolChange={handleToolChange}
               isVideoPromptAreaToolEnabled={canCreateVideoPromptAreas}
+              isBoundingBoxesToolEnabled={canUseBoundingBoxes}
               appMode={appMode}
               onModeChange={handleModeChange}
               brushSize={brushSize}
@@ -1384,6 +1433,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       {/* Main drawing area */}
       <main className="relative z-0 flex-1 min-h-0">
         <Canvas
+          documentVersion={canvasDocumentVersion}
+          promptFooterRef={promptFooterRef}
           images={displayedImages}
           onImagesChange={setLiveImages}
           notes={displayedNotes}
@@ -1397,6 +1448,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           videoPromptAreaMemberships={videoPromptAreaMemberships}
           videoPromptAreaProfiles={videoPromptAreaProfiles}
           tool={tool}
+          boundingBoxes={boundingBoxesControls}
           canCreateVideoPromptAreas={canCreateVideoPromptAreas}
           appMode={appMode}
           paths={displayedPaths}
@@ -1594,6 +1646,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
 
       {/* Provider switcher + prompt bar (hidden while cropping/transforming) */}
       <AppFooter
+        footerRef={promptFooterRef}
         hidden={Boolean(cropMode) || Boolean(transformMode)}
         providers={AVAILABLE_PROVIDERS}
         apiProvider={apiProvider}
@@ -1622,7 +1675,11 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         cameraThemeActive={isCameraPromptAccentActive}
         klingSuggestionsEnabled={modelCapabilities.klingSuggestionsEnabled}
         klingReferenceCount={Math.max(klingReferenceCount + arkAssetMentions.length, flux3PromptMentions.length)}
-        klingSuggestionOptions={flux3PromptMentions.length ? flux3PromptMentions : [...klingPromptMentions, ...arkAssetMentions.map(({ mention }) => mention)]}
+        klingSuggestionOptions={flux3PromptMentions.length ? flux3PromptMentions : [
+          ...klingPromptMentions,
+          ...arkAssetMentions.map(({ mention }) => mention),
+          ...(canUseBoundingBoxes ? fluxImageBoundingBoxes.map(({ label }) => `@${label}`) : []),
+        ]}
         showCreateVideoPromptBarButton={shouldShowVideoPromptBarAccessory}
         onCreateVideoPromptBar={handleCreateVideoPromptBar}
         focusRequestToken={promptFocusRequestToken}

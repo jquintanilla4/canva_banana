@@ -5,7 +5,8 @@ import {
   normalizeFalModelId,
   type FalVideoModelId,
 } from '../services/modelConfig';
-import type { ApiProviderId, CanvasImage, GenerationInputs } from '../types';
+import type { ApiProviderId, CanvasImage, FluxImageBoundingBox, GenerationInputs } from '../types';
+import { getFlux3ImageSelectorModelId, normalizeFluxImageBoundingBoxes } from '../services/flux3ImageConfig';
 import { cloneCameraSelection, EMPTY_CAMERA_SELECTION, type CameraSettingsSelection } from '../utils/cameraSettings';
 import { getGenerationTransferBlockReason, resolveGenerationInputSelection } from '../utils/generationPromptBarTransfer';
 import type { SelectionStateResult } from './useSelectionState';
@@ -32,6 +33,7 @@ interface UseGenerationPromptBarTransferArgs {
   selection: TransferSelectionSetters;
   setApiProvider: Dispatch<SetStateAction<ApiProviderId>>;
   setPrompt: Dispatch<SetStateAction<string>>;
+  transferFluxImageLayout?: (regions: readonly FluxImageBoundingBox[], prompt: string) => void;
   setCameraSettings: Dispatch<SetStateAction<CameraSettingsSelection>>;
   setActiveEmbeddedPromptBarId: Dispatch<SetStateAction<string | null>>;
   setSelectedVideoPromptAreaId: Dispatch<SetStateAction<string | null>>;
@@ -67,6 +69,7 @@ export const useGenerationPromptBarTransfer = ({
   selection,
   setApiProvider,
   setPrompt,
+  transferFluxImageLayout,
   setCameraSettings,
   setActiveEmbeddedPromptBarId,
   setSelectedVideoPromptAreaId,
@@ -112,13 +115,13 @@ export const useGenerationPromptBarTransfer = ({
       return;
     }
 
-    setPrompt(generation.prompt); // Saved generation text always replaces the current prompt.
     setCameraSettings(cloneCameraSelection(EMPTY_CAMERA_SELECTION)); // Saved prompts already include any camera prefix.
     setActiveEmbeddedPromptBarId(null);
     setPromptFocusRequestToken(token => token + 1);
 
     const requestedApiProvider: ApiProviderId = generation.provider === 'google' ? 'google' : 'fal';
     if (getGenerationTransferBlockReason(generation, providerAvailability) || !applyGenerationSettings(generation)) {
+      setPrompt(generation.prompt);
       showTransferToast(t('transfer.unavailable'), 3500); // The toolbar already blocks this, so it only backstops a settings apply that fails late.
       return;
     }
@@ -138,6 +141,11 @@ export const useGenerationPromptBarTransfer = ({
     setSelectedVideoPromptAreaId(null);
 
     const normalizedModelId = generation.provider === 'fal' ? normalizeFalModelId(generation.modelId) : undefined;
+    if (transferFluxImageLayout && getFlux3ImageSelectorModelId(normalizedModelId)) {
+      transferFluxImageLayout(normalizeFluxImageBoundingBoxes(generation.falOptions?.fluxImageBoundingBoxes), generation.prompt);
+    } else {
+      setPrompt(generation.prompt);
+    }
     const savedNegativePrompt = generation.falOptions?.negativePrompt ?? '';
     const hasSavedNegativePrompt = savedNegativePrompt.trim().length > 0;
     let skippedNegativePrompt = false;
@@ -163,6 +171,7 @@ export const useGenerationPromptBarTransfer = ({
     setCameraSettings,
     setElementImageIds,
     setPrompt,
+    transferFluxImageLayout,
     setReferenceAudioIds,
     setReferenceImageIds,
     setReferenceVideoIds,

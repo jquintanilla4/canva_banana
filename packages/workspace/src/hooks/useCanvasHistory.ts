@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import type { CanvasImage, CanvasNote, CanvasVideoPromptArea, CanvasVideoPromptBar, Path } from '../types';
+import type { CanvasImage, CanvasNote, CanvasVideoPromptArea, CanvasVideoPromptBar, FluxImageBoundingBox, FluxImageLayoutAnchor, Path } from '../types';
 import { addDebugLog } from '../services/debugLog';
 import { getVideoObjectUrl } from '../services/mediaService';
 import { getAudioObjectUrl } from '../services/audioService';
+import { isPromptMentionPrefix, isPromptMentionSuffix, replaceFluxImageBoxMentions, restoreFluxImageBoxMention } from '../services/flux3ImageConfig';
 import { DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR } from '../utils/canvasColorOptions';
 import { extendCanvasImageDraftBaseline, mergeCanvasImageDraft } from '../utils/canvasImageDraftMerge';
 
@@ -12,6 +13,7 @@ export type AppState = {
   notes: CanvasNote[];
   videoPromptAreas: CanvasVideoPromptArea[];
   videoPromptBars: CanvasVideoPromptBar[];
+  fluxImageLayout?: { anchor?: FluxImageLayoutAnchor; regions: readonly FluxImageBoundingBox[] };
 };
 // CommitOverrides let callers provide already-updated slices (e.g., when state is staged elsewhere)
 // so the history snapshot captures that exact data instead of the last committed baseline.
@@ -38,7 +40,7 @@ const getStateSignature = (state: AppState): string => {
   const videoPromptBarSignature = state.videoPromptBars
     .map(bar => `${bar.id},${bar.assignedAreaId ?? ''},${bar.modelId ?? ''},${bar.x.toFixed(2)},${bar.y.toFixed(2)},${bar.width.toFixed(2)},${bar.height.toFixed(2)},${bar.prompt.length},${getTextSignature(bar.negativePrompt)},${JSON.stringify(bar.falOptions ?? {})},${getTextSignature(bar.klingV3MultiPrompt)},${bar.klingV3Duration ?? ''},${bar.klingV3GenerateAudio ? 1 : 0},${bar.klingV3CfgScale ?? ''},${bar.klingV3MultiPromptEnabled ? 1 : 0},${bar.klingV3Shot1Duration ?? ''},${bar.klingV3Shot2Duration ?? ''},${bar.seedance2Variant},${bar.seedance2AspectRatio},${bar.seedance2Resolution},${bar.seedance2Duration},${bar.seedance2GenerateAudio ? 1 : 0},${bar.seedance2CameraFixed ? 1 : 0},${bar.seedance2OutputFormat ?? ''}`)
     .join(';');
-  return `${imageSignature}|${pathSignature}|${noteSignature}|${videoPromptAreaSignature}|${videoPromptBarSignature}`;
+  return `${imageSignature}|${pathSignature}|${noteSignature}|${videoPromptAreaSignature}|${videoPromptBarSignature}|${JSON.stringify(state.fluxImageLayout)}`;
 };
 
 type UseCanvasHistoryOptions = {
@@ -51,15 +53,71 @@ type CanvasImageDraft = {
   initialIds: Set<string>;
 }; // One draft owns the staged slice and both merge checkpoints.
 
+type MentionEdit = { from: string; to: string } | { remove: readonly string[] };
+type PromptEdit = { before: string; after: string; mentions?: MentionEdit };
+
+type CanvasHistoryState = {
+  history: AppState[];
+  index: number;
+  prompt: string;
+  promptEdits: (PromptEdit | undefined)[];
+};
+
+const appendHistory = (current: CanvasHistoryState, nextState: AppState, prompt: string, maxHistory: number, mentions?: MentionEdit): CanvasHistoryState => {
+  const history = current.history.slice(0, current.index + 1);
+  const promptEdits = current.promptEdits.slice(0, current.index + 1);
+  history.push(nextState);
+  promptEdits.push(prompt === current.prompt && !mentions ? undefined : { before: current.prompt, after: prompt, mentions });
+  if (history.length > maxHistory) {
+    history.shift();
+    promptEdits.shift();
+  }
+  return { history, promptEdits, prompt, index: history.length - 1 };
+};
+
+const applyMentionEdit = (prompt: string, edit: MentionEdit): string => 'remove' in edit
+  ? edit.remove.reduce((text, label) => replaceFluxImageBoxMentions(text, label, label), prompt)
+  : replaceFluxImageBoxMentions(prompt, edit.from, `@${edit.to}`);
+
+const restorePromptEdit = (prompt: string, edit: PromptEdit, direction: 'undo' | 'redo'): string => {
+  const expected = direction === 'undo' ? edit.after : edit.before;
+  const replacement = direction === 'undo' ? edit.before : edit.after;
+  if (prompt === expected) return replacement;
+  if (expected && prompt.startsWith(expected) && isPromptMentionSuffix(prompt.slice(expected.length))) {
+    return replacement + prompt.slice(expected.length);
+  }
+  if (expected && prompt.endsWith(expected) && isPromptMentionPrefix(prompt.slice(0, -expected.length))) {
+    return prompt.slice(0, -expected.length) + replacement;
+  }
+  const mentions = edit.mentions;
+  if (!mentions) return prompt;
+  if ('remove' in mentions) {
+    return direction === 'undo' ? mentions.remove.reduce(
+      (text, label) => restoreFluxImageBoxMention(text, label, edit.before, edit.after), prompt,
+    ) : applyMentionEdit(prompt, mentions);
+  }
+  const { from, to } = direction === 'undo' ? { from: mentions.to, to: mentions.from } : mentions;
+  if (from.toLowerCase() === to.toLowerCase() || replaceFluxImageBoxMentions(replacement, from, '') === replacement) {
+    return replaceFluxImageBoxMentions(prompt, from, `@${to}`);
+  }
+  if (direction === 'undo') return restoreFluxImageBoxMention(prompt, to, edit.before, edit.after, from);
+  return prompt;
+};
+
 export const useCanvasHistory = (
   initialState: AppState = { images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] },
   options: UseCanvasHistoryOptions = {},
 ) => {
   const maxHistory = options.maxHistory ?? DEFAULT_MAX_HISTORY_SIZE;
-  const [historyState, setHistoryState] = useState<{ history: AppState[]; index: number }>(() => ({
+  const [historyState, setHistoryState] = useState<CanvasHistoryState>(() => ({
     history: [initialState],
     index: 0,
+    prompt: '',
+    promptEdits: [undefined],
   }));
+  const setPrompt = useCallback<Dispatch<SetStateAction<string>>>(value => {
+    setHistoryState(current => ({ ...current, prompt: typeof value === 'function' ? value(current.prompt) : value }));
+  }, []);
 
   const historyStatesRef = useRef(historyState.history);
   useLayoutEffect(() => { historyStatesRef.current = historyState.history; }, [historyState.history]);
@@ -108,26 +166,19 @@ export const useCanvasHistory = (
   }, [currentState.images]);
 
   // Use functional updates so callers can mutate canvas slices without worrying about stale closures.
-  const setState = useCallback((updater: (prevState: AppState) => AppState) => {
+  const setState = useCallback((updater: (prevState: AppState) => AppState, editPrompt?: ((prompt: string) => string) | MentionEdit) => {
     setHistoryState(current => {
       const prevState = current.history[current.index];
       const nextState = updater(prevState);
+      const mentions = typeof editPrompt === 'object' ? editPrompt : undefined;
+      const prompt = typeof editPrompt === 'function' ? editPrompt(current.prompt)
+        : mentions ? applyMentionEdit(current.prompt, mentions) : current.prompt;
 
       if (getStateSignature(nextState) === getStateSignature(prevState)) {
-        return current;
+        return prompt === current.prompt ? current : { ...current, prompt };
       }
 
-      const newHistory = current.history.slice(0, current.index + 1);
-      newHistory.push(nextState);
-
-      if (newHistory.length > maxHistory) {
-        newHistory.shift();
-      }
-
-      return {
-        history: newHistory,
-        index: newHistory.length - 1,
-      };
+      return appendHistory(current, nextState, prompt, maxHistory, mentions);
     });
   }, [maxHistory]);
 
@@ -218,6 +269,7 @@ export const useCanvasHistory = (
     setHistoryState(current => {
       const prevState = current.history[current.index];
       const nextState: AppState = {
+        ...prevState,
         images: stagedImages && imageBaseline
           ? mergeCanvasImageDraft(imageBaseline, stagedImages, prevState.images)
           : stagedImages ?? prevState.images,
@@ -237,17 +289,7 @@ export const useCanvasHistory = (
         }; // The post-commit effect reports only additions that arrived during this draft.
       }
 
-      const newHistory = current.history.slice(0, current.index + 1);
-      newHistory.push(nextState);
-
-      if (newHistory.length > maxHistory) {
-        newHistory.shift();
-      }
-
-      return {
-        history: newHistory,
-        index: newHistory.length - 1,
-      };
+      return appendHistory(current, nextState, current.prompt, maxHistory);
     });
 
     clearLiveImages();
@@ -263,7 +305,8 @@ export const useCanvasHistory = (
       if (prev.index === 0) {
         return prev;
       }
-      return { ...prev, index: prev.index - 1 };
+      const edit = prev.promptEdits[prev.index];
+      return { ...prev, index: prev.index - 1, prompt: edit ? restorePromptEdit(prev.prompt, edit, 'undo') : prev.prompt };
     });
   }, [commit]);
 
@@ -273,7 +316,8 @@ export const useCanvasHistory = (
       if (prev.index >= prev.history.length - 1) {
         return prev;
       }
-      return { ...prev, index: prev.index + 1 };
+      const edit = prev.promptEdits[prev.index + 1];
+      return { ...prev, index: prev.index + 1, prompt: edit ? restorePromptEdit(prev.prompt, edit, 'redo') : prev.prompt };
     });
   }, [commit]);
 
@@ -284,7 +328,7 @@ export const useCanvasHistory = (
     setLiveNotes(null);
     setLiveVideoPromptAreas(null);
     setLiveVideoPromptBars(null);
-    setHistoryState({ history: [nextState], index: 0 });
+    setHistoryState(current => ({ ...current, history: [nextState], index: 0, promptEdits: [undefined] }));
   }, [clearLiveImages]);
 
   useEffect(() => {
@@ -354,6 +398,9 @@ export const useCanvasHistory = (
   }, []);
 
   return {
+    prompt: historyState.prompt,
+    setPrompt,
+    fluxImageLayout: currentState.fluxImageLayout,
     images: currentState.images,
     paths: currentState.paths,
     notes: currentState.notes,

@@ -11,6 +11,7 @@ import { resolveSeedanceVideoPickerSelection } from '../../services/seedanceVide
 type PromptBarProps = React.ComponentProps<typeof PromptBar>;
 
 type AppFooterProps = {
+  footerRef?: PromptBarProps['footerRef'];
   hidden: boolean; // Crop/transform sessions take over the footer area.
   providers: ApiProviderId[];
   apiProvider: ApiProviderId;
@@ -47,6 +48,7 @@ type AppFooterProps = {
 
 // Footer chrome: the provider switcher and the global prompt bar.
 export function AppFooter({
+  footerRef,
   hidden,
   providers,
   apiProvider,
@@ -101,6 +103,7 @@ export function AppFooter({
         />
       )}
       <PromptBar
+        footerRef={footerRef}
         prompt={prompt}
         onPromptChange={onPromptChange}
         onSubmit={onSubmit}

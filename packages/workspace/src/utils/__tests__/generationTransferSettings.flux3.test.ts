@@ -15,7 +15,7 @@ describe('generationTransferSettings (Flux 3 images)', () => {
     ['square_hd', '1:1'],
   ] as const)('migrates the legacy %s size to %s', (flux2MaxImageSize, expectedRatio) => {
     const modelId = normalizeFalModelId('fal-ai/flux-2-max');
-    expect(modelId).toBe('blackforestlabs/flux-3/text-to-image');
+    expect(modelId).toBe('blackforestlabs/flux-3.1/text-to-image');
     const restored = resolveGenerationTransferOptions({
       kind: 'text_to_image', prompt: 'Saved Flux image', provider: 'fal', modelId: 'fal-ai/flux-2-max',
       falOptions: { flux2MaxImageSize },

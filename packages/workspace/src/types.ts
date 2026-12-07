@@ -11,6 +11,7 @@ export enum Tool {
   NOTE = 'NOTE',
   ERASE = 'ERASE',
   VIDEO_PROMPT_AREA = 'VIDEO_PROMPT_AREA',
+  BOUNDING_BOXES = 'BOUNDING_BOXES',
 }
 
 export type AppMode = 'CANVAS' | 'ANNOTATE';
@@ -111,7 +112,13 @@ export type Ideogram45Quality = 'very_low' | 'low' | 'medium' | 'high';
 export type Ideogram45EditPrecision = 'regular' | 'high';
 export type Flux2MaxImageSizeOption = Extract<FalImageSizePreset, 'landscape_4_3' | 'landscape_16_9' | 'portrait_4_3' | 'portrait_16_9' | 'square' | 'square_hd'>;
 export type Flux3ImageAspectRatio = 'auto' | '21:9' | '2:1' | '16:9' | '3:2' | '7:5' | '4:3' | '5:4' | '1:1' | '4:5' | '3:4' | '5:7' | '2:3' | '9:16' | '1:2';
-export type Flux3ImageResolution = '768sq' | '1k' | '1.5k' | '2k' | '4k';
+export type Flux3ImageResolution = '1k' | '2k' | '4k';
+
+export interface FluxImageBoundingBox {
+  label: string;
+  description: string;
+  box: { xMin: number; yMin: number; xMax: number; yMax: number };
+}
 
 export type FalVideoDuration = '5' | '6' | '10';
 
@@ -154,6 +161,7 @@ export type GenerationFalOptions = Partial<{
   flux2MaxImageSize: Flux2MaxImageSizeOption; // Legacy Flux 2 Max size, migrated to a Flux 3 aspect ratio.
   flux3ImageAspectRatio: Flux3ImageAspectRatio;
   flux3ImageResolution: Flux3ImageResolution;
+  fluxImageBoundingBoxes: readonly FluxImageBoundingBox[];
   gptImage2Quality: FalGptImage2QualityOption;
   gptImage26Quality: GptImage26Quality;
   gptImage26Background: GptImage26Background;
@@ -307,6 +315,7 @@ export interface GenerationInputs {
   modelMode?: 'image' | 'video';
   primaryImageId?: string;
   originalSourceImageId?: string;
+  fluxImageRetryPlacement?: { anchor: Point; documentVersion?: number };
   referenceImageIds?: string[];
   editAppMode?: AppMode; // App mode used when replaying an edit.
   editTool?: Tool.SELECTION | Tool.FREE_SELECTION | Tool.ANNOTATE; // Tool used to build the edit request.
@@ -379,6 +388,8 @@ export interface CanvasRect {
   width: number;
   height: number;
 }
+
+export type FluxImageLayoutAnchor = Pick<CanvasRect, 'x' | 'y' | 'width'>;
 
 export interface CanvasVideoPromptArea extends CanvasRect {
   id: string;

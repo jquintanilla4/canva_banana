@@ -10,6 +10,7 @@ import * as nanoBananaPolicy from '../../services/nanoBananaRunSettings';
 import { serializeNanoBananaInput } from '../../services/fal/nanoBanana';
 import { NANO_BANANA_21_EDIT_MODEL_ID } from '../../services/nanoBananaConfig';
 import { act, renderHook } from '@testing-library/react';
+import type { Dispatch, SetStateAction } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FAL_SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
@@ -654,8 +655,120 @@ describe('useGeneration placement notifications', () => {
     rerender({ settings: { ...fal, ...dimensions } });
     await act(async () => { await result.current.handleGenerate(); });
 
-    expect(vi.mocked(generateFalImage).mock.calls[0]?.[1]).toMatchObject(dimensions);
+    expect(vi.mocked(generateFalImage).mock.calls[0]?.[1]?.flux3ImageRunSettings).toMatchObject({
+      ...('flux3ImageAspectRatio' in dimensions ? { aspectRatio: dimensions.flux3ImageAspectRatio } : {}),
+      ...('flux3ImageResolution' in dimensions ? { resolution: dimensions.flux3ImageResolution } : {}),
+    });
     expect(stateHarness.state.images[0]?.metadata?.generation?.falOptions).toMatchObject(dimensions);
+  });
+
+  it('uses current layout regions after rerender and restores saved regions for retries', async () => {
+    const savedBox = { label: 'fox', description: 'A red fox', box: { xMin: 0, yMin: 0, xMax: 0.5, yMax: 1 } };
+    const liveBox = { ...savedBox, label: 'tree', description: 'A green tree' };
+    const fal = createFalStub({ falImageModelId: FLUX_3_TEXT_TO_IMAGE_MODEL_ID });
+    const stateHarness = createStateHarness();
+    const args = { appMode: 'CANVAS' as const, tool: Tool.BOUNDING_BOXES, prompt: '@tree beside @Image1', apiProvider: 'fal' as const,
+      fal, selection: createSelectionStub(), images: [], paths: [], videoNegativePrompt: '', setError: vi.fn(), setIsLoading: vi.fn(),
+      setFalJobs: vi.fn(), setState: stateHarness.setState, setToastMessage: vi.fn(), setTool: vi.fn() };
+    vi.mocked(generateFalImage).mockResolvedValue({ imageBase64: 'Zm9v', imagesBase64: ['Zm9v'], text: '' });
+    const { result, rerender } = renderHook(({ boxes }) => useGeneration({ ...args, fluxImageBoundingBoxes: boxes }), { initialProps: { boxes: [savedBox] } });
+    rerender({ boxes: [liveBox] });
+    await act(async () => result.current.handleGenerate());
+    expect(vi.mocked(generateFalImage).mock.calls[0]?.[1]?.flux3ImageRunSettings?.boundingBoxes).toEqual([liveBox]);
+    expect(stateHarness.state.images[0]?.metadata?.generation?.falOptions?.fluxImageBoundingBoxes).toEqual([liveBox]);
+    await act(async () => result.current.handleGenerate({ kind: 'text_to_image', provider: 'fal', prompt: '@fox', modelId: FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
+      falOptions: { fluxImageBoundingBoxes: [savedBox] } }));
+    expect(vi.mocked(generateFalImage).mock.calls[1]?.[0]).toBe('@fox');
+    expect(vi.mocked(generateFalImage).mock.calls[1]?.[1]?.flux3ImageRunSettings?.boundingBoxes).toEqual([savedBox]);
+  });
+
+  it.each((['text_to_image', 'image_edit'] as const).flatMap(kind =>
+    (['repeated', 'concurrent'] as const).map(timing => ({ kind, timing })),
+  ))('places $timing FLUX $kind layout results beside the same guide without overlap', async ({ kind, timing }) => {
+    const primary = buildCanvasImage('flux-source');
+    const elsewhere = { ...buildCanvasImage('elsewhere'), x: 3000, y: 700 };
+    const state = createStateHarness();
+    state.setState(prev => ({ ...prev, images: [primary, elsewhere] }));
+    const box = { label: 'fox', description: 'A red fox', box: { xMin: 0, yMin: 0, xMax: 0.5, yMax: 1 } };
+    const output = { imageBase64: 'Zm9v', imagesBase64: ['Zm9v', 'YmFy'], text: '' };
+    vi.mocked(generateFalImage).mockResolvedValue(output);
+    vi.mocked(generateFalImageEdit).mockResolvedValue(output);
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.BOUNDING_BOXES, prompt: '@fox in a forest', apiProvider: 'fal',
+      fal: createFalStub({ falImageModelId: FLUX_3_TEXT_TO_IMAGE_MODEL_ID }), fluxImageBoundingBoxes: [box],
+      selection: createSelectionStub(kind === 'image_edit' ? {
+        primaryImageId: primary.id, selectedImageIds: [primary.id],
+      } : {}), images: [primary, elsewhere], paths: [], videoNegativePrompt: '', setError: vi.fn(),
+      setIsLoading: vi.fn(), setFalJobs: vi.fn(), setState: state.setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    const options = { fluxImageLayoutFrame: { x: 32, y: 45, width: 128, height: 96 } };
+    await act(async () => {
+      if (timing === 'concurrent') {
+        await Promise.all([result.current.handleGenerate(undefined, options), result.current.handleGenerate(undefined, options)]);
+      } else {
+        await result.current.handleGenerate(undefined, options);
+        await result.current.handleGenerate(undefined, options);
+      }
+    });
+    expect(state.state.images.slice(2).map(({ x, y }) => [x, y])).toEqual([[180, 45], [264, 45], [348, 45], [432, 45]]);
+    const request = kind === 'text_to_image' ? vi.mocked(generateFalImage).mock.calls[0]?.[1] : vi.mocked(generateFalImageEdit).mock.calls[0]?.[1];
+    expect(request?.flux3ImageRunSettings).toMatchObject({ kind, boundingBoxes: [box] });
+    expect(kind === 'text_to_image' ? generateFalImageEdit : generateFalImage).not.toHaveBeenCalled();
+  });
+
+  it.each(['same document', 'replaced before retry', 'replaced during retry'])('scopes FLUX retry placement to its original document (%s)', async scenario => {
+    const state = createStateHarness();
+    const existing = { ...buildCanvasImage('elsewhere'), x: 3000, y: 700 };
+    state.setState(previous => ({ ...previous, images: [existing] }));
+    let jobs: FalQueueJob[] = [];
+    let documentVersion = 1;
+    const setFalJobs: Dispatch<SetStateAction<FalQueueJob[]>> = update => {
+      jobs = typeof update === 'function' ? update(jobs) : update;
+    };
+    const box = { label: 'fox', description: 'A red fox', box: { xMin: 0, yMin: 0, xMax: 0.5, yMax: 1 } };
+    vi.mocked(generateFalImage)
+      .mockRejectedValueOnce(new Error('Provider request failed'))
+      .mockImplementationOnce(async () => {
+        if (scenario === 'replaced during retry') documentVersion += 1;
+        return { imageBase64: 'Zm9v', imagesBase64: ['Zm9v'], text: '' };
+      });
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.BOUNDING_BOXES, prompt: '@fox in a forest', apiProvider: 'fal',
+      fal: createFalStub({ falImageModelId: FLUX_3_TEXT_TO_IMAGE_MODEL_ID }), fluxImageBoundingBoxes: [box],
+      selection: createSelectionStub(), images: [existing], paths: [], videoNegativePrompt: '',
+      setError: vi.fn(), setIsLoading: vi.fn(), setFalJobs, setState: state.setState,
+      getCanvasDocument: () => ({ version: documentVersion }), setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+
+    await act(async () => result.current.handleGenerate(undefined, { fluxImageLayoutFrame: { x: 32, y: 45, width: 128, height: 96 } }));
+    const job = jobs[0];
+    expect(job?.status).toBe('FAILED');
+    if (scenario === 'replaced before retry') documentVersion += 1;
+    await act(async () => result.current.handleGenerate(job.retryInputs, { retryJobId: job.id }));
+
+    expect(state.state.images[1]).toMatchObject(scenario === 'same document' ? { x: 180, y: 45 } : { x: 3084, y: 700 });
+    expect(vi.mocked(generateFalImage).mock.lastCall?.[1]?.flux3ImageRunSettings?.boundingBoxes).toEqual([box]);
+  });
+
+  it.each(['missing guide', 'empty layout', 'other model'] as const)('keeps canvas-tail placement with %s', async scenario => {
+    const elsewhere = { ...buildCanvasImage('elsewhere'), x: 3000, y: 700 };
+    const state = createStateHarness();
+    state.setState(prev => ({ ...prev, images: [elsewhere] }));
+    const box = { label: 'fox', description: 'A red fox', box: { xMin: 0, yMin: 0, xMax: 0.5, yMax: 1 } };
+    vi.mocked(generateFalImage).mockResolvedValue({ imageBase64: 'Zm9v', imagesBase64: ['Zm9v'], text: '' });
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.BOUNDING_BOXES, prompt: 'A forest', apiProvider: 'fal',
+      fal: createFalStub({ falImageModelId: scenario === 'other model' ? KREA_3_MODEL_ID : FLUX_3_TEXT_TO_IMAGE_MODEL_ID }),
+      fluxImageBoundingBoxes: scenario === 'empty layout' ? [] : [box], selection: createSelectionStub(),
+      images: [elsewhere], paths: [], videoNegativePrompt: '', setError: vi.fn(), setIsLoading: vi.fn(), setFalJobs: vi.fn(),
+      setState: state.setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    await act(async () => result.current.handleGenerate(undefined, scenario === 'missing guide' ? {} : {
+      fluxImageLayoutFrame: { x: 32, y: 45, width: 128, height: 96 },
+    }));
+    expect(state.state.images[1]).toMatchObject({ x: 3084, y: 700 });
+    expect(generateFalImage).toHaveBeenCalledOnce();
+    expect(generateFalImageEdit).not.toHaveBeenCalled();
   });
 
   it.each(['text_to_image', 'image_edit'] as const)('places successful TokenHub Nano Banana %s JPEGs and retries only missing images', async kind => {
@@ -1532,7 +1645,7 @@ describe('useGeneration placement notifications', () => {
   });
 
   it.each([
-    { modelId: FLUX_3_TEXT_TO_IMAGE_MODEL_ID, falOptions: { flux3ImageAspectRatio: '3:4', flux3ImageResolution: '1.5k' }, expectedResolution: '1.5k' },
+    { modelId: FLUX_3_TEXT_TO_IMAGE_MODEL_ID, falOptions: { flux3ImageAspectRatio: '3:4', flux3ImageResolution: '2k' }, expectedResolution: '2k' },
     { modelId: 'fal-ai/flux-2-max', falOptions: { flux2MaxImageSize: 'portrait_4_3' }, expectedResolution: '1k' },
   ] as const)('retries $modelId with saved dimensions instead of current picker values', async ({ modelId, falOptions, expectedResolution }) => {
     let queuedJobs: FalQueueJob[] = [];
@@ -1575,9 +1688,8 @@ describe('useGeneration placement notifications', () => {
     });
 
     expect(generateFalImage).toHaveBeenCalledWith('retry Flux image', expect.objectContaining({
-      modelId: 'blackforestlabs/flux-3/text-to-image',
-      flux3ImageAspectRatio: '3:4',
-      flux3ImageResolution: expectedResolution,
+      modelId: 'blackforestlabs/flux-3.1/text-to-image',
+      flux3ImageRunSettings: expect.objectContaining({ aspectRatio: '3:4', resolution: expectedResolution }),
     }));
     expect(queuedJobs[0]?.retryInputs?.falOptions).toMatchObject({
       flux3ImageAspectRatio: '3:4',

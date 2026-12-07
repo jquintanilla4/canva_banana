@@ -37,6 +37,7 @@ const buildHookArgs = (displayedImages: CanvasImage[]) => ({
   },
   setApiProvider: vi.fn(),
   setPrompt: vi.fn(),
+  transferFluxImageLayout: vi.fn(),
   setCameraSettings: vi.fn(),
   setActiveEmbeddedPromptBarId: vi.fn(),
   setSelectedVideoPromptAreaId: vi.fn(),
@@ -48,6 +49,30 @@ const buildHookArgs = (displayedImages: CanvasImage[]) => ({
 describe('useGenerationPromptBarTransfer', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('preserves saved layout when transferring unrelated image metadata', () => {
+    const generation: GenerationInputs = {
+      kind: 'text_to_image', prompt: 'A new prompt', provider: 'fal', modelId: KREA_3_MODEL_ID, modelMode: 'image',
+    };
+    const args = buildHookArgs([buildImage('output', generation)]);
+    const { result } = renderHook(() => useGenerationPromptBarTransfer(args));
+    act(() => result.current.handleMetadataToPromptBar('output'));
+    expect(args.transferFluxImageLayout).not.toHaveBeenCalled();
+    expect(args.setPrompt).toHaveBeenCalledWith('A new prompt');
+  });
+
+  it('restores FLUX image boxes together without rewriting the transferred prompt', () => {
+    const regions = [{ label: 'Subject', description: 'An owl', box: { xMin: 0.1, yMin: 0.2, xMax: 0.4, yMax: 0.6 } }];
+    const generation: GenerationInputs = {
+      kind: 'text_to_image', prompt: 'Paint @Subject', provider: 'fal', modelId: 'blackforestlabs/flux-3.1/text-to-image', modelMode: 'image',
+      falOptions: { fluxImageBoundingBoxes: regions },
+    };
+    const args = buildHookArgs([buildImage('output', generation)]);
+    const { result } = renderHook(() => useGenerationPromptBarTransfer(args));
+    act(() => result.current.handleMetadataToPromptBar('output'));
+    expect(args.transferFluxImageLayout).toHaveBeenCalledExactlyOnceWith(regions, generation.prompt);
+    expect(args.setPrompt).not.toHaveBeenCalled();
   });
 
   it('keeps the newest toast visible for its full duration after a rapid second transfer', () => {
