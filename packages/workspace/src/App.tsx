@@ -63,7 +63,7 @@ import { useFalSettings } from './hooks/useFalSettings';
 import { useSnapshotIO } from './hooks/useSnapshotIO';
 import { useCanvasMediaActions } from './hooks/useCanvasMediaActions';
 import { useFluxBatchCanvasPlacement } from './hooks/useFluxBatchCanvasPlacement';
-import { useCanvasPromptAgent } from './hooks/useCanvasPromptAgent';
+import { useCanvasAgentHost } from './hooks/useCanvasAgentHost';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useAudioRecordingToCanvas } from './hooks/useAudioRecordingToCanvas';
 import { useNotesPanel } from './hooks/useNotesPanel';
@@ -410,7 +410,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     onError: setError,
     onReferenceLimit: showReferenceLimitToast,
   });
-  const canvasPromptAgent = useCanvasPromptAgent({ getCanvasDocument, prompt, setPrompt, provider: apiProvider, fal, selection });
+  const canvasAgentHost = useCanvasAgentHost({ getCanvasDocument, prompt, apiProvider, fal, selection, falJobs });
 
   const {
     selectedImageIds,
@@ -1549,10 +1549,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         <PromptChatPanel
           isOpen={isPromptChatOpen}
           isSuppressed={hasBlockingOverlay}
-          currentPrompt={prompt}
           onToggle={() => setIsPromptChatOpen(prev => !prev)}
-          onPlaceCsvImage={runtimeConfig.secureBackendAuthToken ? placeFluxBatchImage : undefined}
-          canvasPromptAgent={runtimeConfig.secureBackendAuthToken ? canvasPromptAgent : undefined}
+          agentHost={canvasAgentHost}
         />
         <NotesPanel
           isOpen={isNotesPanelOpen}

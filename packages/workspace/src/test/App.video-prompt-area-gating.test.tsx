@@ -902,14 +902,14 @@ describe('App video prompt area gating', () => {
     render(<App />);
 
     await waitFor(() => expect(onCommand).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('button', { name: 'Open prompt chat' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open canvas assistant' })).toBeTruthy();
 
     await act(async () => {
       fileMenuCommand?.('openManageKeys');
     });
 
     expect(await screen.findByRole('dialog', { name: /manage keys/i })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Open prompt chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open canvas assistant' })).toBeNull();
     await waitFor(() => expect(getSettingsStatus).toHaveBeenCalledTimes(2));
     expect(screen.getByLabelText('Jimeng Canvas CLI Path', { selector: 'input' })).toBeTruthy();
   });
@@ -940,14 +940,14 @@ describe('App video prompt area gating', () => {
     render(<App />);
 
     await waitFor(() => expect(onCommand).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('button', { name: 'Open prompt chat' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open canvas assistant' })).toBeTruthy();
 
     await act(async () => {
       fileMenuCommand?.('openChangeIcon');
     });
 
     expect(await screen.findByRole('dialog', { name: /change icon/i })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Open prompt chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open canvas assistant' })).toBeNull();
     expect(screen.getByRole('radio', { name: /the institute/i })).toBeTruthy();
     await waitFor(() => expect(getState).toHaveBeenCalledTimes(1));
   });
@@ -1269,17 +1269,17 @@ describe('App video prompt area gating', () => {
   it('suppresses prompt chat while the snapshot menu is open', () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open prompt chat' }));
-    expect(screen.getByRole('button', { name: 'Close prompt chat' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open canvas assistant' }));
+    expect(screen.getByRole('button', { name: 'Close canvas assistant' })).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Snapshot menu'));
 
-    expect(screen.queryByRole('button', { name: 'Close prompt chat' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Open prompt chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close canvas assistant' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open canvas assistant' })).toBeNull();
 
     fireEvent.click(screen.getByLabelText('Snapshot menu'));
 
-    expect(screen.getByRole('button', { name: 'Close prompt chat' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close canvas assistant' })).toBeTruthy();
   });
 
   it('closes the snapshot menu before opening the import picker', () => {

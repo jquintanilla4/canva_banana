@@ -1,0 +1,90 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AssistantMessageEventStream, TranscriptContext } from '@earendil-works/pi-ai';
+import { createCanvasAgentStreamFn } from '../proxyStream';
+import { getCanvasAgentModel } from '../agentModel';
+
+const sse = (events: unknown[]) => new Response(
+  new ReadableStream({
+    start(controller) {
+      const encoder = new TextEncoder();
+      const text = events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('');
+      controller.enqueue(encoder.encode(text.slice(0, 40)));
+      controller.enqueue(encoder.encode(text.slice(40)));
+      controller.close();
+    },
+  }),
+  { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+);
+
+const usage = { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 3, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+const context = { messages: [{ role: 'system', content: 'sys', timestamp: 0 }, { role: 'user', content: 'hi', timestamp: 1 }] } as unknown as TranscriptContext;
+
+const createStream = (fetchImpl: typeof fetch) => {
+  const streamFn = createCanvasAgentStreamFn({
+    getBaseUrl: () => 'http://127.0.0.1:8787',
+    getHeaders: () => ({ 'x-canva-banana-desktop-token': 'token' }),
+    fetchImpl,
+  });
+  return (...args: Parameters<typeof streamFn>) => streamFn(...args) as AssistantMessageEventStream;
+};
+
+describe('createCanvasAgentStreamFn', () => {
+  it('posts the model id and messages and rebuilds text and tool calls', async () => {
+    const fetchImpl = vi.fn(async () => sse([
+      { type: 'start' },
+      { type: 'text_start', contentIndex: 0 },
+      { type: 'text_delta', contentIndex: 0, delta: 'Looking ' },
+      { type: 'text_delta', contentIndex: 0, delta: 'now' },
+      { type: 'text_end', contentIndex: 0 },
+      { type: 'toolcall_start', contentIndex: 1, id: 'call-1', toolName: 'list_items' },
+      { type: 'toolcall_delta', contentIndex: 1, delta: '{"limit":' },
+      { type: 'toolcall_delta', contentIndex: 1, delta: '5}' },
+      { type: 'toolcall_end', contentIndex: 1, toolCall: { type: 'toolCall', id: 'call-1', name: 'list_items', arguments: { limit: 5 } } },
+      { type: 'done', reason: 'toolUse', usage },
+    ]));
+    const model = getCanvasAgentModel('google/gemini-3.5-flash');
+    const message = await createStream(fetchImpl as unknown as typeof fetch)(model, context).result();
+
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://127.0.0.1:8787/api/canvas-agent/stream');
+    expect((init.headers as Record<string, string>)['x-canva-banana-desktop-token']).toBe('token');
+    expect(JSON.parse(init.body as string)).toEqual({ modelId: 'google/gemini-3.5-flash', context: { messages: context.messages } });
+    expect(message.stopReason).toBe('toolUse');
+    expect(message.content).toEqual([
+      { type: 'text', text: 'Looking now' },
+      { type: 'toolCall', id: 'call-1', name: 'list_items', arguments: { limit: 5 } },
+    ]);
+    expect(message.usage.totalTokens).toBe(3);
+  });
+
+  it('turns an HTTP failure into an error message with the server detail', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ detail: 'OpenRouter is not configured.' }), { status: 503 }));
+    const message = await createStream(fetchImpl as unknown as typeof fetch)(getCanvasAgentModel('openai/gpt-5.5'), context).result();
+
+    expect(message.stopReason).toBe('error');
+    expect(message.errorMessage).toBe('OpenRouter is not configured.');
+  });
+
+  it('reports a stream that closes before done as an error', async () => {
+    const fetchImpl = vi.fn(async () => sse([{ type: 'start' }, { type: 'text_start', contentIndex: 0 }]));
+    const message = await createStream(fetchImpl as unknown as typeof fetch)(getCanvasAgentModel('openai/gpt-5.5'), context).result();
+
+    expect(message.stopReason).toBe('error');
+  });
+
+  it('reports an aborted request as aborted', async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    }));
+    const pending = createStream(fetchImpl as unknown as typeof fetch)(getCanvasAgentModel('openai/gpt-5.5'), context, { signal: controller.signal }).result();
+    controller.abort();
+
+    expect((await pending).stopReason).toBe('aborted');
+  });
+
+  it('uses the Anthropic API shape for Claude models', () => {
+    expect(getCanvasAgentModel('anthropic/claude-sonnet-4.6')).toMatchObject({ api: 'anthropic-messages', provider: 'openrouter' });
+    expect(getCanvasAgentModel('google/gemini-3.5-flash')).toMatchObject({ api: 'openai-completions', provider: 'openrouter' });
+  });
+});

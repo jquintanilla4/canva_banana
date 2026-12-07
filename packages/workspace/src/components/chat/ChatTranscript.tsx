@@ -1,0 +1,100 @@
+import React, { useState } from 'react';
+import { useLocale } from '../../localization/LocaleProvider';
+import { CopyIcon } from '../Icons';
+import { writeClipboardText } from '../../services/clipboardService';
+import type { ChatTranscriptEntry, ToolEntry } from '../../services/canvasAgent/transcriptTypes';
+import { AssistantMarkdown } from './AssistantMarkdown';
+import { ChatToolSteps } from './ChatToolSteps';
+
+type TranscriptBlock =
+  | { kind: 'entry'; entry: Exclude<ChatTranscriptEntry, ToolEntry> }
+  | { kind: 'tools'; id: string; entries: ToolEntry[] };
+
+export const groupTranscript = (entries: readonly ChatTranscriptEntry[]): TranscriptBlock[] => {
+  const blocks: TranscriptBlock[] = [];
+  for (const entry of entries) {
+    const last = blocks.at(-1);
+    if (entry.kind === 'tool') {
+      if (last?.kind === 'tools') last.entries.push(entry);
+      else blocks.push({ kind: 'tools', id: entry.id, entries: [entry] });
+    } else {
+      blocks.push({ kind: 'entry', entry });
+    }
+  }
+  return blocks;
+};
+
+const CopyReplyButton: React.FC<{ text: string }> = ({ text }) => {
+  const { t } = useLocale();
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const copy = async () => {
+    try {
+      await writeClipboardText(text);
+      setStatus('copied');
+    } catch {
+      setStatus('failed');
+    }
+    window.setTimeout(() => setStatus('idle'), 1600);
+  };
+  const label = status === 'copied' ? t('chat.replyCopied') : status === 'failed' ? t('chat.copyFailed') : t('chat.copyReply');
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      aria-label={label}
+      title={label}
+      className="flex h-6 items-center gap-1 rounded px-1 text-[11px] text-gray-500 opacity-0 transition-opacity hover:text-gray-200 focus-visible:opacity-100 group-hover:opacity-100"
+    >
+      <CopyIcon className="h-3 w-3" />
+      {status !== 'idle' && <span>{label}</span>}
+    </button>
+  );
+};
+
+const EntryView: React.FC<{ entry: Exclude<ChatTranscriptEntry, ToolEntry> }> = ({ entry }) => {
+  switch (entry.kind) {
+    case 'user':
+      return (
+        <div className="flex justify-end">
+          <div className="max-w-[86%] whitespace-pre-wrap break-words rounded-lg rounded-br-sm bg-cyan-500/18 px-3 py-2 text-sm leading-6 text-cyan-50">{entry.text}</div>
+        </div>
+      );
+    case 'assistant':
+      return (
+        <div className="group">
+          <AssistantMarkdown text={entry.text} />
+          <CopyReplyButton text={entry.text} />
+        </div>
+      );
+    case 'notice':
+      return (
+        <p className={`rounded-md px-3 py-2 text-xs ${entry.tone === 'error' ? 'border border-red-300/25 bg-red-400/10 text-red-100' : 'text-gray-500'}`}>
+          {entry.text}
+        </p>
+      );
+    case 'approval':
+      return null;
+    default:
+      return null;
+  }
+};
+
+export const ChatTranscript: React.FC<{
+  entries: readonly ChatTranscriptEntry[];
+  streamingText: string;
+  isRunning: boolean;
+}> = ({ entries, streamingText, isRunning }) => {
+  const { t } = useLocale();
+  const blocks = groupTranscript(entries);
+  const lastBlock = blocks.at(-1);
+  const showWorking = isRunning && !streamingText && !(lastBlock?.kind === 'tools' && lastBlock.entries.some(entry => entry.status === 'running'));
+  return (
+    <div className="space-y-3">
+      {blocks.map(block => block.kind === 'tools'
+        ? <ChatToolSteps key={block.id} entries={block.entries} />
+        : <EntryView key={block.entry.id} entry={block.entry} />)}
+      {streamingText && <AssistantMarkdown text={streamingText} />}
+      {showWorking && <p role="status" className="text-xs text-gray-500">{t('agent.status.working')}</p>}
+    </div>
+  );
+};
