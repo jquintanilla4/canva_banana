@@ -83,13 +83,26 @@ describe('delete_items', () => {
 });
 
 describe('clear_failed_jobs', () => {
-  it('dismisses only failed jobs', async () => {
-    const job = (id: string, status: FalQueueJob['status']) => ({ id, status, prompt: '', modelId: 'm', modelLabel: 'M', provider: 'fal', logs: [], createdAt: 0, updatedAt: 0 }) as FalQueueJob;
+  const job = (id: string, status: FalQueueJob['status']) => ({ id, status, prompt: '', modelId: 'm', modelLabel: 'M', provider: 'fal', logs: [], createdAt: 0, updatedAt: 0 }) as FalQueueJob;
+
+  it('dismisses only failed jobs after the user confirms', async () => {
     const fake = createFakeAgentHost({ jobs: [job('a', 'FAILED'), job('b', 'IN_PROGRESS'), job('c', 'FAILED')] });
-    const { context } = createToolContext(fake.host);
+    const { context, approvals } = createToolContext(fake.host);
 
     expect((await clearFailedJobsTool.run({ jobIds: ['a', 'b'] }, context)).result).toEqual({ dismissed: 1, notFailedOrMissing: ['b'], undoable: false });
     expect((await clearFailedJobsTool.run({}, context)).result).toEqual({ dismissed: 1, undoable: false });
     expect(fake.state.dismissedJobs).toEqual(['a', 'c']);
+    expect(approvals.map(summary => [summary.tool, summary.toolClass, summary.outputCount])).toEqual([
+      ['clear_failed_jobs', 'destructive', 1], ['clear_failed_jobs', 'destructive', 1],
+    ]);
+    expect((await clearFailedJobsTool.run({}, context)).result).toEqual({ dismissed: 0 });
+    expect(approvals).toHaveLength(2);
+  });
+
+  it('keeps the jobs when the user declines', async () => {
+    const fake = createFakeAgentHost({ jobs: [job('a', 'FAILED')] });
+    const { context } = createToolContext(fake.host, 'denied');
+    expect((await clearFailedJobsTool.run({}, context)).denied).toBe(true);
+    expect(fake.state.dismissedJobs).toEqual([]);
   });
 });

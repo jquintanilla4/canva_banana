@@ -73,7 +73,7 @@ describe('PromptChatPanel CSV batches', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Approve' }));
 
     expect(await screen.findByText('The batch is running.')).toBeTruthy();
-    expect(batchService.submitFluxBatch).toHaveBeenCalledWith('call-batch', expect.anything(), expect.anything());
+    expect(batchService.submitFluxBatch).toHaveBeenCalledWith(expect.stringMatching(/^[0-9a-f-]{36}$/), expect.anything(), expect.anything());
     expect(await screen.findByText('1 of 2 ready')).toBeTruthy();
     expect(screen.getByText('1 need attention')).toBeTruthy();
 

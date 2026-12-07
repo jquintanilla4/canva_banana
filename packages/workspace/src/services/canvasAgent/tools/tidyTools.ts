@@ -33,17 +33,24 @@ export const deleteItemsTool = defineTool({
 
 export const clearFailedJobsTool = defineTool({
   name: 'clear_failed_jobs',
-  toolClass: 'free',
-  description: 'Dismiss failed jobs from the queue list. Pass jobIds to dismiss only those; otherwise every failed job is dismissed. This cannot be undone, but it never touches the canvas.',
+  toolClass: 'destructive',
+  description: 'Dismiss failed jobs from the queue list, which also drops their retry inputs. Pass jobIds to dismiss only those; otherwise every failed job is dismissed. The user always confirms first. This cannot be undone, but it never touches the canvas.',
   parameters: Type.Object({
     jobIds: Type.Optional(Type.Array(Type.String({ maxLength: 128 }), { maxItems: 100 })),
   }),
-  run: ({ jobIds }, { host }) => {
+  run: async ({ jobIds }, { host, signal, requestApproval }) => {
     const failed = host.getSnapshot().jobs.filter(job => job.status === 'FAILED').map(job => job.id);
     const targets = jobIds ? failed.filter(id => jobIds.includes(id)) : failed;
-    host.dismissJobs(targets);
     const skipped = jobIds ? jobIds.filter(id => !targets.includes(id)) : [];
-    return { result: { dismissed: targets.length, ...(skipped.length ? { notFailedOrMissing: skipped } : {}), undoable: false } };
+    const skippedPart = skipped.length ? { notFailedOrMissing: skipped } : {};
+    if (targets.length === 0) return { result: { dismissed: 0, ...skippedPart } };
+    const decision = await requestApproval({ tool: 'clear_failed_jobs', toolClass: 'destructive', inputIds: [], outputCount: targets.length, details: [] });
+    if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
+    if (decision !== 'approved') return { result: { denied: true, message: 'The user kept the failed jobs.' }, denied: true };
+    const stillFailed = new Set(host.getSnapshot().jobs.filter(job => job.status === 'FAILED').map(job => job.id));
+    const dismissed = targets.filter(id => stillFailed.has(id));
+    host.dismissJobs(dismissed);
+    return { result: { dismissed: dismissed.length, ...skippedPart, undoable: false } };
   },
 });
 

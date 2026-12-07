@@ -60,6 +60,17 @@ describe('generate_image', () => {
     expect(fake.state.runs).toEqual([]);
   });
 
+  it('refuses to run when hidden run inputs such as the camera prefix changed during approval', async () => {
+    const fake = createFakeAgentHost();
+    const { context } = createToolContext(fake.host, async () => {
+      fake.state.runInputs = { promptPrefix: 'Low angle shot. ' };
+      return 'approved';
+    });
+
+    expect(await errorCode(generateImageTool.run({ prompt: 'a red kite' }, context))).toBe('inputs_changed');
+    expect(fake.state.runs).toEqual([]);
+  });
+
   it('reports blocked, failed, and unstarted runs as tool errors', async () => {
     expect(await errorCode(generateImageTool.run({ prompt: 'x' }, setup({ generation: { ready: false, blockedReason: 'Enter a prompt.' } }).context))).toBe('not_ready');
     expect(await errorCode(generateImageTool.run({ prompt: 'x' }, setup({ nextGeneration: 'fail' }).context))).toBe('generation_failed');
@@ -162,6 +173,21 @@ describe('create_variations', () => {
     const outcome = await createVariationsTool.run({ sourceId: 'src', count: 2, prompt: 'same scene, different light' }, context);
     expect(state.runs[0]).toMatchObject({ prompt: 'same scene, different light', selectedIds: ['src'] });
     expect(outcome.result).toMatchObject({ status: 'placed', loadedSavedSettings: false, unsupportedSettings: [{ control: 'fal-num-images-select', reason: 'not_available_for_model' }] });
+  });
+});
+
+describe('create_variations with unavailable saved settings', () => {
+  it('refuses rather than running with the wrong model, and edits when given a prompt', async () => {
+    const savedSettings = { src: { prompt: 'original prompt', modelId: 'image-model-b', selectedIds: ['ref'], unavailable: true as const } };
+    const refused = setup({ savedSettings });
+    expect(await errorCode(createVariationsTool.run({ sourceId: 'src', count: 2 }, refused.context))).toBe('saved_settings_unavailable');
+    expect(refused.approvals).toHaveLength(0);
+    expect(refused.state.runs).toHaveLength(0);
+
+    const { context, state } = setup({ savedSettings });
+    const outcome = await createVariationsTool.run({ sourceId: 'src', count: 2, prompt: 'same scene at dusk' }, context);
+    expect(state.runs[0]).toMatchObject({ prompt: 'same scene at dusk', selectedIds: ['src'] });
+    expect(outcome.result).toMatchObject({ loadedSavedSettings: false });
   });
 });
 

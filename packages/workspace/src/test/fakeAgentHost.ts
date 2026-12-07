@@ -10,7 +10,7 @@ export type FakeGenerationBehavior = 'place' | 'fail' | 'hang' | 'not_started';
 
 export type FakeGenerationRun = { prompt: string; modelId: string; selectedIds: string[]; tailFrameId: string | null; settings: Record<string, string>; retryOf?: string };
 
-export type FakeSavedSettings = { prompt: string; modelId: string; selectedIds: string[] };
+export type FakeSavedSettings = { prompt: string; modelId: string; selectedIds: string[]; unavailable?: true };
 
 export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   settingsByModel: Record<string, AgentSettingsControl[]>;
@@ -23,6 +23,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   dismissedJobs: string[];
   batchCapabilities: { batches: boolean; pickCsv: boolean };
   placedBatchRows: Array<{ batchId: string; rowId: string; prompt: string }>;
+  runInputs: Record<string, unknown>;
   supportsLastFrame: boolean;
   placements: Record<string, string[]>;
 };
@@ -83,6 +84,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     dismissedJobs: [],
     batchCapabilities: { batches: true, pickCsv: false },
     placedBatchRows: [],
+    runInputs: {},
     supportsLastFrame: true,
     placements: {},
     settingsByModel: {
@@ -181,11 +183,12 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     },
     loadItemSettings: id => {
       const saved = state.savedSettings[id];
-      if (!saved) return false;
+      if (!saved) return 'no_saved_settings';
+      if (saved.unavailable) return 'unavailable';
       host.setModel(saved.modelId);
       state.prompt = saved.prompt;
       state.selection = { ...state.selection, selectedIds: [...saved.selectedIds], primaryId: saved.selectedIds[0] ?? null, tailFrameId: null };
-      return true;
+      return 'loaded';
     },
     applyCanvasEdit: async edit => {
       const before = state.items;
@@ -238,6 +241,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     getSettingsDisplay: () => (state.settingsByModel[activeModel()] ?? [])
       .filter(control => !control.disabled)
       .map(control => ({ key: control.label, value: control.options.find(option => option.value === control.value)?.label ?? control.value })),
+    getRunInputsSignature: () => JSON.stringify(state.runInputs),
     getItemThumbnail: id => {
       const item = state.items.find(candidate => candidate.id === id);
       if (!item) return null;

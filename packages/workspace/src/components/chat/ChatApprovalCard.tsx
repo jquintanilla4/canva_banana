@@ -3,7 +3,7 @@ import { useLocale } from '../../localization/LocaleProvider';
 import type { ApprovalEntry } from '../../services/canvasAgent/transcriptTypes';
 import type { AgentItemPreview } from '../../services/canvasAgent/types';
 import { AgentMediaThumb } from './AgentMediaThumb';
-import { getApprovalTitle } from './agentToolLabels';
+import { getApprovalDescription, getApprovalTitle, getConfirmLabel } from './agentToolLabels';
 
 export type ApprovalCardActions = {
   decide: (requestId: string, decision: 'approved' | 'denied') => boolean;
@@ -36,6 +36,7 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
   const destructive = summary.toolClass === 'destructive';
   const prompt = summary.prompt ?? '';
   const isLong = prompt.length > LONG_PROMPT_CHARS;
+  const description = getApprovalDescription(summary.tool, summary.outputCount ?? 0, t);
   return (
     <section
       aria-label={title}
@@ -45,6 +46,7 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
         <h3 className="text-sm font-semibold text-gray-100">{title}</h3>
         {summary.modelLabel && <span className="truncate text-xs text-gray-400">{summary.modelLabel}</span>}
       </header>
+      {description && <p className="text-sm leading-6 text-gray-200">{description}</p>}
       {prompt && (
         <>
           <p className={`whitespace-pre-wrap break-words text-sm leading-6 text-gray-200 ${isLong && !expanded ? 'line-clamp-3' : ''}`}>{prompt}</p>
@@ -96,7 +98,7 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
           onClick={() => actions.decide(entry.requestId, 'approved')}
           className={`rounded-md px-3 py-1.5 text-xs font-semibold text-white transition-colors ${destructive ? 'bg-red-600 hover:bg-red-500' : 'bg-green-600 hover:bg-green-500'}`}
         >
-          {destructive ? t('agent.approval.confirmDelete') : t('agent.approval.approve')}
+          {getConfirmLabel(summary.tool, t)}
         </button>
         <button
           type="button"

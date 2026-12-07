@@ -30,13 +30,14 @@ export type PreparedPaidRun = {
 
 export type SettingOutcome = { applied: SettingChange[]; unsupported: unknown[] };
 
-export const runFingerprint = (snapshot: CanvasAgentSnapshot) => JSON.stringify({
+export const runFingerprint = (snapshot: CanvasAgentSnapshot, runInputs = '') => JSON.stringify({
   prompt: snapshot.prompt,
+  provider: snapshot.provider,
   mode: snapshot.mode,
   model: snapshot.selectedModelId,
   settings: snapshot.settings.map(control => [control.id, control.value]),
-  selected: snapshot.selection.selectedIds,
-  tail: snapshot.selection.tailFrameId,
+  selection: snapshot.selection,
+  runInputs,
 });
 
 export const activeModelLabel = (host: CanvasAgentHost, snapshot: CanvasAgentSnapshot) => (
@@ -106,7 +107,7 @@ export const preparePromptBarRun = (host: CanvasAgentHost, toolName: string, wai
   const snapshot = assertReady(host, outcome.unsupported.length ? { unsupported: outcome.unsupported } : {});
   return {
     summary: buildApprovalSummary(host, snapshot, toolName, options),
-    fingerprint: () => runFingerprint(host.getSnapshot()),
+    fingerprint: () => runFingerprint(host.getSnapshot(), host.getRunInputsSignature()),
     waitFor,
     start: observer => host.runGeneration(observer),
     extras: settingExtras(outcome),

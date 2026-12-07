@@ -1341,6 +1341,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,
     batchCapabilities,
+    runInputs: {
+      promptPrefix: cameraPromptPrefix,
+      boundingBoxes: canUseBoundingBoxes && !isPresentationMode ? fluxImageBoundingBoxes : undefined,
+    },
     t,
     locale,
   });

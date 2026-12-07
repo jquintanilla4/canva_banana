@@ -46,6 +46,8 @@ type ActiveRun = {
   stopped: boolean;
 };
 
+type ConversationSettings = { model: OpenRouterChatModelId; autoApprove: boolean };
+
 const lastAssistant = (runtime: CanvasAgentRuntime): AssistantMessage | undefined => {
   const message = [...runtime.agent.state.messages].reverse().find(candidate => candidate.role === 'assistant');
   return message?.role === 'assistant' ? message : undefined;
@@ -72,6 +74,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
   const autoApproveRef = useRef(autoApprove);
   const runtimesRef = useRef(new Map<string, CanvasAgentRuntime>());
   const runRef = useRef<ActiveRun | null>(null);
+  const runSettingsRef = useRef<ConversationSettings>({ model: DEFAULT_MODEL, autoApprove: false });
   const startingRef = useRef(false);
   const mountedRef = useRef(true);
   const latest = useRef({ host, history, toolSpecs, createStreamFn, messages });
@@ -86,13 +89,13 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     setEntries(next);
   }, []);
 
-  const persist = useCallback((conversationId: string, nextEntries: ChatTranscriptEntry[]) => {
+  const persist = useCallback((conversationId: string, nextEntries: ChatTranscriptEntry[], settings: ConversationSettings) => {
     const capped = capTranscriptEntries(nextEntries);
     latest.current.history.persistConversation(conversationId, {
       messages: entriesToLegacyMessages(capped),
-      model: modelRef.current,
+      model: settings.model,
       entries: capped,
-      autoApprove: autoApproveRef.current,
+      autoApprove: settings.autoApprove,
     });
   }, []);
 
@@ -100,7 +103,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     const run = runRef.current;
     if (!run || signal?.aborted) return 'expired';
     const requestId = createConversationId();
-    const auto = autoApproveRef.current && summary.toolClass === 'paid';
+    const auto = runSettingsRef.current.autoApprove && summary.toolClass === 'paid';
     const entry: ApprovalEntry = {
       kind: 'approval', id: requestId, toolCallId, requestId, status: auto ? 'approved' : 'pending', summary,
       ...(auto ? { auto: true as const } : {}),
@@ -169,8 +172,9 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     }
     const conversationId = activeIdRef.current ?? createConversationId();
     const clearGeneration = latest.current.history.getClearGeneration();
+    runSettingsRef.current = { model: modelRef.current, autoApprove: autoApproveRef.current };
     const persistRun = (nextEntries: ChatTranscriptEntry[]) => {
-      if (mountedRef.current && latest.current.history.getClearGeneration() === clearGeneration) persist(conversationId, nextEntries);
+      if (mountedRef.current && latest.current.history.getClearGeneration() === clearGeneration) persist(conversationId, nextEntries, runSettingsRef.current);
     };
     latest.current.history.restoreDeleted(conversationId);
     if (activeIdRef.current !== conversationId) {
@@ -240,8 +244,15 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     autoApproveRef.current = value;
     setAutoApproveState(value);
     const conversationId = activeIdRef.current;
-    if (conversationId && entriesRef.current.length > 0) persist(conversationId, entriesRef.current);
+    if (runRef.current && runRef.current.conversationId === conversationId) runSettingsRef.current = { ...runSettingsRef.current, autoApprove: value };
+    if (conversationId && entriesRef.current.length > 0) persist(conversationId, entriesRef.current, { model: modelRef.current, autoApprove: value });
   }, [persist]);
+
+  const chooseModel = useCallback((value: OpenRouterChatModelId) => {
+    modelRef.current = value;
+    setModel(value);
+    if (runRef.current && runRef.current.conversationId === activeIdRef.current) runSettingsRef.current = { ...runSettingsRef.current, model: value };
+  }, []);
 
   const applyConversationAutoApprove = useCallback((value: boolean) => {
     autoApproveRef.current = value;
@@ -306,7 +317,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     entries,
     streamingText,
     model,
-    setModel,
+    setModel: chooseModel,
     autoApprove,
     setAutoApprove,
     isRunning,
@@ -319,7 +330,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     openConversation,
     deleteConversation,
     resetAll,
-  }), [activeConversationId, autoApprove, csv, decideApproval, deleteConversation, entries, isRunning, model, openConversation, resetAll, runningConversationId, send, setAutoApprove, startNewChat, stop, streamingText]);
+  }), [activeConversationId, autoApprove, chooseModel, csv, decideApproval, deleteConversation, entries, isRunning, model, openConversation, resetAll, runningConversationId, send, setAutoApprove, startNewChat, stop, streamingText]);
 };
 
 export type CanvasAgentSession = ReturnType<typeof useCanvasAgentSession>;

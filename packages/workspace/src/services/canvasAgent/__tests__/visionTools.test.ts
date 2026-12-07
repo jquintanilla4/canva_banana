@@ -3,7 +3,9 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../../test/fakeAgentHost';
 import { AgentToolError } from '../tools/defineTool';
 import { viewItemsTool } from '../tools/visionTools';
-import { MAX_CONTEXT_IMAGES, REMOVED_IMAGE_TEXT, limitContextImages, prepareAgentContext } from '../createCanvasAgent';
+import {
+  CUT_TEXT_MARK, MAX_CONTEXT_IMAGES, MAX_CONTEXT_TEXT_CHARS, REMOVED_IMAGE_TEXT, limitContextImages, prepareAgentContext,
+} from '../createCanvasAgent';
 import { fitWithin } from '../thumbnails';
 
 const image = (data: string) => ({ type: 'image' as const, data, mimeType: 'image/jpeg' });
@@ -79,6 +81,28 @@ describe('context images', () => {
   it('leaves text-only context untouched', () => {
     const messages: AgentMessage[] = [{ role: 'user', content: 'hi', timestamp: 0 }];
     expect(prepareAgentContext(messages)).toBe(messages);
+  });
+
+  it('cuts any message text that would exceed the proxy limit', () => {
+    const long = 'x'.repeat(MAX_CONTEXT_TEXT_CHARS + 5000);
+    const messages: AgentMessage[] = [
+      { role: 'user', content: long, timestamp: 0 },
+      { ...toolResult('a', []), content: [{ type: 'text', text: long }, { type: 'text', text: 'tail' }] } as AgentMessage,
+      {
+        role: 'assistant', content: [{ type: 'text', text: long }], api: 'openai-completions', provider: 'openrouter', model: 'm',
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: 'stop', timestamp: 0,
+      } as AgentMessage,
+    ];
+    const prepared = prepareAgentContext(messages);
+    const texts = prepared.map(message => {
+      const content = (message as { content: string | Array<{ text?: string }> }).content;
+      return typeof content === 'string' ? content : content.map(part => part.text ?? '').join('');
+    });
+    texts.forEach(text => expect(text.length).toBeLessThanOrEqual(MAX_CONTEXT_TEXT_CHARS));
+    expect(texts[0].endsWith(CUT_TEXT_MARK)).toBe(true);
+    expect(texts[1]).toContain(CUT_TEXT_MARK);
+    expect((messages[0] as { content: string }).content).toHaveLength(long.length);
   });
 
   it('scales thumbnails to a 512 pixel longest side without upscaling', () => {

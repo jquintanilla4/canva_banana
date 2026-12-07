@@ -23,8 +23,14 @@ export const createCsvAttachmentStore = () => {
 
 export type CsvAttachmentStore = ReturnType<typeof createCsvAttachmentStore>;
 
+export const MAX_DESCRIBED_COLUMNS = 40;
+export const MAX_COLUMN_NAME_CHARS = 80;
+
+export const clampColumnName = (name: string) => name.slice(0, MAX_COLUMN_NAME_CHARS);
+
 export const describeCsv = (csv: AttachedCsv) => ({
-  name: csv.name,
+  name: clampColumnName(csv.name),
   rowCount: csv.preview.rowCount,
-  columns: csv.preview.columns.map((column, index) => ({ index, name: column.name, count: column.count })),
+  columnCount: csv.preview.columns.length,
+  columns: csv.preview.columns.slice(0, MAX_DESCRIBED_COLUMNS).map((column, index) => ({ index, name: clampColumnName(column.name), count: column.count })),
 });

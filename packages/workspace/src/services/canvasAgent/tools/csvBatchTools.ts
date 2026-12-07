@@ -7,7 +7,7 @@ import { resolveFlux3ImageRunSettings } from '../../flux3ImageRunSettings';
 import {
   cancelFluxBatch, getFluxBatch, getFluxBatchRow, listFluxBatches, retryFluxBatchRow, submitFluxBatch,
 } from '../../fluxBatchService';
-import { describeCsv, type AttachedCsv } from '../csvAttachment';
+import { clampColumnName, describeCsv, type AttachedCsv } from '../csvAttachment';
 import type { CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool, type AgentToolContext } from './defineTool';
 
@@ -31,10 +31,14 @@ const requireCsv = ({ csv }: AgentToolContext): AttachedCsv => {
 
 const resolveColumn = (attached: AttachedCsv, column: string | number) => {
   const columns = attached.preview.columns;
-  const index = typeof column === 'number' ? column : columns.findIndex(candidate => candidate.name.trim().toLowerCase() === column.trim().toLowerCase());
+  const wanted = typeof column === 'string' ? column.trim().toLowerCase() : '';
+  const index = typeof column === 'number' ? column : columns.findIndex(candidate => {
+    const name = candidate.name.trim().toLowerCase();
+    return name === wanted || clampColumnName(name) === wanted;
+  });
   const found = columns[index];
-  if (!found) throw new AgentToolError('unknown_column', 'That column is not in the CSV.', { columns: columns.map(candidate => candidate.name) });
-  return { index, ...found };
+  if (!found) throw new AgentToolError('unknown_column', 'That column is not in the CSV. Call inspect_csv for the column list.');
+  return { index, ...found, name: clampColumnName(found.name) };
 };
 
 const columnParameter = Type.Union([Type.Integer({ minimum: 0, maximum: 500 }), Type.String({ minLength: 1, maxLength: 200 })]);
@@ -98,7 +102,7 @@ export const startCsvBatchTool = defineTool({
     resolution: Type.Optional(Type.String({ enum: FLUX3_IMAGE_RESOLUTION_OPTIONS.map(option => option.value) })),
   }),
   run: async ({ column, aspectRatio, resolution }, context) => {
-    const { host, toolCallId, signal, requestApproval } = context;
+    const { host, signal, requestApproval } = context;
     requireBatches(host);
     const attached = requireCsv(context);
     const found = resolveColumn(attached, column);
@@ -123,7 +127,7 @@ export const startCsvBatchTool = defineTool({
     if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
     if (decision !== 'approved') return { result: { denied: true, message: 'The user declined this batch. Do not retry unless they ask again.' }, denied: true };
     const upload = await buildFluxBatchUpload(attached.file, found.index, settings, signal);
-    const batchId = await submitFluxBatch(toolCallId, upload, signal);
+    const batchId = await submitFluxBatch(crypto.randomUUID(), upload, signal);
     return {
       result: { batchId, total: found.count, message: 'The batch runs in the background. Use inspect_csv_batch to check progress.' },
       card: { kind: 'batch', batchId, total: found.count },

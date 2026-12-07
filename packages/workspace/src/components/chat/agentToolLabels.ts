@@ -61,6 +61,28 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   start_csv_batch: 'agent.approval.title.start_csv_batch',
   cancel_csv_batch: 'agent.approval.title.cancel_csv_batch',
   retry_csv_row: 'agent.approval.title.retry_csv_row',
+  clear_failed_jobs: 'agent.approval.title.clear_failed_jobs',
+};
+
+const CONFIRM_LABEL_KEYS: Record<string, TranslationKey> = {
+  delete_items: 'agent.approval.confirmDelete',
+  cancel_csv_batch: 'agent.approval.confirm.cancel_csv_batch',
+  clear_failed_jobs: 'agent.approval.confirm.clear_failed_jobs',
+};
+
+const DESCRIPTION_KEYS: Record<string, TranslationKey> = {
+  cancel_csv_batch: 'agent.approval.description.cancel_csv_batch',
+  clear_failed_jobs: 'agent.approval.description.clear_failed_jobs',
+};
+
+export const getConfirmLabel = (name: string, t: Translate): string => {
+  const key = CONFIRM_LABEL_KEYS[name];
+  return key ? t(key) : t('agent.approval.approve');
+};
+
+export const getApprovalDescription = (name: string, count: number, t: Translate): string | null => {
+  const key = DESCRIPTION_KEYS[name];
+  return key ? t(key, { count }) : null;
 };
 
 export const getApprovalTitle = (name: string, t: Translate): string => {

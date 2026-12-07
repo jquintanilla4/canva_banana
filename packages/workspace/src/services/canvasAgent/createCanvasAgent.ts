@@ -6,6 +6,8 @@ import type { ChatTextMessage } from './transcriptTypes';
 export const MAX_TOOL_CALLS_PER_MESSAGE = 24;
 export const MAX_CONTEXT_MESSAGES = 60;
 export const MAX_CONTEXT_IMAGES = 4;
+export const MAX_CONTEXT_TEXT_CHARS = 15_000;
+export const CUT_TEXT_MARK = ' [cut: too long]';
 export const REMOVED_IMAGE_TEXT = '[An earlier picture was removed. Call view_items to look again.]';
 
 export type CanvasAgentRuntime = {
@@ -84,7 +86,45 @@ export const limitContextImages = (messages: AgentMessage[], maxImages = MAX_CON
   });
 };
 
-export const prepareAgentContext = (messages: AgentMessage[]) => limitContextImages(trimAgentContext(messages));
+const clampText = (text: string, max: number) => {
+  if (text.length <= max) return text;
+  if (max <= CUT_TEXT_MARK.length) return '';
+  return `${text.slice(0, max - CUT_TEXT_MARK.length)}${CUT_TEXT_MARK}`;
+};
+
+const clampParts = (parts: readonly ContentPart[], budget: number, perPart: boolean) => {
+  let remaining = budget;
+  let changed = false;
+  const clamped = parts.map(part => {
+    if (part.type !== 'text' || !('text' in part) || typeof part.text !== 'string') return part;
+    const limit = perPart ? budget : remaining;
+    const text = clampText(part.text, Math.max(0, limit));
+    if (!perPart) remaining -= text.length;
+    if (text === part.text) return part;
+    changed = true;
+    return { ...part, text };
+  });
+  return changed ? clamped : parts;
+};
+
+const clampMessageText = (message: AgentMessage, maxChars: number): AgentMessage => {
+  if (!('role' in message) || message.role === 'system') return message;
+  if (!('content' in message)) return message;
+  if (typeof message.content === 'string') {
+    return message.content.length > maxChars ? { ...message, content: clampText(message.content, maxChars) } as AgentMessage : message;
+  }
+  const content = contentOf(message);
+  if (!content) return message;
+  const clamped = clampParts(content, maxChars, message.role === 'assistant');
+  return clamped === content ? message : { ...message, content: clamped } as AgentMessage;
+};
+
+export const clampContextText = (messages: AgentMessage[], maxChars = MAX_CONTEXT_TEXT_CHARS): AgentMessage[] => {
+  const clamped = messages.map(message => clampMessageText(message, maxChars));
+  return clamped.every((message, index) => message === messages[index]) ? messages : clamped;
+};
+
+export const prepareAgentContext = (messages: AgentMessage[]) => clampContextText(limitContextImages(trimAgentContext(messages)));
 
 export const createCanvasAgent = ({ model, streamFn, tools, history = [] }: {
   model: Model<Api>;

@@ -85,8 +85,13 @@ export const createVariationsTool = defineTool({
     assertKnownIds(host, [sourceId]);
     assertFal(host);
     const countSetting = count > 1 ? [{ control: IMAGE_COUNT_CONTROL, value: String(count) }] : [];
-    if (host.loadItemSettings(sourceId)) {
+    const loaded = host.loadItemSettings(sourceId);
+    if (loaded === 'unavailable' && prompt === undefined) {
+      throw new AgentToolError('saved_settings_unavailable', 'The saved settings of this item cannot be loaded, because its model or provider is not available. Pass a prompt to make variations as an edit with the active model instead.');
+    }
+    if (loaded === 'loaded') {
       await host.waitForRender();
+      assertFal(host);
       if (prompt !== undefined) host.setPrompt(prompt);
       await host.waitForRender();
       const isVideo = host.getSnapshot().mode === 'video';

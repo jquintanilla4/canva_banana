@@ -43,7 +43,7 @@ interface UseGenerationPromptBarTransferArgs {
 }
 
 interface UseGenerationPromptBarTransferResult {
-  handleMetadataToPromptBar: (imageId: string) => void;
+  handleMetadataToPromptBar: (imageId: string) => boolean;
   promptFocusRequestToken: number;
 }
 
@@ -107,12 +107,12 @@ export const useGenerationPromptBarTransfer = ({
     setSourceAudioId,
   } = selection;
 
-  const handleMetadataToPromptBar = useCallback((imageId: string) => {
+  const handleMetadataToPromptBar = useCallback((imageId: string): boolean => {
     const targetImage = displayedImages.find(image => image.id === imageId);
     const generation = targetImage?.metadata?.generation;
     if (!generation) {
       showTransferToast(t('transfer.noMetadata'), 2000);
-      return;
+      return false;
     }
 
     setCameraSettings(cloneCameraSelection(EMPTY_CAMERA_SELECTION)); // Saved prompts already include any camera prefix.
@@ -123,7 +123,7 @@ export const useGenerationPromptBarTransfer = ({
     if (getGenerationTransferBlockReason(generation, providerAvailability) || !applyGenerationSettings(generation)) {
       setPrompt(generation.prompt);
       showTransferToast(t('transfer.unavailable'), 3500); // The toolbar already blocks this, so it only backstops a settings apply that fails late.
-      return;
+      return false;
     }
 
     const restoredSelection = resolveGenerationInputSelection(generation, displayedImages);
@@ -161,6 +161,7 @@ export const useGenerationPromptBarTransfer = ({
       skippedNegativePrompt,
       t,
     ), 3500);
+    return true;
   }, [
     applyGenerationSettings,
     displayedImages,

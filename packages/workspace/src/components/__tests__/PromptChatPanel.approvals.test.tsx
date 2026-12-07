@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { PromptChatPanel } from '../PromptChatPanel';
-import { agentScript, reply } from '../../test/scriptedAgentStream';
+import { agentScript, never, reply } from '../../test/scriptedAgentStream';
 import { createFakeAgentHost, fakeCanvasItem } from '../../test/fakeAgentHost';
 
 vi.mock('../../services/canvasAgent/defaultStream', async () => {
@@ -128,6 +128,24 @@ describe('PromptChatPanel approvals', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
     expect(screen.getByRole('switch', { name: 'Auto-approve' }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('keeps the auto-approve setting of a chat left mid-run', async () => {
+    agentScript.queue(never);
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto-approve' }));
+    sendMessage('Make a red kite');
+    await screen.findByRole('button', { name: 'Stop' });
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
+    await waitFor(() => {
+      const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
+      const chat = stored.conversations.find((conversation: { title: string }) => conversation.title.includes('red kite'));
+      expect(JSON.stringify(chat.entries)).toContain('Stopped.');
+      expect(chat.autoApprove).toBe(true);
+    });
   });
 
   it('shows a live job card for a submitted video', async () => {

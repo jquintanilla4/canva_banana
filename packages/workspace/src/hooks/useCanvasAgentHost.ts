@@ -33,6 +33,7 @@ export type CanvasAgentHostInput = {
   dismissJob: (jobId: string) => void;
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
   batchCapabilities: { batches: boolean; pickCsv: boolean };
+  runInputs: { promptPrefix: string; boundingBoxes: unknown };
   prompt: string;
   setPrompt: (text: string) => void;
   apiProvider: ApiProviderId;
@@ -49,7 +50,7 @@ export type CanvasAgentHostInput = {
   deleteItems: (ids: readonly string[]) => void;
   ensureSelectionTool: () => void;
   retryJob: (jobId: string, runObserver: GenerationRunObserver) => Promise<boolean>;
-  loadItemSettings: (id: string) => void;
+  loadItemSettings: (id: string) => boolean;
   t: Translate;
   locale: string;
 };
@@ -178,9 +179,8 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     subscribeJobs: listener => jobTracker.subscribe(listener),
     loadItemSettings: id => {
       const item = latest.current.getCanvasDocument().images.find(candidate => candidate.id === id);
-      if (!item?.metadata?.generation) return false;
-      latest.current.loadItemSettings(id);
-      return true;
+      if (!item?.metadata?.generation) return 'no_saved_settings';
+      return latest.current.loadItemSettings(id) ? 'loaded' : 'unavailable';
     },
     applyCanvasEdit: async edit => {
       const before = latest.current.getCanvasDocument().state;
@@ -211,6 +211,10 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     removeItems: ids => latest.current.deleteItems(ids),
     getItemPreview: id => getItemPreview(latest.current.getCanvasDocument().images, id),
+    getRunInputsSignature: () => JSON.stringify({
+      ...latest.current.runInputs,
+      controls: latest.current.modelControls.map(control => [control.id, 'value' in control ? control.value : null, control.disabled]),
+    }),
     getItemThumbnail: id => {
       const item = latest.current.getCanvasDocument().images.find(candidate => candidate.id === id);
       return item ? createItemThumbnail(item) : null;

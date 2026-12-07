@@ -3,8 +3,8 @@ import { describeCanvasItems, filterCanvasItems } from '../canvasItems';
 import { defineTool } from './defineTool';
 import type { AgentMode, CanvasAgentHost } from '../types';
 
-const MAX_LIST_LIMIT = 50;
-const DEFAULT_LIST_LIMIT = 30;
+const MAX_LIST_LIMIT = 30;
+const DEFAULT_LIST_LIMIT = 20;
 const MAX_JOBS = 20;
 const ACTIVE_JOB_STATUSES = new Set<string>(['IN_QUEUE', 'IN_PROGRESS']);
 
