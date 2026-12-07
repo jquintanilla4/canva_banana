@@ -223,6 +223,9 @@ declare global {
         getState?: () => Promise<DesktopAppIconState>;
         setSelected?: (iconId: string) => Promise<DesktopAppIconState>;
       };
+      canvasAgent?: {
+        openCsv?: () => Promise<{ canceled: true } | ({ canceled: false } & DesktopSnapshotReadSource)>;
+      };
       fileMenu?: {
         isNativeWindowsMenu?: boolean;
         showTitleBarMenu?: (menuId: string, x: number, overflowFrom?: number, keyboard?: boolean) => Promise<boolean | void>;

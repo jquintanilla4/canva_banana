@@ -7,6 +7,12 @@
     "index.mjs",
     "index.d.ts",
     "node/http-request-body.mjs",
+    "node/canvas-batch-agent.mjs",
+    "node/canvas-prompt-tools.mjs",
+    "node/flux-image-batch-provider.mjs",
+    "node/flux-image-batch-routes.mjs",
+    "node/flux-image-batch-runner.mjs",
+    "node/flux-image-batch-store.mjs",
     "node/server.mjs",
     "node/tokenhub.mjs",
     "node/tokenhub-gateway.mjs",
@@ -27,6 +33,8 @@
     "test": "node --test node/*.node-test.mjs"
   },
   "dependencies": {
+    "@earendil-works/pi-agent-core": "1.3.0",
+    "@earendil-works/pi-ai": "1.3.0",
     "openai": "^7.65.0"
   }
 }

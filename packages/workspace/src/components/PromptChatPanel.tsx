@@ -9,9 +9,16 @@ import {
   OPENROUTER_MAX_CHAT_MESSAGES,
   OPENROUTER_MAX_MESSAGE_CHARS,
   sendOpenRouterChat,
+  type CanvasAgentProgress,
   type OpenRouterChatMessage,
   type OpenRouterChatModelId,
 } from '../services/openRouterChatService';
+import { ChatCsvAction, type ChatCsvAttachment, type ChatCsvProposal } from './ChatCsvAction';
+import { ChatCanvasPromptAction } from './ChatCanvasPromptAction';
+import { parseCanvasPromptProposal, type CanvasPromptAgent, type CanvasPromptProposal, type CanvasPromptSnapshot } from '../services/canvasPromptAgent';
+import { pickAgentCsv, previewFluxBatchCsv, type CsvFile } from '../services/fluxBatchCsv';
+import { isCanvasCsvPickerRequest, parseCanvasBatchAction, type FluxBatchResultRow } from '../services/fluxBatchService';
+import { getDesktopBridge } from '../services/runtimeConfig';
 import { writeClipboardText } from '../services/clipboardService';
 import {
   createConversationId,
@@ -39,6 +46,15 @@ type PromptChatPanelProps = {
   isSuppressed?: boolean;
   currentPrompt: string;
   onToggle: () => void;
+  onPlaceCsvImage?: (id: string, row: FluxBatchResultRow) => Promise<boolean>;
+  canvasPromptAgent?: CanvasPromptAgent;
+};
+
+type ChatPromptProposal = {
+  id: string;
+  conversationId: string;
+  snapshot: CanvasPromptSnapshot;
+  proposal: CanvasPromptProposal;
 };
 
 // Panel geometry is shared with the notes panel via utils/floatingPanelLayout.ts.
@@ -340,6 +356,8 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
   isSuppressed = false,
   currentPrompt,
   onToggle,
+  onPlaceCsvImage,
+  canvasPromptAgent,
 }) => {
   const { locale, t } = useLocale();
   const [model, setModel] = useState<OpenRouterChatModelId>('google/gemini-3.5-flash');
@@ -352,10 +370,20 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
   const [folders, setFolders] = useState<ChatFolder[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [pendingConversationId, setPendingConversationId] = useState<string | null>(null);
+  const [agentProgress, setAgentProgress] = useState<CanvasAgentProgress | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<{ type: 'chat' | 'folder'; id: string } | null>(null); // Inline rename target, if any.
   const [headerClearancePx, setHeaderClearancePx] = useState(DEFAULT_HEADER_CLEARANCE_PX);
+  const [csvAttachment, setCsvAttachment] = useState<(ChatCsvAttachment & { owner: string | null }) | null>(null);
+  const csvFile = csvAttachment?.file;
+  useEffect(() => () => { void csvFile?.close?.().catch(() => {}); }, [csvFile]);
+  const [readingCsv, setReadingCsv] = useState(false);
+  const [csvActionWorking, setCsvActionWorking] = useState(false);
+  const [csvProposal, setCsvProposal] = useState<ChatCsvProposal | null>(null);
+  const [promptProposal, setPromptProposal] = useState<ChatPromptProposal | null>(null);
+  const csvRead = useRef<AbortController | null>(null);
+  const chatAbort = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -376,10 +404,17 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
       mountedRef.current = false;
       sendRequestIdRef.current += 1;
       historyMutationGenerationRef.current += 1; // Late replies and persistence results belong to the closed panel.
+      csvRead.current?.abort();
+      chatAbort.current?.abort();
     };
   }, []);
 
   const resetActiveConversationState = useCallback(() => {
+    csvRead.current?.abort();
+    setReadingCsv(false);
+    setCsvAttachment(null);
+    setCsvProposal(null);
+    setPromptProposal(null);
     setMessages([]);
     setDraft('');
     setError(null);
@@ -388,9 +423,12 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
   }, []);
 
   const abandonPendingChatRequest = useCallback(() => {
+    chatAbort.current?.abort();
+    chatAbort.current = null;
     sendRequestIdRef.current += 1; // Invalidate any pending reply before it can update state.
     setIsSending(false);
     setPendingConversationId(null);
+    setAgentProgress(null);
   }, []);
 
   const latestAssistantMessage = useMemo(
@@ -691,7 +729,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
       return; // Transcript is absent while History is mounted.
     }
     transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight; // Keep the latest turn visible after remounts.
-  }, [isOpen, isHistoryOpen, messages, isSending]);
+  }, [isOpen, isHistoryOpen, messages, isSending, agentProgress]);
 
   useEffect(() => () => {
     if (copyStatusTimeoutRef.current !== null) {
@@ -751,10 +789,57 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
     }
   };
 
+  const visibleCsv = csvAttachment?.owner === activeConversationId ? csvAttachment : null;
+  const visibleCsvProposal = csvProposal?.conversationId === activeConversationId ? csvProposal : null;
+  const visiblePromptProposal = promptProposal?.conversationId === activeConversationId ? promptProposal : null;
+  const readCsvAttachment = async (file: CsvFile, signal: AbortSignal): Promise<ChatCsvAttachment> => {
+    try {
+      const preview = await previewFluxBatchCsv(file, signal);
+      if (!preview.columns.some(column => column.count > 0)) throw new Error('CSV has no prompt rows.');
+      return { file, preview };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new Error(t('batch.csvInvalid'));
+    }
+  };
+  const attachCsv = async (file: File) => {
+    csvRead.current?.abort();
+    const controller = new AbortController();
+    csvRead.current = controller;
+    const owner = activeConversationIdRef.current;
+    setReadingCsv(true);
+    setCsvAttachment(null);
+    setCsvProposal(null);
+    setError(null);
+    try {
+      const attachment = await readCsvAttachment(file, controller.signal);
+      if (!controller.signal.aborted && activeConversationIdRef.current === owner) {
+        setCsvAttachment({ ...attachment, owner });
+      }
+    } catch {
+      if (!controller.signal.aborted && activeConversationIdRef.current === owner) setError(t('batch.csvInvalid'));
+    } finally {
+      if (csvRead.current === controller) {
+        csvRead.current = null;
+        setReadingCsv(false);
+      }
+    }
+  };
+
+  const handleChatDrop = (event: React.DragEvent<HTMLElement>) => {
+    if (!onPlaceCsvImage || !event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (hasPendingChatRequest || csvActionWorking) return;
+    const file = event.dataTransfer.files[0];
+    if (event.dataTransfer.files.length === 1 && file?.name.toLowerCase().endsWith('.csv')) void attachCsv(file);
+    else setError(t('batch.dropOneCsv'));
+  };
+
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const content = draft.trim();
-    if (!content || hasPendingChatRequest) {
+    if (!content || hasPendingChatRequest || readingCsv || csvActionWorking) {
       return;
     }
     if (content.length > OPENROUTER_MAX_MESSAGE_CHARS) {
@@ -768,6 +853,9 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
     deletedConversationIdsRef.current.delete(conversationId);
     activeConversationIdRef.current = conversationId;
     setActiveConversationId(conversationId);
+    if (visibleCsv && visibleCsv.owner === null) setCsvAttachment({ ...visibleCsv, owner: conversationId });
+    setCsvProposal(null);
+    setPromptProposal(null);
     const userMessage: OpenRouterChatMessage = { role: 'user', content };
     const nextMessages = capPromptChatMessages([...messages, userMessage]); // Keep whole turns after capping.
     setMessages(nextMessages);
@@ -775,6 +863,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
     setError(null);
     setIsSending(true);
     setPendingConversationId(conversationId);
+    setAgentProgress(null);
     persistConversation(conversationId, nextMessages, model); // Save the visible user turn before the network reply returns.
     const canCommitRequest = () => (
       mountedRef.current &&
@@ -783,12 +872,53 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
       !deletedConversationIdsRef.current.has(conversationId)
     );
     try {
-      const response = await sendOpenRouterChat({ model, messages: nextMessages });
-      const finalMessages = capPromptChatMessages([...nextMessages, response.message]); // Keep whole turns after capping.
+      const capturedCanvas = canvasPromptAgent?.capture();
+      const controller = onPlaceCsvImage || capturedCanvas ? new AbortController() : null;
+      chatAbort.current = controller;
+      const canPickCsv = Boolean(onPlaceCsvImage && getDesktopBridge()?.canvasAgent?.openCsv);
+      const runAgentTurn = (attachment: ChatCsvAttachment | null) => controller ? sendOpenRouterChat({
+        model, messages: nextMessages, batchTools: true,
+        ...(canPickCsv && !attachment ? { canPickCsv: true } : {}),
+        ...(capturedCanvas ? { canvas: capturedCanvas.context } : {}),
+        ...(attachment ? { csvAttachment: {
+          name: attachment.file.name.slice(0, 240), rowCount: attachment.preview.rowCount,
+          columns: attachment.preview.columns.slice(0, 500).map(({ name, count }) => ({ name: name.slice(0, 160), count })),
+        } } : {}),
+      }, controller.signal, step => { if (canCommitRequest()) setAgentProgress(step); }) : sendOpenRouterChat({ model, messages: nextMessages });
+      let attachment = visibleCsv;
+      let response = await runAgentTurn(attachment);
+      if (isCanvasCsvPickerRequest(response.action)) {
+        if (!canPickCsv || !controller || attachment || !canCommitRequest() || activeConversationIdRef.current !== conversationId) return;
+        const file = await pickAgentCsv();
+        if (file) {
+          let adopted = false;
+          try {
+            if (!canCommitRequest() || activeConversationIdRef.current !== conversationId) return;
+            const preview = await readCsvAttachment(file, controller.signal);
+            if (!canCommitRequest() || activeConversationIdRef.current !== conversationId) return;
+            attachment = { ...preview, owner: conversationId };
+            setCsvAttachment(attachment);
+            adopted = true;
+            response = await runAgentTurn(attachment);
+          } finally {
+            if (!adopted) await file.close?.().catch(() => {});
+          }
+        } else {
+          response = { ...response, action: null, message: { role: 'assistant', content: t('batch.pickerCanceled') } };
+        }
+      }
+      const action = parseCanvasBatchAction(response.action);
+      const rewrite = capturedCanvas ? parseCanvasPromptProposal(response.action) : null;
+      const message = (action || rewrite) && !response.message.content
+        ? { role: 'assistant' as const, content: t(action ? 'batch.prepared' : 'agent.promptPrepared') }
+        : response.message;
+      const finalMessages = capPromptChatMessages([...nextMessages, message]); // Keep whole turns after capping.
       if (canCommitRequest()) {
         persistConversation(conversationId, finalMessages, model); // Save to the chat that started this request.
         if (activeConversationIdRef.current === conversationId) {
           setMessages(finalMessages);
+          if (action) setCsvProposal({ id: crypto.randomUUID(), conversationId, action, attachment });
+          if (rewrite && capturedCanvas) setPromptProposal({ id: crypto.randomUUID(), conversationId, snapshot: capturedCanvas, proposal: rewrite });
         }
       }
     } catch (chatError) {
@@ -800,8 +930,10 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
       }
     } finally {
       if (sendRequestIdRef.current === requestId) {
+        chatAbort.current = null;
         setIsSending(false);
         setPendingConversationId(null);
+        setAgentProgress(null);
       }
     }
   };
@@ -873,6 +1005,13 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
         ref={panelRef}
         aria-label={t('chat.heading')}
         aria-hidden={!isOpen}
+        onDragOverCapture={event => {
+          if (!onPlaceCsvImage || !event.dataTransfer.types.includes('Files')) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = hasPendingChatRequest || csvActionWorking ? 'none' : 'copy';
+        }}
+        onDropCapture={handleChatDrop}
         className={`fixed ${OVERLAY_LAYER_CLASS_NAMES.floatingPanel} flex max-w-[calc(100vw-4.75rem)] flex-col overflow-hidden rounded-lg border border-white/10 bg-[#050917]/96 text-gray-100 shadow-[10px_0_24px_rgba(0,0,0,0.18),0_10px_18px_rgba(0,0,0,0.16)] backdrop-blur-xl transition-transform duration-200`}
         style={{
           left: PANEL_LEFT_INSET,
@@ -1065,7 +1204,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                       )}
                     </div>
                   ))}
-                  {activeConversationIsSending && <p className="text-sm text-gray-400">{t('chat.thinking')}</p>}
+                  {activeConversationIsSending && <p role="status" className="text-sm text-gray-400">{t(agentProgress === 'canvas' ? 'agent.checkingCanvas' : agentProgress === 'csv' ? 'agent.checkingBatch' : 'chat.thinking')}</p>}
                 </div>
               )}
             </div>
@@ -1074,6 +1213,32 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
               {error && <p className="mb-2 rounded-md border border-red-300/25 bg-red-400/10 px-3 py-2 text-xs text-red-100">{error}</p>}
               {copyStatus && <p className="mb-2 text-xs font-semibold text-cyan-100">{copyStatus}</p>}
               <div className="mb-2 px-3">{modelPicker}</div>
+              {(visibleCsv || readingCsv || ((onPlaceCsvImage || canvasPromptAgent) && activeConversationIsSending)) && (
+                <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-300">
+                  {readingCsv && <span role="status">{t('batch.reading')}</span>}
+                  {visibleCsv && <><span className="max-w-[55%] truncate" title={visibleCsv.file.name}>{visibleCsv.file.name}</span><button type="button" className="underline" disabled={hasPendingChatRequest || csvActionWorking} onClick={() => { setCsvAttachment(null); setCsvProposal(null); }}>{t('batch.remove')}</button></>}
+                  {(onPlaceCsvImage || canvasPromptAgent) && activeConversationIsSending && <button type="button" className="underline" onClick={abandonPendingChatRequest}>{t('batch.stop')}</button>}
+                </div>
+              )}
+              {onPlaceCsvImage && visibleCsvProposal && (
+                <ChatCsvAction key={visibleCsvProposal.id} proposal={visibleCsvProposal} onPlace={onPlaceCsvImage} onWorkingChange={setCsvActionWorking} onDismiss={() => setCsvProposal(null)} onDone={content => {
+                  if (activeConversationIdRef.current !== visibleCsvProposal.conversationId) return;
+                  const updated = capPromptChatMessages([...messages, { role: 'assistant', content }]);
+                  setCsvProposal(null);
+                  setMessages(updated);
+                  persistConversation(visibleCsvProposal.conversationId, updated, model);
+                }} />
+              )}
+              {canvasPromptAgent && visiblePromptProposal && (
+                <ChatCanvasPromptAction key={visiblePromptProposal.id} snapshot={visiblePromptProposal.snapshot} proposal={visiblePromptProposal.proposal}
+                  agent={canvasPromptAgent} onDismiss={() => setPromptProposal(null)} onDone={content => {
+                    if (activeConversationIdRef.current !== visiblePromptProposal.conversationId) return;
+                    const updated = capPromptChatMessages([...messages, { role: 'assistant', content }]);
+                    setPromptProposal(null);
+                    setMessages(updated);
+                    persistConversation(visiblePromptProposal.conversationId, updated, model);
+                  }} />
+              )}
               <form onSubmit={handleSubmit} className="relative">
                 <textarea
                   ref={draftTextareaRef}
@@ -1089,7 +1254,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({
                 <button
                   type="submit"
                   aria-label={t('common.send')}
-                  disabled={hasPendingChatRequest || draft.trim().length === 0}
+                  disabled={hasPendingChatRequest || readingCsv || csvActionWorking || !draft.trim()}
                   className="absolute bottom-[0.875rem] right-3 flex items-center justify-center rounded-full bg-green-600 text-sm font-semibold text-white transition-colors hover:bg-green-500 disabled:cursor-not-allowed disabled:bg-gray-500"
                   style={{ height: `${CHAT_ACTION_BUTTON_SIZE_REM}rem`, width: `${CHAT_ACTION_BUTTON_SIZE_REM}rem` }}
                 >

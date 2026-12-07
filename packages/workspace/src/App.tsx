@@ -62,6 +62,8 @@ import { useSelectionState } from './hooks/useSelectionState';
 import { useFalSettings } from './hooks/useFalSettings';
 import { useSnapshotIO } from './hooks/useSnapshotIO';
 import { useCanvasMediaActions } from './hooks/useCanvasMediaActions';
+import { useFluxBatchCanvasPlacement } from './hooks/useFluxBatchCanvasPlacement';
+import { useCanvasPromptAgent } from './hooks/useCanvasPromptAgent';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useAudioRecordingToCanvas } from './hooks/useAudioRecordingToCanvas';
 import { useNotesPanel } from './hooks/useNotesPanel';
@@ -206,6 +208,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     historyStatesRef,
     resetHistory,          // Reset canvas state and undo/redo stack
   } = useCanvasHistory({ images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+  const placeFluxBatchImage = useFluxBatchCanvasPlacement(getCanvasDocument, setState);
   const canvasDocumentVersion = getCanvasDocument().version;
   const handleDeleteFluxImageLayout = useCallback(() => {
     setTool(current => current === Tool.BOUNDING_BOXES ? Tool.SELECTION : current);
@@ -407,6 +410,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     onError: setError,
     onReferenceLimit: showReferenceLimitToast,
   });
+  const canvasPromptAgent = useCanvasPromptAgent({ getCanvasDocument, prompt, setPrompt, provider: apiProvider, fal, selection });
 
   const {
     selectedImageIds,
@@ -1547,6 +1551,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           isSuppressed={hasBlockingOverlay}
           currentPrompt={prompt}
           onToggle={() => setIsPromptChatOpen(prev => !prev)}
+          onPlaceCsvImage={runtimeConfig.secureBackendAuthToken ? placeFluxBatchImage : undefined}
+          canvasPromptAgent={runtimeConfig.secureBackendAuthToken ? canvasPromptAgent : undefined}
         />
         <NotesPanel
           isOpen={isNotesPanelOpen}

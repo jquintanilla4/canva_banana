@@ -11,6 +11,9 @@ import {
 } from './tokenhub.mjs';
 import { DEFAULT_TOKENHUB_BASE_URL } from './tokenhub-gateway.mjs';
 import { MAX_JSON_BODY_BYTES, readJsonBody, readRequestBody } from './http-request-body.mjs';
+import { createFluxImageBatchRoutes, isFluxImageBatchPath } from './flux-image-batch-routes.mjs';
+import { normalizeCanvasCsvAttachment, runCanvasBatchAgent } from './canvas-batch-agent.mjs';
+import { normalizeCanvasPromptContext } from './canvas-prompt-tools.mjs';
 
 const DEFAULT_PORT = 8787;
 const DEFAULT_HOST = '127.0.0.1';
@@ -574,7 +577,7 @@ const getOpenRouterErrorDetail = (responseText, fallback) => {
   }
 };
 
-const handleOpenRouterChat = async (request, response, env, fetchImpl, corsHeaders) => {
+const handleOpenRouterChat = async (request, response, env, fetchImpl, corsHeaders, batches, canvasAgentStream) => {
   if (!env.OPENROUTER_API_KEY?.trim()) {
     sendJson(response, 503, { detail: 'OPENROUTER_API_KEY must be set on the Node backend.' }, corsHeaders);
     return;
@@ -600,6 +603,49 @@ const handleOpenRouterChat = async (request, response, env, fetchImpl, corsHeade
     messages = normalizeOpenRouterMessages(payload.messages);
   } catch (error) {
     sendJson(response, 400, { detail: error instanceof Error ? error.message : String(error) }, corsHeaders);
+    return;
+  }
+  if (payload.batchTools === true && (batches || payload.csvAttachment || payload.canvas)) {
+    if (!batches && payload.csvAttachment) {
+      sendJson(response, 503, { detail: 'CSV batch tools are unavailable for this backend.' }, corsHeaders);
+      return;
+    }
+    let attachment;
+    let canvas;
+    try {
+      attachment = normalizeCanvasCsvAttachment(payload.csvAttachment);
+      canvas = normalizeCanvasPromptContext(payload.canvas);
+    } catch (error) {
+      sendJson(response, 400, { detail: error.message }, corsHeaders);
+      return;
+    }
+    const controller = new AbortController();
+    const onClose = () => controller.abort();
+    response.once('close', onClose);
+    const onProgress = payload.streamTools === true ? (step) => {
+      if (response.destroyed) return;
+      if (!response.headersSent) response.writeHead(200, {
+        ...corsHeaders, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store',
+      });
+      response.write(`${JSON.stringify({ type: 'progress', step })}\n`);
+    } : undefined;
+    try {
+      const result = await runCanvasBatchAgent({
+        modelId: model, apiKey: env.OPENROUTER_API_KEY, messages, attachment, batches, canvas, streamFn: canvasAgentStream, onProgress,
+        canPickCsv: payload.canPickCsv === true,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]),
+      });
+      if (response.destroyed) return;
+      if (response.headersSent) response.end(`${JSON.stringify({ type: 'result', result })}\n`);
+      else sendJson(response, 200, result, corsHeaders);
+    } catch {
+      if (response.destroyed) return;
+      const detail = 'The canvas agent could not complete this request.';
+      if (response.headersSent) response.end(`${JSON.stringify({ type: 'error', detail })}\n`);
+      else sendJson(response, 502, { detail }, corsHeaders);
+    } finally {
+      response.off('close', onClose);
+    }
     return;
   }
   let upstreamResponse;
@@ -746,11 +792,22 @@ const refreshOrKeep = (refresh, current, ...args) => {
   }
 };
 
-export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl = fetch, devConfigState = null, getDevConfigState, openAIClientFactory } = {}) => {
+export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl = fetch, devConfigState = null, getDevConfigState, openAIClientFactory, fluxImageBatchDirectory, canvasAgentStream } = {}) => {
   const tokenHubHandlers = createTokenHubImageHandlers({ clientFactory: openAIClientFactory, fetchImpl, sendJson });
   let currentEnv = env;
   let currentDevConfigState = devConfigState;
-  return http.createServer(async (request, response) => {
+  const fluxImageBatchesEnabled = Boolean(fluxImageBatchDirectory && hasConfiguredDesktopAuthToken(env));
+  let fluxImageBatches;
+  if (fluxImageBatchesEnabled) {
+    try {
+      fluxImageBatches = createFluxImageBatchRoutes({
+        directory: fluxImageBatchDirectory, fetchImpl, getApiKey: () => currentEnv.FAL_API_KEY, sendJson,
+      });
+    } catch {
+      fluxImageBatches = null;
+    }
+  }
+  const server = http.createServer(async (request, response) => {
     currentEnv = refreshOrKeep(getEnv, currentEnv);
     const requestEnv = currentEnv;
     const { headers: corsHeaders, originAllowed } = resolveCors(request, requestEnv);
@@ -763,11 +820,21 @@ export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl
       return;
     }
     const requestUrl = new URL(request.url ?? '/', 'http://localhost');
-    if (isKeyBearingPath(requestUrl) && shouldRequireDesktopAuth(request, requestEnv) && !hasValidDesktopAuthToken(request, requestEnv)) {
+    const isBatchRequest = fluxImageBatchesEnabled && isFluxImageBatchPath(requestUrl.pathname);
+    if ((isBatchRequest || (isKeyBearingPath(requestUrl) && shouldRequireDesktopAuth(request, requestEnv)))
+      && !hasValidDesktopAuthToken(request, requestEnv)) {
       sendJson(response, 403, { detail: 'Desktop authorization is required for this secure backend route.' }, corsHeaders);
       return;
     }
     try {
+      if (isBatchRequest) {
+        if (fluxImageBatches) {
+          await fluxImageBatches.handle(request, requestUrl, response, corsHeaders);
+        } else {
+          sendJson(response, 503, { detail: 'Batch storage is unavailable in this desktop profile.' }, corsHeaders);
+        }
+        return;
+      }
       if (requestUrl.pathname === '/health' && request.method === 'GET') {
         const isDevServiceProbe = getHeaderValue(request, DEV_SERVICE_HEALTH_PROBE_HEADER) === DEV_SERVICE_HEALTH_PROBE_VALUE && hasValidDevServiceHealthToken(request, requestEnv);
         if (isDevServiceProbe) {
@@ -791,7 +858,7 @@ export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl
         return;
       }
       if (requestUrl.pathname === OPENROUTER_CHAT_PATH && request.method === 'POST') {
-        await handleOpenRouterChat(request, response, requestEnv, fetchImpl, corsHeaders);
+        await handleOpenRouterChat(request, response, requestEnv, fetchImpl, corsHeaders, fluxImageBatches, canvasAgentStream);
         return;
       }
       if (requestUrl.pathname === TOKENHUB_IMAGE_GENERATIONS_PATH && request.method === 'POST') {
@@ -815,4 +882,9 @@ export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl
       sendJson(response, 500, { detail: error instanceof Error ? error.message : String(error) }, corsHeaders);
     }
   });
+  if (fluxImageBatches) {
+    server.once('listening', fluxImageBatches.start);
+    server.once('close', () => { void fluxImageBatches.stop(); });
+  }
+  return server;
 };

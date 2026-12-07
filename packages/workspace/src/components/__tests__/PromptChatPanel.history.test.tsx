@@ -1,4 +1,5 @@
 import React from 'react';
+import { Blob as NodeBlob } from 'node:buffer';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PromptChatPanel } from '../PromptChatPanel';
@@ -57,6 +58,25 @@ describe('PromptChatPanel history management', () => {
     cleanup();
     window.localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it('lets the agent use a CSV dropped into chat without an attachment button', async () => {
+    sendOpenRouterChat.mockResolvedValue({
+      message: { role: 'assistant', content: '' },
+      action: { kind: 'start', column: 1, aspectRatio: 'auto', resolution: '1k' },
+    });
+    const view = render(<PromptChatPanel isOpen isSuppressed={false} currentPrompt="" onToggle={() => {}} onPlaceCsvImage={async () => true} />);
+    expect(view.container.querySelector('input[type="file"]')).toBeNull();
+    const contents = new NodeBlob(['shot,prompt\n1,Keep this prompt out of the model\n']);
+    const file = Object.assign(contents, { name: 'shots.csv' });
+    fireEvent.drop(screen.getByRole('complementary', { name: 'Prompt chat' }), { dataTransfer: { types: ['Files'], files: [file] } });
+    await screen.findByText('shots.csv');
+    expect(sendOpenRouterChat).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'Generate the images from this file.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('button', { name: 'Generate images (1)' })).toBeTruthy();
+    expect(sendOpenRouterChat.mock.calls[0][0].csvAttachment).toEqual({ name: 'shots.csv', rowCount: 1, columns: [{ name: 'shot', count: 1 }, { name: 'prompt', count: 1 }] });
+    expect(JSON.stringify(sendOpenRouterChat.mock.calls[0][0])).not.toContain('Keep this prompt out of the model');
   });
 
   it('renames a conversation inline and persists the custom title', async () => {

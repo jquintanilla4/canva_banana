@@ -239,6 +239,9 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
     getState: () => ipcRenderer.invoke('canva-banana:app-icon-get-state'), // Main owns icon registry paths.
     setSelected: iconId => ipcRenderer.invoke('canva-banana:app-icon-set-selected', iconId), // Main validates and persists ids.
   },
+  canvasAgent: {
+    openCsv: () => ipcRenderer.invoke('canva-banana:canvas-agent-open-csv'),
+  },
   fileMenu: {
     ...(process.argv.includes('--canva-banana-native-windows-menu') ? {
       isNativeWindowsMenu: true,

@@ -742,7 +742,7 @@ const refreshSnapshotReadSourceTimeout = (sourceId, source) => {
   source.timeout.unref?.();
 };
 
-const rememberSnapshotReadSource = async (filePath, owner) => {
+const rememberSnapshotReadSource = async (filePath, owner, kind = 'snapshot') => {
   rendererResourceEpochs.assertCurrent(owner, 'Snapshot read request is no longer active.');
   if (snapshotReadSources.size + pendingSnapshotReadSources >= maxSnapshotReadSources) {
     throw new Error('Too many snapshot reads are already in progress.');
@@ -757,7 +757,8 @@ const rememberSnapshotReadSource = async (filePath, owner) => {
       throw new Error('Snapshot import requires a regular file.');
     }
     const fileName = basename(filePath);
-    assertSnapshotFileCanBeOpened({ fileName, size: fileStats.size });
+    if (kind === 'snapshot') assertSnapshotFileCanBeOpened({ fileName, size: fileStats.size });
+    const type = kind === 'csv' ? 'text/csv' : fileName.endsWith('.json') ? 'application/json' : 'application/octet-stream';
     rendererResourceEpochs.assertCurrent(owner, 'Snapshot read request is no longer active.');
     const sourceId = randomBytes(18).toString('base64url');
     const source = {
@@ -766,7 +767,8 @@ const rememberSnapshotReadSource = async (filePath, owner) => {
       filePath,
       fileName,
       size: fileStats.size,
-      type: fileName.endsWith('.json') ? 'application/json' : 'application/octet-stream',
+      type,
+      ...(kind === 'csv' ? { csvModifiedAt: fileStats.mtimeMs, csvChangedAt: fileStats.ctimeMs } : {}),
       retained: false,
       operationBudget: createSnapshotOperationBudget({
         maxOperations: maxSnapshotChunkOperations,
@@ -797,7 +799,7 @@ const rememberSnapshotReadSource = async (filePath, owner) => {
       sourceId,
       fileName,
       size: fileStats.size,
-      type: fileName.endsWith('.json') ? 'application/json' : 'application/octet-stream',
+      type,
       mediaUrlBase: getSnapshotMediaProtocolBaseUrl(sourceId), // The random source id scopes every lazy media URL.
     };
   } catch (error) {
@@ -846,6 +848,13 @@ const readSnapshotSourceRange = async ({ sourceId, offset, length, owner }) => {
   }
   const releaseOperation = source.operationBudget.reserve(length); // Reserve before allocating the main-process buffer.
   try {
+    const assertUnchangedCsv = async () => {
+      const stats = await source.handle.stat();
+      if (stats.size !== source.size || stats.mtimeMs !== source.csvModifiedAt || stats.ctimeMs !== source.csvChangedAt) {
+        throw new Error('The CSV changed after selection. Choose the file again.');
+      }
+    };
+    if (source.type === 'text/csv') await assertUnchangedCsv();
     const buffer = Buffer.allocUnsafe(length);
     let totalBytesRead = 0;
     while (totalBytesRead < length) {
@@ -855,6 +864,7 @@ const readSnapshotSourceRange = async ({ sourceId, offset, length, owner }) => {
       }
       totalBytesRead += bytesRead;
     }
+    if (source.type === 'text/csv') await assertUnchangedCsv();
     refreshSnapshotReadSourceTimeout(id, source);
     return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + totalBytesRead);
   } finally {
@@ -1151,7 +1161,10 @@ const startSecureBackend = async (signal) => {
       NODE_BACKEND_PORT: String(port),
       CANVA_BANANA_DESKTOP_AUTH_TOKEN: desktopAuthToken,
     };
-    const server = createSecureBackendServer({ env });
+    const server = createSecureBackendServer({
+      env,
+      fluxImageBatchDirectory: join(app.getPath('userData'), 'flux-image-batches'),
+    });
     managedSecureBackendServer = server;
     managedSecureBackendShutdown = createBoundedHttpServerShutdown(server);
     await new Promise((resolveListen, rejectListen) => {
@@ -1802,6 +1815,20 @@ ipcMain.handle('canva-banana:file-menu-open-snapshot', async (event) => {
     && await canReplaceSnapshotAutosaveTarget(filePath);
   const autosaveId = autosaveEligible ? rememberSnapshotAutosaveTarget(filePath) : undefined; // Read-only and legacy imports require export first.
   return { canceled: false, ...source, ...(autosaveId ? { autosaveId } : {}) };
+});
+
+ipcMain.handle('canva-banana:canvas-agent-open-csv', async (event) => {
+  const targetWindow = BrowserWindow.fromWebContents(event.sender);
+  if (!targetWindow || targetWindow !== mainWindow) return { canceled: true };
+  const owner = rendererResourceEpochs.capture(event.sender.id);
+  const result = await dialog.showOpenDialog(targetWindow, {
+    properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }],
+  });
+  const filePath = result.filePaths[0];
+  if (result.canceled || !filePath) return { canceled: true };
+  if (!filePath.toLowerCase().endsWith('.csv')) throw new Error('The selected file must be a CSV.');
+  const { sourceId, fileName, size, type } = await rememberSnapshotReadSource(filePath, owner, 'csv');
+  return { canceled: false, sourceId, fileName, size, type };
 });
 
 ipcMain.handle('canva-banana:file-menu-begin-save-snapshot', async (event, payload) => {
