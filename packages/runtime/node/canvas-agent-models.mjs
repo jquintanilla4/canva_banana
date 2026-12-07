@@ -4,7 +4,7 @@ export const RECOMMENDED_CANVAS_AGENT_MODEL_IDS = Object.freeze([
   DEFAULT_CANVAS_AGENT_MODEL_ID,
   'z-ai/glm-5.3-flash',
   'tencent/hy4-flash',
-  'anthropic/claude-opus-5.5',
+  'anthropic/claude-sonnet-5.5',
   'google/gemini-4-hydrogen',
 ]);
 
