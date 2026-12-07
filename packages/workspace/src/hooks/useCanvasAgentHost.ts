@@ -3,7 +3,12 @@ import type { ApiProviderId, CanvasImage, FalQueueJob } from '../types';
 import type { PromptBarControl, PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
 import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seedanceVideoPicker';
-import type { AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { GenerationRunObserver } from './useGeneration';
+import type { UiMessage } from '../localization/uiMessage';
+import { localizeModelOption, localizeModelText } from '../localization/modelUiCopy';
+import type { Translate } from '../../../localization/index.mjs';
+import type { ApprovalDetail } from '../services/canvasAgent/transcriptTypes';
 import type { useFalSettings } from './useFalSettings';
 import type { useSelectionState } from './useSelectionState';
 
@@ -26,6 +31,13 @@ export type CanvasAgentHostInput = {
   modelControls: ReadonlyArray<PromptBarControl>;
   getModelOptions: (mode: AgentMode) => ReadonlyArray<PromptBarControlOption>;
   onModeChange: (mode: AgentMode) => void;
+  generationReady: boolean;
+  generationBlockedReason?: UiMessage | null;
+  submitPromptBar: (runObserver: GenerationRunObserver) => Promise<void>;
+  deleteItems: (ids: readonly string[]) => void;
+  ensureSelectionTool: () => void;
+  t: Translate;
+  locale: string;
 };
 
 type SelectControl = Extract<PromptBarControl, { options: unknown }>;
@@ -47,6 +59,21 @@ export const describeSettingsControls = (controls: ReadonlyArray<PromptBarContro
     options: control.options.map(toAgentOption),
     disabled: control.disabled,
   }));
+
+export const describeSettingsForDisplay = (controls: ReadonlyArray<PromptBarControl>, t: Translate, locale: string): ApprovalDetail[] => {
+  const modelText = (source: string) => (locale === 'en' ? source : localizeModelText(source, t));
+  return controls
+    .filter(isSelectControl)
+    .filter(control => !control.disabled)
+    .map(control => {
+      const labelSource = control.prefixLabel ?? control.ariaLabel;
+      const option = control.options.find(candidate => candidate.value === control.value);
+      const optionLabel = !option ? control.value
+        : option.labelKey ? t(option.labelKey)
+          : locale === 'en' ? option.label : localizeModelOption(option.label, t);
+      return { key: typeof labelSource === 'string' ? modelText(labelSource) : renderUiMessage(labelSource, t), value: optionLabel };
+    });
+};
 
 export const buildCanvasAgentSnapshot = (input: CanvasAgentHostInput): CanvasAgentSnapshot => {
   const { getCanvasDocument, prompt, apiProvider, fal, selection, falJobs } = input;
@@ -71,7 +98,18 @@ export const buildCanvasAgentSnapshot = (input: CanvasAgentHostInput): CanvasAge
       sourceAudioId: selection.sourceAudioId,
     },
     jobs: falJobs,
+    generation: {
+      ready: input.generationReady,
+      ...(!input.generationReady && input.generationBlockedReason ? { blockedReason: renderUiMessage(input.generationBlockedReason, englishMessage) } : {}),
+    },
   };
+};
+
+export const getItemPreview = (items: readonly CanvasImage[], id: string): AgentItemPreview | null => {
+  const item = items.find(candidate => candidate.id === id);
+  if (!item) return null;
+  const element = item.element as HTMLImageElement | HTMLVideoElement | undefined;
+  return { mediaType: item.mediaType, src: element?.currentSrc || element?.src || '' };
 };
 
 export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost => {
@@ -87,7 +125,10 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     getSnapshot: () => buildCanvasAgentSnapshot(latest.current),
     getModelOptions: mode => latest.current.getModelOptions(mode).map(toAgentOption),
     setPrompt: text => latest.current.setPrompt(text),
-    select: ids => latest.current.selection.replaceCanvasSelection(ids),
+    select: ids => {
+      if (ids.length > 0) latest.current.ensureSelectionTool();
+      latest.current.selection.replaceCanvasSelection(ids);
+    },
     setMode: mode => latest.current.onModeChange(mode),
     setModel: modelId => applyModelPickerChoice(latest.current.fal, modelId),
     setControl: (controlId, value) => {
@@ -96,6 +137,10 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       control.onChange(value);
       return true;
     },
+    runGeneration: observer => latest.current.submitPromptBar(observer),
+    removeItems: ids => latest.current.deleteItems(ids),
+    getItemPreview: id => getItemPreview(latest.current.getCanvasDocument().images, id),
+    getSettingsDisplay: () => describeSettingsForDisplay(latest.current.modelControls, latest.current.t, latest.current.locale),
     waitForRender: () => new Promise<void>(resolve => {
       let settled = false;
       const finish = () => {

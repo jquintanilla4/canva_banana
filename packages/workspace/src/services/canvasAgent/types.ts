@@ -1,4 +1,6 @@
-import type { ApiProviderId, CanvasImage, FalQueueJob } from '../../types';
+import type { ApprovalDetail } from './transcriptTypes';
+import type { ApiProviderId, CanvasImage, CanvasMediaType, FalQueueJob } from '../../types';
+import type { GenerationRunObserver } from '../../hooks/useGeneration';
 
 export type AgentMode = 'image' | 'video';
 
@@ -34,7 +36,10 @@ export type CanvasAgentSnapshot = {
   settings: AgentSettingsControl[];
   selection: AgentSelectionRoles;
   jobs: readonly FalQueueJob[];
+  generation: { ready: boolean; blockedReason?: string };
 };
+
+export type AgentItemPreview = { mediaType: CanvasMediaType; src: string };
 
 export type CanvasAgentHost = {
   getSnapshot: () => CanvasAgentSnapshot;
@@ -45,4 +50,8 @@ export type CanvasAgentHost = {
   setModel: (modelId: string) => void;
   setControl: (controlId: string, value: string) => boolean;
   waitForRender: () => Promise<void>;
+  runGeneration: (observer: GenerationRunObserver) => Promise<void>;
+  removeItems: (ids: string[]) => void;
+  getItemPreview: (id: string) => AgentItemPreview | null;
+  getSettingsDisplay: () => ApprovalDetail[];
 };

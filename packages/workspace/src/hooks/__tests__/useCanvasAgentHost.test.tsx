@@ -1,0 +1,64 @@
+import { renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { formatMessage, type Translate } from '../../../../localization/index.mjs';
+import type { PromptBarControl } from '../../components/promptBarControls';
+import { describeSettingsForDisplay, useCanvasAgentHost, type CanvasAgentHostInput } from '../useCanvasAgentHost';
+
+const englishT: Translate = (key, values) => formatMessage('en', key, values);
+
+const control = (overrides: Partial<Extract<PromptBarControl, { options: unknown }>> = {}): PromptBarControl => ({
+  id: 'aspect-ratio-select',
+  ariaLabel: 'Select aspect ratio',
+  options: [{ value: 'default', label: 'Auto (default)' }, { value: '16:9', label: '16:9' }],
+  value: '16:9',
+  onChange: () => {},
+  disabled: false,
+  ...overrides,
+});
+
+const hostInput = (overrides: Partial<CanvasAgentHostInput> = {}) => ({
+  getCanvasDocument: () => ({ version: 1, images: [] }),
+  prompt: '',
+  setPrompt: () => {},
+  apiProvider: 'fal',
+  fal: {},
+  selection: { replaceCanvasSelection: vi.fn(), selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [], elementImageIds: [], primaryImageId: null, videoLastFrameImageId: null, sourceVideoId: null, sourceAudioId: null },
+  falJobs: [],
+  selectedModelId: 'model',
+  modelControls: [control()],
+  getModelOptions: () => [],
+  onModeChange: () => {},
+  generationReady: true,
+  submitPromptBar: async () => {},
+  deleteItems: () => {},
+  ensureSelectionTool: vi.fn(),
+  t: englishT,
+  locale: 'en',
+  ...overrides,
+}) as unknown as CanvasAgentHostInput;
+
+describe('useCanvasAgentHost', () => {
+  it('switches to the selection tool only when it selects something', () => {
+    const input = hostInput();
+    const { result } = renderHook(() => useCanvasAgentHost(input));
+
+    result.current.select([]);
+    expect(input.ensureSelectionTool).not.toHaveBeenCalled();
+    result.current.select(['a', 'b']);
+    expect(input.ensureSelectionTool).toHaveBeenCalledTimes(1);
+    expect(input.selection.replaceCanvasSelection).toHaveBeenLastCalledWith(['a', 'b']);
+  });
+
+  it('describes enabled settings with the labels the prompt bar shows', () => {
+    const display = describeSettingsForDisplay([
+      control(),
+      control({ id: 'hidden', disabled: true }),
+      control({ id: 'res', ariaLabel: 'Select resolution', options: [{ value: '1k', label: '1K', labelKey: 'agent.media.image' }], value: '1k' }),
+    ], englishT, 'en');
+
+    expect(display).toEqual([
+      { key: 'Select aspect ratio', value: '16:9' },
+      { key: 'Select resolution', value: 'Image' },
+    ]);
+  });
+});

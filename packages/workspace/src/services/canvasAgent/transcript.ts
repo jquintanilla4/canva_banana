@@ -148,7 +148,10 @@ const normalizeEntry = (value: unknown): ChatTranscriptEntry | null => {
       const status = APPROVAL_STATUSES.has(value.status as ApprovalStatus) ? value.status as ApprovalStatus : null;
       const summary = normalizeSummary(value.summary);
       if (!toolCallId || !requestId || !status || !summary) return null;
-      return { kind: 'approval', id: entryId, toolCallId, requestId, status: status === 'pending' ? 'expired' : status, summary };
+      return {
+        kind: 'approval', id: entryId, toolCallId, requestId, status: status === 'pending' ? 'expired' : status, summary,
+        ...(value.auto === true ? { auto: true as const } : {}),
+      };
     }
     case 'notice': {
       const text = clamp(value.text, TRANSCRIPT_LIMITS.textChars);

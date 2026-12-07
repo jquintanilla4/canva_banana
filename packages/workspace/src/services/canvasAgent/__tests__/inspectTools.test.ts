@@ -3,7 +3,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { fauxAssistantMessage, Type } from '@earendil-works/pi-ai';
 import type { CanvasImage } from '../../../types';
 import type { CanvasAgentSnapshot } from '../types';
-import { createFakeAgentHost, fakeCanvasItem, type FakeAgentHostState } from '../../../test/fakeAgentHost';
+import { createFakeAgentHost, createToolContext, fakeCanvasItem, type FakeAgentHostState } from '../../../test/fakeAgentHost';
 import { inspectCanvasTool, listItemsTool, listJobsTool, listModelsTool } from '../tools/inspectTools';
 import { toAgentTool, AgentToolError, defineTool } from '../tools/defineTool';
 import { trimAgentContext } from '../createCanvasAgent';
@@ -16,10 +16,7 @@ const items = [
 
 const selection = { selectedIds: ['c'], primaryId: 'c', referenceIds: [], tailFrameId: null, elementIds: [], sourceVideoId: null, sourceAudioId: null };
 
-const context = (overrides: Partial<FakeAgentHostState> = {}) => ({
-  host: createFakeAgentHost({ items, prompt: 'current prompt', selection, ...overrides }).host,
-  toolCallId: 'call-1',
-});
+const context = (overrides: Partial<FakeAgentHostState> = {}) => createToolContext(createFakeAgentHost({ items, prompt: 'current prompt', selection, ...overrides }).host).context;
 
 describe('inspect tools', () => {
   it('summarizes the prompt bar, selection, and item counts', async () => {
@@ -80,7 +77,7 @@ describe('toAgentTool', () => {
   });
 
   it('returns tool errors as error results the model can read', async () => {
-    const tool = toAgentTool(failing, toolCallId => ({ host: createFakeAgentHost().host, toolCallId }));
+    const tool = toAgentTool(failing, () => createToolContext(createFakeAgentHost().host).context);
     const result = await tool.execute('call-1', {});
 
     expect(result.isError).toBe(true);
@@ -88,7 +85,7 @@ describe('toAgentTool', () => {
   });
 
   it('serializes successful results and keeps the card in details', async () => {
-    const tool = toAgentTool(inspectCanvasTool, toolCallId => ({ host: createFakeAgentHost({ prompt: 'current prompt' }).host, toolCallId }));
+    const tool = toAgentTool(inspectCanvasTool, () => createToolContext(createFakeAgentHost({ prompt: 'current prompt' }).host).context);
     const result = await tool.execute('call-1', {});
 
     expect(result.isError).toBeUndefined();

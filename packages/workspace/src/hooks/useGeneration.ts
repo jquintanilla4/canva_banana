@@ -285,7 +285,14 @@ type UseGenerationArgs = {
   jimengCanvasDocumentName?: string;
 };
 
+export type GenerationRunObserver = {
+  onJobQueued?: (jobId: string) => void;
+  onPlaced?: (payload: GenerationPlacedPayload) => void;
+  onError?: (message: UiMessage) => void;
+};
+
 type HandleGenerateOptions = {
+  runObserver?: GenerationRunObserver;
   fluxImageLayoutFrame?: CanvasRect;
   retryJobId?: string; // Existing queue row to replace during retry.
   resumeSeedanceJobId?: string;
@@ -477,7 +484,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     images,
     paths,
     videoNegativePrompt,
-    setError,
+    setError: reportError,
     setIsLoading,
     setFalJobs,
     setState,
@@ -647,6 +654,21 @@ export const useGeneration = (args: UseGenerationArgs) => {
   // Centralized generation orchestrator for both providers (Fal/Gemini) across text-to-image, edits, upscales, and video.
   const handleGenerate = useCallback(async (generationOverrideOrEvent?: GenerationInputs | SyntheticEvent, options: HandleGenerateOptions = {}) => {
     if (workspaceSignal?.aborted) return;
+    const runObserver = options.runObserver;
+    const queuedJobIds = new Set<string>();
+    const notifyQueued = (jobId: string) => {
+      if (queuedJobIds.has(jobId)) return;
+      queuedJobIds.add(jobId);
+      runObserver?.onJobQueued?.(jobId);
+    };
+    const notifyPlaced = (payload: GenerationPlacedPayload) => {
+      onGenerationPlaced?.(payload);
+      runObserver?.onPlaced?.(payload);
+    };
+    const setError: typeof reportError = (...args) => {
+      if (args[0] !== null) runObserver?.onError?.(args[0]);
+      reportError(...args);
+    };
     const originatingDocumentVersion = getCanvasDocument?.().version;
     const isOriginatingDocumentOpen = () => getCanvasDocument?.().version === originatingDocumentVersion;
     const savedCanvasName = options.originalJimengCanvasDocumentName;
@@ -685,6 +707,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       newJob,
     ];
     const queueJob = (newJob: FalQueueJob) => {
+      notifyQueued(newJob.id);
       setFalJobs(prev => {
         if (retryJobId && prev.some(job => job.id === retryJobId)) {
           return prev.map(job => job.id === retryJobId ? newJob : job);
@@ -758,7 +781,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       const mediaIds = preparedImages.map(image => image.id);
       const modelId = preparedImages[0].metadata?.generation?.modelId;
       logGeneratedMediaAppended(context, 'image', mediaIds);
-      onGenerationPlaced?.({
+      notifyPlaced({
         mediaIds, mediaType: 'image', modelLabel: context.modelLabel,
         ...(context.source !== 'google' && getSeedream55ModelProvider(modelId) ? { modelId } : {}),
       });
@@ -2145,7 +2168,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
               return { ...prev, images: [...prev.images, { ...newVideo, ...placement }] };
             });
             logGeneratedMediaAppended(debugContext, 'video', [newVideo.id]);
-            onGenerationPlaced?.({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
+            notifyPlaced({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
             if (canvasVideo) completeVideoJob();
             if (arkSettings.returnLastFrame && 'lastFrameUrl' in videoResult && videoResult.lastFrameUrl) {
               try {
@@ -2357,6 +2380,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         )));
       }; // Persist refinements made after upload progress creates the queue row.
       const handleFalPhaseUpdate = (update: FalPhaseUpdate) => {
+        notifyQueued(falJobId);
         const wasJobQueued = jobQueued;
         if (!jobQueued) {
           jobQueued = true;
@@ -3263,7 +3287,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
               updatedAt: Date.now(),
             };
           }));
-          onGenerationPlaced?.({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
+          notifyPlaced({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
           // Let autosave know a generation completed successfully.
           onGenerationComplete?.();
         } catch (loadErr) {
@@ -3874,7 +3898,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     activePrimaryImage,
     sourceVideoId,
     sourceAudioId,
-    setError,
+    reportError,
     confirmRepeatedSeedanceRequest,
     setIsLoading,
     setFalJobs,

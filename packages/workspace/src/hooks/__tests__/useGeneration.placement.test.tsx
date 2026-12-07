@@ -426,6 +426,45 @@ describe('useGeneration placement notifications', () => {
     expect(jobs[0].status).toBe('COMPLETED');
   });
 
+  it('reports the queued job, the placed media, and nothing else to a run observer', async () => {
+    const state = createStateHarness();
+    let jobs: FalQueueJob[] = [];
+    vi.mocked(generateFalImage).mockResolvedValue({ imageBase64: 'Zm9v', imagesBase64: ['Zm9v'], text: '' });
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.SELECTION, prompt: 'Create a poster', promptPrefix: '', apiProvider: 'fal',
+      fal: createFalStub({ falImageModelId: SEEDREAM_55_MODEL_ID }),
+      selection: createSelectionStub({ primaryImageId: null, selectedImageIds: [] }),
+      images: [], paths: [], videoNegativePrompt: '', setError: vi.fn(), setIsLoading: vi.fn(),
+      setFalJobs: update => { jobs = typeof update === 'function' ? update(jobs) : update; },
+      setState: state.setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    const runObserver = { onJobQueued: vi.fn(), onPlaced: vi.fn(), onError: vi.fn() };
+    await act(async () => result.current.handleGenerate(undefined, { runObserver }));
+
+    expect(runObserver.onJobQueued).toHaveBeenCalledExactlyOnceWith(jobs[0].id);
+    expect(runObserver.onPlaced).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mediaIds: [state.state.images[0].id], mediaType: 'image' }));
+    expect(runObserver.onError).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed run to the observer and still shows the error', async () => {
+    const state = createStateHarness();
+    const setError = vi.fn();
+    vi.mocked(generateFalImage).mockRejectedValue(new Error('Provider is down'));
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.SELECTION, prompt: 'Create a poster', promptPrefix: '', apiProvider: 'fal',
+      fal: createFalStub({ falImageModelId: SEEDREAM_55_MODEL_ID }),
+      selection: createSelectionStub({ primaryImageId: null, selectedImageIds: [] }),
+      images: [], paths: [], videoNegativePrompt: '', setError, setIsLoading: vi.fn(),
+      setFalJobs: vi.fn(), setState: state.setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    const runObserver = { onPlaced: vi.fn(), onError: vi.fn() };
+    await act(async () => result.current.handleGenerate(undefined, { runObserver }));
+
+    expect(runObserver.onPlaced).not.toHaveBeenCalled();
+    expect(runObserver.onError).toHaveBeenCalledOnce();
+    expect(setError.mock.calls.map(call => call[0])).toContain(runObserver.onError.mock.calls[0][0]);
+  });
+
   it.each(['text_to_image', 'image_edit', 'layerize'] as const)('runs %s through the Volcengine image backend and saves its model', async operation => {
     const element = document.createElement('img');
     Object.defineProperties(element, { naturalWidth: { value: 768 }, naturalHeight: { value: 512 } });

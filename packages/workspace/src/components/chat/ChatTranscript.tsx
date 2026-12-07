@@ -6,6 +6,9 @@ import type { ChatTranscriptEntry, ToolEntry } from '../../services/canvasAgent/
 import { AssistantMarkdown } from './AssistantMarkdown';
 import { ChatToolSteps } from './ChatToolSteps';
 import { ChatResultCard, type ResultCardActions } from './ChatResultCard';
+import { ChatApprovalCard, type ApprovalCardActions } from './ChatApprovalCard';
+
+export type TranscriptActions = ResultCardActions & ApprovalCardActions;
 
 type TranscriptBlock =
   | { kind: 'entry'; entry: Exclude<ChatTranscriptEntry, ToolEntry> }
@@ -52,7 +55,7 @@ const CopyReplyButton: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-const EntryView: React.FC<{ entry: Exclude<ChatTranscriptEntry, ToolEntry> }> = ({ entry }) => {
+const EntryView: React.FC<{ entry: Exclude<ChatTranscriptEntry, ToolEntry>; actions: TranscriptActions }> = ({ entry, actions }) => {
   switch (entry.kind) {
     case 'user':
       return (
@@ -74,7 +77,7 @@ const EntryView: React.FC<{ entry: Exclude<ChatTranscriptEntry, ToolEntry> }> = 
         </p>
       );
     case 'approval':
-      return null;
+      return <ChatApprovalCard entry={entry} actions={actions} />;
     default:
       return null;
   }
@@ -91,17 +94,19 @@ export const ChatTranscript: React.FC<{
   entries: readonly ChatTranscriptEntry[];
   streamingText: string;
   isRunning: boolean;
-  actions: ResultCardActions;
+  actions: TranscriptActions;
 }> = ({ entries, streamingText, isRunning, actions }) => {
   const { t } = useLocale();
   const blocks = groupTranscript(entries);
   const lastBlock = blocks.at(-1);
-  const showWorking = isRunning && !streamingText && !(lastBlock?.kind === 'tools' && lastBlock.entries.some(entry => entry.status === 'running'));
+  const awaitingApproval = lastBlock?.kind === 'entry' && lastBlock.entry.kind === 'approval' && lastBlock.entry.status === 'pending';
+  const toolRunning = lastBlock?.kind === 'tools' && lastBlock.entries.some(entry => entry.status === 'running');
+  const showWorking = isRunning && !streamingText && !toolRunning && !awaitingApproval;
   return (
     <div className="space-y-3">
       {blocks.map(block => block.kind === 'tools'
         ? <ToolBlock key={block.id} entries={block.entries} actions={actions} />
-        : <EntryView key={block.entry.id} entry={block.entry} />)}
+        : <EntryView key={block.entry.id} entry={block.entry} actions={actions} />)}
       {streamingText && <AssistantMarkdown text={streamingText} />}
       {showWorking && <p role="status" className="text-xs text-gray-500">{t('agent.status.working')}</p>}
     </div>

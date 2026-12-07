@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFakeAgentHost, fakeCanvasItem, type FakeAgentHostState } from '../../../test/fakeAgentHost';
+import { createFakeAgentHost, createToolContext, fakeCanvasItem, type FakeAgentHostState } from '../../../test/fakeAgentHost';
 import { selectItemsTool } from '../tools/selectionTools';
 import { setPromptTool } from '../tools/promptTools';
 import { getGenerationSettingsTool, setGenerationSettingsTool } from '../tools/settingsTools';
@@ -7,7 +7,7 @@ import { AgentToolError } from '../tools/defineTool';
 
 const setup = (overrides: Partial<FakeAgentHostState> = {}) => {
   const fake = createFakeAgentHost({ items: [fakeCanvasItem('a'), fakeCanvasItem('b'), fakeCanvasItem('c')], ...overrides });
-  return { ...fake, context: { host: fake.host, toolCallId: 'call-1' } };
+  return { ...fake, context: createToolContext(fake.host).context };
 };
 
 const expectToolError = async (promise: Promise<unknown> | unknown, code: string) => {

@@ -5,6 +5,7 @@ import { createConversationId, type ChatConversation } from '../services/chatHis
 import type { OpenRouterChatModelId } from '../services/openRouterChatService';
 import { getCanvasAgentModel } from '../services/canvasAgent/agentModel';
 import { applyAgentEvent, interruptRunningTools, type AgentEventState } from '../services/canvasAgent/agentEvents';
+import { createApprovalRegistry, type ApprovalDecision, type ApprovalRegistry } from '../services/canvasAgent/approvals';
 import { createCanvasAgent, replayMessages, type CanvasAgentRuntime } from '../services/canvasAgent/createCanvasAgent';
 import {
   capTranscriptEntries,
@@ -12,7 +13,7 @@ import {
   entriesToLegacyMessages,
   entriesToReplayTurns,
 } from '../services/canvasAgent/transcript';
-import type { ChatTranscriptEntry } from '../services/canvasAgent/transcriptTypes';
+import type { ApprovalEntry, ApprovalSummary, ChatTranscriptEntry } from '../services/canvasAgent/transcriptTypes';
 import type { CanvasAgentHost } from '../services/canvasAgent/types';
 import { toAgentTool, type CanvasAgentToolSpec } from '../services/canvasAgent/tools/defineTool';
 import type { ChatHistory } from './useChatHistory';
@@ -33,22 +34,41 @@ type SessionArgs = {
   messages: CanvasAgentSessionMessages;
 };
 
-type ActiveRun = { conversationId: string; runtime: CanvasAgentRuntime; done: Promise<void> };
+type EntriesUpdate = (entries: ChatTranscriptEntry[]) => ChatTranscriptEntry[];
+
+type ActiveRun = {
+  conversationId: string;
+  runtime: CanvasAgentRuntime;
+  done: Promise<void>;
+  approvals: ApprovalRegistry;
+  update: (change: EntriesUpdate) => void;
+  stopped: boolean;
+};
 
 const lastAssistant = (runtime: CanvasAgentRuntime): AssistantMessage | undefined => {
   const message = [...runtime.agent.state.messages].reverse().find(candidate => candidate.role === 'assistant');
   return message?.role === 'assistant' ? message : undefined;
 };
 
+const setApprovalStatus = (requestId: string, status: ApprovalEntry['status']): EntriesUpdate => entries => entries.map(entry => (
+  entry.kind === 'approval' && entry.requestId === requestId ? { ...entry, status } : entry
+));
+
+const expirePendingApprovals: EntriesUpdate = entries => entries.map(entry => (
+  entry.kind === 'approval' && entry.status === 'pending' ? { ...entry, status: 'expired' } : entry
+));
+
 export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn, messages }: SessionArgs) => {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [entries, setEntries] = useState<ChatTranscriptEntry[]>([]);
   const [streamingText, setStreamingText] = useState('');
   const [model, setModel] = useState<OpenRouterChatModelId>(DEFAULT_MODEL);
+  const [autoApprove, setAutoApproveState] = useState(false);
   const [runningConversationId, setRunningConversationId] = useState<string | null>(null);
   const activeIdRef = useRef<string | null>(null);
   const entriesRef = useRef<ChatTranscriptEntry[]>([]);
   const modelRef = useRef(model);
+  const autoApproveRef = useRef(autoApprove);
   const runtimesRef = useRef(new Map<string, CanvasAgentRuntime>());
   const runRef = useRef<ActiveRun | null>(null);
   const startingRef = useRef(false);
@@ -70,14 +90,32 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       messages: entriesToLegacyMessages(capped),
       model: modelRef.current,
       entries: capped,
+      autoApprove: autoApproveRef.current,
     });
+  }, []);
+
+  const requestApproval = useCallback(async (toolCallId: string, summary: ApprovalSummary, signal?: AbortSignal): Promise<ApprovalDecision> => {
+    const run = runRef.current;
+    if (!run || signal?.aborted) return 'expired';
+    const requestId = createConversationId();
+    const auto = autoApproveRef.current && summary.toolClass === 'paid';
+    const entry: ApprovalEntry = {
+      kind: 'approval', id: requestId, toolCallId, requestId, status: auto ? 'approved' : 'pending', summary,
+      ...(auto ? { auto: true as const } : {}),
+    };
+    run.update(current => [...current, entry]);
+    if (auto) return 'approved';
+    const decision = await run.approvals.wait(requestId, signal);
+    run.update(setApprovalStatus(requestId, decision));
+    return decision;
   }, []);
 
   const buildTools = useCallback((): AgentTool[] => latest.current.toolSpecs.map(spec => toAgentTool(spec, (toolCallId, signal) => ({
     host: latest.current.host,
     toolCallId,
     signal,
-  })) as unknown as AgentTool), []);
+    requestApproval: summary => requestApproval(toolCallId, summary, signal),
+  })) as unknown as AgentTool), [requestApproval]);
 
   const getRuntime = useCallback((conversationId: string, priorEntries: ChatTranscriptEntry[]) => {
     const cached = runtimesRef.current.get(conversationId);
@@ -103,7 +141,11 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
   }, [buildTools]);
 
   const stop = useCallback(() => {
-    runRef.current?.runtime.agent.abort();
+    const run = runRef.current;
+    if (!run) return;
+    run.stopped = true;
+    run.runtime.agent.abort();
+    run.approvals.expireAll();
   }, []);
 
   const send = useCallback(async (text: string) => {
@@ -113,8 +155,11 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     startingRef.current = true;
     try {
       while (runRef.current) {
-        runRef.current.runtime.agent.abort();
-        await runRef.current.done;
+        const previous = runRef.current;
+        previous.stopped = true;
+        previous.runtime.agent.abort();
+        previous.approvals.expireAll();
+        await previous.done;
       }
     } finally {
       startingRef.current = false;
@@ -138,17 +183,26 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       streamingText: '',
     };
     const isVisible = () => activeIdRef.current === conversationId;
-    showEntries(state.entries);
+    const render = () => {
+      if (!isVisible()) return;
+      showEntries(state.entries);
+      setStreamingText(state.streamingText);
+    };
+    const update = (change: EntriesUpdate) => {
+      state = { ...state, entries: change(state.entries) };
+      render();
+      persistRun(state.entries);
+    };
+    render();
     persistRun(state.entries);
     let finishRun: () => void = () => {};
-    runRef.current = { conversationId, runtime, done: new Promise(resolve => { finishRun = resolve; }) };
+    const approvals = createApprovalRegistry();
+    const activeRun: ActiveRun = { conversationId, runtime, approvals, update, stopped: false, done: new Promise(resolve => { finishRun = resolve; }) };
+    runRef.current = activeRun;
     setRunningConversationId(conversationId);
     const unsubscribe = runtime.agent.subscribe(event => {
       state = applyAgentEvent(state, event, createConversationId);
-      if (isVisible()) {
-        showEntries(state.entries);
-        setStreamingText(state.streamingText);
-      }
+      render();
       if (event.type === 'turn_end') persistRun(state.entries);
     });
     try {
@@ -157,24 +211,39 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       state = { ...state, entries: [...state.entries, { kind: 'notice', id: createConversationId(), tone: 'error', text: latest.current.messages.failed(error instanceof Error ? error.message : String(error)) }] };
     } finally {
       unsubscribe();
+      approvals.expireAll();
       const final = lastAssistant(runtime);
-      const notice: ChatTranscriptEntry | null = final?.stopReason === 'aborted'
+      const notice: ChatTranscriptEntry | null = activeRun.stopped || final?.stopReason === 'aborted'
         ? { kind: 'notice', id: createConversationId(), tone: 'info', text: latest.current.messages.stopped }
         : final?.stopReason === 'error'
           ? { kind: 'notice', id: createConversationId(), tone: 'error', text: latest.current.messages.failed(final.errorMessage ?? '') }
           : null;
-      state = { ...state, streamingText: '', entries: interruptRunningTools(notice ? [...state.entries, notice] : state.entries) };
+      const settled = expirePendingApprovals(interruptRunningTools(state.entries));
+      state = { ...state, streamingText: '', entries: notice ? [...settled, notice] : settled };
       persistRun(state.entries);
-      if (isVisible()) {
-        showEntries(state.entries);
-        setStreamingText('');
-      }
+      render();
       runRef.current = null;
       setRunningConversationId(null);
       finishRun();
     }
     return true;
   }, [getRuntime, persist, showEntries]);
+
+  const decideApproval = useCallback((requestId: string, decision: 'approved' | 'denied') => (
+    runRef.current?.approvals.decide(requestId, decision) ?? false
+  ), []);
+
+  const setAutoApprove = useCallback((value: boolean) => {
+    autoApproveRef.current = value;
+    setAutoApproveState(value);
+    const conversationId = activeIdRef.current;
+    if (conversationId && entriesRef.current.length > 0) persist(conversationId, entriesRef.current);
+  }, [persist]);
+
+  const applyConversationAutoApprove = useCallback((value: boolean) => {
+    autoApproveRef.current = value;
+    setAutoApproveState(value);
+  }, []);
 
   const leaveConversation = useCallback(() => {
     stop();
@@ -185,8 +254,9 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     leaveConversation();
     activeIdRef.current = null;
     setActiveConversationId(null);
+    applyConversationAutoApprove(false);
     showEntries([]);
-  }, [leaveConversation, showEntries]);
+  }, [applyConversationAutoApprove, leaveConversation, showEntries]);
 
   const openConversation = useCallback((conversation: ChatConversation) => {
     if (conversation.id === activeIdRef.current) return;
@@ -195,8 +265,9 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     activeIdRef.current = conversation.id;
     setActiveConversationId(conversation.id);
     setModel(conversation.model);
+    applyConversationAutoApprove(conversation.autoApprove === true);
     showEntries(conversation.entries ?? entriesFromLegacyMessages(conversation.messages, createConversationId));
-  }, [leaveConversation, showEntries]);
+  }, [applyConversationAutoApprove, leaveConversation, showEntries]);
 
   const deleteConversation = useCallback((conversationId: string) => {
     latest.current.history.deleteConversation(conversationId);
@@ -209,15 +280,17 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     runtimesRef.current.clear();
     activeIdRef.current = null;
     setActiveConversationId(null);
+    applyConversationAutoApprove(false);
     setStreamingText('');
     showEntries([]);
-  }, [showEntries, stop]);
+  }, [applyConversationAutoApprove, showEntries, stop]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       runRef.current?.runtime.agent.abort();
+      runRef.current?.approvals.expireAll();
     };
   }, []);
 
@@ -228,15 +301,18 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     streamingText,
     model,
     setModel,
+    autoApprove,
+    setAutoApprove,
     isRunning,
     isActiveRunning: isRunning && runningConversationId === activeConversationId,
     send,
     stop,
+    decideApproval,
     startNewChat,
     openConversation,
     deleteConversation,
     resetAll,
-  }), [activeConversationId, deleteConversation, entries, isRunning, model, openConversation, resetAll, runningConversationId, send, startNewChat, stop, streamingText]);
+  }), [activeConversationId, autoApprove, decideApproval, deleteConversation, entries, isRunning, model, openConversation, resetAll, runningConversationId, send, setAutoApprove, startNewChat, stop, streamingText]);
 };
 
 export type CanvasAgentSession = ReturnType<typeof useCanvasAgentSession>;

@@ -1,0 +1,129 @@
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
+import { PromptChatPanel } from '../PromptChatPanel';
+import { agentScript, reply } from '../../test/scriptedAgentStream';
+import { createFakeAgentHost, fakeCanvasItem } from '../../test/fakeAgentHost';
+
+vi.mock('../../services/canvasAgent/defaultStream', async () => {
+  const { agentScript: script } = await import('../../test/scriptedAgentStream');
+  return { createDefaultCanvasAgentStreamFn: () => script.streamFn };
+});
+
+const STORAGE_KEY = 'prompt-chat-history-v1';
+const MESSAGE_LABEL = 'Message to the canvas assistant';
+
+const generateCall = (prompt = 'a red kite') => fauxAssistantMessage(
+  [fauxToolCall('generate_image', { prompt }, { id: 'call-gen' })],
+  { stopReason: 'toolUse' },
+);
+
+const renderPanel = (fake = createFakeAgentHost({ items: [fakeCanvasItem('existing')] })) => {
+  render(<PromptChatPanel isOpen isSuppressed={false} onToggle={() => {}} agentHost={fake.host} />);
+  return fake;
+};
+
+const sendMessage = (text: string) => {
+  fireEvent.change(screen.getByLabelText(MESSAGE_LABEL), { target: { value: text } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+};
+
+const lastToolResult = (callIndex: number) => JSON.stringify(agentScript.calls[callIndex]?.messages.at(-1));
+
+describe('PromptChatPanel approvals', () => {
+  beforeEach(() => {
+    agentScript.reset();
+    window.localStorage.clear();
+    delete (window as unknown as { canvaBananaDesktop?: unknown }).canvaBananaDesktop;
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('waits for approval, then generates and offers Remove', async () => {
+    agentScript.queue(generateCall(), reply('Here is your kite.'));
+    const fake = renderPanel();
+
+    sendMessage('Make a red kite');
+    const card = await screen.findByRole('region', { name: 'Generate image' });
+    expect(within(card).getByText('a red kite')).toBeTruthy();
+    expect(within(card).getByText('Image A')).toBeTruthy();
+    expect(within(card).getByText('Aspect Ratio')).toBeTruthy();
+    expect(screen.getByText('Generating an image')).toBeTruthy();
+    expect(fake.state.runs).toHaveLength(0);
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Approve' }));
+
+    expect(await screen.findByText('Here is your kite.')).toBeTruthy();
+    expect(fake.state.runs).toHaveLength(1);
+    expect(screen.getByText('Approved')).toBeTruthy();
+    expect(screen.getByText('Added 1 with Image A')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(fake.state.removed).toEqual(['gen-1']);
+    expect(screen.getByText('No longer on the canvas.')).toBeTruthy();
+  });
+
+  it('tells the model when the user declines and spends nothing', async () => {
+    agentScript.queue(generateCall(), reply('Okay, I will not generate it.'));
+    const fake = renderPanel();
+
+    sendMessage('Make a red kite');
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Generate image' })).getByRole('button', { name: 'Decline' }));
+
+    expect(await screen.findByText('Okay, I will not generate it.')).toBeTruthy();
+    expect(fake.state.runs).toHaveLength(0);
+    expect(lastToolResult(1)).toContain('declined');
+    expect(screen.getAllByText('Declined').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Generated an image')).toBeNull();
+  });
+
+  it('runs once when Approve is clicked twice', async () => {
+    agentScript.queue(generateCall(), reply('Done.'));
+    const fake = renderPanel();
+
+    sendMessage('Make a red kite');
+    const approve = within(await screen.findByRole('region', { name: 'Generate image' })).getByRole('button', { name: 'Approve' });
+    fireEvent.click(approve);
+    fireEvent.click(approve);
+
+    expect(await screen.findByText('Done.')).toBeTruthy();
+    expect(fake.state.runs).toHaveLength(1);
+  });
+
+  it('expires a pending approval on Stop without generating', async () => {
+    agentScript.queue(generateCall());
+    const fake = renderPanel();
+
+    sendMessage('Make a red kite');
+    await screen.findByRole('region', { name: 'Generate image' });
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+
+    expect(await screen.findByText('Stopped.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.getByText('Expired')).toBeTruthy();
+    expect(fake.state.runs).toHaveLength(0);
+  });
+
+  it('skips the card with auto-approve on and saves the switch with the chat', async () => {
+    agentScript.queue(generateCall(), reply('Generated.'));
+    const fake = renderPanel();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto-approve' }));
+    sendMessage('Make a red kite');
+
+    expect(await screen.findByText('Generated.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.getByText('Auto-approved')).toBeTruthy();
+    expect(fake.state.runs).toHaveLength(1);
+    await waitFor(() => {
+      const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
+      expect(stored.conversations[0].autoApprove).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(screen.getByRole('switch', { name: 'Auto-approve' }).getAttribute('aria-checked')).toBe('false');
+  });
+});

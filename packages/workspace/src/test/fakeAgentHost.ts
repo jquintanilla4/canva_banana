@@ -1,9 +1,19 @@
 import type { CanvasImage } from '../types';
 import type { AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { ApprovalDecision } from '../services/canvasAgent/approvals';
+import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
+import type { AgentToolContext } from '../services/canvasAgent/tools/defineTool';
+
+export type FakeGenerationBehavior = 'place' | 'fail' | 'hang' | 'not_started';
+
+export type FakeGenerationRun = { prompt: string; modelId: string; selectedIds: string[]; settings: Record<string, string> };
 
 export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   settingsByModel: Record<string, AgentSettingsControl[]>;
   modelOptions: Record<AgentMode, AgentOption[]>;
+  nextGeneration: FakeGenerationBehavior;
+  runs: FakeGenerationRun[];
+  removed: string[];
 };
 
 export const fakeCanvasItem = (id: string, extra: Partial<CanvasImage> & { prompt?: string } = {}): CanvasImage => {
@@ -53,6 +63,10 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     selectedModelId: 'image-model-a',
     selection: { selectedIds: [], primaryId: null, referenceIds: [], tailFrameId: null, elementIds: [], sourceVideoId: null, sourceAudioId: null },
     jobs: [],
+    generation: { ready: true },
+    nextGeneration: 'place',
+    runs: [],
+    removed: [],
     settingsByModel: {
       'image-model-a': [aspectRatioControl()],
       'image-model-b': [aspectRatioControl()],
@@ -89,6 +103,53 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return true;
     },
     waitForRender: async () => {},
+    runGeneration: async observer => {
+      const settings = Object.fromEntries((state.settingsByModel[activeModel()] ?? []).map(control => [control.id, control.value]));
+      state.runs.push({ prompt: state.prompt, modelId: activeModel(), selectedIds: [...state.selection.selectedIds], settings });
+      if (state.nextGeneration === 'not_started') return;
+      const jobId = `job-${state.runs.length}`;
+      observer.onJobQueued?.(jobId);
+      if (state.nextGeneration === 'hang') {
+        await new Promise(() => {});
+        return;
+      }
+      if (state.nextGeneration === 'fail') {
+        observer.onError?.('Provider is down');
+        return;
+      }
+      const sourceId = state.selection.selectedIds[0];
+      const placed = fakeCanvasItem(`gen-${state.runs.length}`, {
+        metadata: { source: 'generated', prompt: state.prompt, ...(sourceId ? { generation: { primaryImageId: sourceId } } : {}) },
+      } as unknown as Partial<CanvasImage>);
+      state.items = [...state.items, placed];
+      state.documentVersion += 1;
+      observer.onPlaced?.({ mediaIds: [placed.id], mediaType: 'image', modelLabel: 'Image A' });
+    },
+    removeItems: ids => {
+      state.removed.push(...ids);
+      state.items = state.items.filter(item => !ids.includes(item.id));
+      state.documentVersion += 1;
+    },
+    getSettingsDisplay: () => (state.settingsByModel[activeModel()] ?? [])
+      .filter(control => !control.disabled)
+      .map(control => ({ key: control.label, value: control.options.find(option => option.value === control.value)?.label ?? control.value })),
+    getItemPreview: id => {
+      const item = state.items.find(candidate => candidate.id === id);
+      return item ? { mediaType: item.mediaType, src: `blob:${id}` } : null;
+    },
   };
   return { host, state };
+};
+
+export const createToolContext = (host: CanvasAgentHost, decide: ApprovalDecision | ((summary: ApprovalSummary) => Promise<ApprovalDecision>) = 'approved') => {
+  const approvals: ApprovalSummary[] = [];
+  const context: AgentToolContext = {
+    host,
+    toolCallId: 'call-1',
+    requestApproval: async summary => {
+      approvals.push(summary);
+      return typeof decide === 'function' ? decide(summary) : decide;
+    },
+  };
+  return { context, approvals };
 };

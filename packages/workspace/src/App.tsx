@@ -55,7 +55,7 @@ import { StatusBanner } from './components/StatusBanner';
 import { ImageResizeToast } from './components/ImageResizeToast';
 import { GenerationCanvasNotifications } from './components/GenerationCanvasNotifications';
 import { SnapshotFileName } from './components/SnapshotFileName';
-import { useGeneration } from './hooks/useGeneration';
+import { useGeneration, type GenerationRunObserver } from './hooks/useGeneration';
 import { useCanvasReferenceLabels } from './hooks/useCanvasReferenceLabels';
 import { useCanvasHistory, type AppState } from './hooks/useCanvasHistory';
 import { useSelectionState } from './hooks/useSelectionState';
@@ -693,28 +693,44 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     }
   }, [appMode, handleClear]);
 
+  const removeCanvasItems = useCallback((ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    const removed = new Set(ids);
+    stopCanvasMediaPlaybackByIds(images, [...ids]); // Stop videos/audio before their canvas nodes disappear.
+    setState(prevState => ({
+      ...prevState,
+      images: prevState.images.filter(img => !removed.has(img.id)),
+      videoPromptAreas: prevState.videoPromptAreas.map(area => ({
+        ...area,
+        orderedMediaIds: area.orderedMediaIds.filter(mediaId => !removed.has(mediaId)),
+      })),
+    }));
+  }, [images, setState]);
+
   const handleDelete = useCallback(() => {
     if (selectedImageIds.length === 0) {
       return;
     }
-
-    stopCanvasMediaPlaybackByIds(images, selectedImageIds); // Stop videos/audio before their canvas nodes disappear.
-
-    // Remove selected images while keeping other canvas content untouched.
-    setState(prevState => ({
-      ...prevState,
-      images: prevState.images.filter(img => !selectedImageIds.includes(img.id)),
-      videoPromptAreas: prevState.videoPromptAreas.map(area => ({
-        ...area,
-        orderedMediaIds: area.orderedMediaIds.filter(mediaId => !selectedImageIds.includes(mediaId)),
-      })),
-    }));
-
+    removeCanvasItems(selectedImageIds);
     setSelectedImageIds([]);
     setReferenceImageIds([]);
     setElementImageIds([]);
     setVideoLastFrameImageId(null);
-  }, [images, selectedImageIds, setState]);
+  }, [removeCanvasItems, selectedImageIds]);
+
+  const deleteCanvasItems = useCallback((ids: readonly string[]) => {
+    const removed = new Set(ids);
+    removeCanvasItems(ids);
+    const keep = (current: string[]) => (current.some(id => removed.has(id)) ? current.filter(id => !removed.has(id)) : current);
+    setSelectedImageIds(keep);
+    setReferenceImageIds(keep);
+    setElementImageIds(keep);
+    setVideoLastFrameImageId(current => (current && removed.has(current) ? null : current));
+  }, [removeCanvasItems]);
+
+  const ensureSelectionTool = useCallback(() => {
+    setTool(current => (current === Tool.SELECTION || current === Tool.FREE_SELECTION || current === Tool.BOUNDING_BOXES ? current : Tool.SELECTION));
+  }, []);
 
   const handleMediaPlaybackRejected = useCallback((imageId: string) => {
     setLiveImages((currentImages: CanvasImage[] | null) =>
@@ -971,13 +987,16 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
 
   const isEmbeddedPromptBarActive = activeEmbeddedPromptBarId !== null;
   const acceptsRepeatClick = useRepeatClickGuard();
+  const submitPromptBar = useCallback((runObserver?: GenerationRunObserver) => {
+    const layoutFrame = canUseBoundingBoxes && !isPresentationMode && fluxImageBoundingBoxes.length ? fluxImageLayoutFrame : undefined;
+    if (!layoutFrame && !runObserver) return handleGenerate();
+    return handleGenerate(undefined, { ...(layoutFrame ? { fluxImageLayoutFrame: layoutFrame } : {}), ...(runObserver ? { runObserver } : {}) });
+  }, [canUseBoundingBoxes, fluxImageBoundingBoxes.length, fluxImageLayoutFrame, handleGenerate, isPresentationMode]);
   const handlePromptSubmit = useCallback(() => {
     if (isJimengCanvasVideoCatalogPending) return;
     if (!acceptsRepeatClick('prompt-submit')) return;
-    const layoutFrame = canUseBoundingBoxes && !isPresentationMode && fluxImageBoundingBoxes.length ? fluxImageLayoutFrame : undefined;
-    if (layoutFrame) void handleGenerate(undefined, { fluxImageLayoutFrame: layoutFrame });
-    else void handleGenerate();
-  }, [acceptsRepeatClick, canUseBoundingBoxes, fluxImageBoundingBoxes.length, fluxImageLayoutFrame, handleGenerate, isJimengCanvasVideoCatalogPending, isPresentationMode]);
+    void submitPromptBar();
+  }, [acceptsRepeatClick, isJimengCanvasVideoCatalogPending, submitPromptBar]);
 
   const seedreamProvider = getSeedream55ModelProvider(fal.falModelId);
   const layerizeProvider = seedreamProvider === 'jimeng' ? undefined : seedreamProvider;
@@ -1305,6 +1324,13 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     modelControls: promptBarModelControls,
     getModelOptions: getAvailableModelOptions,
     onModeChange: handleModelModeChange,
+    generationReady: !submitDisabled && !isJimengCanvasVideoCatalogPending,
+    generationBlockedReason: isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : submitDisabledReason,
+    submitPromptBar,
+    deleteItems: deleteCanvasItems,
+    ensureSelectionTool,
+    t,
+    locale,
   });
   const providerLabels = useMemo<Record<ApiProviderId, string>>(() => ({
     google: PROVIDER_LABELS.google,

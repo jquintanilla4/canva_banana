@@ -37,7 +37,7 @@ const ToolStep: React.FC<{ entry: ToolEntry }> = ({ entry }) => {
         aria-expanded={open}
         className="flex w-full min-w-0 items-center gap-1.5 py-0.5 text-left text-xs text-gray-400 transition-colors hover:text-gray-200"
       >
-        <span className="truncate">{getToolLabel(entry.name, t)}</span>
+        <span className="truncate">{getToolLabel(entry.name, t, entry.status)}</span>
         {statusText && <span className={entry.status === 'error' ? 'text-red-200' : 'text-gray-500'}>{statusText}</span>}
         <ChevronDownIcon className={`ml-auto h-2.5 w-2.5 shrink-0 text-gray-600 transition-transform ${open ? '' : '-rotate-90'}`} />
       </button>

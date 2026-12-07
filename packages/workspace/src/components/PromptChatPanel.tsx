@@ -9,7 +9,7 @@ import { createDefaultCanvasAgentStreamFn } from '../services/canvasAgent/defaul
 import { useChatHistory } from '../hooks/useChatHistory';
 import { useCanvasAgentSession, type CanvasAgentSessionMessages } from '../hooks/useCanvasAgentSession';
 import { ChatHistoryList } from './chat/ChatHistoryList';
-import { ChatTranscript } from './chat/ChatTranscript';
+import { ChatTranscript, type TranscriptActions } from './chat/ChatTranscript';
 import { ChatComposer } from './chat/ChatComposer';
 import { OVERLAY_LAYER_CLASS_NAMES } from '../utils/overlayLayers';
 import {
@@ -38,7 +38,7 @@ const ModelPicker: React.FC<{ model: OpenRouterChatModelId; onChange: (model: Op
   const { t } = useLocale();
   const label = OPENROUTER_CHAT_MODELS.find(option => option.id === model)?.label ?? model;
   return (
-    <div className="relative ml-auto inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-gray-300 hover:bg-white/5">
+    <div className="relative inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-gray-300 hover:bg-white/5">
       <span className="truncate">{label}</span>
       <ChevronDownIcon className="h-2.5 w-2.5 shrink-0 text-gray-500" aria-hidden="true" />
       <select
@@ -52,6 +52,25 @@ const ModelPicker: React.FC<{ model: OpenRouterChatModelId; onChange: (model: Op
         {OPENROUTER_CHAT_MODELS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>
     </div>
+  );
+};
+
+const AutoApproveSwitch: React.FC<{ checked: boolean; onChange: (value: boolean) => void }> = ({ checked, onChange }) => {
+  const { t } = useLocale();
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      title={t('chat.autoApproveHint')}
+      className={`ml-auto flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition-colors ${checked ? 'text-amber-100' : 'text-gray-400 hover:text-gray-200'}`}
+    >
+      <span aria-hidden="true" className={`relative h-3.5 w-6 rounded-full transition-colors ${checked ? 'bg-amber-400/80' : 'bg-white/15'}`}>
+        <span className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-[left] ${checked ? 'left-3' : 'left-0.5'}`} />
+      </span>
+      {t('chat.autoApprove')}
+    </button>
   );
 };
 
@@ -83,7 +102,13 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
     messages,
   });
   useLayoutEffect(() => { resetSessionRef.current = session.resetAll; });
-  const cardActions = useMemo(() => ({ usePrompt: (text: string) => agentHost.setPrompt(text) }), [agentHost]);
+  const transcriptActions = useMemo<TranscriptActions>(() => ({
+    usePrompt: text => agentHost.setPrompt(text),
+    getPreview: id => agentHost.getItemPreview(id),
+    select: ids => agentHost.select(ids),
+    remove: ids => agentHost.removeItems(ids),
+    decide: session.decideApproval,
+  }), [agentHost, session.decideApproval]);
 
   useLayoutEffect(() => {
     if (!isOpen || isHistoryOpen || !transcriptRef.current) return;
@@ -179,6 +204,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
                 <PlusIcon className="h-3.5 w-3.5" />
                 {t('chat.newChat')}
               </button>
+              <AutoApproveSwitch checked={session.autoApprove} onChange={session.setAutoApprove} />
               <ModelPicker model={session.model} onChange={session.setModel} disabled={session.isActiveRunning} />
             </header>
 
@@ -198,7 +224,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
                 >
                   {isEmpty
                     ? <p className="max-w-[18rem] text-center text-sm leading-6 text-gray-400">{t('agent.intro')}</p>
-                    : <ChatTranscript entries={session.entries} streamingText={session.streamingText} isRunning={session.isActiveRunning} actions={cardActions} />}
+                    : <ChatTranscript entries={session.entries} streamingText={session.streamingText} isRunning={session.isActiveRunning} actions={transcriptActions} />}
                 </div>
                 <footer className="shrink-0 border-t border-white/10 p-3">
                   {error && <p className="mb-2 rounded-md border border-red-300/25 bg-red-400/10 px-3 py-2 text-xs text-red-100">{error}</p>}

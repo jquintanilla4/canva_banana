@@ -44,6 +44,7 @@ export type ApprovalEntry = {
   requestId: string;
   status: ApprovalStatus;
   summary: ApprovalSummary;
+  auto?: true;
 };
 export type NoticeEntry = { kind: 'notice'; id: string; tone: 'error' | 'info'; text: string };
 

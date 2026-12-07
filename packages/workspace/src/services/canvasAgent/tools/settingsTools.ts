@@ -2,7 +2,7 @@ import { Type } from '@earendil-works/pi-ai';
 import type { AgentMode, AgentSettingsControl, CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
 
-type SettingChange = { control: string; value: string };
+export type SettingChange = { control: string; value: string };
 type Unsupported = { control: string; value: string; reason: string; allowed?: string[] };
 
 const describeControl = (control: AgentSettingsControl) => ({
@@ -13,7 +13,7 @@ const describeControl = (control: AgentSettingsControl) => ({
   ...(control.disabled ? { disabled: true } : {}),
 });
 
-const describeSettings = (host: CanvasAgentHost) => {
+export const describeSettings = (host: CanvasAgentHost) => {
   const snapshot = host.getSnapshot();
   const label = host.getModelOptions(snapshot.mode).find(option => option.value === snapshot.selectedModelId)?.label ?? snapshot.selectedModelId;
   return {
@@ -34,6 +34,52 @@ const modeOfModel = (host: CanvasAgentHost, modelId: string): AgentMode | null =
   return modes.find(mode => host.getModelOptions(mode).some(option => option.value === modelId && !option.disabled)) ?? null;
 };
 
+export const applyModelAndMode = async (host: CanvasAgentHost, { mode, modelId }: { mode?: AgentMode; modelId?: string }) => {
+  if (modelId) {
+    const modelMode = modeOfModel(host, modelId);
+    if (!modelMode) throw new AgentToolError('unknown_model', 'That model id is not in the model list. Call list_models.', { modelId });
+    if (mode && mode !== modelMode) throw new AgentToolError('mode_mismatch', `That model is a ${modelMode} model.`, { modelId, mode: modelMode });
+    if (host.getSnapshot().selectedModelId !== modelId) {
+      host.setModel(modelId);
+      await host.waitForRender();
+    }
+    return;
+  }
+  if (mode && host.getSnapshot().mode !== mode) {
+    host.setMode(mode);
+    await host.waitForRender();
+  }
+};
+
+export const applySettingChanges = async (host: CanvasAgentHost, settings: readonly SettingChange[]) => {
+  const applied: SettingChange[] = [];
+  const unsupported: Unsupported[] = [];
+  for (const change of settings) {
+    const control = host.getSnapshot().settings.find(candidate => candidate.id === change.control);
+    if (!control) {
+      unsupported.push({ ...change, reason: 'not_available_for_model' });
+      continue;
+    }
+    const option = findOption(control, change.value);
+    if (!option) {
+      unsupported.push({ ...change, reason: 'value_not_allowed', allowed: control.options.filter(candidate => !candidate.disabled).map(candidate => candidate.value) });
+      continue;
+    }
+    if (control.disabled || !host.setControl(control.id, option.value)) {
+      unsupported.push({ ...change, reason: 'control_disabled' });
+      continue;
+    }
+    applied.push({ control: control.id, value: option.value });
+    await host.waitForRender();
+  }
+  return { applied, unsupported };
+};
+
+export const settingChangesParameter = Type.Optional(Type.Array(Type.Object({
+  control: Type.String({ maxLength: 120 }),
+  value: Type.String({ maxLength: 120 }),
+}), { maxItems: 12 }));
+
 export const getGenerationSettingsTool = defineTool({
   name: 'get_generation_settings',
   toolClass: 'read',
@@ -49,45 +95,14 @@ export const setGenerationSettingsTool = defineTool({
   parameters: Type.Object({
     mode: Type.Optional(Type.Union([Type.Literal('image'), Type.Literal('video')])),
     modelId: Type.Optional(Type.String({ maxLength: 160 })),
-    settings: Type.Optional(Type.Array(Type.Object({
-      control: Type.String({ maxLength: 120 }),
-      value: Type.String({ maxLength: 120 }),
-    }), { maxItems: 12 })),
+    settings: settingChangesParameter,
   }),
   run: async ({ mode, modelId, settings = [] }, { host }) => {
     if (host.getSnapshot().provider !== 'fal') {
       throw new AgentToolError('unsupported_provider', 'Generation settings can only be changed for the FAL provider.');
     }
-    if (modelId) {
-      const modelMode = modeOfModel(host, modelId);
-      if (!modelMode) throw new AgentToolError('unknown_model', 'That model id is not in the model list. Call list_models.', { modelId });
-      if (mode && mode !== modelMode) throw new AgentToolError('mode_mismatch', `That model is a ${modelMode} model.`, { modelId, mode: modelMode });
-      host.setModel(modelId);
-      await host.waitForRender();
-    } else if (mode && host.getSnapshot().mode !== mode) {
-      host.setMode(mode);
-      await host.waitForRender();
-    }
-    const applied: SettingChange[] = [];
-    const unsupported: Unsupported[] = [];
-    for (const change of settings) {
-      const control = host.getSnapshot().settings.find(candidate => candidate.id === change.control);
-      if (!control) {
-        unsupported.push({ ...change, reason: 'not_available_for_model' });
-        continue;
-      }
-      const option = findOption(control, change.value);
-      if (!option) {
-        unsupported.push({ ...change, reason: 'value_not_allowed', allowed: control.options.filter(candidate => !candidate.disabled).map(candidate => candidate.value) });
-        continue;
-      }
-      if (control.disabled || !host.setControl(control.id, option.value)) {
-        unsupported.push({ ...change, reason: 'control_disabled' });
-        continue;
-      }
-      applied.push({ control: control.id, value: option.value });
-      await host.waitForRender();
-    }
+    await applyModelAndMode(host, { mode, modelId });
+    const { applied, unsupported } = await applySettingChanges(host, settings);
     return { result: { applied, unsupported, settings: describeSettings(host) } };
   },
 });
