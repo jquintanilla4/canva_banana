@@ -23,7 +23,7 @@ export type ResultCard =
   | { kind: 'job'; jobId: string; modelLabel: string }
   | { kind: 'batch'; batchId: string; total: number }
   | { kind: 'batchRow'; batchId: string; rowId: string; sourceRow: number }
-  | { kind: 'promptDraft'; mode: 'image' | 'video'; text: string };
+  | { kind: 'promptDraft'; mode: 'image' | 'video'; text: string; previous?: string };
 
 export type UserEntry = { kind: 'user'; id: string; text: string };
 export type AssistantEntry = { kind: 'assistant'; id: string; text: string; turnId?: string };

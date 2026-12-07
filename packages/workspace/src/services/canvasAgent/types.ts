@@ -1,5 +1,7 @@
 import type { ApiProviderId, CanvasImage, FalQueueJob } from '../../types';
 
+export type AgentMode = 'image' | 'video';
+
 export type AgentSelectionRoles = {
   selectedIds: string[];
   primaryId: string | null;
@@ -10,18 +12,37 @@ export type AgentSelectionRoles = {
   sourceAudioId: string | null;
 };
 
+export type AgentOption = { value: string; label: string; disabled?: true };
+
+export type AgentSettingsControl = {
+  id: string;
+  label: string;
+  value: string;
+  options: AgentOption[];
+  disabled: boolean;
+};
+
 export type CanvasAgentSnapshot = {
   documentVersion: number;
   items: readonly CanvasImage[];
   prompt: string;
   provider: ApiProviderId;
-  mode: 'image' | 'video';
+  mode: AgentMode;
   imageModelId: string;
   videoModelId: string;
+  selectedModelId: string;
+  settings: AgentSettingsControl[];
   selection: AgentSelectionRoles;
   jobs: readonly FalQueueJob[];
 };
 
 export type CanvasAgentHost = {
   getSnapshot: () => CanvasAgentSnapshot;
+  getModelOptions: (mode: AgentMode) => AgentOption[];
+  setPrompt: (text: string) => void;
+  select: (ids: string[]) => void;
+  setMode: (mode: AgentMode) => void;
+  setModel: (modelId: string) => void;
+  setControl: (controlId: string, value: string) => boolean;
+  waitForRender: () => Promise<void>;
 };

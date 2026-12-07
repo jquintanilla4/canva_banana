@@ -6,7 +6,7 @@ import { Tooltip } from '../Tooltip';
 import { LayersIcon, PlusIcon } from '../Icons';
 import type { ApiProviderId } from '../../types';
 import type { UseFalSettingsResult } from '../../hooks/useFalSettings';
-import { resolveSeedanceVideoPickerSelection } from '../../services/seedanceVideoPicker';
+import { applyModelPickerChoice } from '../../services/seedanceVideoPicker';
 
 type PromptBarProps = React.ComponentProps<typeof PromptBar>;
 
@@ -86,11 +86,7 @@ export function AppFooter({
   if (hidden) {
     return null;
   }
-  const handleModelChange = (modelId: string) => {
-    const seedance = resolveSeedanceVideoPickerSelection(modelId, fal.seedance2VolcengineModel);
-    if (seedance && seedance.model !== fal.seedance2VolcengineModel) fal.handleSeedance2VolcengineModelChange(seedance.model);
-    fal.handleFalModelChange(seedance?.modelId ?? modelId);
-  };
+  const handleModelChange = (modelId: string) => applyModelPickerChoice(fal, modelId);
   return (
     <>
       {providers.length > 0 && (

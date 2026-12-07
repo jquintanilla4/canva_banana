@@ -1,0 +1,95 @@
+import { Type } from '@earendil-works/pi-ai';
+import type { AgentMode, AgentSettingsControl, CanvasAgentHost } from '../types';
+import { AgentToolError, defineTool } from './defineTool';
+
+type SettingChange = { control: string; value: string };
+type Unsupported = { control: string; value: string; reason: string; allowed?: string[] };
+
+const describeControl = (control: AgentSettingsControl) => ({
+  id: control.id,
+  label: control.label,
+  value: control.value,
+  options: control.options.filter(option => !option.disabled).map(option => (option.label === option.value ? option.value : `${option.value} (${option.label})`)),
+  ...(control.disabled ? { disabled: true } : {}),
+});
+
+const describeSettings = (host: CanvasAgentHost) => {
+  const snapshot = host.getSnapshot();
+  const label = host.getModelOptions(snapshot.mode).find(option => option.value === snapshot.selectedModelId)?.label ?? snapshot.selectedModelId;
+  return {
+    provider: snapshot.provider,
+    mode: snapshot.mode,
+    model: { id: snapshot.selectedModelId, label },
+    controls: snapshot.settings.map(describeControl),
+  };
+};
+
+const findOption = (control: AgentSettingsControl, value: string) => {
+  const wanted = value.trim().toLowerCase();
+  return control.options.find(option => !option.disabled && (option.value.toLowerCase() === wanted || option.label.toLowerCase() === wanted));
+};
+
+const modeOfModel = (host: CanvasAgentHost, modelId: string): AgentMode | null => {
+  const modes: AgentMode[] = ['image', 'video'];
+  return modes.find(mode => host.getModelOptions(mode).some(option => option.value === modelId && !option.disabled)) ?? null;
+};
+
+export const getGenerationSettingsTool = defineTool({
+  name: 'get_generation_settings',
+  toolClass: 'read',
+  description: 'Read the prompt bar generation settings for the active model: mode, model, and each setting control with its id, current value, and allowed values.',
+  parameters: Type.Object({}),
+  run: (_params, { host }) => ({ result: describeSettings(host) }),
+});
+
+export const setGenerationSettingsTool = defineTool({
+  name: 'set_generation_settings',
+  toolClass: 'free',
+  description: 'Change the prompt bar generation settings. Switch mode, switch the model to an id from list_models, and set controls by the ids from get_generation_settings. Mode and model apply first, then each setting in order. The result lists what applied and what is unsupported, with allowed values.',
+  parameters: Type.Object({
+    mode: Type.Optional(Type.Union([Type.Literal('image'), Type.Literal('video')])),
+    modelId: Type.Optional(Type.String({ maxLength: 160 })),
+    settings: Type.Optional(Type.Array(Type.Object({
+      control: Type.String({ maxLength: 120 }),
+      value: Type.String({ maxLength: 120 }),
+    }), { maxItems: 12 })),
+  }),
+  run: async ({ mode, modelId, settings = [] }, { host }) => {
+    if (host.getSnapshot().provider !== 'fal') {
+      throw new AgentToolError('unsupported_provider', 'Generation settings can only be changed for the FAL provider.');
+    }
+    if (modelId) {
+      const modelMode = modeOfModel(host, modelId);
+      if (!modelMode) throw new AgentToolError('unknown_model', 'That model id is not in the model list. Call list_models.', { modelId });
+      if (mode && mode !== modelMode) throw new AgentToolError('mode_mismatch', `That model is a ${modelMode} model.`, { modelId, mode: modelMode });
+      host.setModel(modelId);
+      await host.waitForRender();
+    } else if (mode && host.getSnapshot().mode !== mode) {
+      host.setMode(mode);
+      await host.waitForRender();
+    }
+    const applied: SettingChange[] = [];
+    const unsupported: Unsupported[] = [];
+    for (const change of settings) {
+      const control = host.getSnapshot().settings.find(candidate => candidate.id === change.control);
+      if (!control) {
+        unsupported.push({ ...change, reason: 'not_available_for_model' });
+        continue;
+      }
+      const option = findOption(control, change.value);
+      if (!option) {
+        unsupported.push({ ...change, reason: 'value_not_allowed', allowed: control.options.filter(candidate => !candidate.disabled).map(candidate => candidate.value) });
+        continue;
+      }
+      if (control.disabled || !host.setControl(control.id, option.value)) {
+        unsupported.push({ ...change, reason: 'control_disabled' });
+        continue;
+      }
+      applied.push({ control: control.id, value: option.value });
+      await host.waitForRender();
+    }
+    return { result: { applied, unsupported, settings: describeSettings(host) } };
+  },
+});
+
+export const settingsTools = [getGenerationSettingsTool, setGenerationSettingsTool];

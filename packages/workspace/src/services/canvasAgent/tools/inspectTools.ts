@@ -1,12 +1,17 @@
 import { Type } from '@earendil-works/pi-ai';
-import { FAL_IMAGE_MODEL_OPTIONS, FAL_VIDEO_MODEL_OPTIONS, getFalModelLabel, type FalModelId } from '../../modelConfig';
 import { describeCanvasItems, filterCanvasItems } from '../canvasItems';
 import { defineTool } from './defineTool';
+import type { AgentMode, CanvasAgentHost } from '../types';
 
 const MAX_LIST_LIMIT = 50;
 const DEFAULT_LIST_LIMIT = 30;
 const MAX_JOBS = 20;
 const ACTIVE_JOB_STATUSES = new Set<string>(['IN_QUEUE', 'IN_PROGRESS']);
+
+const modelSummary = (host: CanvasAgentHost, mode: AgentMode, id: string) => ({
+  id,
+  label: host.getModelOptions(mode).find(option => option.value === id)?.label ?? id,
+});
 
 const mediaType = Type.Union([Type.Literal('image'), Type.Literal('video'), Type.Literal('audio')]);
 
@@ -24,8 +29,8 @@ export const inspectCanvasTool = defineTool({
         promptBar: snapshot.prompt.slice(0, 4000),
         provider: snapshot.provider,
         mode: snapshot.mode,
-        imageModel: { id: snapshot.imageModelId, label: getFalModelLabel(snapshot.imageModelId as FalModelId) },
-        videoModel: { id: snapshot.videoModelId, label: getFalModelLabel(snapshot.videoModelId as FalModelId) },
+        imageModel: modelSummary(host, 'image', snapshot.imageModelId),
+        videoModel: modelSummary(host, 'video', snapshot.videoModelId),
         selection: snapshot.selection,
         itemCounts: counts,
         activeJobs: snapshot.jobs.filter(job => ACTIVE_JOB_STATUSES.has(job.status)).length,
@@ -70,12 +75,15 @@ export const listModelsTool = defineTool({
   parameters: Type.Object({ mode: Type.Union([Type.Literal('image'), Type.Literal('video')]) }),
   run: ({ mode }, { host }) => {
     const snapshot = host.getSnapshot();
-    const activeId = mode === 'image' ? snapshot.imageModelId : snapshot.videoModelId;
-    const options = mode === 'image' ? FAL_IMAGE_MODEL_OPTIONS : FAL_VIDEO_MODEL_OPTIONS;
+    const activeId = snapshot.mode === mode ? snapshot.selectedModelId : mode === 'image' ? snapshot.imageModelId : snapshot.videoModelId;
     return {
       result: {
         mode,
-        models: options.map(option => ({ id: option.value, label: option.label, ...(option.value === activeId ? { active: true } : {}) })),
+        models: host.getModelOptions(mode).filter(option => !option.disabled).map(option => ({
+          id: option.value,
+          label: option.label,
+          ...(option.value === activeId ? { active: true } : {}),
+        })),
       },
     };
   },

@@ -5,6 +5,7 @@ import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { PromptChatPanel } from '../PromptChatPanel';
 import { agentScript, lastUserText, never, reply } from '../../test/scriptedAgentStream';
 import type { CanvasAgentHost } from '../../services/canvasAgent/types';
+import { createFakeAgentHost } from '../../test/fakeAgentHost';
 
 vi.mock('../../services/canvasAgent/defaultStream', async () => {
   const { agentScript: script } = await import('../../test/scriptedAgentStream');
@@ -35,19 +36,7 @@ const getStored = () => JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '
 const storedConversation = (id: string) => getStored().conversations?.find((conversation: { id: string }) => conversation.id === id);
 const storedTexts = (id: string): string[] => (storedConversation(id)?.messages ?? []).map((message: { content: string }) => message.content);
 
-const agentHost: CanvasAgentHost = {
-  getSnapshot: () => ({
-    documentVersion: 1,
-    items: [],
-    prompt: '',
-    provider: 'fal',
-    mode: 'image',
-    imageModelId: 'fal-ai/nano-banana-pro',
-    videoModelId: 'fal-ai/veo3.1',
-    selection: { selectedIds: [], primaryId: null, referenceIds: [], tailFrameId: null, elementIds: [], sourceVideoId: null, sourceAudioId: null },
-    jobs: [],
-  }),
-};
+const agentHost: CanvasAgentHost = createFakeAgentHost({ prompt: '' }).host;
 
 const renderPanel = () =>
   render(<PromptChatPanel isOpen isSuppressed={false} onToggle={() => {}} agentHost={agentHost} />);

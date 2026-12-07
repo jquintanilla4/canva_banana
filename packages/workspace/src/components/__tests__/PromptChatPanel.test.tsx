@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { PromptChatPanel } from '../PromptChatPanel';
 import { agentScript, lastUserText, never, reply } from '../../test/scriptedAgentStream';
-import type { CanvasAgentHost, CanvasAgentSnapshot } from '../../services/canvasAgent/types';
+import type { CanvasAgentHost } from '../../services/canvasAgent/types';
+import { createFakeAgentHost, fakeCanvasItem } from '../../test/fakeAgentHost';
 import type { CanvasImage } from '../../types';
 
 vi.mock('../../services/canvasAgent/defaultStream', async () => {
@@ -12,30 +13,7 @@ vi.mock('../../services/canvasAgent/defaultStream', async () => {
   return { createDefaultCanvasAgentStreamFn: () => script.streamFn };
 });
 
-const canvasItem = (id: string, prompt: string): CanvasImage => ({
-  id,
-  src: `blob:${id}`,
-  x: 0,
-  y: 0,
-  width: 512,
-  height: 512,
-  mediaType: 'image',
-  metadata: { source: 'generated', prompt },
-} as unknown as CanvasImage);
-
-const snapshot = (items: CanvasImage[] = []): CanvasAgentSnapshot => ({
-  documentVersion: 1,
-  items,
-  prompt: 'A cinematic product shot',
-  provider: 'fal',
-  mode: 'image',
-  imageModelId: 'fal-ai/nano-banana-pro',
-  videoModelId: 'fal-ai/veo3.1',
-  selection: { selectedIds: [], primaryId: null, referenceIds: [], tailFrameId: null, elementIds: [], sourceVideoId: null, sourceAudioId: null },
-  jobs: [],
-});
-
-const createHost = (items: CanvasImage[] = []): CanvasAgentHost => ({ getSnapshot: () => snapshot(items) });
+const createHost = (items: CanvasImage[] = []): CanvasAgentHost => createFakeAgentHost({ items }).host;
 
 const renderHarness = ({ isSuppressed = false, initialOpen = false, host = createHost() } = {}) => {
   const Harness = () => {
@@ -107,7 +85,7 @@ describe('PromptChatPanel', () => {
       fauxAssistantMessage([fauxToolCall('list_items', { limit: 5 }, { id: 'call-2' })], { stopReason: 'toolUse' }),
       reply('You have **one** image:\n\n- a red chair'),
     );
-    renderHarness({ initialOpen: true, host: createHost([canvasItem('img-1', 'a red chair')]) });
+    renderHarness({ initialOpen: true, host: createHost([fakeCanvasItem('img-1', { prompt: 'a red chair' })]) });
 
     sendMessage('What is on my canvas?');
 
@@ -141,6 +119,25 @@ describe('PromptChatPanel', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy());
     expect(agentScript.calls).toHaveLength(26);
+  });
+
+  it('writes a prompt and lets the user restore the previous text', async () => {
+    agentScript.queue(
+      fauxAssistantMessage([fauxToolCall('set_prompt', { text: 'a lighthouse at dusk, long exposure' }, { id: 'call-1' })], { stopReason: 'toolUse' }),
+      reply('Done.'),
+    );
+    const fake = createFakeAgentHost({ prompt: 'a lighthouse' });
+    renderHarness({ initialOpen: true, host: fake.host });
+
+    sendMessage('Make my prompt better');
+
+    expect(await screen.findByText('a lighthouse at dusk, long exposure')).toBeTruthy();
+    expect(fake.state.prompt).toBe('a lighthouse at dusk, long exposure');
+    fireEvent.click(screen.getByRole('button', { name: 'Restore previous' }));
+    expect(fake.state.prompt).toBe('a lighthouse');
+    expect(screen.getByText('Previous prompt restored')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Use prompt' }));
+    expect(fake.state.prompt).toBe('a lighthouse at dusk, long exposure');
   });
 
   it('sends with the selected model', async () => {

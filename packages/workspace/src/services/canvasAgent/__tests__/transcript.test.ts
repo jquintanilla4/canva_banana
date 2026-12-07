@@ -66,6 +66,13 @@ describe('canvas agent transcript', () => {
     expect('card' in entries[2]).toBe(false);
   });
 
+  it('keeps the previous prompt on prompt cards', () => {
+    const card = { kind: 'promptDraft', mode: 'video', text: 'new prompt', previous: 'old prompt' };
+    const entries = normalizeTranscriptEntries([{ kind: 'tool', id: 't', turnId: 'turn', name: 'set_prompt', args: '{}', status: 'done', card }]) ?? [];
+
+    expect(entries[0]).toMatchObject({ card });
+  });
+
   it('keeps only the newest entries', () => {
     const many = Array.from({ length: TRANSCRIPT_LIMITS.entries + 10 }, (_, index) => ({ kind: 'user', id: `u${index}`, text: `${index}` }));
     const entries = normalizeTranscriptEntries(many) ?? [];

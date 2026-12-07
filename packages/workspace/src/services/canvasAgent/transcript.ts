@@ -77,7 +77,8 @@ const normalizeCard = (value: unknown): ResultCard | undefined => {
     case 'promptDraft': {
       const draftMode = mode(value.mode);
       const text = clamp(value.text, TRANSCRIPT_LIMITS.textChars);
-      return draftMode && text ? { kind: 'promptDraft', mode: draftMode, text } : undefined;
+      const previous = clamp(value.previous, TRANSCRIPT_LIMITS.textChars);
+      return draftMode && text ? { kind: 'promptDraft', mode: draftMode, text, ...(previous ? { previous } : {}) } : undefined;
     }
     default:
       return undefined;

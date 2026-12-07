@@ -410,7 +410,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     onError: setError,
     onReferenceLimit: showReferenceLimitToast,
   });
-  const canvasAgentHost = useCanvasAgentHost({ getCanvasDocument, prompt, apiProvider, fal, selection, falJobs });
 
   const {
     selectedImageIds,
@@ -1294,11 +1293,19 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     isNumImagesInvalid,
   }), arkAssetMentions);
   const selectedPromptBarModel = getSeedanceVideoPickerModelId(fal.falModelId, fal.seedance2VolcengineModel);
-  const promptBarModelOptions = mapModelOptions(withSelectedSeedanceVideoPickerOption(
-    getPromptBarModelOptions(fal.falModelMode, runtimeConfig.tokenHubSeedanceEnabled).filter(option => (
-      option.value !== SEEDREAM_55_JIMENG_CANVAS_MODEL_ID || jimengCanvas.hasSeedream55 || isJimengCanvasImageSelected
-    )), selectedPromptBarModel,
+  const getAvailableModelOptions = (mode: FalModelMode) => getPromptBarModelOptions(mode, runtimeConfig.tokenHubSeedanceEnabled).filter(option => (
+    option.value !== SEEDREAM_55_JIMENG_CANVAS_MODEL_ID || jimengCanvas.hasSeedream55 || isJimengCanvasImageSelected
   ));
+  const promptBarModelOptions = mapModelOptions(withSelectedSeedanceVideoPickerOption(
+    getAvailableModelOptions(fal.falModelMode), selectedPromptBarModel,
+  ));
+  const canvasAgentHost = useCanvasAgentHost({
+    getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,
+    selectedModelId: selectedPromptBarModel,
+    modelControls: promptBarModelControls,
+    getModelOptions: getAvailableModelOptions,
+    onModeChange: handleModelModeChange,
+  });
   const providerLabels = useMemo<Record<ApiProviderId, string>>(() => ({
     google: PROVIDER_LABELS.google,
     fal: blindTestEnabled && !fal.isVideoMode ? 'IMAGE MODELS'

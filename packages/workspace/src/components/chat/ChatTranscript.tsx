@@ -5,6 +5,7 @@ import { writeClipboardText } from '../../services/clipboardService';
 import type { ChatTranscriptEntry, ToolEntry } from '../../services/canvasAgent/transcriptTypes';
 import { AssistantMarkdown } from './AssistantMarkdown';
 import { ChatToolSteps } from './ChatToolSteps';
+import { ChatResultCard, type ResultCardActions } from './ChatResultCard';
 
 type TranscriptBlock =
   | { kind: 'entry'; entry: Exclude<ChatTranscriptEntry, ToolEntry> }
@@ -79,11 +80,19 @@ const EntryView: React.FC<{ entry: Exclude<ChatTranscriptEntry, ToolEntry> }> = 
   }
 };
 
+const ToolBlock: React.FC<{ entries: ToolEntry[]; actions: ResultCardActions }> = ({ entries, actions }) => (
+  <div className="space-y-2">
+    <ChatToolSteps entries={entries} />
+    {entries.flatMap(entry => entry.card ? [<ChatResultCard key={`${entry.id}-card`} card={entry.card} actions={actions} />] : [])}
+  </div>
+);
+
 export const ChatTranscript: React.FC<{
   entries: readonly ChatTranscriptEntry[];
   streamingText: string;
   isRunning: boolean;
-}> = ({ entries, streamingText, isRunning }) => {
+  actions: ResultCardActions;
+}> = ({ entries, streamingText, isRunning, actions }) => {
   const { t } = useLocale();
   const blocks = groupTranscript(entries);
   const lastBlock = blocks.at(-1);
@@ -91,7 +100,7 @@ export const ChatTranscript: React.FC<{
   return (
     <div className="space-y-3">
       {blocks.map(block => block.kind === 'tools'
-        ? <ChatToolSteps key={block.id} entries={block.entries} />
+        ? <ToolBlock key={block.id} entries={block.entries} actions={actions} />
         : <EntryView key={block.entry.id} entry={block.entry} />)}
       {streamingText && <AssistantMarkdown text={streamingText} />}
       {showWorking && <p role="status" className="text-xs text-gray-500">{t('agent.status.working')}</p>}

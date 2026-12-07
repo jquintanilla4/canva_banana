@@ -83,6 +83,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
     messages,
   });
   useLayoutEffect(() => { resetSessionRef.current = session.resetAll; });
+  const cardActions = useMemo(() => ({ usePrompt: (text: string) => agentHost.setPrompt(text) }), [agentHost]);
 
   useLayoutEffect(() => {
     if (!isOpen || isHistoryOpen || !transcriptRef.current) return;
@@ -197,7 +198,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
                 >
                   {isEmpty
                     ? <p className="max-w-[18rem] text-center text-sm leading-6 text-gray-400">{t('agent.intro')}</p>
-                    : <ChatTranscript entries={session.entries} streamingText={session.streamingText} isRunning={session.isActiveRunning} />}
+                    : <ChatTranscript entries={session.entries} streamingText={session.streamingText} isRunning={session.isActiveRunning} actions={cardActions} />}
                 </div>
                 <footer className="shrink-0 border-t border-white/10 p-3">
                   {error && <p className="mb-2 rounded-md border border-red-300/25 bg-red-400/10 px-3 py-2 text-xs text-red-100">{error}</p>}
