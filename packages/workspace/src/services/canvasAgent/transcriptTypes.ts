@@ -1,0 +1,52 @@
+export type AgentToolClass = 'read' | 'free' | 'paid' | 'destructive';
+
+export type AgentToolStatus = 'running' | 'done' | 'error' | 'denied' | 'interrupted';
+
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
+
+export type ApprovalDetail = { key: string; value: string };
+
+export type ApprovalSummary = {
+  tool: string;
+  toolClass: 'paid' | 'destructive';
+  modelLabel?: string;
+  mode?: 'image' | 'video';
+  prompt?: string;
+  inputIds: string[];
+  outputCount?: number;
+  details: ApprovalDetail[];
+};
+
+export type ResultCard =
+  | { kind: 'media'; mediaIds: string[]; mediaType: 'image' | 'video'; modelLabel: string }
+  | { kind: 'canvasEdit'; action: 'arrange' | 'delete' | 'tidy'; itemCount: number }
+  | { kind: 'job'; jobId: string; modelLabel: string }
+  | { kind: 'batch'; batchId: string; total: number }
+  | { kind: 'batchRow'; batchId: string; rowId: string; sourceRow: number }
+  | { kind: 'promptDraft'; mode: 'image' | 'video'; text: string };
+
+export type UserEntry = { kind: 'user'; id: string; text: string };
+export type AssistantEntry = { kind: 'assistant'; id: string; text: string; turnId?: string };
+export type ToolEntry = {
+  kind: 'tool';
+  id: string;
+  turnId: string;
+  name: string;
+  args: string;
+  status: AgentToolStatus;
+  result?: string;
+  card?: ResultCard;
+};
+export type ApprovalEntry = {
+  kind: 'approval';
+  id: string;
+  toolCallId: string;
+  requestId: string;
+  status: ApprovalStatus;
+  summary: ApprovalSummary;
+};
+export type NoticeEntry = { kind: 'notice'; id: string; tone: 'error' | 'info'; text: string };
+
+export type ChatTranscriptEntry = UserEntry | AssistantEntry | ToolEntry | ApprovalEntry | NoticeEntry;
+
+export type ChatTextMessage = { role: 'user' | 'assistant'; content: string };

@@ -7,6 +7,8 @@ import {
   type OpenRouterChatMessage,
   type OpenRouterChatModelId,
 } from './openRouterChatService';
+import { normalizeTranscriptEntries } from './canvasAgent/transcript';
+import type { ChatTranscriptEntry } from './canvasAgent/transcriptTypes';
 
 export type ChatConversation = {
   id: string;
@@ -18,6 +20,8 @@ export type ChatConversation = {
   pinned?: boolean; // undefined/false => unpinned.
   folderId?: string | null; // undefined/null => unfiled; otherwise a ChatFolder.id.
   titleCustomized?: boolean; // true => user renamed the chat; suppress title auto-derivation.
+  entries?: ChatTranscriptEntry[];
+  autoApprove?: boolean;
 };
 
 export type ChatFolder = {
@@ -150,6 +154,13 @@ const normalizeConversation = (value: unknown): ChatConversation | null => {
   }
   if (typeof value.titleCustomized === 'boolean') {
     conversation.titleCustomized = value.titleCustomized;
+  }
+  const entries = normalizeTranscriptEntries(value.entries);
+  if (entries) {
+    conversation.entries = entries;
+  }
+  if (value.autoApprove === true) {
+    conversation.autoApprove = true;
   }
   return conversation;
 };

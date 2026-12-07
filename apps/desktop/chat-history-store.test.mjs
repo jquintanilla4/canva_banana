@@ -117,4 +117,30 @@ describe('chat-history-store', () => {
       { role: 'assistant', content: 'hi' },
     ]);
   });
+
+  it('stores agent transcript entries with limits and keeps legacy messages', async () => {
+    const { historyPath, store } = await createTempStore();
+    const entries = [
+      { kind: 'user', id: 'u1', text: 'hello' },
+      { kind: 'tool', id: 'c1', turnId: 't1', name: 'inspect_canvas', args: '{}', status: 'done', result: 'ok' },
+      { kind: 'tool', id: 'big', turnId: 't1', name: 'list_items', args: '{}', status: 'done', result: 'x'.repeat(CHAT_HISTORY_LIMITS.entryBytes) },
+      { kind: 'unknown', id: 'u2' },
+      { kind: 'assistant', text: 'missing id' },
+      ...Array.from({ length: CHAT_HISTORY_LIMITS.entriesPerConversation }, (_, index) => ({ kind: 'assistant', id: `a${index}`, text: 'reply' })),
+    ];
+
+    await store.save({
+      revision: 0,
+      conversations: [conversation('agent', { entries, autoApprove: true }), conversation('legacy', { autoApprove: 'yes' })],
+      folders: [],
+    });
+
+    const parsed = JSON.parse(await readFile(historyPath, 'utf8'));
+    expect(parsed.conversations[0].autoApprove).toBe(true);
+    expect(parsed.conversations[0].entries).toHaveLength(CHAT_HISTORY_LIMITS.entriesPerConversation);
+    expect(parsed.conversations[0].entries.some(entry => entry.id === 'big' || entry.kind === 'unknown')).toBe(false);
+    expect(parsed.conversations[0].messages).toEqual([{ role: 'user', content: 'hello agent' }]);
+    expect(parsed.conversations[1].entries).toBeUndefined();
+    expect(parsed.conversations[1].autoApprove).toBeUndefined();
+  });
 });

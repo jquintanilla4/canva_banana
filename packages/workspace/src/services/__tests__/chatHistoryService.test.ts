@@ -265,4 +265,34 @@ describe('chatHistoryService', () => {
     }));
   });
 
+  it('keeps agent transcript entries and auto-approve, and still loads legacy-only conversations', async () => {
+    const entries = [
+      { kind: 'user', id: 'u1', text: 'arrange by prompt' },
+      { kind: 'tool', id: 'c1', turnId: 't1', name: 'arrange_items', args: '{"by":"prompt"}', status: 'running' },
+      { kind: 'assistant', id: 'a1', text: 'Grouped 4 items.', turnId: 't1' },
+    ];
+    window.localStorage.setItem('prompt-chat-history-v1', JSON.stringify({
+      conversations: [
+        { ...conversation('agent'), entries, autoApprove: true },
+        { ...conversation('legacy'), entries: 'not-a-list', autoApprove: 'yes' },
+      ],
+      folders: [],
+    }));
+    const { loadChatHistory, saveChatHistory } = await resetService();
+
+    const snapshot = await loadChatHistory();
+    const [agent, legacy] = snapshot.conversations;
+    expect(agent.autoApprove).toBe(true);
+    expect(agent.entries?.map(entry => entry.kind)).toEqual(['user', 'tool', 'assistant']);
+    expect(agent.entries?.[1]).toMatchObject({ status: 'interrupted' });
+    expect(legacy.entries).toBeUndefined();
+    expect(legacy.autoApprove).toBeUndefined();
+    expect(legacy.messages).toEqual([{ role: 'user', content: 'prompt legacy' }]);
+
+    await saveChatHistory(snapshot);
+    const saved = JSON.parse(window.localStorage.getItem('prompt-chat-history-v1') ?? '{}');
+    expect(saved.conversations[0].entries).toHaveLength(3);
+    expect(saved.conversations[0].messages).toEqual([{ role: 'user', content: 'prompt agent' }]);
+  });
+
 });
