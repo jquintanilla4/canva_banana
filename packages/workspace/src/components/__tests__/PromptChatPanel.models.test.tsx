@@ -17,9 +17,9 @@ vi.mock('../../services/canvasAgent/agentModels', () => modelService);
 const MODEL_LIST = {
   defaultModelId: 'deepseek/deepseek-v4.1-flash',
   models: [
-    { id: 'anthropic/claude-haiku-5.5', name: 'Anthropic: Claude Haiku 5.5', inputPrice: 0.1, outputPrice: 0.5, contextLength: 1000000 },
-    { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: DeepSeek V4.1 Flash', inputPrice: 0.05, outputPrice: 0.48, contextLength: 1048576 },
-    { id: 'vendor/free-vision', name: 'Vendor: Free Vision', inputPrice: 0, outputPrice: 0, contextLength: 32000 },
+    { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: DeepSeek V4.1 Flash', recommended: true, inputPrice: 0.05, outputPrice: 0.48, contextLength: 1048576 },
+    { id: 'anthropic/claude-haiku-5.5', name: 'Anthropic: Claude Haiku 5.5', recommended: false, inputPrice: 0.1, outputPrice: 0.5, contextLength: 1000000 },
+    { id: 'vendor/free-vision', name: 'Vendor: Free Vision', recommended: false, inputPrice: 0, outputPrice: 0, contextLength: 32000 },
   ],
 };
 
@@ -57,6 +57,9 @@ describe('PromptChatPanel model picker', () => {
     expect(within(dialog).getByText('$0.05 / $0.48')).toBeTruthy();
     expect(within(dialog).getByText('Free')).toBeTruthy();
     expect(within(dialog).getByText('$0.10 / $0.50')).toBeTruthy();
+    const options = within(dialog).getAllByRole('option');
+    expect(within(options[0]).getByText('Recommended')).toBeTruthy();
+    expect(within(options[1]).queryByText('Recommended')).toBeNull();
     const search = within(dialog).getByRole('combobox', { name: 'Search models' });
     fireEvent.change(search, { target: { value: 'haiku' } });
     expect(within(dialog).getAllByRole('option')).toHaveLength(1);
@@ -111,7 +114,7 @@ describe('PromptChatPanel model picker', () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(start);
     modelService.fetchCanvasAgentModels
       .mockResolvedValueOnce(MODEL_LIST)
-      .mockResolvedValueOnce({ ...MODEL_LIST, models: [...MODEL_LIST.models, { id: 'vendor/new-model', name: 'Vendor: New Model', inputPrice: 1, outputPrice: 2, contextLength: 1000 }] });
+      .mockResolvedValueOnce({ ...MODEL_LIST, models: [...MODEL_LIST.models, { id: 'vendor/new-model', name: 'Vendor: New Model', recommended: false, inputPrice: 1, outputPrice: 2, contextLength: 1000 }] });
     renderPanel();
     const picker = await screen.findByRole('button', { name: 'Assistant model' });
     await waitFor(() => expect(picker.textContent).toBe('DeepSeek V4.1 Flash'));

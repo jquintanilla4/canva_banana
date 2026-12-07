@@ -7,6 +7,7 @@ export const CANVAS_AGENT_MODELS_PATH = '/api/canvas-agent/models';
 export type CanvasAgentModelSummary = {
   id: CanvasAgentModelId;
   name: string;
+  recommended: boolean;
   inputPrice: number | null;
   outputPrice: number | null;
   contextLength: number | null;
@@ -22,6 +23,7 @@ const normalizeSummary = (value: unknown): CanvasAgentModelSummary | null => {
   return {
     id: value.id,
     name: typeof value.name === 'string' && value.name.trim() ? value.name.trim() : value.id,
+    recommended: value.recommended === true,
     inputPrice: priceOrNull(value.inputPrice),
     outputPrice: priceOrNull(value.outputPrice),
     contextLength: priceOrNull(value.contextLength),

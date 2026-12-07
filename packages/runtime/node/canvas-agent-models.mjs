@@ -1,5 +1,12 @@
 export const CANVAS_AGENT_MODELS_PATH = '/api/canvas-agent/models';
 export const DEFAULT_CANVAS_AGENT_MODEL_ID = 'deepseek/deepseek-v4.1-flash';
+export const RECOMMENDED_CANVAS_AGENT_MODEL_IDS = Object.freeze([
+  DEFAULT_CANVAS_AGENT_MODEL_ID,
+  'z-ai/glm-5.3-flash',
+  'tencent/hy4-flash',
+  'anthropic/claude-opus-5.5',
+  'google/gemini-4-hydrogen',
+]);
 
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1';
 const CATALOG_TTL_MS = 60 * 60 * 1000;
@@ -45,6 +52,7 @@ const displayName = (entry) => (typeof entry.name === 'string' && entry.name.tri
 
 export const toModelSummary = (entry) => ({
   id: entry.id,
+  recommended: RECOMMENDED_CANVAS_AGENT_MODEL_IDS.includes(entry.id),
   name: displayName(entry),
   inputPrice: pricePerMillion(entry.pricing?.prompt),
   outputPrice: pricePerMillion(entry.pricing?.completion),
@@ -100,6 +108,13 @@ const fetchUserModels = async (fetchImpl, apiKey) => {
   return entries;
 };
 
+const recommendedRank = (id) => {
+  const rank = RECOMMENDED_CANVAS_AGENT_MODEL_IDS.indexOf(id);
+  return rank === -1 ? RECOMMENDED_CANVAS_AGENT_MODEL_IDS.length : rank;
+};
+
+const compareSummaries = (a, b) => recommendedRank(a.id) - recommendedRank(b.id) || a.name.localeCompare(b.name);
+
 export const createCanvasAgentModelCatalog = ({ fetchImpl = fetch, now = Date.now } = {}) => {
   let cache = null;
   let pending = null;
@@ -139,7 +154,7 @@ export const createCanvasAgentModelCatalog = ({ fetchImpl = fetch, now = Date.no
   };
   return {
     list: async (apiKey) => {
-      const models = [...(await entries(apiKey)).values()].map(toModelSummary).sort((a, b) => a.name.localeCompare(b.name));
+      const models = [...(await entries(apiKey)).values()].map(toModelSummary).sort(compareSummaries);
       const defaultModelId = models.some(model => model.id === DEFAULT_CANVAS_AGENT_MODEL_ID) ? DEFAULT_CANVAS_AGENT_MODEL_ID : models[0]?.id ?? null;
       return { defaultModelId, models };
     },

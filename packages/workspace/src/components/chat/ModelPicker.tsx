@@ -29,7 +29,7 @@ const usePriceFormat = () => {
   const { t, locale } = useLocale();
   return useMemo(() => {
     const cents = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const fractions = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 });
+    const fractions = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', maximumSignificantDigits: 2 });
     const format = (value: number) => (value < SUB_DIME_PRICE ? fractions : cents).format(value);
     return (model: CanvasAgentModelSummary) => {
       if (model.inputPrice === null || model.outputPrice === null) return '';
@@ -163,6 +163,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ model, onChange, disab
                 <ul ref={listRef} id={listId} role="listbox" aria-label={t('chat.model')} className="min-h-0 flex-1 overflow-y-auto py-1">
                   {visible.map((candidate, index) => {
                     const selected = candidate.id === model;
+                    const endsRecommended = candidate.recommended && visible[index + 1]?.recommended === false;
                     return (
                       <li
                         key={candidate.id}
@@ -173,12 +174,17 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ model, onChange, disab
                         onPointerEnter={() => setActiveIndex(index)}
                         onClick={() => choose(candidate)}
                         onKeyDown={handleKeyDown}
-                        className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 text-xs ${index === activeIndex ? 'bg-white/[0.07]' : ''}`}
+                        className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 text-xs ${index === activeIndex ? 'bg-white/[0.07]' : ''} ${endsRecommended ? 'border-b border-white/10' : ''}`}
                       >
                         <ConfirmIcon className={`h-2.5 w-2.5 shrink-0 ${selected ? 'text-cyan-300' : 'invisible'}`} aria-hidden="true" />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-gray-100">{candidate.name}</span>
-                          <span className="block truncate text-[11px] text-gray-500">{candidate.id}</span>
+                          <span className="block truncate text-gray-100" title={candidate.name}>{candidate.name}</span>
+                          <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-gray-500">
+                            {candidate.recommended && (
+                              <span className="shrink-0 rounded-full bg-cyan-400/10 px-1.5 text-[10px] font-medium leading-4 text-cyan-200">{t('agent.model.recommended')}</span>
+                            )}
+                            <span className="truncate">{candidate.id}</span>
+                          </span>
                         </span>
                         <span className="shrink-0 tabular-nums text-[11px] text-gray-400">{formatPrice(candidate)}</span>
                       </li>

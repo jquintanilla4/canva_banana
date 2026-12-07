@@ -248,6 +248,7 @@
   "agent.model.loading": "モデルを読み込んでいます…",
   "agent.model.loadFailed": "OpenRouter からモデル一覧を読み込めませんでした。",
   "agent.model.retry": "再試行",
+  "agent.model.recommended": "おすすめ",
   "chat.close": "キャンバスアシスタントを閉じる",
   "chat.open": "キャンバスアシスタントを開く",
   "chat.heading": "キャンバスアシスタント",

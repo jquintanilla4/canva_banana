@@ -248,6 +248,7 @@
   "agent.model.loading": "모델을 불러오는 중…",
   "agent.model.loadFailed": "OpenRouter에서 모델 목록을 불러오지 못했습니다.",
   "agent.model.retry": "다시 시도",
+  "agent.model.recommended": "추천",
   "chat.close": "캔버스 어시스턴트 닫기",
   "chat.open": "캔버스 어시스턴트 열기",
   "chat.heading": "캔버스 어시스턴트",

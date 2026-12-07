@@ -248,6 +248,7 @@
   "agent.model.loading": "Loading models…",
   "agent.model.loadFailed": "Couldn't load the model list from OpenRouter.",
   "agent.model.retry": "Try again",
+  "agent.model.recommended": "Recommended",
   "chat.close": "Close canvas assistant",
   "chat.open": "Open canvas assistant",
   "chat.heading": "Canvas assistant",

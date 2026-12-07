@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCanvasAgentModelCatalog, DEFAULT_CANVAS_AGENT_MODEL_ID, isAgentCapableModel, toGenericPiModel } from './canvas-agent-models.mjs';
+import { createCanvasAgentModelCatalog, DEFAULT_CANVAS_AGENT_MODEL_ID, isAgentCapableModel, RECOMMENDED_CANVAS_AGENT_MODEL_IDS, toGenericPiModel } from './canvas-agent-models.mjs';
 
 const HOUR_MS = 60 * 60 * 1000;
 const entry = (id, overrides = {}) => ({
@@ -107,6 +107,25 @@ test('prefers DeepSeek V4.1 Flash as the default and falls back to the first mod
   const listed = await without.list('k');
   assert.equal(listed.defaultModelId, 'b/first');
   assert.deepEqual(listed.models.map(model => model.name), ['Alpha', 'z/last']);
+});
+
+test('lists recommended models first in their recommended order, then the rest by name', async () => {
+  const catalog = createCanvasAgentModelCatalog(scriptedFetch([[
+    entry('a/zeta', { name: 'Zeta' }),
+    entry('google/gemini-4-hydrogen', { name: 'Google: Gemini 4 Hydrogen' }),
+    entry('a/alpha', { name: 'Alpha' }),
+    entry('tencent/hy4-flash', { name: 'Tencent: Hy4 Flash' }),
+    entry(DEFAULT_CANVAS_AGENT_MODEL_ID, { name: 'DeepSeek: DeepSeek V4.1 Flash' }),
+  ]]));
+  const { models } = await catalog.list('k');
+  assert.deepEqual(models.map(model => [model.id, model.recommended]), [
+    [DEFAULT_CANVAS_AGENT_MODEL_ID, true],
+    ['tencent/hy4-flash', true],
+    ['google/gemini-4-hydrogen', true],
+    ['a/alpha', false],
+    ['a/zeta', false],
+  ]);
+  assert.equal(RECOMMENDED_CANVAS_AGENT_MODEL_IDS.length, 5);
 });
 
 test('fails clearly when the first load fails', async () => {

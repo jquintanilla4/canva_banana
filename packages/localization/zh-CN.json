@@ -248,6 +248,7 @@
   "agent.model.loading": "正在加载模型…",
   "agent.model.loadFailed": "无法从 OpenRouter 加载模型列表。",
   "agent.model.retry": "重试",
+  "agent.model.recommended": "推荐",
   "chat.close": "关闭画布助手",
   "chat.open": "打开画布助手",
   "chat.heading": "画布助手",
