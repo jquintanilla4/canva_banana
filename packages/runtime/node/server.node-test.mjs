@@ -7,7 +7,6 @@ import { createSecureBackendServer, getSecureBackendListenOptions } from './serv
 const TRUSTED_ORIGIN = 'http://localhost:3000';
 const UNTRUSTED_ORIGIN = 'https://evil.example';
 const DESKTOP_AUTH_TOKEN = 'desktop-test-token';
-const OPENROUTER_MODEL = 'google/gemini-3.5-flash';
 const DEV_SERVICE_HEALTH_PROBE_HEADER = 'x-canva-banana-dev-service-probe'; // Matches the dev launcher probe.
 const DEV_SERVICE_HEALTH_PROBE_VALUE = 'canva-banana-dev-service-health'; // Lets tests request dev identity.
 const DEV_SERVICE_HEALTH_TOKEN_HEADER = 'x-canva-banana-dev-service-token'; // Authenticates detailed dev health.
@@ -118,139 +117,6 @@ test('Moonshot intent endpoint sends prompts to Kimi K3.1 Pro and preserves timi
         content: `Video duration: 12 seconds\nPrompt: ${prompt}`,
       });
     });
-  }
-});
-
-test('OpenRouter chat endpoint sends allowed chat requests with the server key', async () => {
-  const calls = [];
-  const server = createSecureBackendServer({
-    env: { OPENROUTER_API_KEY: 'openrouter-secret' },
-    fetchImpl: async (url, options) => {
-      calls.push({ url, options });
-      return new Response(JSON.stringify({
-        model: OPENROUTER_MODEL,
-        choices: [{ message: { content: 'Try this improved prompt.' } }],
-        usage: { total_tokens: 42 },
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    },
-  });
-  const baseUrl = await listenOnRandomPort(server);
-  try {
-    const response = await fetch(`${baseUrl}/api/openrouter/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: TRUSTED_ORIGIN },
-      body: JSON.stringify({
-        model: OPENROUTER_MODEL,
-        messages: [{ role: 'user', content: 'Improve this prompt.' }],
-      }),
-    });
-    assert.equal(response.status, 200);
-    assert.equal(response.headers.get('access-control-allow-origin'), TRUSTED_ORIGIN);
-    assert.deepEqual(await response.json(), {
-      message: { role: 'assistant', content: 'Try this improved prompt.' },
-      model: OPENROUTER_MODEL,
-      usage: { total_tokens: 42 },
-    });
-    assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
-    assert.equal(calls[0].options.headers.Authorization, 'Bearer openrouter-secret');
-    const upstreamPayload = JSON.parse(calls[0].options.body);
-    assert.equal(upstreamPayload.model, OPENROUTER_MODEL);
-    assert.equal(upstreamPayload.messages[0].role, 'system');
-    assert.deepEqual(upstreamPayload.messages[1], { role: 'user', content: 'Improve this prompt.' });
-  } finally {
-    server.close();
-  }
-});
-
-test('OpenRouter chat endpoint rejects missing keys and unsupported models', async () => {
-  const server = createSecureBackendServer({
-    env: {},
-    fetchImpl: async () => {
-      throw new Error('fetch should not be called');
-    },
-  });
-  const baseUrl = await listenOnRandomPort(server);
-  try {
-    const missingKeyResponse = await fetch(`${baseUrl}/api/openrouter/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: TRUSTED_ORIGIN },
-      body: JSON.stringify({
-        model: OPENROUTER_MODEL,
-        messages: [{ role: 'user', content: 'Improve this prompt.' }],
-      }),
-    });
-    assert.equal(missingKeyResponse.status, 503);
-  } finally {
-    server.close();
-  }
-
-  const keyedServer = createSecureBackendServer({
-    env: { OPENROUTER_API_KEY: 'openrouter-secret' },
-    fetchImpl: async () => {
-      throw new Error('fetch should not be called');
-    },
-  });
-  const keyedBaseUrl = await listenOnRandomPort(keyedServer);
-  try {
-    const unsupportedModelResponse = await fetch(`${keyedBaseUrl}/api/openrouter/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: TRUSTED_ORIGIN },
-      body: JSON.stringify({
-        model: 'openrouter/unsupported',
-        messages: [{ role: 'user', content: 'Improve this prompt.' }],
-      }),
-    });
-    assert.equal(unsupportedModelResponse.status, 400);
-    assert.match((await unsupportedModelResponse.json()).detail, /not supported/i);
-  } finally {
-    keyedServer.close();
-  }
-});
-
-test('OpenRouter chat endpoint rejects non-object JSON bodies', async () => {
-  const server = createSecureBackendServer({
-    env: { OPENROUTER_API_KEY: 'openrouter-secret' },
-    fetchImpl: async () => {
-      throw new Error('fetch should not be called');
-    },
-  });
-  const baseUrl = await listenOnRandomPort(server);
-  try {
-    for (const body of ['null', '[]']) {
-      const response = await fetch(`${baseUrl}/api/openrouter/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Origin: TRUSTED_ORIGIN },
-        body,
-      });
-      assert.equal(response.status, 400);
-      assert.equal((await response.json()).detail, 'Request body must be a JSON object.');
-    }
-  } finally {
-    server.close();
-  }
-});
-
-test('OpenRouter chat endpoint maps upstream failures to backend errors', async () => {
-  const server = createSecureBackendServer({
-    env: { OPENROUTER_API_KEY: 'openrouter-secret' },
-    fetchImpl: async () => new Response(JSON.stringify({
-      error: { message: 'model unavailable' },
-    }), { status: 429, headers: { 'Content-Type': 'application/json' } }),
-  });
-  const baseUrl = await listenOnRandomPort(server);
-  try {
-    const response = await fetch(`${baseUrl}/api/openrouter/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: TRUSTED_ORIGIN },
-      body: JSON.stringify({
-        model: OPENROUTER_MODEL,
-        messages: [{ role: 'user', content: 'Improve this prompt.' }],
-      }),
-    });
-    assert.equal(response.status, 502);
-    assert.equal((await response.json()).detail, 'model unavailable');
-  } finally {
-    server.close();
   }
 });
 
@@ -629,41 +495,53 @@ test('desktop-origin key-bearing routes require the launch token', async () => {
   }
 });
 
-test('desktop-origin OpenRouter chat requires the launch token', async () => {
+const openRouterModel = (id, overrides = {}) => ({
+  id,
+  name: `Test: ${id}`,
+  architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+  supported_parameters: ['tools', 'max_tokens'],
+  endpoints: ['/api/v1/chat/completions'],
+  pricing: { prompt: '0.00000005', completion: '0.00000048' },
+  context_length: 1048576,
+  ...overrides,
+});
+
+test('desktop-origin assistant model list requires the launch token and lists only vision tool models', async () => {
   const calls = [];
   const server = createSecureBackendServer({
     env: { OPENROUTER_API_KEY: 'openrouter-secret', CANVA_BANANA_DESKTOP_AUTH_TOKEN: DESKTOP_AUTH_TOKEN },
     fetchImpl: async (url, options) => {
-      calls.push({ url, options });
+      calls.push({ url: String(url), authorization: options.headers.authorization });
       return new Response(JSON.stringify({
-        choices: [{ message: { content: 'Improved prompt.' } }],
+        data: [
+          openRouterModel('deepseek/deepseek-v4.1-flash'),
+          openRouterModel('vendor/text-only', { architecture: { input_modalities: ['text'], output_modalities: ['text'] } }),
+          openRouterModel('vendor/no-tools', { supported_parameters: ['max_tokens'] }),
+          openRouterModel('vendor/vision:batch', { endpoints: ['/api/v1/batches'] }),
+          openRouterModel('vendor/another-vision'),
+        ],
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     },
   });
   const baseUrl = await listenOnRandomPort(server);
-  const body = JSON.stringify({
-    model: OPENROUTER_MODEL,
-    messages: [{ role: 'user', content: 'Improve this prompt.' }],
-  });
   try {
-    const rejectedResponse = await fetch(`${baseUrl}/api/openrouter/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: 'null' },
-      body,
+    const rejectedResponse = await fetch(`${baseUrl}/api/canvas-agent/models`, { headers: { Origin: 'null' } });
+    const acceptedResponse = await fetch(`${baseUrl}/api/canvas-agent/models`, {
+      headers: { Origin: 'null', 'x-canva-banana-desktop-token': DESKTOP_AUTH_TOKEN },
     });
-    const acceptedResponse = await fetch(`${baseUrl}/api/openrouter/chat`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Origin: 'null',
-        'x-canva-banana-desktop-token': DESKTOP_AUTH_TOKEN,
-      },
-      body,
-    });
+    const body = await acceptedResponse.json();
+    await fetch(`${baseUrl}/api/canvas-agent/models`, { headers: { Origin: 'null', 'x-canva-banana-desktop-token': DESKTOP_AUTH_TOKEN } });
 
     assert.equal(rejectedResponse.status, 403);
     assert.equal(acceptedResponse.status, 200);
+    assert.equal(body.defaultModelId, 'deepseek/deepseek-v4.1-flash');
+    assert.deepEqual(body.models.map(model => model.id), ['deepseek/deepseek-v4.1-flash', 'vendor/another-vision']);
+    assert.deepEqual(body.models[0], {
+      id: 'deepseek/deepseek-v4.1-flash', name: 'Test: deepseek/deepseek-v4.1-flash', inputPrice: 0.05, outputPrice: 0.48, contextLength: 1048576,
+    });
     assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/models/user');
+    assert.equal(calls[0].authorization, 'Bearer openrouter-secret');
   } finally {
     server.close();
   }

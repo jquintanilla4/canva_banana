@@ -9,12 +9,12 @@ import {
   type ChatConversation,
   type ChatFolder,
 } from '../services/chatHistoryService';
-import type { OpenRouterChatMessage, OpenRouterChatModelId } from '../services/openRouterChatService';
+import type { OpenRouterChatMessage, CanvasAgentModelId } from '../services/openRouterChatService';
 import type { ChatTranscriptEntry } from '../services/canvasAgent/transcriptTypes';
 
 export type ConversationUpdate = {
   messages: OpenRouterChatMessage[];
-  model: OpenRouterChatModelId;
+  model: CanvasAgentModelId;
   entries?: ChatTranscriptEntry[];
   autoApprove?: boolean;
 };

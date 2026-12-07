@@ -1,7 +1,9 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../localization/LocaleProvider';
-import { ChevronDownIcon, HistoryIcon, PlusIcon, RobotIcon } from './Icons';
-import { OPENROUTER_CHAT_MODELS, OPENROUTER_MAX_MESSAGE_CHARS, type OpenRouterChatModelId } from '../services/openRouterChatService';
+import { HistoryIcon, PlusIcon, RobotIcon } from './Icons';
+import { OPENROUTER_MAX_MESSAGE_CHARS } from '../services/openRouterChatService';
+import { ModelPicker } from './chat/ModelPicker';
+import { useCanvasAgentModels } from '../hooks/useCanvasAgentModels';
 import type { ChatConversation } from '../services/chatHistoryService';
 import type { CanvasAgentHost } from '../services/canvasAgent/types';
 import { canvasAgentToolSpecs } from '../services/canvasAgent/tools';
@@ -34,27 +36,6 @@ const HEADER_BUTTON_CLASS = 'flex h-8 items-center gap-1.5 rounded-md px-2 text-
 const PANEL_STYLE_VARS = {
   ['--prompt-chat-panel-width' as string]: SIDE_PANEL_WIDTH,
   ['--prompt-chat-panel-left-inset' as string]: SIDE_PANEL_EDGE_INSET,
-};
-
-const ModelPicker: React.FC<{ model: OpenRouterChatModelId; onChange: (model: OpenRouterChatModelId) => void; disabled: boolean }> = ({ model, onChange, disabled }) => {
-  const { t } = useLocale();
-  const label = OPENROUTER_CHAT_MODELS.find(option => option.id === model)?.label ?? model;
-  return (
-    <div className="relative inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-gray-300 hover:bg-white/5">
-      <span className="truncate">{label}</span>
-      <ChevronDownIcon className="h-2.5 w-2.5 shrink-0 text-gray-500" aria-hidden="true" />
-      <select
-        value={model}
-        onChange={event => onChange(event.target.value as OpenRouterChatModelId)}
-        disabled={disabled}
-        aria-label={t('chat.model')}
-        className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed"
-        style={{ colorScheme: 'dark' }}
-      >
-        {OPENROUTER_CHAT_MODELS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-      </select>
-    </div>
-  );
 };
 
 const AutoApproveSwitch: React.FC<{ checked: boolean; onChange: (value: boolean) => void }> = ({ checked, onChange }) => {
@@ -103,6 +84,13 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
     createStreamFn: createDefaultCanvasAgentStreamFn,
     messages,
   });
+  const models = useCanvasAgentModels(isOpen);
+  const availableDefault = models.list?.defaultModelId ?? null;
+  const modelUnavailable = models.status === 'ready' && !models.list.models.some(candidate => candidate.id === session.model);
+  const { setModel, isActiveRunning } = session;
+  useEffect(() => {
+    if (modelUnavailable && availableDefault && !isActiveRunning) setModel(availableDefault);
+  }, [availableDefault, isActiveRunning, modelUnavailable, setModel]);
   useLayoutEffect(() => { resetSessionRef.current = session.resetAll; });
   const batchCapabilities = agentHost.getBatchCapabilities();
   const csvEnabled = batchCapabilities.batches;
@@ -217,7 +205,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
                 {t('chat.newChat')}
               </button>
               <AutoApproveSwitch checked={session.autoApprove} onChange={session.setAutoApprove} />
-              <ModelPicker model={session.model} onChange={session.setModel} disabled={session.isActiveRunning} />
+              <ModelPicker model={session.model} onChange={session.setModel} disabled={session.isActiveRunning} models={models} />
             </header>
 
             {isHistoryOpen ? (

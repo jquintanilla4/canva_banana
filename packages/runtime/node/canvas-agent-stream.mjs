@@ -1,13 +1,9 @@
 import { createModels } from '@earendil-works/pi-ai/models';
 import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter';
 import { MAX_JSON_BODY_BYTES, RequestBodyTooLargeError, readJsonBody } from './http-request-body.mjs';
+import { CanvasAgentModelsUnavailableError, toGenericPiModel } from './canvas-agent-models.mjs';
 
 export const CANVAS_AGENT_STREAM_PATH = '/api/canvas-agent/stream';
-export const CANVAS_AGENT_MODEL_IDS = Object.freeze([
-  'google/gemini-3.5-flash',
-  'anthropic/claude-sonnet-4.6',
-  'openai/gpt-5.5',
-]);
 
 const MAX_BODY_BYTES = 6 * MAX_JSON_BODY_BYTES;
 const MAX_MESSAGES = 120;
@@ -22,6 +18,10 @@ const EMPTY_USAGE = Object.freeze({
   input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
   cost: Object.freeze({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }),
 });
+
+const REASONING_OUTPUT_TOKENS = 16_384;
+
+const forcesReasoning = (model) => Boolean(model.reasoning) && model.thinkingLevelMap?.off === null;
 
 let openRouterModels;
 const getOpenRouterModels = () => {
@@ -156,15 +156,19 @@ const readPayload = async (request) => {
   }
 };
 
-const resolveModel = (modelId, streamImpl) => {
-  if (!CANVAS_AGENT_MODEL_IDS.includes(modelId)) reject('This assistant model is not supported.');
-  if (streamImpl) return { id: modelId };
-  const model = getOpenRouterModels().getModel('openrouter', modelId);
-  if (!model) throw new CanvasAgentRequestError(503, 'This assistant model is unavailable.');
-  return model;
+const resolveModel = async (modelId, apiKey, catalog) => {
+  let entry;
+  try {
+    entry = await catalog.find(apiKey, modelId);
+  } catch (error) {
+    if (error instanceof CanvasAgentModelsUnavailableError) throw new CanvasAgentRequestError(503, 'The assistant model list is unavailable. Try again shortly.');
+    throw error;
+  }
+  if (!entry) reject('This assistant model is not available. Choose another model.');
+  return getOpenRouterModels().getModel('openrouter', modelId) ?? toGenericPiModel(entry);
 };
 
-export const handleCanvasAgentStream = async ({ request, response, env, corsHeaders, sendJson, streamImpl }) => {
+export const handleCanvasAgentStream = async ({ request, response, env, corsHeaders, sendJson, streamImpl, catalog }) => {
   const apiKey = env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
     sendJson(response, 503, { detail: 'OPENROUTER_API_KEY must be set on the Node backend.' }, corsHeaders);
@@ -175,8 +179,8 @@ export const handleCanvasAgentStream = async ({ request, response, env, corsHead
   try {
     const payload = await readPayload(request);
     if (!isRecord(payload)) reject('Request body must be a JSON object.');
-    model = resolveModel(payload.modelId, streamImpl);
     context = normalizeCanvasAgentContext(payload.context);
+    model = await resolveModel(payload.modelId, apiKey, catalog);
   } catch (error) {
     if (!(error instanceof CanvasAgentRequestError)) throw error;
     sendJson(response, error.status, { detail: error.message }, corsHeaders);
@@ -196,7 +200,9 @@ export const handleCanvasAgentStream = async ({ request, response, env, corsHead
     if (!response.destroyed && event) response.write(`data: ${JSON.stringify(event)}\n\n`);
   };
   try {
-    const options = { apiKey, maxTokens: MAX_OUTPUT_TOKENS, signal };
+    const options = forcesReasoning(model)
+      ? { apiKey, maxTokens: Math.min(model.maxTokens || REASONING_OUTPUT_TOKENS, REASONING_OUTPUT_TOKENS), reasoning: 'low', signal }
+      : { apiKey, maxTokens: MAX_OUTPUT_TOKENS, signal };
     const stream = streamImpl
       ? streamImpl(model, context, options)
       : getOpenRouterModels().streamSimple(model, context, options);

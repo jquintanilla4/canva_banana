@@ -140,17 +140,6 @@ describe('PromptChatPanel', () => {
     expect(fake.state.prompt).toBe('a lighthouse at dusk, long exposure');
   });
 
-  it('sends with the selected model', async () => {
-    agentScript.queue(reply('ok'));
-    renderHarness({ initialOpen: true });
-
-    fireEvent.change(screen.getByLabelText('Assistant model'), { target: { value: 'anthropic/claude-sonnet-4.6' } });
-    sendMessage('Hello');
-
-    expect(await screen.findByText('ok')).toBeTruthy();
-    expect(lastUserText(agentScript.calls[0])).toBe('Hello');
-  });
-
   it('stops a running reply and lets the user send again', async () => {
     agentScript.queue(() => never(), reply('Second reply'));
     renderHarness({ initialOpen: true });

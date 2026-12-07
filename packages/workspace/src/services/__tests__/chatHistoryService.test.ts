@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 describe('chatHistoryService', () => {
-  it('drops saved conversations with unknown models and filters malformed messages', async () => {
+  it('keeps conversations with any well-formed model id, drops malformed ones, and filters malformed messages', async () => {
     window.localStorage.setItem('prompt-chat-history-v1', JSON.stringify({
       conversations: [
         {
@@ -39,9 +39,17 @@ describe('chatHistoryService', () => {
           updatedAt: 1000,
         },
         {
-          id: 'stale-model',
-          title: 'Stale chat',
+          id: 'removed-model',
+          title: 'Removed model chat',
           model: 'provider/removed-model',
+          messages: [{ role: 'user', content: 'still load me' }],
+          createdAt: 900,
+          updatedAt: 900,
+        },
+        {
+          id: 'malformed-model',
+          title: 'Malformed chat',
+          model: 'not a model id',
           messages: [{ role: 'user', content: 'do not load' }],
           createdAt: 1000,
           updatedAt: 1000,
@@ -53,7 +61,7 @@ describe('chatHistoryService', () => {
 
     const snapshot = await loadChatHistory();
 
-    expect(snapshot.conversations.map(item => item.id)).toEqual(['valid']);
+    expect(snapshot.conversations.map(item => [item.id, item.model])).toEqual([['valid', 'google/gemini-3.5-flash'], ['removed-model', 'provider/removed-model']]);
     expect(snapshot.conversations[0].messages).toEqual([
       { role: 'user', content: 'keep me' },
       { role: 'assistant', content: 'keep reply' },

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { createConversationId, type ChatConversation } from '../services/chatHistoryService';
-import type { OpenRouterChatModelId } from '../services/openRouterChatService';
+import { DEFAULT_CANVAS_AGENT_MODEL_ID, type CanvasAgentModelId } from '../services/openRouterChatService';
 import { getCanvasAgentModel } from '../services/canvasAgent/agentModel';
 import { applyAgentEvent, interruptRunningTools, type AgentEventState } from '../services/canvasAgent/agentEvents';
 import { createCsvAttachmentStore } from '../services/canvasAgent/csvAttachment';
@@ -20,7 +20,7 @@ import { toAgentTool, type CanvasAgentToolSpec } from '../services/canvasAgent/t
 import type { ChatHistory } from './useChatHistory';
 
 const MAX_CACHED_RUNTIMES = 8;
-const DEFAULT_MODEL: OpenRouterChatModelId = 'google/gemini-3.5-flash';
+const DEFAULT_MODEL: CanvasAgentModelId = DEFAULT_CANVAS_AGENT_MODEL_ID;
 
 export type CanvasAgentSessionMessages = {
   stopped: string;
@@ -46,7 +46,7 @@ type ActiveRun = {
   stopped: boolean;
 };
 
-type ConversationSettings = { model: OpenRouterChatModelId; autoApprove: boolean };
+type ConversationSettings = { model: CanvasAgentModelId; autoApprove: boolean };
 
 const lastAssistant = (runtime: CanvasAgentRuntime): AssistantMessage | undefined => {
   const message = [...runtime.agent.state.messages].reverse().find(candidate => candidate.role === 'assistant');
@@ -65,7 +65,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [entries, setEntries] = useState<ChatTranscriptEntry[]>([]);
   const [streamingText, setStreamingText] = useState('');
-  const [model, setModel] = useState<OpenRouterChatModelId>(DEFAULT_MODEL);
+  const [model, setModel] = useState<CanvasAgentModelId>(DEFAULT_MODEL);
   const [autoApprove, setAutoApproveState] = useState(false);
   const [runningConversationId, setRunningConversationId] = useState<string | null>(null);
   const activeIdRef = useRef<string | null>(null);
@@ -248,7 +248,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     if (conversationId && entriesRef.current.length > 0) persist(conversationId, entriesRef.current, { model: modelRef.current, autoApprove: value });
   }, [persist]);
 
-  const chooseModel = useCallback((value: OpenRouterChatModelId) => {
+  const chooseModel = useCallback((value: CanvasAgentModelId) => {
     modelRef.current = value;
     setModel(value);
     if (runRef.current && runRef.current.conversationId === activeIdRef.current) runSettingsRef.current = { ...runSettingsRef.current, model: value };

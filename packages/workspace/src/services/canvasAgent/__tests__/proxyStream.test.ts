@@ -83,8 +83,7 @@ describe('createCanvasAgentStreamFn', () => {
     expect((await pending).stopReason).toBe('aborted');
   });
 
-  it('uses the Anthropic API shape for Claude models', () => {
-    expect(getCanvasAgentModel('anthropic/claude-sonnet-4.6')).toMatchObject({ api: 'anthropic-messages', provider: 'openrouter' });
-    expect(getCanvasAgentModel('google/gemini-3.5-flash')).toMatchObject({ api: 'openai-completions', provider: 'openrouter' });
+  it('describes any OpenRouter model id, leaving the API choice to the backend', () => {
+    expect(getCanvasAgentModel('deepseek/deepseek-v4.1-flash')).toMatchObject({ id: 'deepseek/deepseek-v4.1-flash', provider: 'openrouter', input: ['text', 'image'] });
   });
 });

@@ -4,9 +4,36 @@ import test from 'node:test';
 import { createFauxCore, fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { createSecureBackendServer } from './server.mjs';
 import { CANVAS_AGENT_STREAM_PATH } from './canvas-agent-stream.mjs';
+import { createCanvasAgentModelCatalog } from './canvas-agent-models.mjs';
 
 const DESKTOP_AUTH_TOKEN = 'desktop-test-token';
-const MODEL_ID = 'google/gemini-3.5-flash';
+const MODEL_ID = 'deepseek/deepseek-v4.1-flash';
+const NEW_MODEL_ID = 'vendor/newer-vision-model';
+const THINKER_MODEL_ID = 'vendor/always-thinks';
+
+const catalogEntry = (id) => ({
+  id,
+  name: id,
+  architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+  supported_parameters: ['tools'],
+  pricing: { prompt: '0', completion: '0' },
+});
+const thinkerEntry = {
+  ...catalogEntry(THINKER_MODEL_ID),
+  supported_parameters: ['tools', 'reasoning'],
+  reasoning: { mandatory: true, supported_efforts: ['max', 'high', 'low'] },
+  top_provider: { max_completion_tokens: 65536 },
+};
+const fakeCatalog = (entries = [catalogEntry(MODEL_ID), catalogEntry(NEW_MODEL_ID), thinkerEntry]) => {
+  let loads = 0;
+  const catalog = createCanvasAgentModelCatalog({
+    fetchImpl: async () => {
+      loads += 1;
+      return new Response(JSON.stringify({ data: entries }), { status: 200 });
+    },
+  });
+  return { catalog, loads: () => loads };
+};
 
 const listen = async (server) => {
   server.listen(0, '127.0.0.1');
@@ -32,10 +59,11 @@ const parseEvents = (text) => text
   .filter(line => line.startsWith('data: '))
   .map(line => JSON.parse(line.slice(6)));
 
-const startServer = async (t, { env = {}, streamImpl } = {}) => {
+const startServer = async (t, { env = {}, streamImpl, catalog = fakeCatalog().catalog } = {}) => {
   const server = createSecureBackendServer({
     env: { OPENROUTER_API_KEY: 'openrouter-secret', ...env },
     canvasAgentStream: streamImpl,
+    canvasAgentModels: catalog,
   });
   const baseUrl = await listen(server);
   t.after(() => server.close());
@@ -54,8 +82,8 @@ const fauxStream = (responses) => {
   const contexts = [];
   return {
     contexts,
-    streamImpl: (_model, context, options) => {
-      contexts.push({ context, options });
+    streamImpl: (model, context, options) => {
+      contexts.push({ model, context, options });
       return core.streamSimple(core.getModel(), context, options);
     },
   };
@@ -83,6 +111,42 @@ test('canvas agent stream rejects missing keys, unlisted models, and oversized b
   assert.equal(unlisted.status, 400);
   const oversized = await post(url, requestBody({ padding: 'x'.repeat(7 * 1024 * 1024) }));
   assert.equal(oversized.status, 413);
+  assert.equal(contexts.length, 0);
+});
+
+test('canvas agent stream accepts any listed model, including ones newer than the bundled catalog', async (t) => {
+  const { streamImpl, contexts } = fauxStream([fauxAssistantMessage('hello'), fauxAssistantMessage('hi')]);
+  const models = fakeCatalog();
+  const url = await startServer(t, { streamImpl, catalog: models.catalog });
+  const bundled = await post(url, requestBody());
+  await bundled.text();
+  const newer = await post(url, requestBody({ modelId: NEW_MODEL_ID }));
+  await newer.text();
+  assert.equal(bundled.status, 200);
+  assert.equal(newer.status, 200);
+  assert.equal(contexts.length, 2);
+  assert.equal(models.loads(), 1);
+});
+
+test('canvas agent stream gives always-reasoning models a low effort and room to answer', async (t) => {
+  const { streamImpl, contexts } = fauxStream([fauxAssistantMessage('hello'), fauxAssistantMessage('hi')]);
+  const url = await startServer(t, { streamImpl });
+  await (await post(url, requestBody({ modelId: THINKER_MODEL_ID }))).text();
+  await (await post(url, requestBody())).text();
+  assert.equal(contexts[0].options.reasoning, 'low');
+  assert.equal(contexts[0].options.maxTokens, 16384);
+  assert.equal(contexts[0].model.thinkingLevelMap.off, null);
+  assert.equal(contexts[1].options.reasoning, undefined);
+  assert.equal(contexts[1].options.maxTokens, 4096);
+});
+
+test('canvas agent stream reports an unavailable model list as 503', async (t) => {
+  const { streamImpl, contexts } = fauxStream([]);
+  const catalog = createCanvasAgentModelCatalog({ fetchImpl: async () => new Response('{}', { status: 502 }) });
+  const url = await startServer(t, { streamImpl, catalog });
+  const response = await post(url, requestBody());
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).detail, /model list is unavailable/);
   assert.equal(contexts.length, 0);
 });
 
