@@ -5,6 +5,7 @@ import { createConversationId, type ChatConversation } from '../services/chatHis
 import type { OpenRouterChatModelId } from '../services/openRouterChatService';
 import { getCanvasAgentModel } from '../services/canvasAgent/agentModel';
 import { applyAgentEvent, interruptRunningTools, type AgentEventState } from '../services/canvasAgent/agentEvents';
+import { createCsvAttachmentStore } from '../services/canvasAgent/csvAttachment';
 import { createApprovalRegistry, type ApprovalDecision, type ApprovalRegistry } from '../services/canvasAgent/approvals';
 import { createCanvasAgent, replayMessages, type CanvasAgentRuntime } from '../services/canvasAgent/createCanvasAgent';
 import {
@@ -74,6 +75,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
   const startingRef = useRef(false);
   const mountedRef = useRef(true);
   const latest = useRef({ host, history, toolSpecs, createStreamFn, messages });
+  const [csv] = useState(createCsvAttachmentStore);
   useLayoutEffect(() => {
     latest.current = { host, history, toolSpecs, createStreamFn, messages };
     modelRef.current = model;
@@ -115,7 +117,8 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     toolCallId,
     signal,
     requestApproval: summary => requestApproval(toolCallId, summary, signal),
-  })) as unknown as AgentTool), [requestApproval]);
+    csv,
+  })) as unknown as AgentTool), [csv, requestApproval]);
 
   const getRuntime = useCallback((conversationId: string, priorEntries: ChatTranscriptEntry[]) => {
     const cached = runtimesRef.current.get(conversationId);
@@ -252,22 +255,24 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
 
   const startNewChat = useCallback(() => {
     leaveConversation();
+    csv.set(null);
     activeIdRef.current = null;
     setActiveConversationId(null);
     applyConversationAutoApprove(false);
     showEntries([]);
-  }, [applyConversationAutoApprove, leaveConversation, showEntries]);
+  }, [applyConversationAutoApprove, csv, leaveConversation, showEntries]);
 
   const openConversation = useCallback((conversation: ChatConversation) => {
     if (conversation.id === activeIdRef.current) return;
     leaveConversation();
+    csv.set(null);
     latest.current.history.restoreDeleted(conversation.id);
     activeIdRef.current = conversation.id;
     setActiveConversationId(conversation.id);
     setModel(conversation.model);
     applyConversationAutoApprove(conversation.autoApprove === true);
     showEntries(conversation.entries ?? entriesFromLegacyMessages(conversation.messages, createConversationId));
-  }, [applyConversationAutoApprove, leaveConversation, showEntries]);
+  }, [applyConversationAutoApprove, csv, leaveConversation, showEntries]);
 
   const deleteConversation = useCallback((conversationId: string) => {
     latest.current.history.deleteConversation(conversationId);
@@ -277,13 +282,14 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
 
   const resetAll = useCallback(() => {
     stop();
+    csv.set(null);
     runtimesRef.current.clear();
     activeIdRef.current = null;
     setActiveConversationId(null);
     applyConversationAutoApprove(false);
     setStreamingText('');
     showEntries([]);
-  }, [applyConversationAutoApprove, showEntries, stop]);
+  }, [applyConversationAutoApprove, csv, showEntries, stop]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -308,11 +314,12 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     send,
     stop,
     decideApproval,
+    csv,
     startNewChat,
     openConversation,
     deleteConversation,
     resetAll,
-  }), [activeConversationId, autoApprove, decideApproval, deleteConversation, entries, isRunning, model, openConversation, resetAll, runningConversationId, send, setAutoApprove, startNewChat, stop, streamingText]);
+  }), [activeConversationId, autoApprove, csv, decideApproval, deleteConversation, entries, isRunning, model, openConversation, resetAll, runningConversationId, send, setAutoApprove, startNewChat, stop, streamingText]);
 };
 
 export type CanvasAgentSession = ReturnType<typeof useCanvasAgentSession>;

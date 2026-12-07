@@ -3,6 +3,7 @@ import type {
   ApprovalDetail,
   ApprovalStatus,
   ApprovalSummary,
+  BatchApprovalSummary,
   ChatTextMessage,
   ChatTranscriptEntry,
   ResultCard,
@@ -114,7 +115,25 @@ const normalizeSummary = (value: unknown): ApprovalSummary | null => {
   if (prompt) summary.prompt = prompt;
   const outputCount = count(value.outputCount);
   if (outputCount !== null) summary.outputCount = outputCount;
+  const batch = normalizeBatchSummary(value.batch);
+  if (batch) summary.batch = batch;
+  if (value.warning === 'may_be_charged_twice') summary.warning = value.warning;
   return summary;
+};
+
+const normalizeBatchSummary = (value: unknown): BatchApprovalSummary | null => {
+  if (!isRecord(value)) return null;
+  const fileName = clamp(value.fileName, TRANSCRIPT_LIMITS.nameChars);
+  const column = clamp(value.column, TRANSCRIPT_LIMITS.nameChars);
+  const rows = count(value.rows);
+  if (fileName === null || column === null || rows === null) return null;
+  const aspectRatio = clamp(value.aspectRatio, TRANSCRIPT_LIMITS.nameChars);
+  const resolution = clamp(value.resolution, TRANSCRIPT_LIMITS.nameChars);
+  return {
+    fileName, column, rows,
+    ...(aspectRatio ? { aspectRatio } : {}),
+    ...(resolution ? { resolution } : {}),
+  };
 };
 
 const normalizeEntry = (value: unknown): ChatTranscriptEntry | null => {

@@ -63,6 +63,23 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
           </div>
         </div>
       )}
+      {summary.batch && (
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+          {[
+            [t('agent.approval.batch.file'), summary.batch.fileName],
+            [t('agent.approval.batch.column'), summary.batch.column],
+            [t('agent.approval.batch.rows'), String(summary.batch.rows)],
+            ...(summary.batch.aspectRatio ? [[t('agent.approval.batch.aspectRatio'), summary.batch.aspectRatio]] : []),
+            ...(summary.batch.resolution ? [[t('agent.approval.batch.resolution'), summary.batch.resolution.toUpperCase()]] : []),
+          ].map(([key, value]) => (
+            <React.Fragment key={key}>
+              <dt className="text-gray-500">{key}</dt>
+              <dd className="truncate text-gray-300">{value}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      )}
+      {summary.warning === 'may_be_charged_twice' && <p className="mt-2 text-xs text-amber-200">{t('batch.unknownWarning')}</p>}
       {summary.details.length > 0 && (
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
           {summary.details.map(detail => (

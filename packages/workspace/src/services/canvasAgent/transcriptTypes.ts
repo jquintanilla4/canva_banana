@@ -15,6 +15,16 @@ export type ApprovalSummary = {
   inputIds: string[];
   outputCount?: number;
   details: ApprovalDetail[];
+  batch?: BatchApprovalSummary;
+  warning?: 'may_be_charged_twice';
+};
+
+export type BatchApprovalSummary = {
+  fileName: string;
+  column: string;
+  rows: number;
+  aspectRatio?: string;
+  resolution?: string;
 };
 
 export type ResultCard =

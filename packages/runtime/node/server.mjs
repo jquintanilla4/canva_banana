@@ -12,8 +12,6 @@ import {
 import { DEFAULT_TOKENHUB_BASE_URL } from './tokenhub-gateway.mjs';
 import { MAX_JSON_BODY_BYTES, readJsonBody, readRequestBody } from './http-request-body.mjs';
 import { createFluxImageBatchRoutes, isFluxImageBatchPath } from './flux-image-batch-routes.mjs';
-import { normalizeCanvasCsvAttachment, runCanvasBatchAgent } from './canvas-batch-agent.mjs';
-import { normalizeCanvasPromptContext } from './canvas-prompt-tools.mjs';
 import { CANVAS_AGENT_STREAM_PATH, handleCanvasAgentStream } from './canvas-agent-stream.mjs';
 
 const DEFAULT_PORT = 8787;
@@ -580,7 +578,7 @@ const getOpenRouterErrorDetail = (responseText, fallback) => {
   }
 };
 
-const handleOpenRouterChat = async (request, response, env, fetchImpl, corsHeaders, batches, canvasAgentStream) => {
+const handleOpenRouterChat = async (request, response, env, fetchImpl, corsHeaders) => {
   if (!env.OPENROUTER_API_KEY?.trim()) {
     sendJson(response, 503, { detail: 'OPENROUTER_API_KEY must be set on the Node backend.' }, corsHeaders);
     return;
@@ -606,49 +604,6 @@ const handleOpenRouterChat = async (request, response, env, fetchImpl, corsHeade
     messages = normalizeOpenRouterMessages(payload.messages);
   } catch (error) {
     sendJson(response, 400, { detail: error instanceof Error ? error.message : String(error) }, corsHeaders);
-    return;
-  }
-  if (payload.batchTools === true && (batches || payload.csvAttachment || payload.canvas)) {
-    if (!batches && payload.csvAttachment) {
-      sendJson(response, 503, { detail: 'CSV batch tools are unavailable for this backend.' }, corsHeaders);
-      return;
-    }
-    let attachment;
-    let canvas;
-    try {
-      attachment = normalizeCanvasCsvAttachment(payload.csvAttachment);
-      canvas = normalizeCanvasPromptContext(payload.canvas);
-    } catch (error) {
-      sendJson(response, 400, { detail: error.message }, corsHeaders);
-      return;
-    }
-    const controller = new AbortController();
-    const onClose = () => controller.abort();
-    response.once('close', onClose);
-    const onProgress = payload.streamTools === true ? (step) => {
-      if (response.destroyed) return;
-      if (!response.headersSent) response.writeHead(200, {
-        ...corsHeaders, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store',
-      });
-      response.write(`${JSON.stringify({ type: 'progress', step })}\n`);
-    } : undefined;
-    try {
-      const result = await runCanvasBatchAgent({
-        modelId: model, apiKey: env.OPENROUTER_API_KEY, messages, attachment, batches, canvas, streamFn: canvasAgentStream, onProgress,
-        canPickCsv: payload.canPickCsv === true,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]),
-      });
-      if (response.destroyed) return;
-      if (response.headersSent) response.end(`${JSON.stringify({ type: 'result', result })}\n`);
-      else sendJson(response, 200, result, corsHeaders);
-    } catch {
-      if (response.destroyed) return;
-      const detail = 'The canvas agent could not complete this request.';
-      if (response.headersSent) response.end(`${JSON.stringify({ type: 'error', detail })}\n`);
-      else sendJson(response, 502, { detail }, corsHeaders);
-    } finally {
-      response.off('close', onClose);
-    }
     return;
   }
   let upstreamResponse;
@@ -865,7 +820,7 @@ export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl
         return;
       }
       if (requestUrl.pathname === OPENROUTER_CHAT_PATH && request.method === 'POST') {
-        await handleOpenRouterChat(request, response, requestEnv, fetchImpl, corsHeaders, fluxImageBatches, canvasAgentStream);
+        await handleOpenRouterChat(request, response, requestEnv, fetchImpl, corsHeaders);
         return;
       }
       if (requestUrl.pathname === TOKENHUB_IMAGE_GENERATIONS_PATH && request.method === 'POST') {

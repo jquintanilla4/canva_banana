@@ -33,6 +33,7 @@ const hostInput = (overrides: Partial<CanvasAgentHostInput> = {}) => ({
   submitPromptBar: async () => {},
   deleteItems: () => {},
   ensureSelectionTool: vi.fn(),
+  batchCapabilities: { batches: false, pickCsv: false },
   t: englishT,
   locale: 'en',
   ...overrides,

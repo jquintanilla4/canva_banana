@@ -7,6 +7,7 @@ import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seed
 import type { AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { GenerationRunObserver } from './useGeneration';
 import { createJobTracker } from '../services/canvasAgent/jobTracker';
+import type { FluxBatchResultRow } from '../services/fluxBatchService';
 import { createCanvasEditLog } from '../services/canvasAgent/canvasEditLog';
 import { applyPositions } from '../services/canvasAgent/arrangeLayout';
 import type { UiMessage } from '../localization/uiMessage';
@@ -29,6 +30,8 @@ export type CanvasAgentHostInput = {
   mutateCanvas: (update: (state: AppState) => AppState) => void;
   undoCanvas: () => void;
   dismissJob: (jobId: string) => void;
+  placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
+  batchCapabilities: { batches: boolean; pickCsv: boolean };
   prompt: string;
   setPrompt: (text: string) => void;
   apiProvider: ApiProviderId;
@@ -199,6 +202,8 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     subscribeCanvas: listener => canvasEdits.subscribe(listener),
     getVideoPromptAreas: () => latest.current.getCanvasDocument().state.videoPromptAreas.map(({ id, x, y, width, height }) => ({ id, x, y, width, height })),
     dismissJobs: jobIds => jobIds.forEach(jobId => latest.current.dismissJob(jobId)),
+    getBatchCapabilities: () => latest.current.batchCapabilities,
+    placeBatchImage: (batchId, row) => latest.current.placeBatchImage(batchId, row),
     setLastFrame: id => {
       if (id) latest.current.selection.handleImageSelection(id, { lastFrame: true });
       else latest.current.selection.setVideoLastFrameImageId(null);

@@ -1,4 +1,6 @@
-import React, { useCallback, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import type { BatchCardActions } from './batchCardActions';
+import type { FluxBatchPage } from '../../services/fluxBatchService';
 import type { MessageKey } from '../../../../localization/index.mjs';
 import type { FalQueueJob } from '../../types';
 import { useLocale } from '../../localization/LocaleProvider';
@@ -18,11 +20,17 @@ export type ResultCardActions = {
   canUndoEdit: (editId: string) => boolean;
   undoEdit: (editId: string) => boolean;
   subscribeCanvas: (listener: () => void) => () => void;
+  batch: BatchCardActions;
 };
 
 type MediaCard = Extract<ResultCard, { kind: 'media' }>;
 type JobCard = Extract<ResultCard, { kind: 'job' }>;
 type CanvasEditCard = Extract<ResultCard, { kind: 'canvasEdit' }>;
+type BatchCard = Extract<ResultCard, { kind: 'batch' }>;
+type BatchRowCard = Extract<ResultCard, { kind: 'batchRow' }>;
+
+const BATCH_POLL_MS = 4000;
+const ACTIVE_ROW_STATUSES = ['queued', 'submitting', 'submitted'] as const;
 
 const EDIT_LABEL_KEYS: Record<CanvasEditCard['action'], { one: MessageKey; other: MessageKey }> = {
   arrange: { one: 'agent.result.edit.arrange.one', other: 'agent.result.edit.arrange.other' },
@@ -172,6 +180,141 @@ const CanvasEditCardView: React.FC<{ card: CanvasEditCard; actions: ResultCardAc
   );
 };
 
+const isBatchActive = (batch: FluxBatchPage) => !batch.cancelRequested && ACTIVE_ROW_STATUSES.some(status => (batch.counts[status] ?? 0) > 0);
+
+const BatchCardView: React.FC<{ card: BatchCard; actions: ResultCardActions }> = ({ card, actions }) => {
+  const { t } = useLocale();
+  const { available, getBatch, cancel } = actions.batch;
+  const [batch, setBatch] = useState<FluxBatchPage | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    if (!available) return undefined;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      try {
+        const next = await getBatch(card.batchId);
+        if (stopped) return;
+        setBatch(next);
+        setFailed(false);
+        if (isBatchActive(next)) timer = setTimeout(load, BATCH_POLL_MS);
+      } catch {
+        if (!stopped) setFailed(true);
+      }
+    };
+    void load();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [available, card.batchId, getBatch, refresh]);
+  const counts = batch?.counts ?? {};
+  const ready = counts.ready ?? 0;
+  const problems = (counts.failed ?? 0) + (counts.needs_review ?? 0);
+  const requestCancel = async () => {
+    try {
+      await cancel(card.batchId);
+      setRefresh(value => value + 1);
+    } catch {
+      setFailed(true);
+    }
+  };
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5">
+      <p className="flex items-baseline justify-between gap-2 text-[11px] font-semibold text-gray-400">
+        <span>{t('agent.result.batch.title', { count: batch?.total ?? card.total })}</span>
+        {batch?.cancelRequested && <span className="text-amber-200/80">{t('batch.cancelRequested')}</span>}
+      </p>
+      {!available ? (
+        <p className="mt-1 text-xs text-gray-500">{t('agent.result.batch.desktopOnly')}</p>
+      ) : (
+        <>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
+            <div className="h-full bg-cyan-300/70 transition-[width]" style={{ width: `${Math.round((ready / Math.max(1, batch?.total ?? card.total)) * 100)}%` }} />
+          </div>
+          <p role="status" className="mt-1.5 text-xs text-gray-300">
+            {t('agent.result.batch.progress', { ready, total: batch?.total ?? card.total })}
+            {problems > 0 && <span className="ml-2 text-amber-200">{t('agent.result.batch.problems', { count: problems })}</span>}
+          </p>
+          {failed && <p className="mt-1 text-xs text-red-200">{t('batch.actionFailed')}</p>}
+          {batch && isBatchActive(batch) && (
+            <button type="button" onClick={() => void requestCancel()} className={`${CARD_BUTTON_CLASS} mt-2 text-gray-300 hover:bg-white/5`}>
+              {t('batch.cancel')}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+};
+
+const downloadFile = (file: File) => {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const BatchRowCardView: React.FC<{ card: BatchRowCard; actions: ResultCardActions }> = ({ card, actions }) => {
+  const { t } = useLocale();
+  const { available, readImage, getRow, place } = actions.batch;
+  const [preview, setPreview] = useState<string | null>(null);
+  const [status, setStatus] = useState<'idle' | 'working' | 'added' | 'changed' | 'downloaded' | 'failed'>('idle');
+  useEffect(() => {
+    if (!available) return undefined;
+    let url: string | null = null;
+    let stopped = false;
+    readImage(card.batchId, { id: card.rowId, sourceRow: card.sourceRow }).then(file => {
+      if (stopped) return;
+      url = URL.createObjectURL(file);
+      setPreview(url);
+    }, () => {});
+    return () => {
+      stopped = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [available, card.batchId, card.rowId, card.sourceRow, readImage]);
+  const run = async (action: () => Promise<'added' | 'changed' | 'downloaded'>) => {
+    setStatus('working');
+    try {
+      setStatus(await action());
+    } catch {
+      setStatus('failed');
+    }
+  };
+  const addToCanvas = () => run(async () => (await place(card.batchId, await getRow(card.batchId, card.rowId)) ? 'added' : 'changed'));
+  const download = () => run(async () => {
+    downloadFile(await readImage(card.batchId, { id: card.rowId, sourceRow: card.sourceRow }));
+    return 'downloaded';
+  });
+  const message = status === 'added' ? t('batch.added') : status === 'changed' ? t('batch.canvasChanged')
+    : status === 'downloaded' ? t('batch.downloaded') : status === 'failed' ? t('batch.actionFailed') : null;
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5">
+      <p className="mb-2 text-[11px] font-semibold text-gray-400">{t('batch.row', { count: card.sourceRow })}</p>
+      {!available ? (
+        <p className="text-xs text-gray-500">{t('agent.result.batch.desktopOnly')}</p>
+      ) : (
+        <>
+          {preview && <img src={preview} alt="" className="mb-2 h-16 w-16 rounded-md border border-white/10 object-cover" />}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" disabled={status === 'working'} onClick={() => void addToCanvas()} className={`${CARD_BUTTON_CLASS} bg-white/5 text-gray-200 hover:bg-white/10`}>
+              {t('batch.add')}
+            </button>
+            <button type="button" disabled={status === 'working'} onClick={() => void download()} className={`${CARD_BUTTON_CLASS} text-gray-300 hover:bg-white/5`}>
+              {t('agent.result.batch.download')}
+            </button>
+          </div>
+          {message && <p role="status" className="mt-1.5 text-xs text-gray-400">{message}</p>}
+        </>
+      )}
+    </div>
+  );
+};
+
 const JobCardView: React.FC<{ card: JobCard; actions: ResultCardActions }> = ({ card, actions }) => {
   const { t } = useLocale();
   const { getJob, subscribeJobs, getPlacedMediaIds } = actions;
@@ -212,6 +355,10 @@ export const ChatResultCard: React.FC<{ card: ResultCard; actions: ResultCardAct
       return <JobCardView card={card} actions={actions} />;
     case 'canvasEdit':
       return <CanvasEditCardView card={card} actions={actions} />;
+    case 'batch':
+      return <BatchCardView card={card} actions={actions} />;
+    case 'batchRow':
+      return <BatchRowCardView card={card} actions={actions} />;
     default:
       return null;
   }

@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { AssistantMessageEventStream } from '@earendil-works/pi-ai';
 import { FLUX_IMAGE_BATCH_ENDPOINT } from './flux-image-batch-provider.mjs';
 import { openFluxImageBatchStore } from './flux-image-batch-store.mjs';
 import { createSecureBackendServer } from './server.mjs';
@@ -105,6 +104,15 @@ test('authenticated desktop requests submit once and serve the saved canvas asse
   assert.equal(image.headers.get('content-type'), 'image/png');
   assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
   assert.equal((await fetch(imageUrl)).status, 403);
+  const rowUrl = `${base}${root}/${id}/rows/${batch.rows[0].id}`;
+  const rowResponse = await fetch(rowUrl, { headers: auth });
+  assert.equal(rowResponse.status, 200);
+  const publicRow = await rowResponse.json();
+  assert.deepEqual(Object.keys(publicRow).sort(), ['attemptId', 'batchId', 'error', 'id', 'input', 'sourceRow', 'status']);
+  assert.equal(publicRow.status, 'ready');
+  assert.equal(publicRow.input.prompt, originalPrompt);
+  assert.equal((await fetch(rowUrl)).status, 403);
+  assert.equal((await fetch(`${base}${root}/${id}/rows/missing-row`, { headers: auth })).status, 404);
   assert.equal(requests.filter(([, method]) => method === 'POST').length, 1);
   assert.deepEqual(unexpected, []);
 });
@@ -204,137 +212,4 @@ test('a cancelled batch reconciles a previously submitted request after restart'
   } while (Date.now() < deadline);
   assert.equal(cancelled, 2);
   assert.deepEqual(requests, [[`${requestUrl}/cancel`, 'PUT']]);
-});
-
-test('the chat agent prepares a CSV batch through a tool without submitting it', async (t) => {
-  let turns = 0;
-  const { base, requests } = await prepareBackend(t, {
-    canvasAgentStream(model, context) {
-      const stream = new AssistantMessageEventStream();
-      turns += 1;
-      if (turns === 2) {
-        const inspection = context.messages.find(message => message.role === 'toolResult');
-        assert.match(inspection.content[0].text, /"name":"prompt","count":2/);
-        assert.doesNotMatch(inspection.content[0].text, /A still life in morning light/);
-      }
-      const toolName = turns === 1 ? 'inspect_csv_attachment' : 'prepare_csv_batch';
-      const message = {
-        role: 'assistant', content: [{ type: 'toolCall', id: `test-${turns}`, name: toolName, arguments: turns === 1 ? {} : { column: 1, resolution: '2k' } }],
-        api: model.api, model: model.id, provider: model.provider, timestamp: Date.now(), stopReason: 'toolUse',
-        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-      };
-      stream.push({ type: 'done', reason: 'toolUse', message });
-      return stream;
-    },
-  });
-  const response = await fetch(`${base}/api/openrouter/chat`, {
-    method: 'POST',
-    headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'google/gemini-3.5-flash', batchTools: true,
-      messages: [{ role: 'user', content: 'Generate images from the prompt column at 2K.' }],
-      csvAttachment: { name: 'sample.csv', rowCount: 2, columns: [{ name: 'shot', count: 2 }, { name: 'prompt', count: 2 }] },
-    }),
-  });
-  assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).action, { kind: 'start', column: 1, aspectRatio: 'auto', resolution: '2k' });
-  assert.equal(turns, 2);
-  assert.deepEqual(requests, []);
-  const list = await fetch(`${base}${root}`, { headers: auth });
-  assert.deepEqual(await list.json(), []);
-});
-
-test('the chat agent reads the prompt and media roles and returns separate drafts for the selected models', async (t) => {
-  const targets = {
-    image: { modelId: 'flux-image', modelLabel: 'FLUX Image', provider: 'fal', mode: 'image-edit', capabilities: [], promptHint: 'Describe the edit' },
-    video: { modelId: 'seedance-video', modelLabel: 'Seedance Video', provider: 'fal', mode: 'image-to-video', capabilities: ['supportsTailFrame'], promptHint: 'Describe motion' },
-  };
-  const canvas = {
-    prompt: 'An otter on a rocky shore at dusk', mode: 'video', targets, mediaCount: 2,
-    media: [{ id: 'selected-still', mediaType: 'image', roles: ['primary', 'selected'], prompt: '' }],
-  };
-  const drafts = [
-    { mode: 'image', text: 'An otter centered on a rocky shore in soft dusk light' },
-    { mode: 'video', text: 'Start on the otter at dusk. The camera tracks it along the rocky shore.' },
-  ];
-  let turns = 0;
-  let proceed;
-  const draftGate = new Promise(resolve => { proceed = resolve; });
-  t.after(proceed);
-  const { base, requests } = await prepareBackend(t, {
-    canvasAgentStream(model, context) {
-      const stream = new AssistantMessageEventStream();
-      turns += 1;
-      const inspect = turns === 1;
-      if (!inspect) {
-        const inspection = context.messages.find(message => message.role === 'toolResult');
-        assert.deepEqual(JSON.parse(inspection.content[0].text), canvas);
-      }
-      const message = {
-        role: 'assistant', content: [{
-          type: 'toolCall', id: `test-${turns}`,
-          name: inspect ? 'inspect_canvas' : 'prepare_prompt_bar_rewrite', arguments: inspect ? {} : { drafts },
-        }],
-        api: model.api, model: model.id, provider: model.provider, timestamp: Date.now(), stopReason: 'toolUse',
-        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-      };
-      if (inspect) stream.push({ type: 'done', reason: 'toolUse', message });
-      else void draftGate.then(() => stream.push({ type: 'done', reason: 'toolUse', message }));
-      return stream;
-    },
-  });
-  const response = await fetch(`${base}/api/openrouter/chat`, {
-    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'google/gemini-3.5-flash', batchTools: true, streamTools: true, canvas,
-      messages: [{ role: 'user', content: 'Improve the prompt bar for both models.' }],
-    }),
-    signal: AbortSignal.timeout(2000),
-  });
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get('content-type'), /^application\/x-ndjson/);
-  const reader = response.body.getReader();
-  const first = new TextDecoder().decode((await reader.read()).value);
-  proceed();
-  assert.deepEqual(JSON.parse(first), { type: 'progress', step: 'canvas' });
-  const remaining = await new Response(new ReadableStream({
-    async pull(controller) {
-      const chunk = await reader.read();
-      if (chunk.done) controller.close();
-      else controller.enqueue(chunk.value);
-    },
-  })).text();
-  const events = remaining.trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(events[1].result.action, { kind: 'prompt', drafts });
-  assert.equal(turns, 2);
-  assert.deepEqual(requests, []);
-});
-
-test('the agent asks the desktop to pick a CSV when no CSV was supplied', async (t) => {
-  let picker;
-  const { base, requests } = await prepareBackend(t, {
-    canvasAgentStream(model, context) {
-      picker = context.messages.find(message => message.role === 'system')?.toolsAdded.find(candidate => candidate.name === 'open_csv_file');
-      const stream = new AssistantMessageEventStream();
-      const message = {
-        role: 'assistant', content: [{ type: 'toolCall', id: 'pick', name: 'open_csv_file', arguments: {} }],
-        api: model.api, model: model.id, provider: model.provider, timestamp: Date.now(), stopReason: 'toolUse',
-        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-      };
-      stream.push({ type: 'done', reason: 'toolUse', message });
-      return stream;
-    },
-  });
-  const response = await fetch(`${base}/api/openrouter/chat`, {
-    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'google/gemini-3.5-flash', batchTools: true, canPickCsv: true,
-      messages: [{ role: 'user', content: 'Use a local CSV for a batch.' }],
-    }),
-  });
-  assert.ok(picker);
-  assert.deepEqual(Object.keys(picker.parameters.properties ?? {}), []);
-  assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).action, { kind: 'pickCsv' });
-  assert.deepEqual(requests, []);
 });

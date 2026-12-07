@@ -14,6 +14,8 @@ const artifactFileName = /^[A-Za-z0-9_-]{1,128}\.png$/;
 const resolutions = new Set(['1k', '2k', '4k']);
 const aspectRatios = new Set(['auto', '21:9', '2:1', '16:9', '3:2', '7:5', '4:3', '5:4', '1:1', '4:5', '3:4', '5:7', '2:3', '9:16', '1:2']);
 
+const publicRow = ({ id, batchId, sourceRow, input, status, attemptId, error }) => ({ id, batchId, sourceRow, input, status, attemptId, error });
+
 export const isFluxImageBatchPath = (pathname) => pathname === root || pathname.startsWith(`${root}/`);
 
 const normalizeBatch = (body) => {
@@ -149,6 +151,11 @@ export const createFluxImageBatchRoutes = ({ directory, fetchImpl, getApiKey, se
         if (rows === undefined) {
           const batch = store.getBatch(batchId, readPage(requestUrl.searchParams));
           sendJson(response, batch ? 200 : 404, batch ?? { detail: 'Batch not found.' }, corsHeaders);
+          return;
+        }
+        if (rows === 'rows' && validId.test(rowId) && image === undefined) {
+          const row = store.getBatchRow(batchId, rowId);
+          sendJson(response, row ? 200 : 404, row ? publicRow(row) : { detail: 'Batch row not found.' }, corsHeaders);
           return;
         }
         if (rows === 'rows' && validId.test(rowId) && image === 'image' && extra.length === 0) {

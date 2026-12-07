@@ -8,8 +8,6 @@
     "index.d.ts",
     "node/http-request-body.mjs",
     "node/canvas-agent-stream.mjs",
-    "node/canvas-batch-agent.mjs",
-    "node/canvas-prompt-tools.mjs",
     "node/flux-image-batch-provider.mjs",
     "node/flux-image-batch-routes.mjs",
     "node/flux-image-batch-runner.mjs",

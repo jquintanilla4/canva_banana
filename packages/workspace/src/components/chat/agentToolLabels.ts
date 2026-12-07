@@ -24,6 +24,15 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   undo_last_change: 'agent.tool.undo_last_change',
   delete_items: 'agent.tool.delete_items',
   clear_failed_jobs: 'agent.tool.clear_failed_jobs',
+  open_csv_file: 'agent.tool.open_csv_file',
+  inspect_csv: 'agent.tool.inspect_csv',
+  preview_csv_rows: 'agent.tool.preview_csv_rows',
+  start_csv_batch: 'agent.tool.start_csv_batch',
+  list_csv_batches: 'agent.tool.list_csv_batches',
+  inspect_csv_batch: 'agent.tool.inspect_csv_batch',
+  cancel_csv_batch: 'agent.tool.cancel_csv_batch',
+  retry_csv_row: 'agent.tool.retry_csv_row',
+  show_csv_result: 'agent.tool.show_csv_result',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -35,6 +44,8 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   wait_for_jobs: 'agent.tool.running.wait_for_jobs',
   retry_job: 'agent.tool.running.retry_job',
   delete_items: 'agent.tool.running.delete_items',
+  start_csv_batch: 'agent.tool.running.start_csv_batch',
+  open_csv_file: 'agent.tool.running.open_csv_file',
 };
 
 const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
@@ -45,6 +56,9 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   generate_video: 'agent.approval.title.generate_video',
   retry_job: 'agent.approval.title.retry_job',
   delete_items: 'agent.approval.title.delete_items',
+  start_csv_batch: 'agent.approval.title.start_csv_batch',
+  cancel_csv_batch: 'agent.approval.title.cancel_csv_batch',
+  retry_csv_row: 'agent.approval.title.retry_csv_row',
 };
 
 export const getApprovalTitle = (name: string, t: Translate): string => {

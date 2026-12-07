@@ -111,7 +111,7 @@ import {
   hasCameraSettings,
   type CameraSettingsSelection,
 } from './utils/cameraSettings';
-import { getRuntimeConfig, hasRuntimeConfigValue } from './services/runtimeConfig';
+import { getDesktopBridge, getRuntimeConfig, hasRuntimeConfigValue } from './services/runtimeConfig';
 
 // Type alias for API providers
 type ApiProvider = ApiProviderId;
@@ -155,6 +155,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     typeof message === 'string' && locale !== 'en' ? localizeModelStatus(message, t) : renderUiMessage(message, t)
   );
   const [runtimeConfig] = useState(getRuntimeConfig); // Shared Vite/Electron configuration snapshot.
+  const [batchCapabilities] = useState(() => ({
+    batches: Boolean(runtimeConfig.secureBackendAuthToken),
+    pickCsv: Boolean(getDesktopBridge()?.canvasAgent?.openCsv),
+  }));
   // Detect which API providers are usable based on available API keys in env.
   const providerAvailability: Record<ApiProvider, boolean> = {
     google: hasRuntimeConfigValue(runtimeConfig.geminiApiKey ?? runtimeConfig.apiKey),
@@ -1335,6 +1339,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     mutateCanvas: setState,
     undoCanvas: undo,
     dismissJob: handleDismissFalJob,
+    placeBatchImage: placeFluxBatchImage,
+    batchCapabilities,
     t,
     locale,
   });

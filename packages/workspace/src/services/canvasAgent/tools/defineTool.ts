@@ -4,12 +4,14 @@ import type { Static, TSchema } from 'typebox';
 import type { AgentToolClass, ApprovalSummary, ResultCard } from '../transcriptTypes';
 import type { ApprovalDecision } from '../approvals';
 import type { CanvasAgentHost } from '../types';
+import type { CsvAttachmentStore } from '../csvAttachment';
 
 export type AgentToolContext = {
   host: CanvasAgentHost;
   toolCallId: string;
   signal?: AbortSignal;
   requestApproval: (summary: ApprovalSummary) => Promise<ApprovalDecision>;
+  csv: CsvAttachmentStore;
 };
 
 export type AgentToolOutcome = {

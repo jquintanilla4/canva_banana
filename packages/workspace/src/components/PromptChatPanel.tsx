@@ -11,6 +11,8 @@ import { useCanvasAgentSession, type CanvasAgentSessionMessages } from '../hooks
 import { ChatHistoryList } from './chat/ChatHistoryList';
 import { ChatTranscript, type TranscriptActions } from './chat/ChatTranscript';
 import { ChatComposer } from './chat/ChatComposer';
+import { CsvAttachButton, CsvChip, useCsvAttachment } from './chat/CsvAttachment';
+import { createBatchCardActions } from './chat/batchCardActions';
 import { OVERLAY_LAYER_CLASS_NAMES } from '../utils/overlayLayers';
 import {
   SIDE_PANEL_BOTTOM_OFFSET,
@@ -102,6 +104,9 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
     messages,
   });
   useLayoutEffect(() => { resetSessionRef.current = session.resetAll; });
+  const batchCapabilities = agentHost.getBatchCapabilities();
+  const csvEnabled = batchCapabilities.batches;
+  const csv = useCsvAttachment(session.csv, batchCapabilities.pickCsv);
   const transcriptActions = useMemo<TranscriptActions>(() => ({
     usePrompt: text => agentHost.setPrompt(text),
     getPreview: id => agentHost.getItemPreview(id),
@@ -113,6 +118,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
     canUndoEdit: editId => agentHost.canUndoEdit(editId),
     undoEdit: editId => agentHost.undoEdit(editId),
     subscribeCanvas: listener => agentHost.subscribeCanvas(listener),
+    batch: createBatchCardActions(agentHost),
     decide: session.decideApproval,
   }), [agentHost, session.decideApproval]);
 
@@ -235,13 +241,17 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
                 <footer className="shrink-0 border-t border-white/10 p-3">
                   {error && <p className="mb-2 rounded-md border border-red-300/25 bg-red-400/10 px-3 py-2 text-xs text-red-100">{error}</p>}
                   <ChatComposer
+                    accessory={csvEnabled ? <CsvAttachButton csv={csv} disabled={session.isActiveRunning} /> : undefined}
+                    onDropFiles={csvEnabled ? csv.attachFiles : undefined}
                     draft={draft}
                     onDraftChange={setDraft}
                     onSubmit={handleSubmit}
                     onStop={session.stop}
                     isRunning={session.isActiveRunning}
                     maxHeight={Math.max(96, Math.floor(panelHeight / 3))}
-                  />
+                  >
+                    {csvEnabled && <CsvChip csv={csv} />}
+                  </ChatComposer>
                 </footer>
               </>
             )}

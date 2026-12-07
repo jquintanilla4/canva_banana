@@ -4,6 +4,7 @@ import type { AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, Can
 import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
 import type { AgentToolContext } from '../services/canvasAgent/tools/defineTool';
+import { createCsvAttachmentStore } from '../services/canvasAgent/csvAttachment';
 
 export type FakeGenerationBehavior = 'place' | 'fail' | 'hang' | 'not_started';
 
@@ -20,6 +21,8 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   savedSettings: Record<string, FakeSavedSettings>;
   videoPromptAreas: Array<{ id: string; x: number; y: number; width: number; height: number }>;
   dismissedJobs: string[];
+  batchCapabilities: { batches: boolean; pickCsv: boolean };
+  placedBatchRows: Array<{ batchId: string; rowId: string; prompt: string }>;
   supportsLastFrame: boolean;
   placements: Record<string, string[]>;
 };
@@ -78,6 +81,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     savedSettings: {},
     videoPromptAreas: [],
     dismissedJobs: [],
+    batchCapabilities: { batches: true, pickCsv: false },
+    placedBatchRows: [],
     supportsLastFrame: true,
     placements: {},
     settingsByModel: {
@@ -216,6 +221,11 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       state.dismissedJobs.push(...jobIds);
       state.jobs = state.jobs.filter(job => !jobIds.includes(job.id));
     },
+    getBatchCapabilities: () => state.batchCapabilities,
+    placeBatchImage: async (batchId, row) => {
+      state.placedBatchRows.push({ batchId, rowId: row.id, prompt: row.input.prompt });
+      return true;
+    },
     setLastFrame: id => {
       if (!state.supportsLastFrame && id) return;
       state.selection = { ...state.selection, tailFrameId: id };
@@ -249,6 +259,7 @@ export const createToolContext = (host: CanvasAgentHost, decide: ApprovalDecisio
   const context: AgentToolContext = {
     host,
     toolCallId: 'call-1',
+    csv: createCsvAttachmentStore(),
     requestApproval: async summary => {
       approvals.push(summary);
       return typeof decide === 'function' ? decide(summary) : decide;

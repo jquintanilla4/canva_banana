@@ -1,4 +1,5 @@
 import type { ApprovalDetail } from './transcriptTypes';
+import type { FluxBatchResultRow } from '../fluxBatchService';
 import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasRect, FalQueueJob } from '../../types';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
 
@@ -67,6 +68,8 @@ export type CanvasAgentHost = {
   subscribeCanvas: (listener: () => void) => () => void;
   getVideoPromptAreas: () => Array<CanvasRect & { id: string }>;
   dismissJobs: (jobIds: string[]) => void;
+  getBatchCapabilities: () => { batches: boolean; pickCsv: boolean };
+  placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
 };
 
 export type CanvasEdit =
