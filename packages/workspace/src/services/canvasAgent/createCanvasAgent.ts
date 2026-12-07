@@ -5,6 +5,8 @@ import type { ChatTextMessage } from './transcriptTypes';
 
 export const MAX_TOOL_CALLS_PER_MESSAGE = 24;
 export const MAX_CONTEXT_MESSAGES = 60;
+export const MAX_CONTEXT_IMAGES = 4;
+export const REMOVED_IMAGE_TEXT = '[An earlier picture was removed. Call view_items to look again.]';
 
 export type CanvasAgentRuntime = {
   agent: Agent;
@@ -48,6 +50,42 @@ export const trimAgentContext = (messages: AgentMessage[], maxMessages = MAX_CON
   return [...messages.slice(0, cut).filter(message => message.role === 'system'), ...messages.slice(cut)];
 };
 
+type ContentPart = { type: string };
+
+const contentOf = (message: AgentMessage): readonly ContentPart[] | null => (
+  'content' in message && Array.isArray(message.content) ? message.content as readonly ContentPart[] : null
+);
+
+const hasImage = (message: AgentMessage) => contentOf(message)?.some(part => part.type === 'image') ?? false;
+
+const lastIndexWithImage = (messages: readonly AgentMessage[]) => {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (hasImage(messages[index])) return index;
+  }
+  return -1;
+};
+
+export const limitContextImages = (messages: AgentMessage[], maxImages = MAX_CONTEXT_IMAGES): AgentMessage[] => {
+  const latest = lastIndexWithImage(messages);
+  if (latest === -1) return messages;
+  return messages.map((message, index) => {
+    const content = contentOf(message);
+    if (!content || !hasImage(message)) return message;
+    let kept = 0;
+    const limited = content.map(part => {
+      if (part.type !== 'image') return part;
+      if (index === latest && kept < maxImages) {
+        kept += 1;
+        return part;
+      }
+      return { type: 'text', text: REMOVED_IMAGE_TEXT };
+    });
+    return { ...message, content: limited } as AgentMessage;
+  });
+};
+
+export const prepareAgentContext = (messages: AgentMessage[]) => limitContextImages(trimAgentContext(messages));
+
 export const createCanvasAgent = ({ model, streamFn, tools, history = [] }: {
   model: Model<Api>;
   streamFn: StreamFn;
@@ -59,7 +97,7 @@ export const createCanvasAgent = ({ model, streamFn, tools, history = [] }: {
     initialState: { model, systemPrompt: CANVAS_AGENT_SYSTEM_PROMPT, tools, messages: history, thinkingLevel: 'off' },
     streamFn,
     toolExecution: 'sequential',
-    transformContext: async messages => trimAgentContext(messages),
+    transformContext: async messages => prepareAgentContext(messages),
     beforeToolCall: async () => {
       calls += 1;
       if (calls <= MAX_TOOL_CALLS_PER_MESSAGE) return undefined;

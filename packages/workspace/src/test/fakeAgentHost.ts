@@ -238,6 +238,11 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     getSettingsDisplay: () => (state.settingsByModel[activeModel()] ?? [])
       .filter(control => !control.disabled)
       .map(control => ({ key: control.label, value: control.options.find(option => option.value === control.value)?.label ?? control.value })),
+    getItemThumbnail: id => {
+      const item = state.items.find(candidate => candidate.id === id);
+      if (!item) return null;
+      return item.mediaType === 'video' ? { ok: false, reason: 'not_loaded' } : { ok: true, data: `thumb-${id}`, mimeType: 'image/jpeg' };
+    },
     getItemPreview: id => {
       const item = state.items.find(candidate => candidate.id === id);
       return item ? { mediaType: item.mediaType, src: `blob:${id}` } : null;

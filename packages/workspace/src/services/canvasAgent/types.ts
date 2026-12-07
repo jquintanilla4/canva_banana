@@ -1,5 +1,6 @@
 import type { ApprovalDetail } from './transcriptTypes';
 import type { FluxBatchResultRow } from '../fluxBatchService';
+import type { ItemThumbnail } from './thumbnails';
 import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasRect, FalQueueJob } from '../../types';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
 
@@ -54,6 +55,7 @@ export type CanvasAgentHost = {
   runGeneration: (observer: GenerationRunObserver) => Promise<void>;
   removeItems: (ids: string[]) => void;
   getItemPreview: (id: string) => AgentItemPreview | null;
+  getItemThumbnail: (id: string) => ItemThumbnail | null;
   getSettingsDisplay: () => ApprovalDetail[];
   loadItemSettings: (id: string) => boolean;
   setLastFrame: (id: string | null) => void;

@@ -9,6 +9,7 @@ import type { GenerationRunObserver } from './useGeneration';
 import { createJobTracker } from '../services/canvasAgent/jobTracker';
 import type { FluxBatchResultRow } from '../services/fluxBatchService';
 import { createCanvasEditLog } from '../services/canvasAgent/canvasEditLog';
+import { createItemThumbnail } from '../services/canvasAgent/thumbnails';
 import { applyPositions } from '../services/canvasAgent/arrangeLayout';
 import type { UiMessage } from '../localization/uiMessage';
 import { localizeModelOption, localizeModelText } from '../localization/modelUiCopy';
@@ -210,6 +211,10 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     removeItems: ids => latest.current.deleteItems(ids),
     getItemPreview: id => getItemPreview(latest.current.getCanvasDocument().images, id),
+    getItemThumbnail: id => {
+      const item = latest.current.getCanvasDocument().images.find(candidate => candidate.id === id);
+      return item ? createItemThumbnail(item) : null;
+    },
     getSettingsDisplay: () => describeSettingsForDisplay(latest.current.modelControls, latest.current.t, latest.current.locale),
     waitForRender,
     };

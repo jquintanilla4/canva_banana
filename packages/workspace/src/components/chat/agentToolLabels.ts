@@ -33,6 +33,7 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   cancel_csv_batch: 'agent.tool.cancel_csv_batch',
   retry_csv_row: 'agent.tool.retry_csv_row',
   show_csv_result: 'agent.tool.show_csv_result',
+  view_items: 'agent.tool.view_items',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -46,6 +47,7 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   delete_items: 'agent.tool.running.delete_items',
   start_csv_batch: 'agent.tool.running.start_csv_batch',
   open_csv_file: 'agent.tool.running.open_csv_file',
+  view_items: 'agent.tool.running.view_items',
 };
 
 const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
