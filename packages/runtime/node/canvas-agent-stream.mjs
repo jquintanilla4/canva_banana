@@ -21,6 +21,13 @@ const EMPTY_USAGE = Object.freeze({
 
 const REASONING_OUTPUT_TOKENS = 16_384;
 
+const withResolvedApi = (context, model) => ({
+  ...context,
+  messages: context.messages.map(message => (message.role === 'assistant' && message.provider === model.provider && message.model === model.id
+    ? { ...message, api: model.api }
+    : message)),
+});
+
 const forcesReasoning = (model) => Boolean(model.reasoning) && model.thinkingLevelMap?.off === null;
 
 let openRouterModels;
@@ -179,8 +186,8 @@ export const handleCanvasAgentStream = async ({ request, response, env, corsHead
   try {
     const payload = await readPayload(request);
     if (!isRecord(payload)) reject('Request body must be a JSON object.');
-    context = normalizeCanvasAgentContext(payload.context);
     model = await resolveModel(payload.modelId, apiKey, catalog);
+    context = withResolvedApi(normalizeCanvasAgentContext(payload.context), model);
   } catch (error) {
     if (!(error instanceof CanvasAgentRequestError)) throw error;
     sendJson(response, error.status, { detail: error.message }, corsHeaders);

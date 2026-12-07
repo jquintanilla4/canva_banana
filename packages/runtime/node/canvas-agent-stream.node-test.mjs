@@ -24,7 +24,8 @@ const thinkerEntry = {
   reasoning: { mandatory: true, supported_efforts: ['max', 'high', 'low'] },
   top_provider: { max_completion_tokens: 65536 },
 };
-const fakeCatalog = (entries = [catalogEntry(MODEL_ID), catalogEntry(NEW_MODEL_ID), thinkerEntry]) => {
+const ANTHROPIC_MODEL_ID = 'anthropic/claude-sonnet-5.5';
+const fakeCatalog = (entries = [catalogEntry(MODEL_ID), catalogEntry(NEW_MODEL_ID), thinkerEntry, catalogEntry(ANTHROPIC_MODEL_ID)]) => {
   let loads = 0;
   const catalog = createCanvasAgentModelCatalog({
     fetchImpl: async () => {
@@ -138,6 +139,37 @@ test('canvas agent stream gives always-reasoning models a low effort and room to
   assert.equal(contexts[0].model.thinkingLevelMap.off, null);
   assert.equal(contexts[1].options.reasoning, undefined);
   assert.equal(contexts[1].options.maxTokens, 4096);
+});
+
+test('canvas agent stream replays a model\u2019s own turns with the API it resolved to, keeping their thinking', async (t) => {
+  const { streamImpl, contexts } = fauxStream([fauxAssistantMessage('done')]);
+  const url = await startServer(t, { streamImpl });
+  const ownTurn = {
+    role: 'assistant',
+    api: 'openai-completions',
+    provider: 'openrouter',
+    model: ANTHROPIC_MODEL_ID,
+    stopReason: 'toolUse',
+    timestamp: 1,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    content: [
+      { type: 'thinking', thinking: 'Check the canvas first.', thinkingSignature: 'sig-1' },
+      { type: 'toolCall', id: 'call-1', name: 'inspect_canvas', arguments: {} },
+    ],
+  };
+  const otherTurn = { ...ownTurn, model: MODEL_ID };
+  const toolResult = { role: 'toolResult', toolCallId: 'call-1', toolName: 'inspect_canvas', content: [{ type: 'text', text: '{}' }], isError: false, timestamp: 2 };
+  const response = await post(url, requestBody({
+    modelId: ANTHROPIC_MODEL_ID,
+    context: { messages: [systemMessage, userMessage('What is on my canvas?'), otherTurn, toolResult, ownTurn, { ...toolResult, timestamp: 3 }] },
+  }));
+  await response.text();
+  assert.equal(response.status, 200);
+  const sent = contexts[0].context.messages.filter(message => message.role === 'assistant');
+  assert.equal(contexts[0].model.api, 'anthropic-messages');
+  assert.equal(sent[0].api, 'openai-completions');
+  assert.equal(sent[1].api, 'anthropic-messages');
+  assert.equal(sent[1].content[0].thinkingSignature, 'sig-1');
 });
 
 test('canvas agent stream reports an unavailable model list as 503', async (t) => {
