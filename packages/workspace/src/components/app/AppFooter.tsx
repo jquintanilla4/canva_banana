@@ -26,6 +26,7 @@ type AppFooterProps = {
   isEmbeddedPromptBarActive: boolean;
   disablePromptInput: boolean;
   submitDisabled: boolean;
+  submitLabel?: string;
   submitDisabledReason: string | null;
   modelOptions: PromptBarProps['modelOptions'];
   selectedModel: PromptBarProps['selectedModel'];
@@ -63,6 +64,7 @@ export function AppFooter({
   isEmbeddedPromptBarActive,
   disablePromptInput,
   submitDisabled,
+  submitLabel,
   submitDisabledReason,
   modelOptions,
   selectedModel,
@@ -123,6 +125,7 @@ export function AppFooter({
         isLoading={isLoading}
         inputDisabled={disablePromptInput || isEmbeddedPromptBarActive}
         submitDisabled={submitDisabled || isEmbeddedPromptBarActive}
+        submitLabel={submitLabel}
         submitDisabledReason={isEmbeddedPromptBarActive ? null : submitDisabledReason}
         modelOptions={modelOptions}
         selectedModel={selectedModel}

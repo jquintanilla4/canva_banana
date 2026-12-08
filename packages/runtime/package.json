@@ -8,6 +8,7 @@
     "index.d.ts",
     "node/http-request-body.mjs",
     "node/server.mjs",
+    "node/qianwen.mjs",
     "node/tokenhub.mjs",
     "node/tokenhub-gateway.mjs",
     "node/tokenhub-nano-banana.mjs",

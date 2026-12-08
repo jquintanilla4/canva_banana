@@ -83,6 +83,8 @@ import { buildTokenHubGptImage25Controls } from './promptBar/tokenHubGptImage25C
 import { isTokenHubGptImage25Model, type TokenHubGptImage25Variant, type TokenHubGptImage25Background, type TokenHubGptImage25Quality } from './tokenHubGptImage25Config';
 import { buildTokenHubNanoBananaControls } from './promptBar/tokenHubNanoBananaControls';
 import { isTokenHubNanoBananaModel } from './tokenHubNanoBananaConfig';
+import { buildHappyWanControls } from './promptBar/happyWanControls';
+import { getHappyWanProvider, isHappyWanVideoModel, resolveHappyWanSettings, type HappyWanSettings } from './happyWanConfig';
 import { buildKlingV4Controls } from './promptBar/klingV4Controls';
 import { isKlingV4VideoModel } from './klingV4Config';
 import type {
@@ -833,6 +835,7 @@ export type PromptBarControlsInput = {
   isJimengMultiframeVideoModel?: boolean;
   falVideoDuration: string;
   klingVariant: KlingVariant;
+  happyWan?: HappyWanSettings;
   klingV4Variant?: KlingV4Variant;
   klingV4Resolution?: KlingV4Resolution;
   klingV4AspectRatio?: KlingV4AspectRatio;
@@ -963,6 +966,7 @@ export type PromptBarControlsInput = {
   isLoading: boolean;
   onFalVideoDurationChange: (value: string) => void;
   onKlingVariantChange: (value: string) => void;
+  onHappyWanChange?: (patch: Partial<HappyWanSettings>) => void;
   onKlingV4VariantChange: (value: string) => void;
   onKlingV4ResolutionChange: (value: string) => void;
   onKlingV4AspectRatioChange: (value: string) => void;
@@ -1360,6 +1364,13 @@ export const buildPromptBarModelControls = (
   } = input;
 
   const controls: PromptBarModelControl[] = [];
+
+  if (usingFal && isVideoMode && isHappyWanVideoModel(input.falModelId) && input.onHappyWanChange) {
+    controls.push(...buildHappyWanControls(
+      resolveHappyWanSettings(input.happyWan, input.falModelId), input.onHappyWanChange, isLoading, controlIdPrefix,
+      getHappyWanProvider(input.falModelId),
+    ));
+  }
 
   if (usingFal && isVideoMode && isKlingV4VideoModel(input.falModelId)) {
     controls.push(...buildKlingV4Controls({

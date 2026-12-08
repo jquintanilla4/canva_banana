@@ -5,6 +5,7 @@ import { isSnapshotMediaBlob, parseBinarySnapshotFile, readSnapshotBlobPartAsArr
 import { createDesktopSnapshotSource } from '../../services/desktopSnapshotSource';
 import { FLUX_3_VIDEO_MODEL_ID, KLING_V3_VIDEO_MODEL_ID } from '../../services/modelConfig';
 import { KLING_V4_EDIT_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
+import { QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHappyWanSettings } from '../../services/happyWanConfig';
 import { beginWorkspaceSession } from '../../services/workspaceSession';
 import { useSnapshotIO } from '../useSnapshotIO';
 import type { SelectionStateResult } from '../useSelectionState';
@@ -269,6 +270,8 @@ const installBrowserSnapshotWorkingStorage = (options: { beforeWrite?: () => Pro
 const renderEmptySnapshotIO = (autosaveEnabled: boolean, options: {
   ui?: Partial<Parameters<typeof useSnapshotIO>[0]['ui']>;
   fal?: Partial<UseFalSettingsResult>;
+  selection?: Partial<SelectionStateResult>;
+  snapshot?: Partial<Pick<Parameters<typeof useSnapshotIO>[0], 'displayedImages' | 'happyWanAction' | 'setRestoredHappyWan'>>;
 } = {}) => {
   const setError = vi.fn();
   const setJimengSessionId = vi.fn();
@@ -315,6 +318,7 @@ const renderEmptySnapshotIO = (autosaveEnabled: boolean, options: {
       elementImageIds: [],
       videoLastFrameImageId: null,
       ...selectionSetters,
+      ...options.selection,
     } as unknown as SelectionStateResult,
     noteLabelCounterRef: { current: 1 },
     displayedImages: [],
@@ -326,6 +330,7 @@ const renderEmptySnapshotIO = (autosaveEnabled: boolean, options: {
     providerAvailability: { google: true, fal: true },
     availableProviders: ['google', 'fal'],
     autosaveEnabled: enabled,
+    ...options.snapshot,
   }), { initialProps: { enabled: autosaveEnabled } });
   return { ...rendered, setError, setJimengSessionId, setSeedanceArkSettings, resetHistory }; // Expose import feedback and document-scoped session restoration.
 };
@@ -341,6 +346,34 @@ afterEach(() => {
 });
 
 describe('useSnapshotIO (Kling v3)', () => {
+  it('saves and restores the active HappyWan extension with its prompt and source', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const modelId = QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID;
+    const prompt = 'Keep the camera panning';
+    const video = buildVideo();
+    const setRestoredHappyWan = vi.fn();
+    const { result } = renderEmptySnapshotIO(false, {
+      ui: { prompt },
+      fal: { falModelId: modelId, happyWan: resolveHappyWanSettings(undefined), setFalModelMode: vi.fn(), setFalVideoModelId: vi.fn() },
+      selection: { selectedImageIds: [video.id], sourceVideoId: video.id },
+      snapshot: { displayedImages: [video], happyWanAction: 'extend', setRestoredHappyWan },
+    });
+    const chunks: Uint8Array[] = [];
+    await result.current.writeSnapshot({ write: async data => {
+      if (typeof data === 'string') chunks.push(new TextEncoder().encode(data));
+      else if (isSnapshotMediaBlob(data)) chunks.push(new Uint8Array(await readSnapshotBlobPartAsArrayBuffer(data, 0, data.size)));
+      else chunks.push(data.slice());
+    } });
+    const exported = fileFromChunks(chunks);
+    await act(async () => result.current.importSnapshotFromFile({
+      fileName: exported.name, size: exported.size, type: exported.type,
+      readRange: (offset, length) => readSnapshotBlobPartAsArrayBuffer(exported, offset, offset + length),
+      getMediaUrl: async () => 'canva-banana-snapshot-media://happywan-source',
+      retain: async () => {}, close: async () => {},
+    }, { throwOnError: true }));
+    expect(setRestoredHappyWan).toHaveBeenLastCalledWith({ prompt, modelId, sourceVideoId: video.id });
+  });
+
   it('saves the pinned FLUX image layout anchor with its boxes and ratio', async () => {
     const fluxImageLayoutAnchor = { x: -125, y: 240, width: 960 };
     const fluxImageBoundingBoxes = [{ label: 'Subject', description: '', box: { xMin: 0.1, yMin: 0.2, xMax: 0.4, yMax: 0.6 } }];

@@ -34,6 +34,7 @@ import { TOKENHUB_NANO_BANANA_21_MODEL_ID, TOKENHUB_NANO_BANANA_MAX_OUTPUT_IMAGE
 import { KREA_3_MODEL_ID, KREA_3_MAX_INPUTS, getKrea3SelectorModelId } from './krea3Config';
 export { KREA_3_MODEL_ID, isKrea3Model } from './krea3Config';
 import { KLING_V4_VIDEO_MODEL_ID, isKlingV4VideoModel } from './klingV4Config';
+import { getHappyWanReferenceLimits, HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, isHappyWanVideoModel } from './happyWanConfig';
 import { RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID } from './recraftConfig';
 export * from './recraftConfig';
 import { GROK_IMAGINE_IMAGE_MODEL_ID, GROK_IMAGE_MAX_INPUTS, GROK_IMAGE_MAX_OUTPUT_IMAGES, GROK_IMAGE_NUM_IMAGE_OPTIONS, FAL_GROK_ASPECT_RATIO_OPTIONS, getGrokImageSelectorModelId } from './grokImageConfig';
@@ -181,6 +182,8 @@ const FAL_VIDEO_MODEL_OPTIONS_BASE = [
   { value: KLING_V3_CONTROL_VIDEO_MODEL_ID, label: 'Kling 3.0 Control' },
   { value: KLING_V3_VIDEO_MODEL_ID, label: 'Kling 3.0 Pro' },
   { value: KLING_V4_VIDEO_MODEL_ID, label: 'Kling v4' },
+  { value: HAPPY_WAN_VIDEO_MODEL_ID, label: 'HappyWan', labelKey: 'model.option.happyWan' },
+  { value: QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, label: 'HappyWan (QW)', labelKey: 'model.option.happyWanQianwen' },
   { value: KLING_O3_VIDEO_MODEL_ID, label: 'Kling O3 Video' },
   { value: MINIMAX_H3_VIDEO_MODEL_ID, label: 'MiniMax H3' },
   { value: SCAIL_VIDEO_MODEL_ID, label: 'Scail' },
@@ -1123,7 +1126,7 @@ export const isWan27VideoVariant = (value: unknown): value is Wan27VideoVariant 
 export const isApiProvider = (value: unknown): value is ApiProviderId =>
   value === 'google' || value === 'fal';
 export const isGenerationProvider = (value: unknown): value is GenerationProviderId =>
-  value === 'google' || value === 'fal' || value === 'volcengine' || value === 'jimeng' || value === 'tokenhub';
+  value === 'google' || value === 'fal' || value === 'volcengine' || value === 'jimeng' || value === 'tokenhub' || value === 'qianwen';
 export const isFalModelMode = (value: unknown): value is FalModelMode =>
   value === 'image' || value === 'video';
 export const isGenerationKind = (value: unknown): value is GenerationKind =>
@@ -1188,6 +1191,8 @@ export const normalizeFalModelId = (value: string | undefined): FalModelId | und
   if (isGptImage26Model(value)) return GPT_IMAGE_26_MODEL_ID;
   if (isGptImage25Model(value)) return GPT_IMAGE_25_MODEL_ID;
   if (isKlingV4VideoModel(value)) return KLING_V4_VIDEO_MODEL_ID;
+  if (value === QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID) return QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID;
+  if (isHappyWanVideoModel(value)) return HAPPY_WAN_VIDEO_MODEL_ID;
   if (value === GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID) return GPT_IMAGE_2_EDIT_MODEL_ID;
   if (value === IDEOGRAM_45_EDIT_MODEL_ID) {
     return IDEOGRAM_45_MODEL_ID;
@@ -1350,6 +1355,8 @@ export const MODEL_REFERENCE_IMAGE_LIMITS: Partial<Record<FalModelId | typeof KL
   [KLING_O3_VIDEO_MODEL_ID]: 4,
   [KLING_O3_VIDEO_EDIT_MODEL_ID]: 4,
   [KLING_VIDEO_MODEL_ID]: 0,
+  [HAPPY_WAN_VIDEO_MODEL_ID]: getHappyWanReferenceLimits('generate').images,
+  [QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID]: getHappyWanReferenceLimits('generate').images,
   [KLING_V4_VIDEO_MODEL_ID]: 10, // Reference generation accepts ten images total.
   [KLING_V3_CONTROL_VIDEO_MODEL_ID]: 0,
   [WAN_ANIMATE_MODEL_ID]: 0,

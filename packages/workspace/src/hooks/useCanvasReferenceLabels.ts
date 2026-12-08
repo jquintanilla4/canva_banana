@@ -55,6 +55,7 @@ export function useCanvasReferenceLabels({
   acceptedVideoPromptElementIds,
 }: UseCanvasReferenceLabelsArgs) {
   const isMultimodalReferenceMode = capabilitySelection.multimodalReferenceMode;
+  const happyWanUsesSource = capabilitySelection.happyWanAction === 'edit' || capabilitySelection.happyWanAction === 'extend';
   const hasKlingV4ReferenceInputs = capabilitySelection.klingV4GenerateMode && (
     referenceImageIds.length > 0 || referenceVideoIds.length > 0
     || effectiveSeedanceReferenceImageIds.length > 1 || effectiveSeedanceReferenceVideoIds.length > 0
@@ -74,9 +75,10 @@ export function useCanvasReferenceLabels({
     referenceAudioIds: isMultimodalReferenceMode ? effectiveSeedanceReferenceAudioIds : referenceAudioIds,
     labelElements: isKlingO3VideoModel,
     elementImageIds,
-    isEditMode: capabilitySelection.klingO3VideoInputMode || capabilitySelection.klingV4EditMode,
+    isEditMode: happyWanUsesSource || capabilitySelection.klingO3VideoInputMode || capabilitySelection.klingV4EditMode,
     sourceVideoId,
-    sourceVideoLabel: capabilitySelection.klingV4EditMode ? '@Video1' : 'Video',
+    sourceVideoLabel: happyWanUsesSource || capabilitySelection.klingV4EditMode ? '@Video1' : 'Video',
+    videoReferenceOffset: happyWanUsesSource ? 1 : 0,
     includeTailFrame: capabilitySelection.flux3FflfMode,
     tailImageId: videoLastFrameImageId,
   });

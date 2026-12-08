@@ -57,6 +57,15 @@ export const convertReferencePromptMentionsToVolcengineTokens = (prompt: string)
     ))
 ); // Ark resolves 图片1/视频1/音频1 by position within each media type, never the @ tokens.
 
+const QIANWEN_REFERENCE_TOKENS = { Image: '图', Video: '视频', Audio: '音频' };
+
+export const convertReferencePromptMentionsToQianwenTokens = (prompt: string): string => (
+  normalizeSeedanceReferencePromptMentions(prompt)
+    .replace(SEEDANCE_REFERENCE_MENTION_REGEX, (_, mediaKind: keyof typeof QIANWEN_REFERENCE_TOKENS, indexText: string) => (
+      `${QIANWEN_REFERENCE_TOKENS[mediaKind]}${Number(indexText)}`
+    ))
+);
+
 export const getSeedanceReferencePromptMentionError = (
   prompt: string,
   counts: SeedanceReferenceMentionCounts,
