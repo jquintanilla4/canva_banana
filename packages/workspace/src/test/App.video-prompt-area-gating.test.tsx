@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
@@ -418,32 +418,38 @@ vi.mock('../components/StatusBanner', () => ({ StatusBanner: () => null }));
 vi.mock('../components/ImageResizeToast', () => ({ ImageResizeToast: () => null }));
 
 vi.mock('../hooks/useCanvasHistory', () => ({
-  useCanvasHistory: () => ({
-    images: mockState.images,
-    paths: [],
-    notes: [],
-    videoPromptAreas: mockState.videoPromptAreas,
-    videoPromptBars: mockState.videoPromptBars,
-    displayedImages: mockState.displayedImages,
-    displayedPaths: [],
-    displayedNotes: [],
-    displayedVideoPromptAreas: mockState.displayedVideoPromptAreas,
-    displayedVideoPromptBars: mockState.displayedVideoPromptBars,
-    setState: vi.fn(),
-    setLiveImages: vi.fn(),
-    setLivePaths: vi.fn(),
-    setLiveNotes: vi.fn(),
-    setLiveVideoPromptAreas: vi.fn(),
-    setLiveVideoPromptBars: mockState.setLiveVideoPromptBars,
-    commit: vi.fn(),
-    undo: vi.fn(),
-    redo: vi.fn(),
-    canUndo: false,
-    canRedo: false,
-    resetHistory: vi.fn(),
-    retainedStates: { current: new Set() },
-    historyStatesRef: { current: [] },
-  }),
+  useCanvasHistory: () => {
+    const [prompt, setPrompt] = useState('');
+    return {
+      prompt,
+      setPrompt,
+      getCanvasDocument: () => ({ version: 0 }),
+      images: mockState.images,
+      paths: [],
+      notes: [],
+      videoPromptAreas: mockState.videoPromptAreas,
+      videoPromptBars: mockState.videoPromptBars,
+      displayedImages: mockState.displayedImages,
+      displayedPaths: [],
+      displayedNotes: [],
+      displayedVideoPromptAreas: mockState.displayedVideoPromptAreas,
+      displayedVideoPromptBars: mockState.displayedVideoPromptBars,
+      setState: vi.fn(),
+      setLiveImages: vi.fn(),
+      setLivePaths: vi.fn(),
+      setLiveNotes: vi.fn(),
+      setLiveVideoPromptAreas: vi.fn(),
+      setLiveVideoPromptBars: mockState.setLiveVideoPromptBars,
+      commit: vi.fn(),
+      undo: vi.fn(),
+      redo: vi.fn(),
+      canUndo: false,
+      canRedo: false,
+      resetHistory: vi.fn(),
+      retainedStates: { current: new Set() },
+      historyStatesRef: { current: [] },
+    };
+  },
 }));
 
 vi.mock('../hooks/useSelectionState', () => ({

@@ -50,7 +50,7 @@ import {
   type FalModelId,
 } from '../services/modelConfig';
 import { resolveFlux3Settings } from './flux3';
-import { resolveFlux3ImageSettings } from '../services/flux3ImageConfig';
+import { resolveFlux3ImageRunSettings, serializeFlux3ImageGenerationOptions } from '../services/flux3ImageRunSettings';
 import { IDEOGRAM_45_DEFAULTS, isIdeogram45Model } from '../services/ideogram45Config';
 import { resolveIdeogram45RunSettings, serializeIdeogram45GenerationOptions } from '../services/ideogram45RunSettings';
 import { NANO_BANANA_DEFAULTS } from '../services/nanoBananaConfig';
@@ -190,7 +190,7 @@ const VIDEO_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
 const IMAGE_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
   { matches: [CRYSTAL_UPSCALER_MODEL_ID], defaults: { scaleFactor: 2, creativity: 0 } }, // Crystal defaults.
   { matches: [SEEDVR_UPSCALER_MODEL_ID], defaults: { scaleFactor: 2, noiseScale: 0.1 } }, // SeedVR defaults.
-  { matches: [FLUX_3_TEXT_TO_IMAGE_MODEL_ID], defaults: restoredOptions => resolveFlux3ImageSettings(restoredOptions) },
+  { matches: [FLUX_3_TEXT_TO_IMAGE_MODEL_ID], defaults: restoredOptions => serializeFlux3ImageGenerationOptions(resolveFlux3ImageRunSettings({ kind: 'text_to_image', ...restoredOptions })) },
   { matches: modelId => Boolean(getSeedream55ModelProvider(modelId)), defaults: SEEDREAM_55_DEFAULTS },
   { matches: (modelId) => isGptImage26Model(modelId), defaults: GPT_IMAGE_26_DEFAULTS },
   { matches: isTokenHubNanoBananaModel, defaults: TOKENHUB_NANO_BANANA_DEFAULTS },
@@ -268,7 +268,7 @@ export const resolveGenerationTransferOptions = (
     ...restoredOptions,
   };
   if (normalizedModelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID) {
-    return { ...resolvedOptions, ...resolveFlux3ImageSettings(restoredOptions), numImages: 1 };
+    return { ...resolvedOptions, ...serializeFlux3ImageGenerationOptions(resolveFlux3ImageRunSettings({ kind: generation.kind === 'image_edit' ? 'image_edit' : 'text_to_image', ...restoredOptions })) };
   }
   if (isRecraftV4ProModel(normalizedModelId)) {
     return { ...resolvedOptions, ...serializeRecraftGenerationOptions(resolveRecraftRunSettings({

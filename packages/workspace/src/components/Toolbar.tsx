@@ -20,6 +20,7 @@ import {
   StopIcon,
   CameraSettingsIcon,
   VideoPromptAreaIcon,
+  BoundingBoxesIcon,
 } from "./Icons";
 import { MAX_STROKE_SIZE, MIN_STROKE_SIZE } from "./canvas/constants";
 import { CameraSettingsPopover } from "./CameraSettingsPopover";
@@ -42,6 +43,7 @@ interface ToolbarProps {
   activeTool: Tool;
   onToolChange: (tool: Tool) => void;
   isVideoPromptAreaToolEnabled: boolean;
+  isBoundingBoxesToolEnabled?: boolean;
   appMode: AppMode;
   onModeChange: (mode: AppMode) => void;
   brushSize: number;
@@ -141,6 +143,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   activeTool,
   onToolChange,
   isVideoPromptAreaToolEnabled,
+  isBoundingBoxesToolEnabled,
   appMode,
   onModeChange,
   brushSize,
@@ -372,6 +375,15 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           disabled={!isVideoPromptAreaToolEnabled}
         >
           <VideoPromptAreaIcon className="w-5 h-5" />
+        </ToolButton>
+        <ToolButton
+          label={t('boundingBoxes.tool')}
+          detail={isBoundingBoxesToolEnabled ? undefined : t('boundingBoxes.switchModel')}
+          isActive={activeTool === Tool.BOUNDING_BOXES}
+          onClick={() => onToolChange(activeTool === Tool.BOUNDING_BOXES ? Tool.SELECTION : Tool.BOUNDING_BOXES)}
+          disabled={!isBoundingBoxesToolEnabled}
+        >
+          <BoundingBoxesIcon className="h-5 w-5" />
         </ToolButton>
         <div ref={cameraPanelRef} className="flex h-full items-center">
           <ToolButton

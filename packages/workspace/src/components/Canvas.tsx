@@ -1,5 +1,8 @@
 import { useLocale } from '../localization/LocaleProvider';
 import { localizeModelStatus } from '../localization/modelUiCopy';
+import { BoundingBoxesGuide, type BoundingBoxesControls } from './canvas/BoundingBoxesGuide';
+import { getBoundingBoxLayoutViewport } from './canvas/boundingBoxGeometry';
+import { CanvasActionButton as ActionButton } from './canvas/CanvasActionButton';
 import { SeedanceDraftActions } from './SeedanceDraftActions';
 import { hasVolcengineLastFrame } from '../services/volcengineMedia';
 import type { BlindTestMapping } from '../services/blindTestService';
@@ -8,7 +11,7 @@ import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
 import { getVideoDraft } from '../services/seedanceDraft/draft';
 import { getSeedanceVideoPickerModelId, resolveSeedanceVideoPickerSelection, withSelectedSeedanceVideoPickerOption } from '../services/seedanceVideoPicker';
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from 'react';
-import { Tool, Path, Point, CanvasImage, CanvasNote, AppMode, CanvasVideoPromptArea, CanvasVideoPromptBar, VideoPromptAreaMembership, VideoModelCapabilityProfile } from '../types';
+import { Tool, Path, Point, CanvasImage, CanvasNote, AppMode, CanvasVideoPromptArea, CanvasVideoPromptBar, VideoPromptAreaMembership, VideoModelCapabilityProfile, type CanvasRect } from '../types';
 import { getNaturalSize, loadImageFromBlob, playVideoFromUserGesture } from '../services/mediaService';
 import {
   FAL_SEEDANCE_2_VIDEO_MODEL_ID,
@@ -67,7 +70,7 @@ import {
 import { stopCanvasMediaPlayback, syncCanvasMediaElementPlayback } from '../utils/canvasMediaPlayback';
 import { getCanvasImagePrompt } from '../utils/canvasImagePrompt';
 import { KEYBOARD_SHORTCUT_LABELS } from '../utils/keyboardShortcutLabels';
-import { createCanvasInteractionGuard, isCanvasInteractiveTarget } from '../utils/canvasInteractionBoundary';
+import { createCanvasInteractionGuard, isCanvasInteractionBoundaryTarget, isCanvasInteractiveTarget } from '../utils/canvasInteractionBoundary';
 
 // One-shot request to center a world point; a new token marks a fresh request.
 export type PanToAnchorRequest = Point & { token: number };
@@ -88,6 +91,9 @@ interface CanvasProps {
   videoPromptAreaMemberships: Record<string, VideoPromptAreaMembership>;
   videoPromptAreaProfiles?: Record<string, VideoModelCapabilityProfile>;
   tool: Tool;
+  boundingBoxes?: BoundingBoxesControls;
+  documentVersion?: number;
+  promptFooterRef?: React.RefObject<HTMLElement | null>;
   canCreateVideoPromptAreas?: boolean;
   appMode: AppMode;
   paths: Path[];
@@ -254,25 +260,6 @@ const SELECTION_TOOLBAR_GAP_PX = 14;
 const SELECTION_TOP_BADGE_CLEARANCE_PX = 52;
 const SELECTION_TOP_TOOLBAR_MIN_BOTTOM_PX = 120;
 
-const ActionButton: React.FC<{
-  onClick: () => void;
-  disabled: boolean;
-  title: string;
-  ariaLabel?: string; // Set when the tooltip explains a disabled state and the name should stay stable.
-  children: React.ReactNode;
-}> = ({ onClick, disabled, title, ariaLabel, children }) => (
-  <Tooltip label={title}>
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={ariaLabel ?? title}
-      className="p-2.5 rounded-md transition-colors duration-200 bg-gray-700 hover:bg-gray-600 text-white disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
-    >
-      {children}
-    </button>
-  </Tooltip>
-);
-
 // Core canvas surface: renders images/notes, handles drawing tools, selection, transforms, and emits updates to parents.
 export const Canvas: React.FC<CanvasProps> = ({
   images,
@@ -288,6 +275,9 @@ export const Canvas: React.FC<CanvasProps> = ({
   videoPromptAreaMemberships,
   videoPromptAreaProfiles,
   tool,
+  boundingBoxes,
+  documentVersion,
+  promptFooterRef,
   canCreateVideoPromptAreas = true,
   appMode,
   paths,
@@ -395,6 +385,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   const prevZoomInTrigger = useRef(zoomInTrigger);
   const prevZoomOutTrigger = useRef(zoomOutTrigger);
   const prevImagesLength = useRef(images.length);
+  const prevDocumentVersion = useRef(documentVersion);
   const previousMediaImagesRef = useRef<CanvasImage[]>([]);
   const imagesRef = useRef(images);
   useLayoutEffect(() => { imagesRef.current = images; }, [images]); // Stable callbacks read the last committed image array.
@@ -430,8 +421,13 @@ export const Canvas: React.FC<CanvasProps> = ({
   const isAreaSelectionTool = tool === Tool.SELECTION || tool === Tool.FREE_SELECTION;
   const areaLabelFontSize = Math.max(11, Math.min(16, 11 / Math.max(scale, 0.7))); // Keep area titles readable even when the canvas is zoomed far out.
   const effectiveTool = isPresentationMode ? Tool.PAN : tool; // Presentation mode keeps the canvas navigable only.
+  const isBoundingBoxesToolActive = effectiveTool === Tool.BOUNDING_BOXES;
+  const visibleBoundingBoxes = !isPresentationMode && boundingBoxes
+    && (isBoundingBoxesToolActive || boundingBoxes.regions.length > 0) ? boundingBoxes : undefined;
+  const savedLayoutFrame = visibleBoundingBoxes?.regions.length ? visibleBoundingBoxes.frame : undefined;
   const effectiveCropMode = isPresentationMode ? null : cropMode; // Hidden crop handles should not remain interactive.
   const effectiveTransformMode = isPresentationMode ? null : transformMode; // Hidden transform handles should not remain interactive.
+  const isBoundingBoxInteractionSuspended = Boolean(effectiveCropMode || effectiveTransformMode);
   const hasCanvasVisualContent = images.length > 0 || notes.some(note => note.anchor); // Panel-only notes have no canvas footprint.
 
   const getCanvasContext = () => canvasRef.current?.getContext('2d');
@@ -750,15 +746,15 @@ export const Canvas: React.FC<CanvasProps> = ({
     drawRef.current = draw;
   }, [draw]);
 
-  const getBoundsForItems = useCallback((targetImages: CanvasImage[], targetNotes: CanvasNote[]) => {
-    if (targetImages.length === 0 && targetNotes.length === 0) {
+  const getBoundsForItems = useCallback((targetImages: CanvasImage[], targetNotes: CanvasNote[], layout?: CanvasRect) => {
+    if (targetImages.length === 0 && targetNotes.length === 0 && !layout) {
       return null;
     }
 
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
+    let minX = layout?.x ?? Infinity;
+    let minY = layout?.y ?? Infinity;
+    let maxX = layout ? layout.x + layout.width : -Infinity;
+    let maxY = layout ? layout.y + layout.height : -Infinity;
 
     targetImages.forEach(img => {
       const bounds = getImageBounds(img);
@@ -785,7 +781,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     return { minX, minY, maxX, maxY };
   }, [getImageBounds]);
 
-  const zoomToBounds = useCallback((bounds: { minX: number; minY: number; maxX: number; maxY: number; }) => {
+  const zoomToBounds = useCallback((bounds: { minX: number; minY: number; maxX: number; maxY: number; }, fitLayout = false) => {
     const canvas = canvasRef.current;
     if (!canvas) {
       return;
@@ -811,17 +807,19 @@ export const Canvas: React.FC<CanvasProps> = ({
       return;
     }
 
+    const viewport = fitLayout ? getBoundingBoxLayoutViewport(canvasWidth, canvasHeight)
+      : { x: 0, y: 0, width: canvasWidth, height: canvasHeight };
     const padding = 0.9; // 10% padding
-    const scaleX = canvasWidth / bboxWidth;
-    const scaleY = canvasHeight / bboxHeight;
+    const scaleX = viewport.width / bboxWidth;
+    const scaleY = viewport.height / bboxHeight;
     const newScale = Math.min(scaleX, scaleY) * padding;
     const clampedScale = Math.max(MIN_SCALE, Math.min(newScale, MAX_SCALE));
 
     const bboxCenterX = bounds.minX + bboxWidth / 2;
     const bboxCenterY = bounds.minY + bboxHeight / 2;
 
-    const newPanX = canvasWidth / 2 - bboxCenterX * clampedScale;
-    const newPanY = canvasHeight / 2 - bboxCenterY * clampedScale;
+    const newPanX = viewport.x + viewport.width / 2 - bboxCenterX * clampedScale;
+    const newPanY = viewport.y + viewport.height / 2 - bboxCenterY * clampedScale;
 
     scaleRef.current = clampedScale;
     panRef.current = { x: newPanX, y: newPanY };
@@ -829,12 +827,12 @@ export const Canvas: React.FC<CanvasProps> = ({
   }, [scheduleFrame]);
 
   const zoomToFit = useCallback(() => {
-    const bounds = getBoundsForItems(images, notes);
+    const bounds = getBoundsForItems(images, notes, savedLayoutFrame);
     if (!bounds) {
       return;
     }
-    zoomToBounds(bounds);
-  }, [getBoundsForItems, images, notes, zoomToBounds]);
+    zoomToBounds(bounds, Boolean(savedLayoutFrame));
+  }, [getBoundsForItems, images, notes, savedLayoutFrame, zoomToBounds]);
 
   const zoomToSelection = useCallback(() => {
     if (selectedImageIds.length === 0) {
@@ -902,6 +900,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     }
 
     const handleWheel = (event: WheelEvent) => {
+      if (isCanvasInteractionBoundaryTarget(event.target)) return;
       event.preventDefault();
 
       const now = performance.now();
@@ -1092,11 +1091,13 @@ export const Canvas: React.FC<CanvasProps> = ({
 
     // Detect when images are first added to an empty canvas (works for single or multiple images)
     const isFirstDrop = images.length > 0 && prevImagesLength.current === 0;
+    const openedLayout = documentVersion !== prevDocumentVersion.current && images.length === 0 && savedLayoutFrame;
+    prevDocumentVersion.current = documentVersion;
 
     // Cap at 80% so users can see the full image with breathing room.
-    if (isFirstDrop) {
+    if (isFirstDrop || openedLayout) {
       const MAX_INITIAL_ZOOM = 0.8;
-      const bounds = getBoundsForItems(images, []);
+      const bounds = getBoundsForItems(images, [], savedLayoutFrame);
 
       if (bounds) {
         const bboxWidth = bounds.maxX - bounds.minX;
@@ -1106,9 +1107,11 @@ export const Canvas: React.FC<CanvasProps> = ({
 
         // Calculate scale to fit all images in view, with 10% padding around edges
         if (bboxWidth > 0 && bboxHeight > 0 && canvasWidth > 0 && canvasHeight > 0) {
+          const viewport = savedLayoutFrame ? getBoundingBoxLayoutViewport(canvasWidth, canvasHeight)
+            : { x: 0, y: 0, width: canvasWidth, height: canvasHeight };
           const padding = 0.9;
-          const scaleX = canvasWidth / bboxWidth;
-          const scaleY = canvasHeight / bboxHeight;
+          const scaleX = viewport.width / bboxWidth;
+          const scaleY = viewport.height / bboxHeight;
           const fitScale = Math.min(scaleX, scaleY) * padding; // Apply the 80% max zoom cap
           const newScale = Math.min(fitScale, MAX_INITIAL_ZOOM);
           const clampedScale = Math.max(MIN_SCALE, Math.min(newScale, MAX_SCALE));
@@ -1116,8 +1119,8 @@ export const Canvas: React.FC<CanvasProps> = ({
           // Center the bounding box of all images on the canvas
           const bboxCenterX = bounds.minX + bboxWidth / 2;
           const bboxCenterY = bounds.minY + bboxHeight / 2;
-          const newPanX = canvasWidth / 2 - bboxCenterX * clampedScale;
-          const newPanY = canvasHeight / 2 - bboxCenterY * clampedScale;
+          const newPanX = viewport.x + viewport.width / 2 - bboxCenterX * clampedScale;
+          const newPanY = viewport.y + viewport.height / 2 - bboxCenterY * clampedScale;
 
           scaleRef.current = clampedScale;
           panRef.current = { x: newPanX, y: newPanY };
@@ -1127,7 +1130,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     }
 
     prevImagesLength.current = images.length;
-  }, [images, getBoundsForItems, scheduleFrame]);
+  }, [documentVersion, images, getBoundsForItems, savedLayoutFrame, scheduleFrame]);
 
   useEffect(() => {
     if (containerRef.current) {
@@ -1610,6 +1613,22 @@ export const Canvas: React.FC<CanvasProps> = ({
         </div>
       ))}
       <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full z-10" />
+      {visibleBoundingBoxes && (
+        <BoundingBoxesGuide
+          key={documentVersion}
+          {...visibleBoundingBoxes}
+          containerRef={containerRef}
+          promptFooterRef={promptFooterRef}
+          scale={scale}
+          pan={pan}
+          images={images}
+          notes={notes}
+          promptAreas={videoPromptAreas}
+          isToolActive={isBoundingBoxesToolActive && !isBoundingBoxInteractionSuspended}
+          canDraw={currentTool === Tool.BOUNDING_BOXES && !isBoundingBoxInteractionSuspended}
+          canDeleteLayout={!isBoundingBoxInteractionSuspended}
+        />
+      )}
       {perfHudEnabled && (
         <div
           ref={perfHudRef}
@@ -2140,7 +2159,7 @@ export const Canvas: React.FC<CanvasProps> = ({
           </Tooltip>
         </div>
       )}
-      {!isPresentationMode && !hasCanvasVisualContent && !isDraggingOver && (
+      {!isPresentationMode && !hasCanvasVisualContent && !isDraggingOver && !visibleBoundingBoxes && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center px-4 sm:px-6">
           <div className="w-full max-w-xl text-center p-6 sm:p-8 bg-black/30 rounded-lg backdrop-blur-sm">
             <h2 className="text-xl sm:text-2xl font-bold text-white">{t('canvas.welcome')}</h2>

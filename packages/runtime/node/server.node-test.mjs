@@ -307,6 +307,38 @@ test('Fal proxy routes both GPT Image 2.6 endpoints with only the server key', a
   } finally { server.close(); }
 });
 
+test('Fal proxy forwards FLUX 3.1 layout payloads to both image endpoints', async () => {
+  const calls = [];
+  const server = createSecureBackendServer({ env: { FAL_API_KEY: 'server-key' }, fetchImpl: async (url, options) => {
+    calls.push({ url, options });
+    return new Response('{}', { headers: { 'Content-Type': 'application/json' } });
+  } });
+  const baseUrl = await listenOnRandomPort(server);
+  try {
+    for (const mode of ['text-to-image', 'edit-image']) {
+      const target = `https://queue.fal.run/blackforestlabs/flux-3.1/${mode}`;
+      const body = {
+        prompt: 'Place <fox> on the left',
+        bounding_boxes: [{
+          label: 'fox',
+          description: 'Red fox',
+          box: { x_min: 0, y_min: 0.1, x_max: 0.4, y_max: 0.7 },
+        }],
+        ...(mode === 'edit-image' ? { image_urls: ['https://example.com/input.png'] } : {}),
+      };
+      const response = await fetch(`${baseUrl}/api/fal/proxy`, {
+        method: 'POST',
+        headers: { Origin: TRUSTED_ORIGIN, 'Content-Type': 'application/json', 'x-fal-target-url': target },
+        body: JSON.stringify(body),
+      });
+      assert.equal(response.status, 200);
+      assert.equal(calls.at(-1).url, target);
+      assert.equal(calls.at(-1).options.headers.get('Authorization'), 'Key server-key');
+      assert.deepEqual(JSON.parse(calls.at(-1).options.body), body);
+    }
+  } finally { server.close(); }
+});
+
 test('Fal proxy rejects retired video selectors and endpoints without contacting Fal', async () => {
   const calls = [];
   const server = createSecureBackendServer({

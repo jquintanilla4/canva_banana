@@ -2063,9 +2063,9 @@ export const buildPromptBarModelControls = (
   if (!isVideoMode && usingFal && isFlux3ImageModel) {
     controls.push({
       id: 'flux3-image-aspect-ratio-select',
-      prefixLabel: 'AR',
-      ariaLabel: 'Select Flux 3 image aspect ratio',
-      options: FLUX3_IMAGE_ASPECT_RATIO_OPTIONS.map(option => ({ value: option.value, label: option.label })),
+      prefixLabel: { key: 'model.label.aspectShort' },
+      ariaLabel: { key: 'model.access.flux31ImageAspectRatio' },
+      options: FLUX3_IMAGE_ASPECT_RATIO_OPTIONS.map(option => ({ value: option.value, label: option.label, ...(option.value === 'auto' ? { labelKey: 'picker.auto' as const } : {}) })),
       value: flux3ImageAspectRatio,
       onChange: (value: string) => {
         if (isFlux3ImageAspectRatio(value)) onFlux3ImageAspectRatioChange(value);
@@ -2074,8 +2074,8 @@ export const buildPromptBarModelControls = (
     });
     controls.push({
       id: 'flux3-image-resolution-select',
-      prefixLabel: 'Resolution',
-      ariaLabel: 'Select Flux 3 image resolution',
+      prefixLabel: { key: 'model.label.resolution' },
+      ariaLabel: { key: 'model.access.flux31ImageResolution' },
       options: FLUX3_IMAGE_RESOLUTION_OPTIONS.map(option => ({ value: option.value, label: option.label })),
       value: flux3ImageResolution,
       onChange: (value: string) => {

@@ -2,6 +2,43 @@ import { describe, expect, it } from 'vitest';
 import { normalizeSnapshotImageMetadata, restoreSnapshotFromFile } from '../snapshotService';
 
 describe('snapshotService (Flux 3)', () => {
+  it.each([
+    undefined,
+    null,
+    [],
+    { x: 0, y: 0 },
+    { x: '1', y: 0, width: 10 },
+    { x: 0, y: null, width: 10 },
+    { x: 0, y: 0, width: 0 },
+    { x: 0, y: 0, width: -1 },
+    { x: Infinity, y: 0, width: 10 },
+    { x: 0, y: Infinity, width: 10 },
+    { x: 0, y: 0, width: Infinity },
+  ])('clears a malformed or missing image layout anchor %j', async fluxImageLayoutAnchor => {
+    const json = JSON.stringify({ version: 1, state: {
+      images: [], notes: [], paths: [], meta: { fluxImageLayoutAnchor },
+    } }, (_key, value) => value === Infinity ? 'nonfinite' : value).replaceAll('"nonfinite"', '1e400');
+    const file = new File([json], 'layout.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => json });
+
+    const restored = await restoreSnapshotFromFile(file, { brushSize: 10, eraserSize: 10, brushColor: '#000000' });
+
+    expect(restored.meta?.fluxImageLayoutAnchor).toBeUndefined();
+  });
+
+  it('restores the pinned image layout canvas position and width', async () => {
+    const anchor = { x: -120.5, y: 45, width: 960 };
+    const json = JSON.stringify({ version: 1, state: {
+      images: [], notes: [], paths: [], meta: { fluxImageLayoutAnchor: { ...anchor, height: 200 } },
+    } });
+    const file = new File([json], 'layout.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => json });
+
+    const restored = await restoreSnapshotFromFile(file, { brushSize: 10, eraserSize: 10, brushColor: '#000000' });
+
+    expect(restored.meta?.fluxImageLayoutAnchor).toEqual(anchor);
+  });
+
   it('preserves valid Flux replay settings and timing-by-media-ID', () => {
     const metadata = normalizeSnapshotImageMetadata({
       source: 'generated',

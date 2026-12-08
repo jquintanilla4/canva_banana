@@ -1,6 +1,7 @@
 import { useLocale } from '../localization/LocaleProvider';
 import { localizeModelStatus } from '../localization/modelUiCopy';
 import { getWorkspaceSize, getWorkspacePortal } from '../services/runtimeConfig';
+import { getActivePromptMention } from '../services/flux3ImageConfig';
 import React, { useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { LayerUpIcon } from './Icons';
@@ -50,12 +51,6 @@ const getPromptBarViewportClampPx = (sizeMode: 'full' | 'mini'): number => {
   return Math.max(320, getWorkspaceSize().width - getPromptBarHorizontalGutterPx());
 };
 
-type ActiveKlingMention = {
-  startIndex: number;
-  query: string;
-};
-
-const ACTIVE_KLING_MENTION_REGEX = /^@[A-Za-z]*\d*$/; // Keep mention parsing limited to the autocomplete token under the caret.
 const KLING_SUGGESTION_GAP_PX = 4; // Leaves space between the caret line and suggestions.
 const KLING_SUGGESTION_VIEWPORT_MARGIN_PX = 8; // Keeps suggestions inside the app window.
 const TEXTAREA_CARET_MIRROR_STYLE_PROPS = [ // Copy the text metrics that affect wrapped caret placement.
@@ -85,22 +80,6 @@ const TEXTAREA_CARET_MIRROR_STYLE_PROPS = [ // Copy the text metrics that affect
   'wordSpacing',
   'tabSize',
 ] as const;
-
-const getActiveKlingMention = (value: string, caret: number): ActiveKlingMention | null => {
-  const textBeforeCaret = value.slice(0, caret);
-  const mentionStartIndex = textBeforeCaret.lastIndexOf('@');
-  if (mentionStartIndex === -1) {
-    return null;
-  }
-  const mentionText = textBeforeCaret.slice(mentionStartIndex);
-  if (mentionText.length === 0 || /[\s]/.test(mentionText) || !ACTIVE_KLING_MENTION_REGEX.test(mentionText)) {
-    return null;
-  }
-  return {
-    startIndex: mentionStartIndex,
-    query: mentionText.slice(1),
-  };
-};
 
 const getTextareaCaretPosition = (
   textarea: HTMLTextAreaElement,
@@ -146,6 +125,7 @@ const getTextareaCaretPosition = (
 export type PromptBarControlConfig = PromptBarControl;
 
 interface PromptBarProps {
+  footerRef?: React.RefObject<HTMLElement | null>;
   prompt: string;
   onPromptChange: (prompt: string) => void;
   onSubmit: () => void;
@@ -191,6 +171,7 @@ interface PromptBarProps {
 }
 
 export const PromptBar: React.FC<PromptBarProps> = ({
+  footerRef,
   prompt,
   onPromptChange,
   onSubmit,
@@ -522,7 +503,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
       return;
     }
     const caret = selectionStart ?? value.length;
-    const activeMention = getActiveKlingMention(value, caret);
+    const activeMention = getActivePromptMention(value, caret);
     if (!activeMention) {
       setShowKlingSuggestions(false);
       setActiveKlingQuery('');
@@ -592,12 +573,12 @@ export const PromptBar: React.FC<PromptBarProps> = ({
     if (!textarea) return;
     const value = textarea.value;
     const caret = textarea.selectionStart;
-    const activeMention = getActiveKlingMention(value, caret);
+    const activeMention = getActivePromptMention(value, caret);
     if (!activeMention) {
       return;
     }
     const before = value.slice(0, activeMention.startIndex);
-    const after = value.slice(caret);
+    const after = value.slice(caret).replace(/^[A-Za-z0-9_]+/, '');
     const nextValue = `${before}${suggestion}${after}`;
     onPromptChange(nextValue);
     const nextCaret = before.length + suggestion.length;
@@ -862,6 +843,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
     <footer
       ref={(node) => {
         promptBarOuterRef.current = node;
+        if (footerRef) footerRef.current = node;
       }}
       className={`absolute bottom-0 left-1/2 -translate-x-1/2 z-10 ${outerClassName ?? ''}`}
       style={{

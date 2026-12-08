@@ -150,7 +150,7 @@ const sortModelOptionsByLabel = <T extends { label: string }>(options: readonly 
 
 const FAL_IMAGE_MODEL_OPTIONS_BASE = [
   { value: CRYSTAL_UPSCALER_MODEL_ID, label: 'Crystal Upscaler', highlightColor: UPSCALE_MODEL_HIGHLIGHT_COLOR },
-  { value: FLUX_3_TEXT_TO_IMAGE_MODEL_ID, label: 'Flux 3' },
+  { value: FLUX_3_TEXT_TO_IMAGE_MODEL_ID, label: 'FLUX 3.1' },
   { value: GPT_IMAGE_2_EDIT_MODEL_ID, label: 'GPT Image 2' }, // Selector uses edit id.
   { value: GPT_IMAGE_26_MODEL_ID, label: 'GPT Image 2.6 Sunburst' },
   { value: GPT_IMAGE_25_MODEL_ID, label: 'GPT Image 2.5' },

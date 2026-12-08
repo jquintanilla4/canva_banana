@@ -57,6 +57,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^31.0.1",
     "playwright": "^1.65.1",
+    "rimraf": "file:./scripts/npm-overrides/installer-temp-rimraf",
     "typescript": "~6.0.3",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
@@ -69,13 +70,18 @@
   "overrides": {
     "@electron/asar": {
       "glob": "^14.0.6",
-      "minimatch": "^11.0.8"
+      "minimatch": "^11.0.10"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.8"
+      "minimatch": "^11.0.10"
     },
     "node-gyp": {
       "tar": "^8.0.0"
+    },
+    "electron-winstaller": {
+      "temp": {
+        "rimraf": "$rimraf"
+      }
     }
   }
 }

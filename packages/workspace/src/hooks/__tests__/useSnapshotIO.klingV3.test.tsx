@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Tool, type CanvasImage } from '../../types';
-import { parseBinarySnapshotFile, readSnapshotBlobPartAsArrayBuffer, type SnapshotByteSource, type SnapshotMetaState } from '../../services/snapshotService';
+import { isSnapshotMediaBlob, parseBinarySnapshotFile, readSnapshotBlobPartAsArrayBuffer, type SnapshotByteSource, type SnapshotMetaState } from '../../services/snapshotService';
 import { createDesktopSnapshotSource } from '../../services/desktopSnapshotSource';
 import { FLUX_3_VIDEO_MODEL_ID, KLING_V3_VIDEO_MODEL_ID } from '../../services/modelConfig';
 import { KLING_V4_EDIT_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
@@ -266,7 +266,10 @@ const installBrowserSnapshotWorkingStorage = (options: { beforeWrite?: () => Pro
   return { workingDirectory, workingWritable };
 }; // Mimics an OPFS file without materializing the whole snapshot in hook code.
 
-const renderEmptySnapshotIO = (autosaveEnabled: boolean) => {
+const renderEmptySnapshotIO = (autosaveEnabled: boolean, options: {
+  ui?: Partial<Parameters<typeof useSnapshotIO>[0]['ui']>;
+  fal?: Partial<UseFalSettingsResult>;
+} = {}) => {
   const setError = vi.fn();
   const setJimengSessionId = vi.fn();
   const setSeedanceArkSettings = vi.fn();
@@ -300,8 +303,9 @@ const renderEmptySnapshotIO = (autosaveEnabled: boolean) => {
       setError,
       setToastMessage: vi.fn(),
       setIsFileMenuOpen: vi.fn(),
+      ...options.ui,
     },
-    fal: { setJimengSessionId, setSeedanceArkSettings } as unknown as UseFalSettingsResult,
+    fal: { setJimengSessionId, setSeedanceArkSettings, handleSeedance2VolcengineModelChange: vi.fn(), setWan27VideoVariant: vi.fn(), ...options.fal } as unknown as UseFalSettingsResult,
     selection: {
       selectedImageIds: [],
       referenceImageIds: [],
@@ -337,6 +341,69 @@ afterEach(() => {
 });
 
 describe('useSnapshotIO (Kling v3)', () => {
+  it('saves the pinned FLUX image layout anchor with its boxes and ratio', async () => {
+    const fluxImageLayoutAnchor = { x: -125, y: 240, width: 960 };
+    const fluxImageBoundingBoxes = [{ label: 'Subject', description: '', box: { xMin: 0.1, yMin: 0.2, xMax: 0.4, yMax: 0.6 } }];
+    const { result } = renderEmptySnapshotIO(false, {
+      ui: { fluxImageLayout: { regions: fluxImageBoundingBoxes, anchor: fluxImageLayoutAnchor } },
+      fal: { flux3ImageAspectRatio: '16:9', flux3ImageResolution: '2k' },
+    });
+    const chunks: Uint8Array[] = [];
+
+    await result.current.writeSnapshot({ write: async data => {
+      if (typeof data === 'string') chunks.push(new TextEncoder().encode(data));
+      else if (isSnapshotMediaBlob(data)) chunks.push(new Uint8Array(await readSnapshotBlobPartAsArrayBuffer(data, 0, data.size)));
+      else chunks.push(data.slice());
+    } });
+    const parsed = await parseBinarySnapshotFile(fileFromChunks(chunks));
+
+    expect(parsed.manifest.state.meta).toMatchObject({
+      fluxImageBoundingBoxes,
+      fluxImageLayoutAnchor,
+      flux3ImageAspectRatio: '16:9',
+      flux3ImageResolution: '2k',
+    });
+  });
+
+  it('omits an orphan FLUX image layout anchor when no boxes are saved', async () => {
+    const { result } = renderEmptySnapshotIO(false, {
+      ui: { fluxImageLayout: { regions: [], anchor: { x: 10, y: 20, width: 960 } } },
+    });
+    const chunks: Uint8Array[] = [];
+    await result.current.writeSnapshot({ write: async data => {
+      if (typeof data === 'string') chunks.push(new TextEncoder().encode(data));
+      else if (isSnapshotMediaBlob(data)) chunks.push(new Uint8Array(await readSnapshotBlobPartAsArrayBuffer(data, 0, data.size)));
+      else chunks.push(data.slice());
+    } });
+    const parsed = await parseBinarySnapshotFile(fileFromChunks(chunks));
+
+    expect(parsed.manifest.state.meta).not.toHaveProperty('fluxImageLayoutAnchor');
+  });
+
+  it('restores the FLUX image layout anchor and clears it for legacy and invalid imports', async () => {
+    const { result, setError, resetHistory } = renderEmptySnapshotIO(false);
+    const anchor = { x: -125, y: 240, width: 960 };
+    for (const fluxImageLayoutAnchor of [anchor, undefined, { x: 0, y: 0, width: 0 }]) {
+      const json = JSON.stringify({ version: 1, state: {
+        images: [], notes: [], paths: [], meta: {
+          fluxImageLayoutAnchor,
+          fluxImageBoundingBoxes: [{ label: 'Subject', description: 'An owl', box: { xMin: 0.1, yMin: 0.2, xMax: 0.4, yMax: 0.6 } }],
+        },
+      } });
+      const file = new File([json], 'layout.json', { type: 'application/json' });
+      Object.defineProperty(file, 'text', { value: async () => json });
+      await act(async () => result.current.importSnapshotFromFile(file, { throwOnError: true }));
+      expect(resetHistory).toHaveBeenLastCalledWith(expect.objectContaining({
+        fluxImageLayout: { anchor: fluxImageLayoutAnchor === anchor ? anchor : undefined, regions: expect.arrayContaining([expect.objectContaining({ label: 'Subject' })]) },
+      }));
+    }
+    await act(async () => result.current.importSnapshotFromFile(new File([buildEmptyBinarySnapshotFileBytes()], 'legacy.bcsnap'), { throwOnError: true }));
+
+    expect(resetHistory).toHaveBeenLastCalledWith(expect.objectContaining({ fluxImageLayout: undefined }));
+    expect(resetHistory).toHaveBeenCalledTimes(4);
+    expect(setError).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'snapshot.importFailed' }));
+  });
+
   it('drops queued autosaves after unmount while completing the active native write', async () => {
     const bytes = buildEmptyBinarySnapshotFileBytes();
     let resume!: () => void;

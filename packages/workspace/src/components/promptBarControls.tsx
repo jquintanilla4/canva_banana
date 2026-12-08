@@ -1,4 +1,5 @@
 import React from 'react';
+import type { MessageKey } from '../../../localization/index.mjs';
 import type { Flux3KeyframeTiming } from '../types';
 import type { VolcengineAssetMention, VolcengineSettings } from '../services/volcengineSettings';
 import { VolcengineSettingsPopover } from './VolcengineSettingsPopover';
@@ -11,6 +12,7 @@ import { localizeModelOption, localizeModelText, localizeModelStatus } from '../
 export interface PromptBarControlOption {
   value: string;
   label: string;
+  labelKey?: MessageKey;
   highlightColor?: string;
   tooltip?: string;
   disabled?: boolean;
@@ -147,9 +149,9 @@ export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<Prom
       const ariaLabel = typeof control.ariaLabel === 'string' ? modelText(control.ariaLabel) : renderUiMessage(control.ariaLabel, t);
       const prefixLabel = typeof control.prefixLabel === 'string' ? modelText(control.prefixLabel)
         : control.prefixLabel ? renderUiMessage(control.prefixLabel, t) : undefined;
-      const options = locale === 'en' ? control.options : control.options.map(option => ({
+      const options = control.options.map(option => ({
         ...option,
-        label: localizeModelOption(option.label, t),
+        label: option.labelKey ? t(option.labelKey) : locale === 'en' ? option.label : localizeModelOption(option.label, t),
         tooltip: option.tooltip ? modelText(option.tooltip) : undefined,
       }));
       return (

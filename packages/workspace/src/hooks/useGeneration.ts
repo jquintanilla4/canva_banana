@@ -20,7 +20,7 @@ import { getWorkspaceSignal, workspaceFetch } from '../services/workspaceSession
 import { isKrea3Model } from '../services/krea3Config';
 import { resolveKrea3RunSettings, serializeKrea3GenerationOptions, type Krea3RunSettings } from '../services/krea3RunSettings';
 import { isRetiredImageModelId } from '../services/fal/models';
-import { resolveFlux3ImageSettings } from '../services/flux3ImageConfig';
+import { resolveFlux3ImageRunSettings, serializeFlux3ImageGenerationOptions, type Flux3ImageRunSettings } from '../services/flux3ImageRunSettings';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions, type NanoBananaRunSettings } from '../services/nanoBananaRunSettings';
 import { getGenerationTransferOptionDefaults } from '../utils/generationTransferSettings';
 import { getGoogleImageAspectRatio } from '../services/nanoBananaAspectRatioPolicy';
@@ -191,6 +191,8 @@ import type {
   AppMode,
   CanvasImage,
   CanvasNote,
+  CanvasRect,
+  FluxImageBoundingBox,
   GenerationFalOptions,
   GenerationInputs,
   GenerationKind,
@@ -261,6 +263,7 @@ type UseGenerationArgs = {
   tool: Tool;
   prompt: string;
   promptPrefix?: string;
+  fluxImageBoundingBoxes?: readonly FluxImageBoundingBox[];
   apiProvider: ApiProviderId;
   tokenHubSeedanceEnabled?: boolean;
   fal: UseFalSettingsResult;
@@ -283,6 +286,7 @@ type UseGenerationArgs = {
 };
 
 type HandleGenerateOptions = {
+  fluxImageLayoutFrame?: CanvasRect;
   retryJobId?: string; // Existing queue row to replace during retry.
   resumeSeedanceJobId?: string;
   resumeJimengCanvasJobId?: string;
@@ -305,7 +309,7 @@ const isReplayableImageEditTool = (value: unknown): value is ReplayableImageEdit
 const getDefaultImageEditTool = (editAppMode: AppMode, value: Tool): Tool =>
   editAppMode === 'ANNOTATE'
     ? Tool.ANNOTATE
-    : value; // Annotate mode always builds one annotation-mask request.
+    : value === Tool.BOUNDING_BOXES ? Tool.SELECTION : value;
 
 const clonePathsForRetry = (sourcePaths: Path[]): Path[] =>
   sourcePaths.map(path => ({ ...path, points: path.points.map(point => ({ ...point })) })); // Detach saved paths from live canvas edits.
@@ -465,6 +469,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     tool,
     prompt,
     promptPrefix,
+    fluxImageBoundingBoxes,
     apiProvider,
     tokenHubSeedanceEnabled,
     fal,
@@ -840,9 +845,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const falImageSizeSelectionForRun = rawFalImageSizeSelection === 'placeholder' ? 'default' : rawFalImageSizeSelection;
     const falAspectRatioSelectionForRun = rawFalAspectRatioSelection === 'placeholder' ? 'default' : rawFalAspectRatioSelection;
     const falResolutionSelectionForRun = falOptionsOverride.resolutionSelection ?? falResolutionSelection;
-    const flux3ImageSettingsForRun = resolveFlux3ImageSettings(generationOverride
-      ? falOptionsOverride
-      : { flux3ImageAspectRatio, flux3ImageResolution }); // Saved runs never inherit unrelated live Flux controls.
     const falNumImagesForRun = falOptionsOverride.numImages ?? falNumImages;
     const falScaleFactorForRun = falOptionsOverride.scaleFactor ?? falScaleFactor;
     const falNoiseScaleForRun = falOptionsOverride.noiseScale ?? falNoiseScale;
@@ -1259,6 +1261,18 @@ export const useGeneration = (args: UseGenerationArgs) => {
     let tokenHubOperation: TokenHubImageOperation | undefined;
     let krea3SettingsForRun: Krea3RunSettings | undefined;
     let grokImageSettingsForRun: GrokImageRunSettings | undefined;
+    const flux3ImageSettingsForRun: Flux3ImageRunSettings | undefined = usingFal && isFlux3ImageModelForRun
+      ? resolveFlux3ImageRunSettings({
+        kind: requestedImageKind,
+        ...(generationOverride ? falOptionsOverride : { flux3ImageAspectRatio, flux3ImageResolution, fluxImageBoundingBoxes }),
+      }) : undefined;
+    const retryPlacement = retryJobId ? generationOverride?.fluxImageRetryPlacement : undefined;
+    const layoutFrame = options.fluxImageLayoutFrame;
+    const layoutAnchor = layoutFrame ? { x: layoutFrame.x + layoutFrame.width + 20, y: layoutFrame.y } : undefined;
+    const retryAnchor = retryPlacement?.documentVersion === originatingDocumentVersion ? retryPlacement?.anchor : undefined;
+    const fluxImagePlacementAnchor = flux3ImageSettingsForRun?.boundingBoxes.length
+      ? layoutAnchor ?? retryAnchor
+      : undefined;
     let recraftSettingsForRun: RecraftRunSettings | undefined;
     if (isSeedream55ModelForRun || (usingFal && (isKrea3ModelForRun || isNanoBananaModel || isIdeogram45ModelForRun || isGptImage2ModelForRun || isGptImage25ModelForRun || isGptImage26ModelForRun || isGrokImagineModel || isRecraftV4ProModelForRun))) {
       try {
@@ -3317,7 +3331,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       && (isSeedreamModel || isNanoBananaModel || isGrokImagineModel || isGptImage2ModelForRun || isGptImage25ModelForRun || usingTokenHub || isGptImage26ModelForRun || isIdeogram45ModelForRun || isSeedream55ModelForRun);
     const falNumImageMaxForRun = getFalNumImageMaxForModel(falModelIdForRun); // Read output cap from active model.
     const resolvedImageSettings = krea3SettingsForRun ?? nanoBananaSettingsForRun ?? ideogram45SettingsForRun ?? gptImage2SettingsForRun ?? gptImage25SettingsForRun ?? tokenHubOperation ?? gptImage26SettingsForRun ?? grokImageSettingsForRun
-      ?? seedream55SettingsForRun;
+      ?? seedream55SettingsForRun ?? flux3ImageSettingsForRun;
     const numImagesForValidation = generationOverride && resolvedImageSettings
       ? resolvedImageSettings.numImages ?? 1 : falNumImagesForRun;
     const isNumImagesInvalid =
@@ -3378,7 +3392,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         ...(falAspectRatioSelectionForRun ? { aspectRatioSelection: falAspectRatioSelectionForRun } : {}),
         ...(normalizedFalImageSizeSelectionForRun ? { imageSizeSelection: normalizedFalImageSizeSelectionForRun } : {}),
         ...(falResolutionSelectionForRun ? { resolutionSelection: falResolutionSelectionForRun } : {}),
-        ...(isFlux3ImageModelForRun ? flux3ImageSettingsForRun : {}),
+        ...(flux3ImageSettingsForRun ? serializeFlux3ImageGenerationOptions(flux3ImageSettingsForRun) : {}),
         ...(nanoBananaSettingsForRun ? serializeNanoBananaGenerationOptions(nanoBananaSettingsForRun) : {}),
         ...(gptImage2SettingsForRun ? serializeGptImage2GenerationOptions(gptImage2SettingsForRun) : {}),
         ...(gptImage26SettingsForRun ? serializeGptImage26GenerationOptions(gptImage26SettingsForRun) : {}),
@@ -3406,6 +3420,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ...(imageRetryReferenceIds.length ? { referenceImageIds: imageRetryReferenceIds } : {}),
       ...(videoLastFrameImageIdForRun ? { videoLastFrameImageId: videoLastFrameImageIdForRun } : {}),
       ...(primaryImageIdForRun ? { originalSourceImageId: primaryImageIdForRun } : {}),
+      ...(fluxImagePlacementAnchor ? { fluxImageRetryPlacement: { anchor: fluxImagePlacementAnchor, documentVersion: originatingDocumentVersion } } : {}),
       ...(generationKind === 'image_edit' && isReplayableImageEditTool(editToolForRun) ? {
         editAppMode: editAppModeForRun,
         editTool: editToolForRun,
@@ -3520,17 +3535,16 @@ export const useGeneration = (args: UseGenerationArgs) => {
         }
 
         if (!editParams) {
-          const textToImageModelId = krea3SettingsForRun?.endpoint ?? nanoBananaSettingsForRun?.endpoint ?? gptImage2SettingsForRun?.endpoint ?? gptImage25SettingsForRun?.endpoint ?? gptImage26SettingsForRun?.endpoint ?? (seedream55SettingsForRun && SEEDREAM_55_ENDPOINTS.text_to_image) ?? grokImageSettingsForRun?.endpoint ?? recraftSettingsForRun?.endpoint ?? (isIdeogram45ModelForRun
+          const fluxTextSettings = flux3ImageSettingsForRun?.kind === 'text_to_image' ? flux3ImageSettingsForRun : undefined;
+          const textToImageModelId = fluxTextSettings?.endpoint ?? krea3SettingsForRun?.endpoint ?? nanoBananaSettingsForRun?.endpoint ?? gptImage2SettingsForRun?.endpoint ?? gptImage25SettingsForRun?.endpoint ?? gptImage26SettingsForRun?.endpoint ?? (seedream55SettingsForRun && SEEDREAM_55_ENDPOINTS.text_to_image) ?? grokImageSettingsForRun?.endpoint ?? recraftSettingsForRun?.endpoint ?? (isIdeogram45ModelForRun
             ? falModelIdForRun
             : isSeedreamModel
               ? getSeedreamTextToImageModelId(falModelIdForRun)
               : isGrokImagineModel
                 ? GROK_IMAGINE_IMAGE_MODEL_ID // Grok text-to-image endpoint.
-                : isFlux3ImageModelForRun
-                  ? FLUX_3_TEXT_TO_IMAGE_MODEL_ID
-                  : isRecraftV4ProModelForRun
-                    ? RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID
-                    : NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID);
+                : isRecraftV4ProModelForRun
+                  ? RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID
+                  : NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID);
 
           generationResult = await awaitActive(() => generateFalImage(trimmedPrompt, {
             jobId: falJobId,
@@ -3551,7 +3565,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             ...(recraftSettingsForRun ? { recraftRunSettings: recraftSettingsForRun } : {}),
             ...(ideogram45SettingsForRun?.kind === 'text_to_image' ? { ideogram45RunSettings: ideogram45SettingsForRun } : {}),
             ...(isSeedreamModel ? { imageSize: normalizedFalImageSizeSelectionForRun } : {}),
-            ...(isFlux3ImageModelForRun ? flux3ImageSettingsForRun : {}),
+            ...(fluxTextSettings ? { flux3ImageRunSettings: fluxTextSettings } : {}),
             ...(!resolvedImageSettings ? { numImages: normalizedFalNumImages } : {}),
           }));
         } else if (isUpscaleModel) {
@@ -3587,7 +3601,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             ...(krea3SettingsForRun?.kind === 'image_edit' ? { krea3RunSettings: krea3SettingsForRun } : {}),
             ...(grokImageSettingsForRun?.kind === 'image_edit' ? { grokImageRunSettings: grokImageSettingsForRun } : {}),
             ...(ideogram45SettingsForRun?.kind === 'image_edit' ? { ideogram45RunSettings: ideogram45SettingsForRun } : {}),
-            ...(isFlux3ImageModelForRun ? flux3ImageSettingsForRun : {}),
+            ...(flux3ImageSettingsForRun?.kind === 'image_edit' ? { flux3ImageRunSettings: flux3ImageSettingsForRun } : {}),
             ...(!resolvedImageSettings ? { numImages: normalizedFalNumImages } : {}),
             onQueueUpdate: handleImageQueueUpdate,
           }));
@@ -3695,7 +3709,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
       if (!commitImagePlacement({
         images: preparedImages, isCurrent: isCurrentImageRun,
         placeOn: canvasImages => placeImagesAfterCanvasTail(canvasImages, usingJimengCanvasImage
-          ? preparedImages.filter(image => !canvasImages.some(existing => existing.id === image.id)) : preparedImages),
+          ? preparedImages.filter(image => !canvasImages.some(existing => existing.id === image.id)) : preparedImages,
+        isOriginatingDocumentOpen() ? fluxImagePlacementAnchor : undefined),
         context: { source: generationProviderForRun, modelLabel: generationModelLabel, jobId: falJobId, requestId: generationResult.requestId },
       })) return;
       if (imageJob && missingTokenHubImages > 0) {
@@ -3744,6 +3759,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     falResolutionSelection,
     flux3ImageAspectRatio,
     flux3ImageResolution,
+    fluxImageBoundingBoxes,
     falNumImages,
     falScaleFactor,
     falNoiseScale,

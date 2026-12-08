@@ -762,7 +762,7 @@ describe('snapshotService (Flux 2 Max metadata)', () => {
         modelId: 'blackforestlabs/flux-3/text-to-image', falOptions,
       },
     } as CanvasImageMetadata);
-    expect(normalized?.generation?.falOptions).toMatchObject(falOptions);
+    expect(normalized?.generation?.falOptions).toMatchObject({ ...falOptions, flux3ImageResolution: falOptions.flux3ImageResolution === '1.5k' ? '2k' : '1k' });
   });
 
   it('drops invalid Flux 3 image dimensions from an untrusted snapshot', () => {

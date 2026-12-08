@@ -1,20 +1,22 @@
 import { isSeedream55Model, SEEDREAM_55_ENDPOINTS } from '../seedream55Config';
 import { resolveSeedream55SettingsForRequest, serializeSeedream55Input } from './seedream55';
 import { GPT_IMAGE_26_OUTPUT_MIME_TYPES, isGptImage26Model, type GptImage26OutputFormat } from '../gptImage26Config';
-import { resolveGptImage26SettingsForRequest, serializeGptImage26Input } from './gptImage';
 import { getWorkspaceSignal } from '../workspaceSession';
 import { isKrea3Model } from '../krea3Config';
 import { resolveKrea3SettingsForRequest, serializeKrea3Input } from './krea3';
 import { getNanoBananaSelectorModelId } from '../nanoBananaConfig';
 import { resolveNanoBananaSettingsForRequest, serializeNanoBananaInput } from './nanoBanana';
-import { resolveFlux3ImageSettings } from '../flux3ImageConfig';
+import { resolveFlux3ImageSettingsForRequest, serializeFlux3ImageInput } from './flux3Image';
 import { IDEOGRAM_45_MODEL_ID, isIdeogram45Model } from '../ideogram45Config';
 import { resolveIdeogram45TextInput, type Ideogram45TextRequest } from './ideogram45';
-import { resolveGptImage2SettingsForRequest, resolveGptImage25SettingsForRequest, serializeGptImage2Input, serializeGptImage25Input } from './gptImage';
+import {
+  resolveGptImage2SettingsForRequest, resolveGptImage25SettingsForRequest, resolveGptImage26SettingsForRequest,
+  serializeGptImage2Input, serializeGptImage25Input, serializeGptImage26Input,
+} from './gptImage';
 import { resolveRecraftSettingsForRequest, serializeRecraftInput } from './recraft';
 import { resolveGrokImageSettingsForRequest, serializeGrokImageInput } from './grokImage';
 import type { GrokImageOutputFormat, GrokImageQuality, GrokImageResolution } from '../grokImageConfig';
-import type { FalAspectRatioOption, FalImageSizeOption, FalResolutionOption, Flux3ImageResolution, GptImage25Quality, GptImage25Background } from '../../types'; // Shared option types.
+import type { FalAspectRatioOption, FalImageSizeOption, FalResolutionOption, GptImage25Quality, GptImage25Background } from '../../types';
 import type { FalImageGenerationResult, GenerateImageOptions } from './types'; // Fal request types.
 import { ensureFalClientConfigured } from './client'; // Client configuration helper.
 import { subscribeFalImage } from './queue';
@@ -56,8 +58,10 @@ export const generateImage = async (
   const nanoBananaSettings = getNanoBananaSelectorModelId(selectedModelId)
     ? resolveNanoBananaSettingsForRequest('text_to_image', { ...options, modelId: selectedModelId }) : undefined;
   const krea3Settings = isKrea3Model(selectedModelId) ? resolveKrea3SettingsForRequest('text_to_image', options) : undefined;
+  const flux3Settings = selectedModelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID
+    ? resolveFlux3ImageSettingsForRequest('text_to_image', options) : undefined;
   const modelId = (seedream55Settings && SEEDREAM_55_ENDPOINTS[seedream55Settings.kind]) ?? krea3Settings?.endpoint ?? nanoBananaSettings?.endpoint ?? gptImage2Settings?.endpoint ?? gptImage25Settings?.endpoint ?? gptImage26Settings?.endpoint
-    ?? (isIdeogram45Model(selectedModelId) ? IDEOGRAM_45_MODEL_ID : selectedModelId);
+    ?? flux3Settings?.endpoint ?? (isIdeogram45Model(selectedModelId) ? IDEOGRAM_45_MODEL_ID : selectedModelId);
   const gptImageInput = gptImage2Settings ? serializeGptImage2Input(gptImage2Settings)
     : gptImage25Settings ? serializeGptImage25Input(gptImage25Settings)
     : gptImage26Settings ? serializeGptImage26Input(gptImage26Settings) : undefined;
@@ -67,7 +71,6 @@ export const generateImage = async (
   const isSeedreamV5ProTextToImage = isSeedreamV5ProModelId(modelId);
   const isNanoBananaTextToImage = isNanoBananaTextToImageModelId(modelId);
   const isGptImage2TextToImage = isGptImage2TextToImageModelId(modelId);
-  const isFlux3TextToImage = modelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID;
   const isRecraftV4ProTextToImage = isRecraftV4ProModel(modelId);
   const recraftSettings = isRecraftV4ProTextToImage ? resolveRecraftSettingsForRequest(options) : undefined;
   const isGrokImagineModel = modelId === GROK_IMAGINE_IMAGE_MODEL_ID; // Grok text-to-image model.
@@ -93,7 +96,7 @@ export const generateImage = async (
     quality?: GptImage25Quality | GrokImageQuality;
     background?: GptImage25Background;
     seed?: number;
-    resolution?: FalResolutionOption | Flux3ImageResolution | GrokImageResolution;
+    resolution?: FalResolutionOption | GrokImageResolution;
     image_passthrough?: boolean;
     safety_tolerance?: 4;
     colors?: Array<{ r: number; g: number; b: number }>;
@@ -116,22 +119,13 @@ export const generateImage = async (
     body.enable_safety_checker = false;
   }
 
-  if (isFlux3TextToImage) {
-    const settings = resolveFlux3ImageSettings(options);
-    body.safety_tolerance = 4; // Flux 3's most permissive supported value.
-    body.output_format = 'png';
-    body.aspect_ratio = settings.flux3ImageAspectRatio;
-    body.resolution = settings.flux3ImageResolution;
-    body.sync_mode = false;
-  }
-
   if (nanoBananaSettings) Object.assign(body, serializeNanoBananaInput(nanoBananaSettings));
   if (gptImageInput) Object.assign(body, gptImageInput);
   if (krea3Settings) Object.assign(body, serializeKrea3Input(krea3Settings));
   if (seedream55Settings) Object.assign(body, serializeSeedream55Input(seedream55Settings));
   if (grokSettings) Object.assign(body, serializeGrokImageInput(grokSettings));
 
-  if (!seedream55Settings && !krea3Settings && !grokSettings && !nanoBananaSettings && !ideogram45Input && !gptImageInput && !isFlux3TextToImage && !isRecraftV4ProTextToImage && typeof numImagesOption === 'number' && Number.isFinite(numImagesOption)) {
+  if (!seedream55Settings && !krea3Settings && !grokSettings && !nanoBananaSettings && !ideogram45Input && !gptImageInput && !flux3Settings && !isRecraftV4ProTextToImage && typeof numImagesOption === 'number' && Number.isFinite(numImagesOption)) {
     const maxNumImages = getFalNumImageMaxForModel(modelId); // Read max outputs from model capability.
     const normalized = Math.min(maxNumImages, Math.max(1, Math.floor(numImagesOption))); // Clamp request into supported range.
     if (normalized >= 1) {
@@ -153,7 +147,7 @@ export const generateImage = async (
     body.aspect_ratio = aspectRatioOption;
   }
 
-  const requestBody = ideogram45Input ? {
+  const requestBody = flux3Settings ? serializeFlux3ImageInput(prompt, flux3Settings) : ideogram45Input ? {
     prompt,
     ...ideogram45Input,
   } satisfies Ideogram45TextRequest : body;

@@ -1,3 +1,4 @@
+import { normalizeFlux3ImageResolution, normalizeFluxImageBoundingBoxes, resolveFlux3ImageSettings } from './flux3ImageConfig';
 import { isArkIdentifier, normalizeVolcengineSettings, type VolcengineSettings } from './volcengineSettings';
 import { isSeedanceFinalResolution, normalizeSeedanceDraft, normalizeSeedanceFinal, type SeedanceFinal } from './seedanceDraft/draft';
 import { getSeedance2VolcengineModelCapabilities } from './volcengineModels';
@@ -24,6 +25,10 @@ import type {
   CanvasVideoPromptArea,
   CanvasVideoPromptBar,
   Flux3KeyframeTiming,
+  Flux3ImageAspectRatio,
+  Flux3ImageResolution,
+  FluxImageBoundingBox,
+  FluxImageLayoutAnchor,
   GenerationInputs,
   Path,
   Point,
@@ -38,7 +43,6 @@ import {
   isFalResolutionSelectionValue,
   isFlux2MaxImageSizeSelectionValue,
   isFlux3ImageAspectRatio,
-  isFlux3ImageResolution,
   isFlux3AspectRatio,
   isFlux3Duration,
   isFlux3Resolution,
@@ -378,6 +382,10 @@ export type SnapshotMetaState = {
   falAspectRatioSelection: string;
   falResolutionSelection: string;
   falNumImages: number;
+  flux3ImageAspectRatio?: Flux3ImageAspectRatio;
+  flux3ImageResolution?: Flux3ImageResolution;
+  fluxImageBoundingBoxes?: readonly FluxImageBoundingBox[];
+  fluxImageLayoutAnchor?: FluxImageLayoutAnchor;
   falScaleFactor: number;
   falNoiseScale: number;
   falCreativity: number;
@@ -457,6 +465,15 @@ export type SnapshotMetaState = {
   elementImageIds?: string[];
   videoLastFrameImageId?: string | null;
   sourceVideoId?: string | null;
+};
+
+const normalizeFluxImageLayoutAnchor = (value: unknown): FluxImageLayoutAnchor | undefined => {
+  if (!value || typeof value !== 'object' || !('x' in value) || !('y' in value) || !('width' in value)) return undefined;
+  const { x, y, width } = value;
+  if (typeof x !== 'number' || !Number.isFinite(x)
+    || typeof y !== 'number' || !Number.isFinite(y)
+    || typeof width !== 'number' || !Number.isFinite(width) || width <= 0) return undefined;
+  return { x, y, width };
 };
 
 export type SnapshotSourceFormat = 'binary-v2' | 'legacy-json';
@@ -1698,6 +1715,9 @@ export const restoreSnapshotFromFile = async (
   const normalizedMeta = meta && typeof meta === 'object'
     ? {
         ...meta,
+        ...resolveFlux3ImageSettings(meta),
+        fluxImageBoundingBoxes: normalizeFluxImageBoundingBoxes(meta.fluxImageBoundingBoxes),
+        fluxImageLayoutAnchor: normalizeFluxImageLayoutAnchor(meta.fluxImageLayoutAnchor),
         klingV4Variant: isKlingV4Variant(meta.klingV4Variant) ? meta.klingV4Variant : undefined,
         klingV4Resolution: isKlingV4Resolution(meta.klingV4Resolution) ? meta.klingV4Resolution : undefined,
         klingV4AspectRatio: isKlingV4AspectRatio(meta.klingV4AspectRatio) ? meta.klingV4AspectRatio : undefined,
@@ -1800,7 +1820,9 @@ export const normalizeSnapshotImageMetadata = (
         normalizedOptions.flux2MaxImageSize = typed.flux2MaxImageSize; // Keep the saved Flux output dimensions for reruns.
       }
       if (isFlux3ImageAspectRatio(typed.flux3ImageAspectRatio)) normalizedOptions.flux3ImageAspectRatio = typed.flux3ImageAspectRatio;
-      if (isFlux3ImageResolution(typed.flux3ImageResolution)) normalizedOptions.flux3ImageResolution = typed.flux3ImageResolution;
+      const fluxImageResolution = normalizeFlux3ImageResolution(typed.flux3ImageResolution);
+      if (fluxImageResolution) normalizedOptions.flux3ImageResolution = fluxImageResolution;
+      if (Array.isArray(typed.fluxImageBoundingBoxes)) normalizedOptions.fluxImageBoundingBoxes = normalizeFluxImageBoundingBoxes(typed.fluxImageBoundingBoxes);
       if (isSeedream55Background(typed?.seedream55Background)) normalizedOptions.seedream55Background = typed.seedream55Background;
       if (isSeedream55OutputFormat(typed?.seedream55OutputFormat)) normalizedOptions.seedream55OutputFormat = typed.seedream55OutputFormat;
       if (isGptImage26Quality(typed?.gptImage26Quality)) normalizedOptions.gptImage26Quality = typed.gptImage26Quality;
