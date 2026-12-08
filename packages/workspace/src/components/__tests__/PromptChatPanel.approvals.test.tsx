@@ -190,7 +190,9 @@ describe('PromptChatPanel approvals', () => {
     const undo = screen.getByRole('button', { name: 'Undo' });
     expect((undo as HTMLButtonElement).disabled).toBe(false);
 
-    act(() => fake.editCanvas([...fake.state.items, fakeCanvasItem('d')]));
+    await act(async () => {
+      fake.editCanvas([...fake.state.items, fakeCanvasItem('d')]);
+    });
     expect((screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
