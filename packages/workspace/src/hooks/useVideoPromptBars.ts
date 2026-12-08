@@ -6,6 +6,8 @@ import type {
   VideoPromptAreaMembership,
 } from '../types';
 import { FLUX_3_VIDEO_MODEL_ID } from '../services/modelConfig';
+import { useLocale } from '../localization/LocaleProvider';
+import { getHappyWanInputConflict, isHappyWanVideoModel, resolveEmbeddedHappyWanSettings } from '../services/happyWanConfig';
 import { isKlingV4VideoModel } from '../services/klingV4Config';
 import { buildPromptBarModelControls, getPromptBarModelOptions } from '../services/promptBarConfig';
 import { buildEmbeddedPromptBarControlsInput } from '../services/promptBarSettingsView';
@@ -51,6 +53,7 @@ export function useVideoPromptBars({
   tokenHubSeedanceEnabled,
   isLoading,
 }: UseVideoPromptBarsArgs) {
+  const { t } = useLocale();
   const [selectedVideoPromptAreaId, setSelectedVideoPromptAreaId] = useState<string | null>(null);
 
   const handleVideoPromptAreasChange = useCallback((nextAreas: CanvasVideoPromptArea[]) => {
@@ -91,9 +94,15 @@ export function useVideoPromptBars({
   }, [displayedVideoPromptAreas, fal, selectedVideoPromptAreaId, setError, setState]);
 
   const handleEmbeddedPromptBarUpdate = useCallback((barId: string, updater: (bar: CanvasVideoPromptBar) => CanvasVideoPromptBar) => {
-    setLiveVideoPromptBars(displayedVideoPromptBars.map(bar => (
-      bar.id === barId ? updater(bar) : bar
-    )));
+    setLiveVideoPromptBars(displayedVideoPromptBars.map(bar => {
+      if (bar.id !== barId) return bar;
+      const updated = updater(bar);
+      const happyWan = updated.falOptions?.happyWan;
+      if (isHappyWanVideoModel(updated.modelId) && updated.prompt !== bar.prompt && happyWan && happyWan.action !== 'generate') {
+        return { ...updated, falOptions: { ...updated.falOptions, happyWan: { ...happyWan, action: 'generate' } } };
+      }
+      return updated;
+    }));
   }, [displayedVideoPromptBars, setLiveVideoPromptBars]);
 
   useEffect(() => {
@@ -166,6 +175,17 @@ export function useVideoPromptBars({
 
   const getEmbeddedVideoPromptBarSubmitError = useCallback((bar: CanvasVideoPromptBar): string | null => {
     const membership = bar.assignedAreaId ? videoPromptAreaMemberships[bar.assignedAreaId] : undefined;
+    if (isHappyWanVideoModel(bar.modelId)) {
+      const { action } = resolveEmbeddedHappyWanSettings(bar, Boolean(membership?.sourceVideoId));
+      const conflict = getHappyWanInputConflict(action, {
+        hasSource: Boolean(membership?.sourceVideoId),
+        hasEndFrame: Boolean(membership?.tailImageId),
+        imageCount: membership?.acceptedImageIds.length ?? 0,
+        videoCount: membership?.acceptedVideoIds.length ?? 0,
+        audioCount: membership?.acceptedAudioIds.length ?? 0,
+      });
+      return conflict ? t(conflict) : null;
+    }
     if (isKlingV4VideoModel(bar.modelId) && bar.falOptions?.klingV4Variant === 'edit' && !membership?.sourceVideoId) {
       return 'Select a source video for Kling v4 Edit.';
     }
@@ -173,7 +193,7 @@ export function useVideoPromptBars({
       return null;
     }
     return buildEmbeddedFlux3PromptState(bar, membership).runPlan.error;
-  }, [videoPromptAreaMemberships]);
+  }, [t, videoPromptAreaMemberships]);
 
   const buildEmbeddedVideoPromptBarControls = useCallback((bar: CanvasVideoPromptBar, arkAssetMentions: readonly VolcengineAssetMention[]) => (
     buildPromptBarModelControls(buildEmbeddedPromptBarControlsInput({

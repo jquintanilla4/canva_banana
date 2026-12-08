@@ -1,3 +1,5 @@
+import { isHappyWanVideoModel } from '../happyWanConfig';
+import { generateHappyWanVideo } from './happyWan';
 import { getWorkspaceSignal } from '../workspaceSession';
 import { fal } from '@fal-ai/client'; // Fal SDK client.
 import type { FalQueueUpdate, FalVideoResult, GenerateVideoOptions } from './types'; // Fal request types.
@@ -157,6 +159,10 @@ export const generateImageToVideo = async (
 
   const isImplicitDefaultModel = !options.modelId; // Missing ids use H3 Standard so default calls remain usable.
   const modelId = options.modelId || MINIMAX_H3_VIDEO_MODEL_ID; // Default to the supported MiniMax family.
+
+  if (isHappyWanVideoModel(modelId)) {
+    return generateHappyWanVideo(prompt, image, options, subscribeForVideoUrl);
+  }
 
   if (isKlingV4VideoModel(modelId)) {
     return generateKlingV4Video(prompt, image, options, subscribeForVideoUrl);

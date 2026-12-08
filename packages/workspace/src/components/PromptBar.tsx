@@ -133,6 +133,7 @@ interface PromptBarProps {
   isLoading: boolean;
   inputDisabled: boolean;
   submitDisabled: boolean;
+  submitLabel?: string;
   submitDisabledReason?: string | null;
   modelOptions: ReadonlyArray<PromptBarControlOption>;
   selectedModel: string;
@@ -179,6 +180,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   isLoading,
   inputDisabled,
   submitDisabled,
+  submitLabel,
   submitDisabledReason,
   modelOptions,
   selectedModel,
@@ -780,7 +782,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
                       <PromptBarPicker
                         id="model-select"
                         ariaLabel={modelSelectLabel}
-                        options={modelOptions}
+                        options={modelOptions.map(option => option.labelKey ? { ...option, label: t(option.labelKey) } : option)}
                         value={selectedModel}
                         onChange={onModelChange}
                         disabled={modelSelectDisabled}
@@ -795,10 +797,10 @@ export const PromptBar: React.FC<PromptBarProps> = ({
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {submitAccessory}
-            <Tooltip label={t('prompt.generate')} shortcut={KEYBOARD_SHORTCUT_LABELS.generate}>
+            <Tooltip label={submitLabel ?? t('prompt.generate')} shortcut={KEYBOARD_SHORTCUT_LABELS.generate}>
               <button
                 type="button"
-                aria-label={t('prompt.generate')}
+                aria-label={submitLabel ?? t('prompt.generate')}
                 aria-describedby={submitDisabledReason ? submitDisabledReasonId : undefined}
                 onClick={onSubmit}
                 disabled={isLoading || submitDisabled}

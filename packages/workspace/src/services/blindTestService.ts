@@ -64,6 +64,7 @@ export const applyBlindTestMode = <T extends { value: string; label: string }>(
   return options.map(option => ({
     ...option,
     label: getOrCreateCodename(option.value, mapping),
+    labelKey: undefined,
   }));
 };
 

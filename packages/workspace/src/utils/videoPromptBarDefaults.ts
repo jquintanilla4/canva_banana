@@ -1,4 +1,5 @@
 import { JIMENG_MULTIFRAME_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID } from '../services/modelConfig';
+import { isHappyWanVideoModel, resolveHappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, isKlingV4VideoModel } from '../services/klingV4Config';
 import type { UseFalSettingsResult } from '../hooks/useFalSettings';
 import type { CanvasVideoPromptBar } from '../types';
@@ -30,10 +31,12 @@ export type NewVideoPromptBarDefaults = Omit<CanvasVideoPromptBar, 'id' | 'assig
 export const getNewVideoPromptBarDefaults = (fal: NewVideoPromptBarSettingsSource): NewVideoPromptBarDefaults => ({
   prompt: '',
   negativePrompt: '',
-  modelId: fal.isSeedance2VideoModel || fal.isSeedance25VideoModel || isKlingV4VideoModel(fal.falVideoModelId) || fal.falVideoModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID
+  modelId: fal.isSeedance2VideoModel || fal.isSeedance25VideoModel || isKlingV4VideoModel(fal.falVideoModelId) || isHappyWanVideoModel(fal.falVideoModelId) || fal.falVideoModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID
     ? fal.falVideoModelId
     : SEEDANCE_2_VIDEO_MODEL_ID,
-  ...(isKlingV4VideoModel(fal.falVideoModelId) ? {
+  ...(isHappyWanVideoModel(fal.falVideoModelId) ? {
+    falOptions: { happyWan: resolveHappyWanSettings(undefined) },
+  } : isKlingV4VideoModel(fal.falVideoModelId) ? {
     falOptions: { ...KLING_V4_DEFAULTS }, // New Kling bars start independently of the footer's live settings.
   } : fal.falVideoModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID ? {
     falOptions: {

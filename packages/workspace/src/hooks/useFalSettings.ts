@@ -12,6 +12,7 @@ import { TOKENHUB_GPT_IMAGE_25_DEFAULTS, TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTION
 import { TOKENHUB_NANO_BANANA_DEFAULTS, isTokenHubNanoBananaThinkingLevel } from '../services/tokenHubNanoBananaConfig';
 import { KREA_3_DEFAULTS, KREA_3_IMAGE_SIZE_OPTIONS, isKrea3Model, isKrea3Variant, isKrea3ReasoningLevel, type Krea3Variant, type Krea3ReasoningLevel } from '../services/krea3Config';
 import { GROK_IMAGE_DEFAULTS, isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat, type GrokImageAspectRatio, type GrokImageResolution, type GrokImageQuality, type GrokImageOutputFormat } from '../services/grokImageConfig';
+import { resolveHappyWanSettings, type HappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, isKlingV4VideoModel as isKlingV4VideoModelId, isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from '../services/klingV4Config';
 import type {
   KlingV4Variant,
@@ -372,6 +373,9 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   falImageModelId: FalImageModelId;
   falVideoModelId: FalVideoModelId;
   falVideoDuration: FalVideoDuration;
+  happyWan: HappyWanSettings;
+  setHappyWan: Dispatch<SetStateAction<HappyWanSettings>>;
+  updateHappyWan: (patch: Partial<HappyWanSettings>) => void;
   klingV4Variant: KlingV4Variant;
   klingV4Resolution: KlingV4Resolution;
   klingV4AspectRatio: KlingV4AspectRatio;
@@ -620,6 +624,10 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const [falVideoModelId, setFalVideoModelId] = useState<FalVideoModelId>(DEFAULT_FAL_VIDEO_MODEL_ID);
   const [falVideoDuration, setFalVideoDuration] = useState<FalVideoDuration>('6');
   const [klingVariant, setKlingVariant] = useState<KlingVariant>('standard');
+  const [happyWan, setHappyWan] = useState(() => resolveHappyWanSettings(undefined));
+  const updateHappyWan = useCallback((patch: Partial<HappyWanSettings>) => {
+    setHappyWan(current => ({ ...current, ...patch }));
+  }, []);
   const [klingV4Variant, setKlingV4Variant] = useState<KlingV4Variant>(KLING_V4_DEFAULTS.klingV4Variant);
   const [klingV4Resolution, setKlingV4Resolution] = useState<KlingV4Resolution>(KLING_V4_DEFAULTS.klingV4Resolution);
   const [klingV4AspectRatio, setKlingV4AspectRatio] = useState<KlingV4AspectRatio>(KLING_V4_DEFAULTS.klingV4AspectRatio);
@@ -1714,6 +1722,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       creativity: value => setFalCreativity(Math.min(10, Math.max(0, value))),
       videoDuration: setFalVideoDuration,
       klingVariant: setKlingVariant,
+      happyWan: setHappyWan,
       klingV4Variant: setKlingV4Variant,
       klingV4Resolution: setKlingV4Resolution,
       klingV4AspectRatio: setKlingV4AspectRatio,
@@ -1809,6 +1818,9 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     falImageModelId,
     falVideoModelId,
     falVideoDuration,
+    happyWan,
+    setHappyWan,
+    updateHappyWan,
     klingV4Variant,
     klingV4Resolution,
     klingV4AspectRatio,

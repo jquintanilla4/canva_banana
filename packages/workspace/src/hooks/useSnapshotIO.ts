@@ -37,6 +37,7 @@ import {
 import { pruneBackupSessions, saveBackupSessionBinary } from '../services/backupService';
 import { createDesktopSnapshotSource } from '../services/desktopSnapshotSource';
 import { createBrowserSnapshotWorkingSource } from '../services/browserSnapshotWorkingSource';
+import { isHappyWanVideoModel, resolveHappyWanSettings, type HappyWanPromptContext, type HappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, isKlingV4Variant } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings } from '../services/klingV4RunSettings';
 import { persistAutosaveSnapshot } from '../services/autosavePersistence';
@@ -129,6 +130,8 @@ type SnapshotIOArgs = {
   providerAvailability: Record<ApiProvider, boolean>;
   availableProviders: ApiProvider[];
   autosaveEnabled: boolean;
+  happyWanAction?: HappyWanSettings['action'];
+  setRestoredHappyWan?: (context?: HappyWanPromptContext) => void;
 };
 
 type SnapshotIOResult = {
@@ -274,6 +277,8 @@ export function useSnapshotIO({
   providerAvailability,
   availableProviders,
   autosaveEnabled,
+  happyWanAction,
+  setRestoredHappyWan,
 }: SnapshotIOArgs): SnapshotIOResult {
   const {
     appMode,
@@ -391,6 +396,7 @@ export function useSnapshotIO({
     flux3KeyframeTimings = [],
     flux3ImageAspectRatio,
     flux3ImageResolution,
+    happyWan,
     klingV4Variant = KLING_V4_DEFAULTS.klingV4Variant,
     klingV4Resolution = KLING_V4_DEFAULTS.klingV4Resolution,
     klingV4AspectRatio = KLING_V4_DEFAULTS.klingV4AspectRatio,
@@ -468,6 +474,7 @@ export function useSnapshotIO({
     setFlux3KeyframeTimings = () => undefined,
     setFlux3ImageAspectRatio,
     setFlux3ImageResolution,
+    setHappyWan = () => undefined,
     setKlingV4Variant = () => undefined,
     setKlingV4Resolution = () => undefined,
     setKlingV4AspectRatio = () => undefined,
@@ -581,6 +588,7 @@ export function useSnapshotIO({
       flux3Duration,
       flux3GenerateAudio,
       flux3KeyframeTimings: flux3KeyframeTimings.map(entry => ({ ...entry })),
+      happyWan: happyWan && { ...happyWan, action: happyWanAction ?? 'generate' },
       klingV4Variant,
       klingV4Resolution,
       klingV4AspectRatio,
@@ -681,6 +689,8 @@ export function useSnapshotIO({
     flux3ImageAspectRatio,
     flux3ImageResolution,
     fluxImageLayout,
+    happyWan,
+    happyWanAction,
     klingV4Variant,
     klingV4Resolution,
     klingV4AspectRatio,
@@ -1128,6 +1138,11 @@ export function useSnapshotIO({
       setFlux3Duration('auto');
       setFlux3GenerateAudio(true);
       setFlux3KeyframeTimings([]); // Snapshots created before Flux 3 use safe family defaults.
+      const restoredHappyWan = resolveHappyWanSettings(meta?.happyWan, meta?.falModelId);
+      setHappyWan(restoredHappyWan);
+      setRestoredHappyWan?.(meta && isHappyWanVideoModel(meta.falModelId) && typeof meta.prompt === 'string'
+        && restoredSourceVideoId && restoredHappyWan.action === 'extend'
+        ? { prompt: meta.prompt, modelId: normalizeFalModelId(meta.falModelId), sourceVideoId: restoredSourceVideoId } : undefined);
       const restoredKlingV4 = resolveKlingV4RunSettings({
         modelId: isKlingV4Variant(meta?.klingV4Variant) ? undefined : meta?.falModelId,
         variant: meta?.klingV4Variant,
@@ -1455,6 +1470,7 @@ export function useSnapshotIO({
     isSnapshotOperationCurrent,
     retainSnapshotSourceForImport,
     resetHistory,
+    setRestoredHappyWan,
     handleSeedance2JimengModelVersionChange,
     handleSeedance2VolcengineModelChange,
     setApiProvider,
@@ -1497,6 +1513,7 @@ export function useSnapshotIO({
     setSeedance25Duration,
     setSeedance25GenerateAudio,
     setSeedance25Draft,
+    setHappyWan,
     setKlingV4Variant,
     setKlingV4Resolution,
     setKlingV4AspectRatio,

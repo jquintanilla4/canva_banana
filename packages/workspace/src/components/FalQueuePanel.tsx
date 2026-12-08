@@ -192,7 +192,7 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
                     )}
                     {!blindSeedream && (
                       <p className="text-[10px] uppercase tracking-wide text-gray-500 mt-1">
-                        {getProviderLabel(job)}
+                        {job.provider === 'qianwen' ? t('model.happyWan.qianwen') : getProviderLabel(job)}
                       </p>
                     )}
                   </div>
