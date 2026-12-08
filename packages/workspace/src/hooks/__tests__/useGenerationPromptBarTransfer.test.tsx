@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KREA_3_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID, WAN_VISION_ENHANCER_MODEL_ID } from '../../services/modelConfig';
 import type { CanvasImage, GenerationInputs } from '../../types';
 import { useGenerationPromptBarTransfer } from '../useGenerationPromptBarTransfer';
+import { QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHappyWanSettings } from '../../services/happyWanConfig';
 
 const buildImage = (id: string, generation?: GenerationInputs): CanvasImage => ({
   id,
@@ -49,6 +50,24 @@ const buildHookArgs = (displayedImages: CanvasImage[]) => ({
 describe('useGenerationPromptBarTransfer', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('keeps a transferred HappyWan extension until the prompt changes', () => {
+    const generation: GenerationInputs = {
+      kind: 'video', provider: 'qianwen', modelId: QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID,
+      prompt: 'Keep the camera panning', sourceVideoId: 'source', falOptions: { happyWan: resolveHappyWanSettings({ action: 'extend' }) },
+    };
+    const source = { ...buildImage('source'), mediaType: 'video' as const, element: document.createElement('video') };
+    const args = buildHookArgs([buildImage('output', generation), source]);
+    const { result, rerender } = renderHook(({ prompt }) => useGenerationPromptBarTransfer({
+      ...args, happyWanContext: { prompt, sourceVideoId: source.id, modelId: QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID },
+    }), { initialProps: { prompt: generation.prompt } });
+    act(() => result.current.handleMetadataToPromptBar('output'));
+    expect(result.current.restoredHappyWanAction).toBe('extend');
+    rerender({ prompt: 'Change the sky to blue' });
+    expect(result.current.restoredHappyWanAction).toBeUndefined();
+    rerender({ prompt: generation.prompt });
+    expect(result.current.restoredHappyWanAction).toBeUndefined();
   });
 
   it('preserves saved layout when transferring unrelated image metadata', () => {

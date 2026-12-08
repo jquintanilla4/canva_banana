@@ -1,3 +1,4 @@
+import type { HappyWanSettings } from './services/happyWanConfig';
 import type { Seedream55Background, Seedream55OutputFormat } from './services/seedream55Config';
 import type { GptImage26Quality, GptImage26Background, GptImage26ReasoningEffort, GptImage26OutputFormat } from './services/gptImage26Config';
 import type { GrokImageAspectRatio, GrokImageResolution, GrokImageQuality, GrokImageOutputFormat } from './services/grokImageConfig';
@@ -36,7 +37,7 @@ export interface ImageDimensions {
 
 export type CanvasImageSource = 'generated' | 'imported' | 'snapshot' | 'derived';
 export type ApiProviderId = 'google' | 'fal';
-export type GenerationProviderId = ApiProviderId | 'volcengine' | 'jimeng' | 'tokenhub';
+export type GenerationProviderId = ApiProviderId | 'volcengine' | 'jimeng' | 'tokenhub' | 'qianwen';
 
 export interface CanvasImageMetadata {
   source: CanvasImageSource;
@@ -149,6 +150,7 @@ export type Wan27VideoVariant = 'smart' | 'reference' | 'edit';
 export type RecraftRgbColor = { r: number; g: number; b: number };
 
 export type GenerationFalOptions = Partial<{
+  happyWan: HappyWanSettings;
   seedream55Background: Seedream55Background;
   seedream55OutputFormat: Seedream55OutputFormat;
   imageSizeSelection: FalImageSizeOption;
@@ -445,6 +447,7 @@ export interface VideoModelCapabilityProfile {
   id: string;
   defaultImageRole: VideoPromptAreaMediaRole | null;
   defaultVideoRole: VideoPromptAreaMediaRole | null;
+  videoReferencesAfterSource?: boolean;
   defaultAudioRole: VideoPromptAreaMediaRole | null;
   shiftImageRole: VideoPromptAreaMediaRole | null;
   altImageRole: VideoPromptAreaMediaRole | null;

@@ -49,6 +49,7 @@ import {
   SEEDANCE25_REFERENCE_VIDEO_LIMIT,
 } from './seedance25References';
 import { getFlux3ModePolicy } from './flux3';
+import { getHappyWanReferenceLimits, isHappyWanVideoModel } from '../services/happyWanConfig';
 import { isKlingV4VideoModel } from '../services/klingV4Config';
 
 type CanvasPoint = { x: number; y: number };
@@ -130,6 +131,23 @@ export const getVideoPromptAreaCapabilityProfile = (
   falOptions?: GenerationFalOptions,
 ): VideoModelCapabilityProfile => {
   const resolvedModelId = getEmbeddedVideoPromptBarModelId(modelId);
+
+  if (isHappyWanVideoModel(resolvedModelId)) {
+    const limits = getHappyWanReferenceLimits('generate');
+    return imageOnlyProfile(resolvedModelId, {
+      defaultImageRole: 'primary',
+      shiftImageRole: 'tail',
+      altImageRole: 'reference',
+      defaultVideoRole: 'sourceVideo',
+      defaultAudioRole: 'reference',
+      videoReferencesAfterSource: true,
+      supportedMediaTypes: ['image', 'video', 'audio'],
+      maxImages: limits.images,
+      maxVideos: limits.videos,
+      maxAudios: limits.audios,
+      supportsTextOnly: true,
+    });
+  }
 
   if (isKlingV4VideoModel(resolvedModelId)) {
     const isEditMode = falOptions?.klingV4Variant === 'edit';
@@ -411,6 +429,7 @@ const buildMembershipOrderLabels = (
   tailImageId: string | undefined,
   sourceVideoId: string | undefined,
   sourceAudioId: string | undefined,
+  hasNumberedSource = false,
 ): Record<string, string> => {
   const orderLabels: Record<string, string> = {};
   if (primaryImageId) {
@@ -420,7 +439,7 @@ const buildMembershipOrderLabels = (
     orderLabels[id] = `@Image${index + (primaryImageId ? 2 : 1)}`;
   });
   acceptedVideoIds.forEach((id, index) => {
-    orderLabels[id] = `@Video${index + 1}`;
+    orderLabels[id] = `@Video${index + (hasNumberedSource && sourceVideoId ? 2 : 1)}`;
   });
   acceptedAudioIds.forEach((id, index) => {
     orderLabels[id] = `@Audio${index + 1}`;
@@ -432,7 +451,7 @@ const buildMembershipOrderLabels = (
     orderLabels[tailImageId] = '@LastFrame';
   }
   if (sourceVideoId) {
-    orderLabels[sourceVideoId] = '@Video';
+    orderLabels[sourceVideoId] = hasNumberedSource ? '@Video1' : '@Video';
   }
   if (sourceAudioId) {
     orderLabels[sourceAudioId] = '@Audio';
@@ -468,7 +487,7 @@ const getNormalizedRoleForMedia = (
   if (media.mediaType === 'image' && isImageRoleSupported(role, profile)) {
     return role;
   }
-  if (media.mediaType === 'video' && role === profile.defaultVideoRole) {
+  if (media.mediaType === 'video' && (role === profile.defaultVideoRole || profile.videoReferencesAfterSource && role === 'reference')) {
     return role;
   }
   if (media.mediaType === 'audio' && role === profile.defaultAudioRole) {
@@ -483,6 +502,7 @@ export const getVideoPromptAreaDropRole = (
   modifiers: { shiftKey?: boolean; altKey?: boolean },
 ): VideoPromptAreaMediaRole | null => {
   if (media.mediaType !== 'image') {
+    if (media.mediaType === 'video' && profile.videoReferencesAfterSource && (modifiers.shiftKey || modifiers.altKey)) return 'reference';
     return getDefaultRoleForMedia(media, profile);
   }
   if (modifiers.altKey) {
@@ -515,7 +535,9 @@ export const buildVideoPromptAreaMembership = (
     if (!media) {
       return;
     }
-    const role = getNormalizedRoleForMedia(media, capabilityProfile, area.mediaRoles?.[mediaId]);
+    const defaultRole = getNormalizedRoleForMedia(media, capabilityProfile, area.mediaRoles?.[mediaId]);
+    const role = defaultRole === 'sourceVideo' && sourceVideoId && capabilityProfile.videoReferencesAfterSource
+      ? 'reference' : defaultRole;
     if (!role || !capabilityProfile.supportedMediaTypes.includes(media.mediaType)) {
       ignoredMediaIds.push(mediaId);
       return;
@@ -592,6 +614,19 @@ export const buildVideoPromptAreaMembership = (
     ignoredMediaIds.push(mediaId);
   });
 
+  if (sourceVideoId && capabilityProfile.videoReferencesAfterSource && acceptedVideoIds.length === capabilityProfile.maxVideos) {
+    ignoredMediaIds.push(...acceptedVideoIds.splice(getHappyWanReferenceLimits('edit').videos));
+  }
+  const isHappyWan = isHappyWanVideoModel(capabilityProfile.id);
+  if (primaryImageId && isHappyWan
+    && (sourceVideoId || acceptedImageIds.length > 0 || acceptedVideoIds.length > 0 || acceptedAudioIds.length > 0)) {
+    acceptedImageIds.unshift(primaryImageId);
+    primaryImageId = undefined;
+    if (acceptedImageIds.length > capabilityProfile.maxImages) {
+      ignoredMediaIds.push(...acceptedImageIds.splice(capabilityProfile.maxImages));
+    }
+  }
+
   return {
     orderedMediaIds: area.orderedMediaIds.filter(mediaId => mediaById.has(mediaId)),
     primaryImageId,
@@ -603,10 +638,9 @@ export const buildVideoPromptAreaMembership = (
     sourceVideoId,
     sourceAudioId,
     ignoredMediaIds,
-    orderLabels: {
-      ...buildMembershipOrderLabels(primaryImageId, acceptedImageIds, acceptedVideoIds, acceptedAudioIds, elementImageIds, tailImageId, sourceVideoId, sourceAudioId),
-      ...(sourceVideoId && isKlingV4VideoModel(capabilityProfile.id) ? { [sourceVideoId]: '@Video1' } : {}),
-    },
+    orderLabels: buildMembershipOrderLabels(isHappyWan ? undefined : primaryImageId, acceptedImageIds, acceptedVideoIds, acceptedAudioIds,
+      elementImageIds, tailImageId, sourceVideoId, sourceAudioId,
+      capabilityProfile.videoReferencesAfterSource || isKlingV4VideoModel(capabilityProfile.id)),
   };
 };
 

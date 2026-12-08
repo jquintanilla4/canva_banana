@@ -26,6 +26,7 @@ type SettingField = {
 const PRIMARY_SETTING_FIELDS: SettingField[] = [
   { key: 'GEMINI_API_KEY', label: { key: 'settings.apiKey', values: { provider: 'Gemini' } }, secret: true, placeholder: 'AIza...' },
   { key: 'FAL_API_KEY', label: { key: 'settings.apiKey', values: { provider: 'FAL' } }, secret: true, placeholder: 'fal-key...' },
+  { key: 'QIANWEN_API_KEY', label: { key: 'settings.qianwenApiKey' }, secret: true, placeholder: 'sk-...' },
   { key: 'MOONSHOT_API_KEY', label: { key: 'settings.apiKey', values: { provider: 'Moonshot' } }, secret: true, placeholder: 'sk-...' },
   { key: 'OPENROUTER_API_KEY', label: { key: 'settings.apiKey', values: { provider: 'OpenRouter' } }, secret: true, placeholder: 'sk-or-...' },
   { key: 'TOKENHUB_API_KEY', label: { key: 'settings.apiKey', values: { provider: 'TokenHub' } }, secret: true, placeholder: 'sk-...' },

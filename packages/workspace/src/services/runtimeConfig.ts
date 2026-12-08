@@ -40,6 +40,7 @@ export type DesktopServiceStatus = {
 export type DesktopSettingsKey =
   | 'GEMINI_API_KEY'
   | 'FAL_API_KEY'
+  | 'QIANWEN_API_KEY'
   | 'MOONSHOT_API_KEY'
   | 'OPENROUTER_API_KEY'
   | 'TOKENHUB_API_KEY'

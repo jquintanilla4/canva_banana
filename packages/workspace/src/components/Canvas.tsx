@@ -5,6 +5,7 @@ import { getBoundingBoxLayoutViewport } from './canvas/boundingBoxGeometry';
 import { CanvasActionButton as ActionButton } from './canvas/CanvasActionButton';
 import { SeedanceDraftActions } from './SeedanceDraftActions';
 import { hasVolcengineLastFrame } from '../services/volcengineMedia';
+import { HAPPY_WAN_SUBMIT_LABELS, isHappyWanVideoModel, resolveEmbeddedHappyWanSettings } from '../services/happyWanConfig';
 import type { BlindTestMapping } from '../services/blindTestService';
 import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions, type VolcengineAssetMention } from '../services/volcengineSettings';
 import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
@@ -1757,6 +1758,8 @@ export const Canvas: React.FC<CanvasProps> = ({
             + Number(Boolean(barMembership.sourceVideoId))
             + Number(Boolean(barMembership.sourceAudioId))
           : 0; // Count only media roles accepted by the active model profile.
+        const happyWanAction = isHappyWanVideoModel(bar.modelId)
+          ? resolveEmbeddedHappyWanSettings(bar, Boolean(barMembership?.sourceVideoId)).action : undefined;
         const videoPromptBarSubmitError = getVideoPromptBarSubmitError?.(bar) ?? null;
         const rawEmbeddedMedia = barMembership
           ? barMembership.orderedMediaIds
@@ -1865,6 +1868,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                       && Boolean(bar.klingV3MultiPromptEnabled)
                       && (!bar.prompt.trim() || !bar.klingV3MultiPrompt?.trim())
                   )}
+                  submitLabel={happyWanAction ? t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) : undefined}
                   submitDisabledReason={videoPromptBarSubmitError ?? jimengMultiframeDisabledReason}
                   modelOptions={embeddedModelOptionsForBar}
                   selectedModel={selectedPickerId}
@@ -1875,7 +1879,9 @@ export const Canvas: React.FC<CanvasProps> = ({
                   modelModeDisabled
                   showModeSwitch={false}
                   modelControls={buildVideoPromptBarControls(bar, arkAssetMentions)}
-                  promptPlaceholder={isKlingV3EmbeddedModel ? t('prompt.firstKling') : t('prompt.stagedVideo', { model: selectedEmbeddedModelLabel })}
+                  promptPlaceholder={happyWanAction
+                    ? t(happyWanAction === 'generate' ? 'prompt.happyWanStaged' : 'prompt.happyWanEdit')
+                    : isKlingV3EmbeddedModel ? t('prompt.firstKling') : t('prompt.stagedVideo', { model: selectedEmbeddedModelLabel })}
                   showMultiPrompt={isKlingV3EmbeddedModel && Boolean(bar.klingV3MultiPromptEnabled)}
                   multiPrompt={bar.klingV3MultiPrompt ?? ''}
                   onMultiPromptChange={(nextPrompt) => onVideoPromptBarUpdate(bar.id, currentBar => ({ ...currentBar, klingV3MultiPrompt: nextPrompt }))}

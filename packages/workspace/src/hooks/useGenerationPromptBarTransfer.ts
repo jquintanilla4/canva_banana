@@ -12,6 +12,8 @@ import { getGenerationTransferBlockReason, resolveGenerationInputSelection } fro
 import type { SelectionStateResult } from './useSelectionState';
 import { useLocale } from '../localization/LocaleProvider';
 import type { Translate } from '../../../localization/index.mjs';
+import { isHappyWanVideoModel, resolveHappyWanSettings, type HappyWanPromptContext } from '../services/happyWanConfig';
+import { resolveGenerationTransferModelId } from '../utils/generationTransferSettings';
 
 type TransferSelectionSetters = Pick<
   SelectionStateResult,
@@ -40,11 +42,14 @@ interface UseGenerationPromptBarTransferArgs {
   setVideoNegativePromptForModel: (modelId: FalVideoModelId, value: string) => void;
   setToastMessage: Dispatch<SetStateAction<string | null>>;
   resetEditContext: () => void;
+  happyWanContext?: HappyWanPromptContext;
 }
 
 interface UseGenerationPromptBarTransferResult {
   handleMetadataToPromptBar: (imageId: string) => void;
   promptFocusRequestToken: number;
+  restoredHappyWanAction?: 'extend';
+  setRestoredHappyWan: (context?: HappyWanPromptContext) => void;
 }
 
 const buildTransferToastMessage = (
@@ -76,9 +81,17 @@ export const useGenerationPromptBarTransfer = ({
   setVideoNegativePromptForModel,
   setToastMessage,
   resetEditContext,
+  happyWanContext,
 }: UseGenerationPromptBarTransferArgs): UseGenerationPromptBarTransferResult => {
   const { t } = useLocale();
   const [promptFocusRequestToken, setPromptFocusRequestToken] = useState(0);
+  const [restoredHappyWan, setRestoredHappyWan] = useState<HappyWanPromptContext>();
+  const restoredHappyWanAction = restoredHappyWan && happyWanContext?.prompt === restoredHappyWan.prompt
+    && happyWanContext.modelId === restoredHappyWan.modelId && happyWanContext.sourceVideoId === restoredHappyWan.sourceVideoId
+    ? 'extend' : undefined;
+  useEffect(() => {
+    if (restoredHappyWan && !restoredHappyWanAction) setRestoredHappyWan(undefined);
+  }, [restoredHappyWan, restoredHappyWanAction]);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showTransferToast = useCallback((message: string, durationMs: number) => {
     if (toastTimeoutRef.current !== null) {
@@ -127,6 +140,10 @@ export const useGenerationPromptBarTransfer = ({
     }
 
     const restoredSelection = resolveGenerationInputSelection(generation, displayedImages);
+    const transferModelId = resolveGenerationTransferModelId(generation);
+    setRestoredHappyWan(transferModelId && isHappyWanVideoModel(transferModelId) && restoredSelection.sourceVideoId
+      && resolveHappyWanSettings(generation.falOptions?.happyWan, generation.modelId).action === 'extend'
+      ? { prompt: generation.prompt, modelId: normalizeFalModelId(transferModelId), sourceVideoId: restoredSelection.sourceVideoId } : undefined);
     if (generation.kind === 'image_edit' || generation.kind === 'layerize') resetEditContext(); // Saved edits start from a clean neutral canvas context.
     setApiProvider(requestedApiProvider);
     setSelectedImageIds(restoredSelection.selectedImageIds);
@@ -186,5 +203,5 @@ export const useGenerationPromptBarTransfer = ({
     setVideoNegativePromptForModel,
   ]);
 
-  return { handleMetadataToPromptBar, promptFocusRequestToken }; // App only wires the action and focus signal.
+  return { handleMetadataToPromptBar, promptFocusRequestToken, restoredHappyWanAction, setRestoredHappyWan };
 };

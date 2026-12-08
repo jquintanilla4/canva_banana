@@ -1,4 +1,5 @@
-import type { UiMessage } from '../localization/uiMessage';
+import { renderUiMessage, type UiMessage } from '../localization/uiMessage';
+import { useLocale } from '../localization/LocaleProvider';
 import { getActiveVolcengineSettings, getVolcengineAssetCounts } from '../services/volcengineSettings';
 import { downloadVolcengineLastFrame } from '../services/volcengineMedia';
 import { getSeedance2VolcengineModelCapabilities } from '../services/volcengineModels';
@@ -27,6 +28,24 @@ import { getGoogleImageAspectRatio } from '../services/nanoBananaAspectRatioPoli
 import { IDEOGRAM_45_DEFAULTS, isIdeogram45Model } from '../services/ideogram45Config';
 import { resolveIdeogram45RunSettings, serializeIdeogram45GenerationOptions, type Ideogram45RunSettings } from '../services/ideogram45RunSettings';
 import { getModelReferenceCapabilities } from '../services/modelReferenceCapabilities';
+import { HappyWanInputError } from '../services/fal/happyWan';
+import {
+  getHappyWanAction,
+  getHappyWanInputConflict,
+  getHappyWanProvider,
+  migrateSavedHappyWanModelId,
+  getHappyWanReferenceLimits,
+  isHappyWanVideoModel,
+  resolveHappyWanSettings,
+  usesHappyWanReferences,
+  type HappyWanSettings,
+} from '../services/happyWanConfig';
+import {
+  fetchQianwenHappyWanVideo,
+  generateQianwenHappyWan,
+  QianwenHappyWanError,
+  type QianwenHappyWanMedia,
+} from '../services/qianwenHappyWan';
 import { KLING_V4_REFERENCE_IMAGE_LIMIT, KLING_V4_REFERENCE_VIDEO_LIMIT, isKlingV4Variant, isKlingV4VideoModel } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings, serializeKlingV4GenerationOptions } from '../services/klingV4RunSettings';
 import { resolveGptImage2RunSettings, serializeGptImage2GenerationOptions, type GptImage2RunSettings } from '../services/gptImage2RunSettings';
@@ -263,6 +282,7 @@ type UseGenerationArgs = {
   tool: Tool;
   prompt: string;
   promptPrefix?: string;
+  happyWanAction?: HappyWanSettings['action'];
   fluxImageBoundingBoxes?: readonly FluxImageBoundingBox[];
   apiProvider: ApiProviderId;
   tokenHubSeedanceEnabled?: boolean;
@@ -289,6 +309,7 @@ type HandleGenerateOptions = {
   fluxImageLayoutFrame?: CanvasRect;
   retryJobId?: string; // Existing queue row to replace during retry.
   resumeSeedanceJobId?: string;
+  resumeQianwenTaskId?: string;
   resumeJimengCanvasJobId?: string;
   jimengCanvasAttemptId?: string;
   originalJimengCanvasDocumentName?: string | null;
@@ -351,13 +372,18 @@ const mergeQueueLogMessages = (existing: string[], incoming?: string[]): string[
   return next; // Keep queue logs de-duped across polls.
 };
 
-const fetchGeneratedVideoBlob = async (videoUrl: string, videoLabel: string, signal?: AbortSignal): Promise<Blob> => {
+const fetchGeneratedVideoBlob = async (
+  videoUrl: string, videoLabel: string, signal?: AbortSignal, qianwenTaskId?: string,
+): Promise<Blob> => {
   signal?.throwIfAborted();
-  const response = await workspaceFetch(videoUrl, { signal });
+  const response = await (qianwenTaskId ? fetchQianwenHappyWanVideo(qianwenTaskId, signal) : workspaceFetch(videoUrl, { signal }));
   if (!response.ok) {
     throw new Error(`${videoLabel} download failed (HTTP ${response.status}).`); // Surface backend proxy failures instead of handing HTML to the video loader.
   }
   const videoBlob = await response.blob();
+  if (qianwenTaskId && ['application/octet-stream', 'binary/octet-stream'].includes(videoBlob.type)) {
+    return videoBlob.slice(0, videoBlob.size, 'video/mp4');
+  }
   if (videoBlob.type && !isVideoFileType(videoBlob.type)) {
     throw new Error(`${videoLabel} did not return a video file (${videoBlob.type}).`); // Catch provider error documents before the canvas loader tries to decode them.
   }
@@ -464,11 +490,13 @@ const JIMENG_DEFAULT_SEEDANCE2_MODEL_VERSION = 'seedance2.0fast';
 const JIMENG_AUDIO_ONLY_REFERENCE_HINT = 'Seedance 2 (Jimeng Canvas) needs an image or video reference too. Add one, then generate again.';
 
 export const useGeneration = (args: UseGenerationArgs) => {
+  const { t } = useLocale();
   const {
     appMode,
     tool,
     prompt,
     promptPrefix,
+    happyWanAction,
     fluxImageBoundingBoxes,
     apiProvider,
     tokenHubSeedanceEnabled,
@@ -529,6 +557,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     klingV3MultiPrompt,
     klingV3Shot1Duration,
     klingV3Shot2Duration,
+    happyWan,
     klingV4Variant,
     klingV4Resolution,
     klingV4AspectRatio,
@@ -774,7 +803,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const trimmedPrompt = promptForRun.trim();
     const requestedProviderForRun = isGenerationProvider(generationOverride?.provider) ? generationOverride.provider : apiProvider;
     const apiProviderForRun: ApiProviderId = requestedProviderForRun === 'google' ? 'google' : 'fal';
-    const rawOverrideModelId = generationOverride?.modelId;
+    const rawOverrideModelId = migrateSavedHappyWanModelId(
+      generationOverride?.modelId, generationOverride?.falOptions?.happyWan, generationOverride?.provider,
+    );
     const isLegacySora2ProRun = isLegacySora2ProVideoModelId(rawOverrideModelId); // Migrated Sora reruns always use Kling Standard.
     const isUnsupportedRemovedHailuoRun = isRemovedHailuoModelId(rawOverrideModelId); // Saved Hailuo requests must not fall back to another paid model.
     const isUnsupportedRemovedOneToAllRun = isRemovedOneToAllAnimateModelId(rawOverrideModelId); // Retired 1-to-All reruns must not fall back to another paid model.
@@ -784,9 +815,14 @@ export const useGeneration = (args: UseGenerationArgs) => {
       setError({ key: 'generation.tokenhubModel' });
       return;
     }
-    const falModelModeForRun = isSavedTokenHubImage ? 'image'
+    if (requestedProviderForRun === 'qianwen' && !isHappyWanVideoModel(rawOverrideModelId)) {
+      setError({ key: 'model.happyWan.qianwenModel' });
+      return;
+    }
+    const falModelModeForRun = requestedProviderForRun === 'qianwen' ? 'video'
+      : isSavedTokenHubImage ? 'image'
       : isFalModelMode(generationOverride?.modelMode) ? generationOverride.modelMode
-      : isKlingV4VideoModel(rawOverrideModelId) ? 'video' : falModelMode;
+      : isKlingV4VideoModel(rawOverrideModelId) || isHappyWanVideoModel(rawOverrideModelId) ? 'video' : falModelMode;
     const falImageModelIdForRun = isFalImageModelId(overrideModelId) ? overrideModelId : falImageModelId;
     const isJimengOverrideModelId = overrideModelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID
       || overrideModelId === JIMENG_SEEDANCE_25_VIDEO_MODEL_ID
@@ -937,6 +973,16 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const miniMaxH3DurationForRun: MiniMaxH3DurationSelectionValue = isMiniMaxH3DurationSelectionValue(falOptionsOverride.miniMaxH3Duration)
       ? falOptionsOverride.miniMaxH3Duration
       : hasMiniMaxH3GenerationOverride ? '5' : miniMaxH3Duration; // Embedded and saved overrides use the model default.
+    const isHappyWanForRun = apiProviderForRun === 'fal' && falModelModeForRun === 'video' && isHappyWanVideoModel(falVideoModelIdForRun);
+    const happyWanForRun = generationOverride
+      ? resolveHappyWanSettings(
+        falOptionsOverride.happyWan, rawOverrideModelId,
+        getHappyWanAction(trimmedUserPrompt, Boolean(generationOverride.sourceVideoId)),
+      )
+      : { ...resolveHappyWanSettings(happyWan), action: happyWanAction ?? getHappyWanAction(trimmedUserPrompt, Boolean(sourceVideoId)) };
+    const usingQianwenHappyWan = isHappyWanForRun && getHappyWanProvider(falVideoModelIdForRun) === 'qianwen';
+    const resumeQianwenTaskId = usingQianwenHappyWan ? options.resumeQianwenTaskId : undefined;
+    const happyWanUsesSourceForRun = isHappyWanForRun && happyWanForRun.action !== 'generate';
     const klingV4SettingsInput = generationOverride ? falOptionsOverride : { klingV4Variant, klingV4Resolution, klingV4AspectRatio, klingV4Duration };
     const klingV4SettingsForRun = resolveKlingV4RunSettings({
       modelId: isKlingV4Variant(klingV4SettingsInput.klingV4Variant) ? undefined : rawOverrideModelId,
@@ -1104,6 +1150,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const baseReferenceImageIdsForRun = generationOverride ? generationOverride.referenceImageIds ?? [] : referenceImageIds;
     const baseReferenceVideoIdsForRun = generationOverride ? generationOverride.referenceVideoIds ?? [] : referenceVideoIds;
     const baseReferenceAudioIdsForRun = generationOverride ? generationOverride.referenceAudioIds ?? [] : referenceAudioIds;
+    const happyWanHasReferencesForRun = isHappyWanForRun && !happyWanUsesSourceForRun && usesHappyWanReferences(
+      generationOverride ? 0 : selectedImageIds.length, Boolean(activePrimary),
+      baseReferenceImageIdsForRun.length + baseReferenceVideoIdsForRun.length + baseReferenceAudioIdsForRun.length,
+    );
     const normalizedKlingV4Prompt = normalizeSeedanceReferencePromptMentions(trimmedPrompt);
     const hasKlingV4ReferenceMentions = /(?<![A-Za-z0-9_@])@(Image|Video)\d+(?![A-Za-z0-9_])/.test(normalizedKlingV4Prompt);
     const isKlingV4ReferenceModeForRun = isKlingV4GenerateModeForRun && (
@@ -1117,20 +1167,28 @@ export const useGeneration = (args: UseGenerationArgs) => {
       referenceVideoIds: mergedReferenceVideoIdsForRun,
       referenceAudioIds: referenceAudioIdsForRun,
     } = buildEffectiveSeedanceReferenceIds({
-      enabled: shouldMergeSeedanceReferenceIdsForRun || shouldMergeSavedKlingV4Primary,
+      enabled: shouldMergeSeedanceReferenceIdsForRun || shouldMergeSavedKlingV4Primary
+        || (!generationOverride && (happyWanHasReferencesForRun || happyWanUsesSourceForRun)),
       images,
-      selectedImageIds: shouldMergeSavedKlingV4Primary ? [primaryImageIdForRun!] : selectedImageIds,
+      selectedImageIds: shouldMergeSavedKlingV4Primary ? [primaryImageIdForRun!] : happyWanUsesSourceForRun ? [] : selectedImageIds,
       referenceImageIds: baseReferenceImageIdsForRun,
       referenceVideoIds: baseReferenceVideoIdsForRun,
       referenceAudioIds: baseReferenceAudioIdsForRun,
       orderedReferenceIds: generationOverride ? [] : seedanceReferenceOrderIds,
     });
-    const referenceImageIdsForRun = isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun ? [] : mergedReferenceImageIdsForRun;
-    const referenceVideoIdsForRun = isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun ? [] : mergedReferenceVideoIdsForRun;
+    const referenceImageIdsForRun = isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun ? []
+      : isHappyWanForRun && generationOverride && happyWanHasReferencesForRun && activePrimary
+        ? [activePrimary.id, ...mergedReferenceImageIdsForRun.filter(id => id !== activePrimary.id)]
+        : mergedReferenceImageIdsForRun;
     const elementImageIdsForRun = isKlingV4VideoModelForRun ? [] : generationOverride ? generationOverride.elementImageIds ?? [] : elementImageIds;
     const videoLastFrameImageIdForRun = isKlingV4EditModeForRun ? null : generationOverride ? generationOverride.videoLastFrameImageId ?? null : videoLastFrameImageId;
-    const sourceVideoIdForRun = isKlingV4GenerateModeForRun ? null : generationOverride ? generationOverride.sourceVideoId ?? null : sourceVideoId
-      ?? (isKlingV4EditModeForRun && primaryImageForRun?.mediaType === 'video' ? primaryImageForRun.id : null);
+    const sourceVideoIdForRun = isKlingV4GenerateModeForRun || (isHappyWanForRun && !happyWanUsesSourceForRun) ? null
+      : (generationOverride ? generationOverride.sourceVideoId : sourceVideoId)
+        ?? ((isKlingV4EditModeForRun && !generationOverride || happyWanUsesSourceForRun) && primaryImageForRun?.mediaType === 'video'
+          ? primaryImageForRun.id : null);
+    const referenceVideoIdsForRun = isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun ? []
+      : happyWanUsesSourceForRun ? mergedReferenceVideoIdsForRun.filter(id => id !== sourceVideoIdForRun)
+        : mergedReferenceVideoIdsForRun;
     const sourceAudioIdForRun = generationOverride ? generationOverride.sourceAudioId ?? null : sourceAudioId;
     const flux3RunPlan = buildFlux3RunPlan({
       prompt: trimmedPrompt,
@@ -1159,7 +1217,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           ? 'jimeng'
           : usingVolcengineImage || (falModelModeForRun === 'video' && falVideoModelIdForRun === SEEDANCE_2_VIDEO_MODEL_ID)
             ? 'volcengine'
-            : 'fal';
+            : usingQianwenHappyWan ? 'qianwen' : 'fal';
 
     const usingFal = generationProviderForRun === 'fal';
     const usingVolcengine = generationProviderForRun === 'volcengine';
@@ -1223,7 +1281,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
       || isScailVideoModel
       || isWan27EditModeForRun
       || isFlux3ExtendModeForRun
-      || isKlingV4EditModeForRun;
+      || isKlingV4EditModeForRun
+      || happyWanUsesSourceForRun;
     const actualKlingModelId = isKlingVideoModel ? getKlingActualModelId(klingVariantForRun) : null;
     const actualKlingO3ModelId = isKlingO3VideoModel ? getKlingO3VideoEndpoint(klingO3VariantForRun) : null;
     const actualKlingV3ControlModelId = isKlingV3ControlVideoModel ? KLING_V3_CONTROL_VIDEO_MODEL_ID : null;
@@ -1240,6 +1299,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isSeedance25ReferenceModeForRun = (isFalSeedance25VideoModelForRun || isJimengSeedance25VideoModelForRun) && seedance25VariantForRun === 'reference';
     const isMiniMaxH3ReferenceModeForRun = isMiniMaxH3VideoModelForRun && miniMaxH3VariantForRun === 'reference';
     const isMultimodalReferenceModeForRun = isSeedance2ReferenceModeForRun || isSeedance25ReferenceModeForRun || isMiniMaxH3ReferenceModeForRun || isFlux3KeyframesModeForRun || isKlingV4ReferenceModeForRun;
+    const omitVideoPrimaryImage = isWan27ReferenceModeForRun || isMultimodalReferenceModeForRun
+      || isKlingV4EditModeForRun || happyWanHasReferencesForRun || happyWanUsesSourceForRun;
     const shouldPersistReferenceInputsForRun = !isMiniMaxH3VideoModelForRun || isMiniMaxH3ReferenceModeForRun; // H3 Standard ignores references retained from Reference mode.
     const wan27AudioIdForRun = isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun ? sourceAudioIdForRun : null; // Wan 2.7 Smart supports optional audio.
     const videoDurationForRun: FalVideoDuration | undefined = isKlingVideoModel
@@ -1384,7 +1445,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isLipsyncPromptOptional = usingFal && isVideoMode && (isLipsyncVideoModel || isHeygenV3LipsyncVideoModel);
     const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || isLipsyncPromptOptional))
       && !(usingJimeng && isMultimodalReferenceModeForRun); // Dreamina multimodal prompts are optional.
-    const requiresVideoSourceImage = usingFal && isVideoMode && !isKlingV4VideoModelForRun && !isKlingV3VideoModel && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !isAnySeedance2VideoModelForRun && !isFalSeedance25VideoModelForRun && !isWan27VideoModelForRun && !isKlingO3VideoInputMode && !isFalVideoInputMode
+    const requiresVideoSourceImage = usingFal && isVideoMode && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV3VideoModel && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !isAnySeedance2VideoModelForRun && !isFalSeedance25VideoModelForRun && !isWan27VideoModelForRun && !isKlingO3VideoInputMode && !isFalVideoInputMode
       && !(isGrokImagineVideoModel && isGrokImagineVideoEditMode);
     const generationKind: GenerationKind = overrideKind
       ?? (isVideoMode ? 'video' : isTextToImage ? 'text_to_image' : isUpscaleModel ? 'upscale' : 'image_edit');
@@ -1431,6 +1492,57 @@ export const useGeneration = (args: UseGenerationArgs) => {
     if (requiresVideoSourceImage && !activePrimary) {
       setError({ key: 'generation.pickFirstFrame' });
       return;
+    }
+
+    const happyWanReferenceVideos = isHappyWanForRun ? referenceVideoIdsForRun.map(id => images.find(image => image.id === id))
+      .filter(video => video?.mediaType === 'video') : [];
+    const happyWanReferenceAudios = isHappyWanForRun ? referenceAudioIdsForRun.map(id => images.find(image => image.id === id))
+      .filter(audio => audio?.mediaType === 'audio') : [];
+    if (isHappyWanForRun && !resumeQianwenTaskId) {
+      if (generationOverride?.primaryImageId && !happyWanUsesSourceForRun && !activePrimary) {
+        setError({ key: 'generation.pickFirstFrame' });
+        return;
+      }
+      const happyWanSource = happyWanUsesSourceForRun
+        ? images.find(image => image.id === sourceVideoIdForRun && image.mediaType === 'video') : undefined;
+      const limits = getHappyWanReferenceLimits(happyWanForRun.action);
+      const counts = { images: referenceImageIdsForRun.length, videos: referenceVideoIdsForRun.length, audios: referenceAudioIdsForRun.length };
+      const conflict = getHappyWanInputConflict(happyWanForRun.action, {
+        hasSource: Boolean(happyWanSource),
+        hasEndFrame: Boolean(videoLastFrameImageIdForRun),
+        imageCount: counts.images, videoCount: counts.videos, audioCount: counts.audios,
+      });
+      if (conflict) {
+        setError({ key: conflict });
+        return;
+      }
+      if (counts.images > limits.images || counts.videos > limits.videos || counts.audios > limits.audios) {
+        setError({ key: 'model.status.refsLimit', values: { model: 'HappyWan', ...limits } });
+        return;
+      }
+      if (happyWanReferenceVideos.length !== counts.videos || happyWanReferenceAudios.length !== counts.audios
+        || referenceImageIdsForRun.some(id => !isImageCanvasMedia(images.find(image => image.id === id)))) {
+        setError({ key: 'model.happyWan.missingReference' });
+        return;
+      }
+      const inputClips = usingQianwenHappyWan && happyWanSource ? [happyWanSource, ...happyWanReferenceVideos] : happyWanReferenceVideos;
+      const inputDuration = inputClips.reduce((seconds, clip) => seconds + (getCanvasMediaDurationSeconds(clip) ?? 0), 0);
+      if (inputDuration > 45) {
+        setError({ key: 'model.happyWan.referenceVideoDuration' });
+        return;
+      }
+      if (trimmedPrompt.length > 25000) {
+        setError({ key: 'model.happyWan.promptLength', values: { max: 25000 } });
+        return;
+      }
+      if (getSeedanceReferencePromptMentionError(trimmedPrompt, {
+        imageCount: counts.images,
+        videoCount: counts.videos + Number(happyWanUsesSourceForRun),
+        audioCount: counts.audios,
+      }, 'HappyWan')) {
+        setError({ key: 'model.happyWan.invalidMention' });
+        return;
+      }
     }
 
     if (isKlingV4VideoModelForRun) {
@@ -1544,6 +1656,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       }
     }
     if (isVideoMode) {
+      const videoQueueProvider = usingQianwenHappyWan ? 'qianwen' : 'fal';
       const baseModelLabel = getFalModelLabel(falModelIdForRun);
       const klingO3VariantLabel = klingO3VariantForRun === 'edit' ? 'Edit' : 'Reference';
       const veo31VariantLabel = veo31VariantForRun === 'extend' ? 'Extend' : 'i2v/FFLF';
@@ -2216,6 +2329,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       const buildVideoFalOptionsForRun = (): GenerationFalOptions => ({
         ...(videoDurationForRun ? { videoDuration: videoDurationForRun } : {}),
         ...(isKlingVideoModel ? { klingVariant: klingVariantForRun } : {}),
+        ...(isHappyWanForRun ? { happyWan: happyWanForRun } : {}),
         ...(isKlingV4VideoModelForRun ? serializeKlingV4GenerationOptions(klingV4SettingsForRun) : {}),
         ...(isKlingV3VideoModel ? {
           klingV3Duration: klingV3DurationForRun,
@@ -2327,18 +2441,18 @@ export const useGeneration = (args: UseGenerationArgs) => {
       const buildFalVideoRetryInputs = (promptForRetry = videoPromptForRequest): GenerationInputs => ({
         kind: 'video',
         prompt: promptForRetry,
-        provider: 'fal',
+        provider: videoQueueProvider,
         modelId: falModelIdForRun,
         modelLabel: jobModelLabel,
         modelMode: falModelModeForRun,
-        primaryImageId: isWan27ReferenceModeForRun || isMultimodalReferenceModeForRun || isKlingV4EditModeForRun ? undefined : primaryImageIdForRun ?? undefined,
+        primaryImageId: omitVideoPrimaryImage ? undefined : primaryImageIdForRun ?? undefined,
         ...(shouldPersistReferenceInputsForRun && referenceImageIdsForRun.length ? { referenceImageIds: referenceImageIdsForRun } : {}),
         ...(shouldPersistReferenceInputsForRun && referenceVideoIdsForRun.length ? { referenceVideoIds: referenceVideoIdsForRun } : {}),
         ...(shouldPersistReferenceInputsForRun && referenceAudioIdsForRun.length ? { referenceAudioIds: referenceAudioIdsForRun } : {}),
         ...(elementImageIdsForRun.length ? { elementImageIds: elementImageIdsForRun } : {}),
-        ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && activePrimary?.metadata?.generation?.originalSourceImageId
+        ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && !happyWanHasReferencesForRun && !happyWanUsesSourceForRun && activePrimary?.metadata?.generation?.originalSourceImageId
           ? { originalSourceImageId: activePrimary.metadata.generation.originalSourceImageId }
-          : primaryImageIdForRun && !isWan27ReferenceModeForRun && !isMultimodalReferenceModeForRun && !isKlingV4EditModeForRun ? { originalSourceImageId: primaryImageIdForRun } : {}),
+          : primaryImageIdForRun && !omitVideoPrimaryImage ? { originalSourceImageId: primaryImageIdForRun } : {}),
         ...(!isKlingV4VideoModelForRun || videoLastFrameImageIdForRun ? { videoLastFrameImageId: videoLastFrameImageIdForRun } : {}),
         ...((isKlingO3VideoInputMode || isFalVideoInputMode) && sourceVideoIdForRun ? { sourceVideoId: sourceVideoIdForRun } : {}),
         ...(sourceAudioIdForRun || wan27AudioIdForRun ? { sourceAudioId: sourceAudioIdForRun ?? wan27AudioIdForRun ?? undefined } : {}),
@@ -2369,7 +2483,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
               prompt: videoPromptForRequest,
               modelId: falModelIdForRun,
               modelLabel: jobModelLabel,
-              provider: 'fal',
+              provider: videoQueueProvider,
               retryInputs: buildFalVideoRetryInputs(),
               status: 'IN_QUEUE',
               phase: update.phase,
@@ -2391,7 +2505,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                     prompt: videoPromptForRequest,
                     modelId: falModelIdForRun,
                     modelLabel: jobModelLabel,
-                    provider: 'fal',
+                    provider: videoQueueProvider,
                     retryInputs: buildFalVideoRetryInputs(),
                     status: 'IN_QUEUE',
                     logs: [],
@@ -2416,7 +2530,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
           prompt: videoPromptForRequest,
           modelId: falModelIdForRun,
           modelLabel: jobModelLabel,
-          provider: 'fal',
+          provider: videoQueueProvider,
+          ...(resumeQianwenTaskId ? { providerJobId: resumeQianwenTaskId } : {}),
           retryInputs: buildFalVideoRetryInputs(),
           status: 'IN_QUEUE',
           phase: 'submitting',
@@ -2429,7 +2544,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         queueJob(newJob);
         addDebugLog({
           direction: 'outbound',
-          source: 'fal',
+          source: videoQueueProvider,
           title: jobModelLabel,
           message: 'Submitting request',
           data: { jobId: falJobId, kind: 'video' },
@@ -2632,13 +2747,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
           }
         }
 
-        const videoSourceImage = ((isFalSeedance2VideoModelForRun || isFalSeedance25VideoModelForRun || isMiniMaxH3VideoModelForRun || isFlux3KeyframesModeForRun || isKlingV4VideoModelForRun) && (!activePrimary || isMultimodalReferenceModeForRun)) || isWan27ReferenceModeForRun
+        const videoSourceImage = happyWanHasReferencesForRun ? null : ((isFalSeedance2VideoModelForRun || isFalSeedance25VideoModelForRun || isMiniMaxH3VideoModelForRun || isFlux3KeyframesModeForRun || isKlingV4VideoModelForRun) && (!activePrimary || isMultimodalReferenceModeForRun)) || isWan27ReferenceModeForRun
           ? null
           : (isWanAnimateVideoModel || isKlingV3ControlVideoModel || isScailVideoModel)
             ? activePrimary?.element as HTMLImageElement
             : (isKlingO3VideoInputMode || isFalVideoInputMode || isGrokImagineVideoEditMode) ? null : (activePrimary?.element as HTMLImageElement | undefined) ?? null;
         const referenceImageCanvasItemsForRun = isSeedance2ReferenceModeForRun || isSeedance25ReferenceModeForRun || isMiniMaxH3ReferenceModeForRun ? seedanceReferenceImageCanvasItems
-          : (isMultimodalReferenceModeForRun || isKlingV4EditModeForRun || isKlingO3VideoModel || isWan27ReferenceModeForRun || isWan27EditModeForRun) ? referenceImageIdsForRun
+          : (isHappyWanForRun || isMultimodalReferenceModeForRun || isKlingV4EditModeForRun || isKlingO3VideoModel || isWan27ReferenceModeForRun || isWan27EditModeForRun) ? referenceImageIdsForRun
           .map(id => images.find(img => img.id === id))
           .filter(isImageCanvasMedia) : [];
         const referenceImagesForRun = referenceImageCanvasItemsForRun.map(image => image.element);
@@ -2701,8 +2816,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
           }
         }
         let videoTailImage: (CanvasImage & { element: HTMLImageElement }) | null = null;
-        const supportsTailFrame = (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun) || (isKlingVideoModel && klingVariantForRun === 'pro') || isKlingV3VideoModel || isKlingO3ReferenceMode || isVeo31TailCapable || isFlux3FflfModeForRun || (isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun) || isSeedance15VideoModel || (isFalSeedance2VideoModelForRun && seedance2VariantForRun === 'smart') || (isFalSeedance25VideoModelForRun && seedance25VariantForRun === 'smart') || (isMiniMaxH3VideoModelForRun && miniMaxH3VariantForRun === 'standard'); // Allow end-frame input for tail-capable variants.
-        if (supportsTailFrame && videoLastFrameImageIdForRun) {
+        const supportsTailFrame = (isHappyWanForRun && !happyWanUsesSourceForRun) || (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun) || (isKlingVideoModel && klingVariantForRun === 'pro') || isKlingV3VideoModel || isKlingO3ReferenceMode || isVeo31TailCapable || isFlux3FflfModeForRun || (isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun) || isSeedance15VideoModel || (isFalSeedance2VideoModelForRun && seedance2VariantForRun === 'smart') || (isFalSeedance25VideoModelForRun && seedance25VariantForRun === 'smart') || (isMiniMaxH3VideoModelForRun && miniMaxH3VariantForRun === 'standard'); // Allow end-frame input for tail-capable variants.
+        if (!resumeQianwenTaskId && supportsTailFrame && videoLastFrameImageIdForRun) {
           const tailFrame = images.find(img => img.id === videoLastFrameImageIdForRun);
           if (!isImageCanvasMedia(tailFrame)) {
             const message = 'Select a still image on the canvas to use as the ending frame.';
@@ -2713,7 +2828,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           videoTailImage = tailFrame;
         }
         const videoTailImageElement = videoTailImage?.element ?? null;
-        if (!confirmRasterCopies([
+        if (!resumeQianwenTaskId && !confirmRasterCopies([
           ...(videoSourceImage && activePrimary ? [activePrimary] : []),
           ...referenceImageCanvasItemsForRun, ...elementImageCanvasItemsForRun,
           ...(videoTailImage ? [videoTailImage] : []),
@@ -2774,7 +2889,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             : sourceVideoIdForRun
               ? images.find(img => img.id === sourceVideoIdForRun && img.mediaType === 'video')
               : null;
-          if (!sourceVideo) {
+          if (!sourceVideo && !resumeQianwenTaskId) {
             throw new Error(isWanVisionEnhancerVideoModel
               ? 'Select a video on the canvas to enhance.'
               : isWanAnimateVideoModel
@@ -2793,7 +2908,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                             ? 'Select a video on the canvas to edit.'
                             : 'Select a video on the canvas to edit.');
           }
-          if (isWanVisionEnhancerVideoModel) {
+          if (sourceVideo && isWanVisionEnhancerVideoModel) {
             const durationSeconds = await awaitActive(async () => resolveOptionalCanvasMediaDurationSeconds(sourceVideo));
             if (typeof durationSeconds === 'number' && Number.isFinite(durationSeconds) && durationSeconds > 16) {
               setToastMessage({ key: 'generation.videoLimit' });
@@ -2801,8 +2916,12 @@ export const useGeneration = (args: UseGenerationArgs) => {
             }
           }
           // Get video URL from generation metadata, or upload if it's an imported video
-          sourceVideoUrlForRequest = sourceVideo.metadata?.generation?.url;
-          if (!sourceVideoUrlForRequest) {
+          const sourceGeneration = sourceVideo?.metadata?.generation;
+          if (!usingQianwenHappyWan && sourceVideo && sourceGeneration?.provider !== 'qianwen'
+            && (!isHappyWanForRun || sourceGeneration?.provider === 'fal')) {
+            sourceVideoUrlForRequest = sourceGeneration?.url;
+          }
+          if (!usingQianwenHappyWan && sourceVideo && !sourceVideoUrlForRequest) {
             // Video was imported, need to upload it to FAL storage
             if (!sourceVideo.file) {
               throw new Error('The selected video does not have a file to upload.');
@@ -2816,7 +2935,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             }));
             setToastMessage(null);
           }
-        } else if (!activePrimary && !isKlingV4VideoModelForRun && !isKlingV3VideoModel && !isWan27VideoModelForRun && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !(isFalSeedance2VideoModelForRun && (seedance2VariantForRun === 'smart' || isSeedance2ReferenceModeForRun)) && !isFalSeedance25VideoModelForRun) {
+        } else if (!activePrimary && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV3VideoModel && !isWan27VideoModelForRun && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !(isFalSeedance2VideoModelForRun && (seedance2VariantForRun === 'smart' || isSeedance2ReferenceModeForRun)) && !isFalSeedance25VideoModelForRun) {
           throw new Error('Unable to find the starting frame for this video.');
         }
 
@@ -2896,7 +3015,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
               return new File([realFile], img.file.name || `seedance2-fal-reference-audio-${index + 1}`, { type: img.file.type || 'audio/mpeg' });
             })))
           : [];
-        const videoLastFrameIdForMetadata = videoTailImageElement ? videoLastFrameImageIdForRun : null;
+        const videoLastFrameIdForMetadata = videoTailImageElement || resumeQianwenTaskId ? videoLastFrameImageIdForRun : null;
         const sourceAudioIdForMetadata = requiresAudioInput && sourceAudioIdForRun ? sourceAudioIdForRun : wan27AudioIdForRun; // Persist optional Wan audio too.
 
         setError(null);
@@ -2927,13 +3046,59 @@ export const useGeneration = (args: UseGenerationArgs) => {
         const keepOriginalSoundForRequest = isKlingV3ControlVideoModel ? klingV3ControlKeepSoundForRun : undefined;
         const characterOrientationForRequest = isKlingV3ControlVideoModel ? klingV3ControlOrientationForRun : undefined;
         const falVideoSubmittedAt = Date.now();
-        const videoResult = await awaitActive(async () => generateFalImageToVideo(videoPromptForRequest, videoSourceImage, {
+        const getQianwenMedia = () => {
+          const media: QianwenHappyWanMedia[] = [];
+          const source = sourceVideo;
+          if (source) media.push({ type: 'reference_video', getFile: () => ensureRealSnapshotFile(source.file) });
+          if (videoSourceImage && isImageCanvasMedia(activePrimary)) {
+            media.push({ type: 'first_frame', getFile: () => buildStillImageFile(activePrimary, 'happywan-first-frame') });
+          }
+          if (videoTailImage) {
+            const tailFrame = videoTailImage;
+            media.push({ type: 'last_frame', getFile: () => buildStillImageFile(tailFrame, 'happywan-last-frame') });
+          }
+          for (const reference of referenceImageCanvasItemsForRun) {
+            media.push({ type: 'reference_image', getFile: () => buildStillImageFile(reference, 'happywan-reference') });
+          }
+          for (const video of happyWanReferenceVideos) {
+            media.push({ type: 'reference_video', getFile: () => ensureRealSnapshotFile(video.file) });
+          }
+          for (const audio of happyWanReferenceAudios) {
+            media.push({ type: 'reference_audio', getFile: () => ensureRealSnapshotFile(audio.file) });
+          }
+          return media;
+        };
+        const qianwenResult = usingQianwenHappyWan ? await awaitActive(() => generateQianwenHappyWan({
+          ...(resumeQianwenTaskId ? { resumeTaskId: resumeQianwenTaskId } : {
+            prompt: videoPromptForRequest, settings: happyWanForRun, media: getQianwenMedia(),
+          }),
+          signal: workspaceSignal,
+          onPhase: phase => handleFalPhaseUpdate({ phase, message: t(phase === 'uploading' ? 'queue.uploading' : 'queue.submitting') }),
+          onTask: ({ taskId, requestId, status }) => setFalJobs(jobs => jobs.map(job => {
+            if (job.id !== falJobId) return job;
+            const isQueued = status === 'PENDING';
+            const phase = isQueued ? 'queued' : 'processing';
+            return {
+              ...applyFalPhaseUpdateToJob(job, { phase, requestId, message: t(isQueued ? 'queue.queued' : 'queue.processing') }),
+              status: isQueued ? 'IN_QUEUE' : 'IN_PROGRESS',
+              providerJobId: taskId,
+            };
+          })),
+        })) : undefined;
+        const videoResult = qianwenResult ?? await awaitActive(async () => generateFalImageToVideo(videoPromptForRequest, videoSourceImage, {
           jobId: falJobId,
           onPhaseUpdate: handleFalPhaseUpdate,
           abortSignal: workspaceSignal,
           modelId: videoModelIdForRequest,
           duration: durationForRequest,
           negativePrompt: negativePromptForRequest,
+          ...(isHappyWanForRun ? {
+            happyWan: happyWanForRun,
+            referenceImages: referenceImagesForRun,
+            referenceVideos: happyWanReferenceVideos.map(video => video.file),
+            referenceAudios: happyWanReferenceAudios.map(audio => audio.file),
+            sourceVideoUrl: sourceVideoUrlForRequest,
+          } : {}),
           ...(isKlingV4VideoModelForRun ? {
             klingV4Variant: klingV4SettingsForRun.variant,
             klingV4Resolution: klingV4SettingsForRun.resolution,
@@ -3131,9 +3296,11 @@ export const useGeneration = (args: UseGenerationArgs) => {
             message: 'Downloading generated video...',
             requestId: videoResult.requestId,
           });
-          const videoBlob = await awaitActive(async () => fetchGeneratedVideoBlob(videoResult.videoUrl, `${jobModelLabel} result`, workspaceSignal));
+          const videoBlob = await awaitActive(async () => fetchGeneratedVideoBlob(
+            videoResult.videoUrl, `${jobModelLabel} result`, workspaceSignal, qianwenResult?.taskId,
+          ));
           const debugContext: GeneratedMediaDebugContext = {
-            source: 'fal',
+            source: videoQueueProvider,
             modelLabel: jobModelLabel,
             jobId: falJobId,
             requestId: videoResult.requestId,
@@ -3195,6 +3362,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             || (isFalSeedance25VideoModelForRun && seedance25GenerateAudioForRun)
             || isMiniMaxH3VideoModelForRun
             || isKlingV4VideoModelForRun
+            || (isHappyWanForRun && happyWanForRun.audio)
             || (isFlux3VideoModelForRun && flux3GenerateAudioForRun); // Saved audio settings cover browsers without track introspection.
 
           const newVideo: CanvasImage = {
@@ -3218,30 +3386,35 @@ export const useGeneration = (args: UseGenerationArgs) => {
               generation: {
                 kind: 'video',
                 prompt: videoPromptForRequest,
-                provider: 'fal',
+                provider: videoQueueProvider,
                 modelId: falModelIdForRun,
                 modelLabel: jobModelLabel,
                 modelMode: falModelModeForRun,
                 url: videoResult.videoUrl,
-                primaryImageId: isWan27ReferenceModeForRun || isMultimodalReferenceModeForRun || isKlingV4EditModeForRun ? undefined : primaryImageIdForRun ?? undefined,
+                primaryImageId: omitVideoPrimaryImage ? undefined : primaryImageIdForRun ?? undefined,
                 ...(shouldPersistReferenceInputsForRun && referenceImageIdsForRun.length ? { referenceImageIds: referenceImageIdsForRun } : {}),
                 ...(shouldPersistReferenceInputsForRun && referenceVideoIdsForRun.length ? { referenceVideoIds: referenceVideoIdsForRun } : {}),
                 ...(shouldPersistReferenceInputsForRun && referenceAudioIdsForRun.length ? { referenceAudioIds: referenceAudioIdsForRun } : {}),
                 ...(elementImageIdsForRun.length ? { elementImageIds: elementImageIdsForRun } : {}),
-                ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && activePrimary?.metadata?.generation?.originalSourceImageId
+                ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && !happyWanHasReferencesForRun && !happyWanUsesSourceForRun && activePrimary?.metadata?.generation?.originalSourceImageId
                   ? { originalSourceImageId: activePrimary.metadata.generation.originalSourceImageId }
-                  : primaryImageIdForRun && !isWan27ReferenceModeForRun && !isMultimodalReferenceModeForRun && !isKlingV4EditModeForRun ? { originalSourceImageId: primaryImageIdForRun } : {}),
+                  : primaryImageIdForRun && !omitVideoPrimaryImage ? { originalSourceImageId: primaryImageIdForRun } : {}),
                 ...(videoLastFrameIdForMetadata ? { videoLastFrameImageId: videoLastFrameIdForMetadata } : {}),
                 ...((isKlingO3VideoInputMode || isFalVideoInputMode) && sourceVideoIdForRun ? { sourceVideoId: sourceVideoIdForRun } : {}),
                 ...(sourceAudioIdForMetadata ? { sourceAudioId: sourceAudioIdForMetadata } : {}),
                 falOptions: buildVideoFalOptionsForRun(),
-                ...(isFalSeedance25VideoModelForRun && seedance25DraftForRun && videoResult.draftId
+                ...(isFalSeedance25VideoModelForRun && seedance25DraftForRun && 'draftId' in videoResult && videoResult.draftId
                   ? { seedanceDraft: createSeedanceDraft('fal', videoResult.draftId, falVideoSubmittedAt) }
                   : {}),
               },
             },
           };
 
+          if (qianwenResult && !isOriginatingDocumentOpen()) {
+            videoElement.pause();
+            revokeVideoObjectUrl(videoElement);
+            throw new QianwenHappyWanError({ key: 'model.happyWan.qianwenCanvasChanged' }, videoResult.requestId);
+          }
           setState(prev => ({
             ...prev,
             images: [...prev.images, newVideo],
@@ -3268,6 +3441,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
           onGenerationComplete?.();
         } catch (loadErr) {
           if (workspaceSignal?.aborted) return;
+          if (loadErr instanceof QianwenHappyWanError) throw loadErr;
+          if (usingQianwenHappyWan) {
+            throw new QianwenHappyWanError({ key: 'model.happyWan.qianwenDownloadFailed' }, videoResult.requestId);
+          }
           console.error('Failed to load generated video into canvas', loadErr);
           setFalJobs(prev => prev.map(job => {
             if (job.id !== falJobId) {
@@ -3293,7 +3470,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
         const message = err instanceof Error ? err.message : 'An unknown error occurred.';
         const errorPhase = getFalErrorPhase(err);
         const errorRequestId = getFalErrorRequestId(err);
-        const userFacingMessage = buildFalDisplayError(message, undefined, {
+        const qianwenError = err instanceof QianwenHappyWanError ? err : undefined;
+        const userFacingMessage = err instanceof HappyWanInputError ? err.uiMessage : usingQianwenHappyWan
+          ? qianwenError?.uiMessage ?? { key: 'model.happyWan.qianwenRequestFailed' as const, values: { detail: message } }
+          : buildFalDisplayError(message, undefined, {
           phase: errorPhase,
           hasRequestId: Boolean(errorRequestId),
         }) ?? message ?? FAL_PROVIDER_DOWN_MESSAGE;
@@ -3307,8 +3487,11 @@ export const useGeneration = (args: UseGenerationArgs) => {
               ...job,
               status: 'FAILED',
               phase: 'failed',
-              phaseMessage: errorPhase === 'uploading' ? 'Upload failed' : 'Generation failed',
-              error: userFacingMessage,
+              phaseMessage: usingQianwenHappyWan ? t('queue.failed') : errorPhase === 'uploading' ? 'Upload failed' : 'Generation failed',
+              ...(qianwenError?.requestId ? { requestId: qianwenError.requestId } : {}),
+              ...(qianwenError?.retry === 'resubmit' ? { providerJobId: undefined } : {}),
+              ...(qianwenError?.retry === 'unconfirmed' ? { retryInputs: undefined } : {}),
+              error: renderUiMessage(userFacingMessage, t),
               updatedAt: Date.now(),
             };
           }));
@@ -3742,6 +3925,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     }
   }, [
     workspaceSignal,
+    t,
     resolveJimengCanvasVideoModel,
     requestJimengCanvasApproval,
     jimengCanvasDocumentName,
@@ -3751,6 +3935,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     prompt,
     promptPrefix,
     apiProvider,
+    happyWanAction,
     falModelMode,
     falImageModelId,
     falVideoModelId,
@@ -3773,6 +3958,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     klingV3MultiPrompt,
     klingV3Shot1Duration,
     klingV3Shot2Duration,
+    happyWan,
     klingV4Variant,
     klingV4Resolution,
     klingV4AspectRatio,

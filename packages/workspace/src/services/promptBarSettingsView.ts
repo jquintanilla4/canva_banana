@@ -44,6 +44,7 @@ import {
 } from '../utils/embeddedFlux3';
 import { getEmbeddedVideoPromptBarModelId } from '../utils/videoPromptAreas';
 import { applyEmbeddedSeedanceModel, getEmbeddedSeedanceModel, getJimengSafeSeedance2Resolution } from '../utils/embeddedVideoRouting';
+import { isHappyWanVideoModel, resolveHappyWanSettings, resolveEmbeddedHappyWanSettings, type HappyWanSettings } from './happyWanConfig';
 import { KLING_V4_DEFAULTS, isKlingV4VideoModel, isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from './klingV4Config';
 
 // -----------------------------------------------------------------------------------
@@ -115,7 +116,7 @@ export const derivePromptBarModelFlags = (
 
 const PROMPT_BAR_VALUE_KEYS = [
   'falVideoDuration', 'klingVariant',
-  'klingV4Variant', 'klingV4Resolution', 'klingV4AspectRatio', 'klingV4Duration',
+  'happyWan', 'klingV4Variant', 'klingV4Resolution', 'klingV4AspectRatio', 'klingV4Duration',
   'klingV3Duration', 'klingV3GenerateAudio', 'klingV3CfgScale', 'klingV3MultiPromptEnabled', 'klingV3Shot1Duration', 'klingV3Shot2Duration',
   'klingO3Variant', 'klingO3Duration', 'klingO3GenerateAudio', 'klingO3KeepAudio',
   'klingV3ControlKeepSound', 'klingV3ControlOrientation',
@@ -184,6 +185,7 @@ const buildEmbeddedPromptBarValues = (
   return {
     falVideoDuration: options.videoDuration ?? fal.falVideoDuration,
     klingVariant: options.klingVariant ?? fal.klingVariant,
+    happyWan: resolveHappyWanSettings(options.happyWan, bar.modelId),
     klingV4Variant: isKlingV4Variant(options.klingV4Variant) ? options.klingV4Variant : KLING_V4_DEFAULTS.klingV4Variant,
     klingV4Resolution: isKlingV4Resolution(options.klingV4Resolution) ? options.klingV4Resolution : KLING_V4_DEFAULTS.klingV4Resolution,
     klingV4AspectRatio: isKlingV4AspectRatio(options.klingV4AspectRatio) ? options.klingV4AspectRatio : KLING_V4_DEFAULTS.klingV4AspectRatio,
@@ -320,6 +322,7 @@ const createFooterPromptBarHandlers = (
 ): PromptBarHandlerSet => ({
   onFalVideoDurationChange: fal.handleFalVideoDurationChange,
   onKlingVariantChange: fal.handleKlingVariantChange,
+  onHappyWanChange: fal.updateHappyWan,
   onKlingV4VariantChange: fal.handleKlingV4VariantChange,
   onKlingV4ResolutionChange: fal.handleKlingV4ResolutionChange,
   onKlingV4AspectRatioChange: fal.handleKlingV4AspectRatioChange,
@@ -475,6 +478,13 @@ const createEmbeddedPromptBarHandlers = (
   return {
     onFalVideoDurationChange: value => updateFalOption('videoDuration', value),
     onKlingVariantChange: value => updateFalOption('klingVariant', value),
+    onHappyWanChange: patch => updateBar(bar.id, currentBar => ({
+      ...currentBar,
+      falOptions: {
+        ...currentBar.falOptions,
+        happyWan: { ...resolveHappyWanSettings(currentBar.falOptions?.happyWan, currentBar.modelId), ...patch },
+      },
+    })),
     onKlingV4VariantChange: value => {
       if (!isKlingV4Variant(value)) return;
       updateBar(bar.id, currentBar => ({
@@ -684,6 +694,7 @@ export type FooterPromptBarInputParams = {
   fal: UseFalSettingsResult;
   flux3: FooterFlux3Handlers & { keyframeError?: string };
   hasFirstFrameImage: boolean;
+  happyWanAction?: HappyWanSettings['action'];
   isLoading: boolean;
   shouldValidateFalOptions: boolean;
   isNumImagesInvalid: boolean;
@@ -695,6 +706,7 @@ export const buildFooterPromptBarControlsInput = ({
   fal,
   flux3,
   hasFirstFrameImage,
+  happyWanAction,
   isLoading,
   shouldValidateFalOptions,
   isNumImagesInvalid,
@@ -708,6 +720,7 @@ export const buildFooterPromptBarControlsInput = ({
     falModelMode: fal.falModelMode,
     ...flags,
     ...values,
+    ...(happyWanAction ? { happyWan: { ...resolveHappyWanSettings(fal.happyWan), action: happyWanAction } } : {}),
     ...deriveFirstFrameFlags('footer', fal.falModelId, flags, values, hasFirstFrameImage),
     gptImage26IsEditing: hasFirstFrameImage,
     ideogram45IsEditing: hasFirstFrameImage,
@@ -742,6 +755,9 @@ export const buildEmbeddedPromptBarControlsInput = ({
   const flags = derivePromptBarModelFlags('fal', modelId, 'video');
   const values: PromptBarSettingsValues = {
     ...buildEmbeddedPromptBarValues(bar, fal),
+    ...(isHappyWanVideoModel(modelId) ? {
+      happyWan: resolveEmbeddedHappyWanSettings(bar, Boolean(barMembership?.sourceVideoId)),
+    } : {}),
     // Flux 3 embedded state resolves variant/duration/keyframes against the bar's area.
     flux3Variant: embeddedFlux3State.settings.flux3Variant,
     flux3AspectRatio: embeddedFlux3State.settings.flux3AspectRatio,

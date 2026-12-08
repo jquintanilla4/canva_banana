@@ -33,6 +33,7 @@ describe('settings-env', () => {
       'MOONSHOT_API_KEY',
       'OPENROUTER_API_KEY',
       'TOKENHUB_API_KEY',
+      'QIANWEN_API_KEY',
       'ARK_API_KEY',
       'VOLCENGINE_ACCESS_KEY',
       'VOLCENGINE_SECRET_KEY',
@@ -113,7 +114,7 @@ describe('settings-env', () => {
   });
 
   it('manages Canvas, OpenRouter, and TokenHub as optional desktop settings', () => {
-    for (const key of ['JIMENG_CANVAS_CLI_PATH', 'OPENROUTER_API_KEY', 'TOKENHUB_API_KEY', 'TOKENHUB_BASE_URL']) {
+    for (const key of ['JIMENG_CANVAS_CLI_PATH', 'OPENROUTER_API_KEY', 'TOKENHUB_API_KEY', 'TOKENHUB_BASE_URL', 'QIANWEN_API_KEY']) {
       expect(DESKTOP_SETTING_KEYS).toContain(key);
       expect(REQUIRED_DESKTOP_SETTING_KEYS).not.toContain(key);
     }

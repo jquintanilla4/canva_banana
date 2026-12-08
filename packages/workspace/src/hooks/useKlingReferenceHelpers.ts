@@ -14,6 +14,7 @@ type KlingReferenceHelpersInput = {
   isEditMode?: boolean;
   sourceVideoId?: string | null;
   sourceVideoLabel?: string;
+  videoReferenceOffset?: number;
   includeTailFrame?: boolean;
   tailImageId?: string | null;
 };
@@ -32,6 +33,7 @@ export const useKlingReferenceHelpers = ({
   isEditMode = false,
   sourceVideoId = null,
   sourceVideoLabel = 'Video',
+  videoReferenceOffset = 0,
   includeTailFrame = false,
   tailImageId = null,
 }: KlingReferenceHelpersInput) => {
@@ -53,7 +55,7 @@ export const useKlingReferenceHelpers = ({
       return acc;
     }, {});
     referenceVideoIds.forEach((id, index) => {
-      labels[id] = `@Video${index + 1}`; // Seedance can mix video references into the same prompt.
+      labels[id] = `@Video${index + 1 + videoReferenceOffset}`; // Seedance can mix video references into the same prompt.
     });
     referenceAudioIds.forEach((id, index) => {
       labels[id] = `@Audio${index + 1}`; // Seedance can mix audio references into the same prompt.
@@ -65,7 +67,7 @@ export const useKlingReferenceHelpers = ({
       return null;
     }
     return labels;
-  }, [includePrimaryImageAsReference, includeTailFrame, isEditMode, labelReferences, primaryImageId, primaryImageMediaType, referenceAudioIds, referenceImageIds, referenceVideoIds, sourceVideoId, sourceVideoLabel, tailImageId]);
+  }, [includePrimaryImageAsReference, includeTailFrame, isEditMode, labelReferences, primaryImageId, primaryImageMediaType, referenceAudioIds, referenceImageIds, referenceVideoIds, sourceVideoId, sourceVideoLabel, tailImageId, videoReferenceOffset]);
 
   const elementOrderLabels = useMemo(() => {
     if (!labelElements || elementImageIds.length === 0) {
