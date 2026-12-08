@@ -8,7 +8,7 @@ const FAL_HOSTED_URL_REGEX = /^https?:\/\/[^/]*fal\.(ai|run|media)\b/i; // Detec
 const FAL_ASSET_RETRY_DELAYS_MS = [400, 900, 1800] as const; // Retry transient downloads for 3.1 seconds total.
 const RETRYABLE_DOWNLOAD_STATUSES = new Set([408, 429, 502, 503, 504]); // Retry only temporary HTTP failures.
 
-type FalImageFile = {
+export type FalImageFile = {
   url: string; // Provider image URL.
   content_type?: string; // Provider MIME type.
   file_name?: string; // Provider file name.

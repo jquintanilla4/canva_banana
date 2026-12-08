@@ -1,4 +1,4 @@
-import { addDebugLog } from '../debugLog'; // Central debug log sink.
+import { addDebugLog, type DebugLogGenerationResult, type DebugLogMediaFile } from '../debugLog';
 
 type FalLogDirection = 'outbound' | 'inbound' | 'info' | 'error'; // Allowed log directions.
 
@@ -39,5 +39,40 @@ export const logFalEvent = (
     title: endpointId,
     message,
     data: sanitizeBase64Urls(payload) as Record<string, unknown> | undefined,
+  });
+};
+
+const isSafeMediaUrl = (candidate: string): boolean => {
+  if (typeof candidate !== 'string' || !/^https?:\/\//i.test(candidate) || [...candidate].some(character => character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127)) {
+    return false;
+  }
+  try {
+    const url = new URL(candidate);
+    return Boolean(url.hostname && (url.protocol === 'https:' || url.protocol === 'http:'));
+  } catch {
+    return false;
+  }
+};
+
+export const logFalResult = ({ endpointId, modelLabel = endpointId, requestId, files, data }: {
+  endpointId: string;
+  modelLabel?: string;
+  requestId?: string;
+  files: DebugLogMediaFile[];
+  data: unknown;
+}) => {
+  const generationResult: DebugLogGenerationResult = {
+    endpointId,
+    modelLabel,
+    requestId,
+    files: files.filter(file => isSafeMediaUrl(file.url)),
+  };
+  addDebugLog({
+    direction: 'inbound',
+    source: 'fal',
+    title: endpointId,
+    message: 'Result received',
+    data: { requestId, data: sanitizeBase64Urls(data ?? undefined) },
+    generationResult,
   });
 };

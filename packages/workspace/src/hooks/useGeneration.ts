@@ -3086,6 +3086,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           })),
         })) : undefined;
         const videoResult = qianwenResult ?? await awaitActive(async () => generateFalImageToVideo(videoPromptForRequest, videoSourceImage, {
+          modelLabel: jobModelLabel,
           jobId: falJobId,
           onPhaseUpdate: handleFalPhaseUpdate,
           abortSignal: workspaceSignal,
@@ -3730,6 +3731,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                   : NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID);
 
           generationResult = await awaitActive(() => generateFalImage(trimmedPrompt, {
+            modelLabel: generationModelLabel,
             jobId: falJobId,
             onPhaseUpdate: handleFalPhaseUpdate,
             onQueueUpdate: handleImageQueueUpdate,
@@ -3757,19 +3759,20 @@ export const useGeneration = (args: UseGenerationArgs) => {
               editParams.image,
               falScaleFactorForRun,
               falNoiseScaleForRun,
-              { jobId: falJobId, onPhaseUpdate: handleFalPhaseUpdate, onQueueUpdate: handleImageQueueUpdate },
+              { modelLabel: generationModelLabel, jobId: falJobId, onPhaseUpdate: handleFalPhaseUpdate, onQueueUpdate: handleImageQueueUpdate },
             ))
             : await awaitActive(() => upscaleFalCrystalImage(
               editParams.image,
               falScaleFactorForRun,
               falCreativityForRun,
-              { jobId: falJobId, onPhaseUpdate: handleFalPhaseUpdate, onQueueUpdate: handleImageQueueUpdate },
+              { modelLabel: generationModelLabel, jobId: falJobId, onPhaseUpdate: handleFalPhaseUpdate, onQueueUpdate: handleImageQueueUpdate },
             ));
         } else {
           generationResult = await awaitActive(() => generateFalImageEdit({
             ...editParams,
             referenceImages: editReferenceImages,
           }, {
+            modelLabel: generationModelLabel,
             jobId: falJobId,
             onPhaseUpdate: handleFalPhaseUpdate,
             modelId: falModelIdForRun,

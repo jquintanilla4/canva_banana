@@ -153,8 +153,8 @@ export const generateImage = async (
   } satisfies Ideogram45TextRequest : body;
   const result = await subscribeFalImage(modelId, requestBody, options);
 
-  const data = result?.data as { images?: Array<{ url: string; content_type?: string; file_name?: string; file_size?: number; width?: number; height?: number }>; description?: string; generated_text?: string | null } | undefined;
-  const images = data?.images;
+  const data = result?.data as { description?: string; generated_text?: string | null } | undefined;
+  const images = result.images;
   if (!images || images.length === 0) {
     throw new Error('Fal.ai API did not return an image.');
   }

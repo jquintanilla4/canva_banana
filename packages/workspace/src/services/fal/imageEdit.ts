@@ -143,8 +143,8 @@ export const generateImageEdit = async (
 
     const result = await subscribeFalImage(GROK_IMAGINE_IMAGE_EDIT_MODEL_ID, grokBody, options);
 
-    const data = result?.data as { images?: Array<{ url: string }>; revised_prompt?: string } | undefined;
-    const images = data?.images;
+    const data = result?.data as { revised_prompt?: string } | undefined;
+    const images = result.images;
     if (!images || images.length === 0) {
       throw new Error('Fal.ai Grok Imagine edit API did not return an image.');
     }
@@ -200,8 +200,7 @@ export const generateImageEdit = async (
 
     const result = await subscribeFalImage(modelId, flux3Body, options);
 
-    const data = result?.data as { images?: Array<{ url: string }> } | undefined;
-    const images = data?.images;
+    const images = result.images;
     if (!images || images.length === 0) {
       throw new Error(englishMessage('model.status.flux31EditNoImage'));
     }
@@ -329,8 +328,8 @@ export const generateImageEdit = async (
   } satisfies Ideogram45EditRequest : body;
   const result = await subscribeFalImage(modelId, requestBody, options);
 
-  const data = result?.data as { images?: Array<{ url: string; content_type?: string; file_name?: string; file_size?: number; width?: number; height?: number }>; description?: string } | undefined;
-  const images = data?.images;
+  const data = result?.data as { description?: string } | undefined;
+  const images = result.images;
   if (!images || images.length === 0) {
     throw new Error('Fal.ai API did not return an image.');
   }
