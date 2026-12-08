@@ -1,10 +1,18 @@
 import type { FalVideoResult, GenerateVideoOptions } from './types';
+import { englishMessage, type UiMessage } from '../../localization/uiMessage';
 import { collectReferenceUploadUrls, REFERENCE_UPLOAD_CONCURRENCY, uploadBlobToFal } from './media';
 import { mapWithConcurrency } from '../../utils/mapWithConcurrency';
 import { convertReferencePromptMentionsToOrderedLabels, getSeedanceReferencePromptMentionError } from '../../utils/seedancePromptMentions';
 import { ensureRealSnapshotFile } from '../snapshotService';
 import { isSeedance25AudioReferenceFormatSupported } from '../../utils/seedance25References';
-import { HAPPY_WAN_ENDPOINTS, HAPPY_WAN_OUTPUT_OPTIONS, HappyWanInputError, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, getHappyWanAction, getHappyWanReferenceLimits, getHappyWanRoute, resolveHappyWanSettings } from '../happyWanConfig';
+import { HAPPY_WAN_ENDPOINTS, HAPPY_WAN_OUTPUT_OPTIONS, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, getHappyWanAction, getHappyWanReferenceLimits, getHappyWanRoute, resolveHappyWanSettings } from '../happyWanConfig';
+
+export class HappyWanInputError extends Error {
+  constructor(readonly uiMessage: Extract<UiMessage, { key: string }>) {
+    super(englishMessage(uiMessage.key, uiMessage.values));
+    this.name = 'HappyWanInputError';
+  }
+}
 
 type SubscribeForVideoUrl = (
   modelId: string,

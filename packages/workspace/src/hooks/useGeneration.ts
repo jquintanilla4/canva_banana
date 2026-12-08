@@ -28,13 +28,13 @@ import { getGoogleImageAspectRatio } from '../services/nanoBananaAspectRatioPoli
 import { IDEOGRAM_45_DEFAULTS, isIdeogram45Model } from '../services/ideogram45Config';
 import { resolveIdeogram45RunSettings, serializeIdeogram45GenerationOptions, type Ideogram45RunSettings } from '../services/ideogram45RunSettings';
 import { getModelReferenceCapabilities } from '../services/modelReferenceCapabilities';
+import { HappyWanInputError } from '../services/fal/happyWan';
 import {
   getHappyWanAction,
   getHappyWanInputConflict,
   getHappyWanProvider,
   migrateSavedHappyWanModelId,
   getHappyWanReferenceLimits,
-  HappyWanInputError,
   isHappyWanVideoModel,
   resolveHappyWanSettings,
   usesHappyWanReferences,

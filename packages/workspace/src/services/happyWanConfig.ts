@@ -1,4 +1,3 @@
-import { englishMessage, type UiMessage } from '../localization/uiMessage';
 import type { CanvasVideoPromptBar } from '../types';
 
 export const HAPPY_WAN_VIDEO_MODEL_ID = 'alibaba/happy-wan';
@@ -149,10 +148,3 @@ export const getHappyWanInputConflict = (action: HappyWanSettings['action'], inp
   if (action === 'extend' && (input.imageCount || input.audioCount)) return 'model.happyWan.extendVideoOnly';
   return null;
 };
-
-export class HappyWanInputError extends Error {
-  constructor(readonly uiMessage: Extract<UiMessage, { key: string }>) {
-    super(englishMessage(uiMessage.key, uiMessage.values));
-    this.name = 'HappyWanInputError';
-  }
-}
