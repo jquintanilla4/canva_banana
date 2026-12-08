@@ -78,7 +78,7 @@ export const DebugLogPanel: React.FC<DebugLogPanelProps> = ({
           <button type="button" aria-pressed={mediaOnly} onClick={() => setMediaOnly(value => !value)} className={`${toolbarButtonClassName} ${mediaOnly ? 'border-green-500 text-green-400' : ''}`}>{t('debug.mediaResults')}</button>
           <div className="flex items-center gap-2">
             <button type="button" onClick={onClear} className={toolbarButtonClassName}>{t('common.clear')}</button>
-            <button type="button" onClick={handleCopy} className={toolbarButtonClassName}>{t(copyFeedback ? 'debug.copied' : 'menu.copy')}</button>
+            <button type="button" onClick={handleCopy} className={toolbarButtonClassName}>{t(copyFeedback ? 'debug.copied' : 'debug.copyLatestGeneration')}</button>
             <button type="button" onClick={onClose} className={toolbarButtonClassName}>{t('menu.close')}</button>
           </div>
         </header>

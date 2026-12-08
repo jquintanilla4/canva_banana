@@ -199,6 +199,7 @@
   "backups.empty": "バックアップはまだありません。書き込み可能な .bcsnap ファイルを書き出すか読み込むと、自動保存が始まります。",
   "debug.close": "デバッグログを閉じる",
   "debug.copied": "コピーしました！",
+  "debug.copyLatestGeneration": "最新の生成をコピー",
   "debug.empty": "デバッグイベントはまだ記録されていません。",
   "debug.title": "$ debug_log",
   "debug.searchLogs": "ログを検索",

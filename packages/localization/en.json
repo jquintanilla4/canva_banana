@@ -199,6 +199,7 @@
   "backups.empty": "No backups yet. Export or import a writable .bcsnap file to start autosaving.",
   "debug.close": "Close debug log",
   "debug.copied": "Copied!",
+  "debug.copyLatestGeneration": "Copy latest generation",
   "debug.empty": "No debug events logged yet.",
   "debug.title": "$ debug_log",
   "debug.searchLogs": "Search logs",

@@ -10,6 +10,10 @@ const signedUrl = 'https://media.example/image.png?Signature=AbC%2B123&Expires=9
 const resultEntry = (overrides: Partial<DebugLogEntry> = {}): DebugLogEntry => ({
   id: 'result', timestamp: 100, source: 'fal', direction: 'inbound',
   title: 'fal-ai/flux', message: 'Result received',
+  generationResult: {
+    endpointId: 'fal-ai/flux', modelLabel: 'Flux', requestId: 'generation-ABC',
+    files: [{ kind: 'image', url: signedUrl }, { kind: 'image', url: 'https://media.example/second.png' }, { kind: 'video', url: 'https://media.example/movie.mp4' }],
+  },
   data: { requestId: 'generation-ABC', data: { images: [{ url: signedUrl }, 'https://media.example/second.png'], video: { url: 'https://media.example/movie.mp4' } } },
   ...overrides,
 });
@@ -23,7 +27,7 @@ describe('DebugLogPanel', () => {
   afterEach(() => cleanup());
 
   it('filters full diagnostics and media results live and keeps diagnostic controls working', () => {
-    render(<DebugLogPanel {...callbacks} entries={[resultEntry(), resultEntry({ id: 'other', source: 'other', title: 'Other model', message: 'Warning diagnostic' })]} />);
+    render(<DebugLogPanel {...callbacks} entries={[resultEntry(), resultEntry({ id: 'other', source: 'other', generationResult: undefined, title: 'Other model', message: 'Warning diagnostic' })]} />);
     expect(screen.getByText('Other model')).toBeTruthy();
     searchLogs('WARNING');
     expect(screen.getByText('Other model')).toBeTruthy();
@@ -36,7 +40,7 @@ describe('DebugLogPanel', () => {
     expect(screen.queryByRole('article')).toBeNull();
     searchLogs('');
     expect(screen.getAllByRole('article')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: /^Copy$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy latest generation' }));
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     fireEvent.click(screen.getByRole('button', { name: /^Close$/ }));
     fireEvent.keyDown(window, { key: 'Escape' });

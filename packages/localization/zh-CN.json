@@ -199,6 +199,7 @@
   "backups.empty": "暂无备份。导出或导入可写入的 .bcsnap 文件即可开始自动保存。",
   "debug.close": "关闭调试日志",
   "debug.copied": "已复制！",
+  "debug.copyLatestGeneration": "复制最近一次生成",
   "debug.empty": "尚无调试事件记录。",
   "debug.title": "$ debug_log",
   "debug.searchLogs": "搜索日志",

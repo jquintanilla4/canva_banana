@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useLocale } from '../localization/LocaleProvider';
 import { writeClipboardText } from '../services/clipboardService';
-import { formatDebugLogTimestamp, type FalMediaFile, type PresentedDebugLogEntry } from '../utils/debugLogPresenter';
+import { formatDebugLogTimestamp, type PresentedDebugLogEntry } from '../utils/debugLogPresenter';
 
 type CopyStatus = 'idle' | 'copying' | 'copied' | 'failed';
 
-const DebugLogMediaFile = ({ file, index }: { file: FalMediaFile; index: number }) => {
+const DebugLogMediaFile = ({ file, index }: { file: PresentedDebugLogEntry['files'][number]; index: number }) => {
   const { t } = useLocale();
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
   const copyLink = async () => {

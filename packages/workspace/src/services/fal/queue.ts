@@ -1,6 +1,7 @@
 import { fal } from '@fal-ai/client';
 import { FalPhaseError } from './errors';
-import { logFalEvent } from './logging';
+import { logFalEvent, logFalResult } from './logging';
+import type { FalImageFile } from './responses';
 import { emitFalPhase } from './phase';
 import type { FalQueueLogs, FalQueueUpdate, GenerateImageOptions } from './types';
 
@@ -44,7 +45,7 @@ export const resolveQueueRequestId = (update: FalQueueUpdate, fallback?: string)
 export const subscribeFalImage = async (
   modelId: string,
   input: Record<string, unknown>,
-  options: Pick<GenerateImageOptions, 'abortSignal' | 'jobId' | 'onPhaseUpdate' | 'onQueueUpdate'>,
+  options: Pick<GenerateImageOptions, 'abortSignal' | 'jobId' | 'onPhaseUpdate' | 'onQueueUpdate' | 'modelLabel'>,
 ) => {
   let latestRequestId: string | undefined;
   emitFalPhase(options, modelId, { phase: 'submitting', message: 'Submitting to Fal...' });
@@ -87,6 +88,14 @@ export const subscribeFalImage = async (
   }
   options.abortSignal?.throwIfAborted();
   const requestId = result?.requestId || latestRequestId;
-  logFalEvent('inbound', modelId, 'Result received', { requestId, data: result?.data ?? undefined });
-  return { ...result, requestId };
+  const data = result?.data as { images?: FalImageFile[] } | undefined;
+  const images = data?.images;
+  logFalResult({
+    endpointId: modelId,
+    modelLabel: options.modelLabel,
+    requestId,
+    data: result?.data,
+    files: Array.isArray(images) ? images.flatMap(image => typeof image?.url === 'string' ? [{ kind: 'image', url: image.url }] : []) : [],
+  });
+  return { ...result, requestId, images };
 };

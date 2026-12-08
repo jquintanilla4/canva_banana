@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DebugLogEntry } from '../../services/debugLog';
-import { filterDebugLogEntries, getFalMediaFiles, presentDebugLogEntries } from '../debugLogPresenter';
+import { filterDebugLogEntries, presentDebugLogEntries } from '../debugLogPresenter';
 
 const resultEntry = (overrides: Partial<DebugLogEntry> = {}): DebugLogEntry => ({
   id: 'result',
@@ -9,56 +9,26 @@ const resultEntry = (overrides: Partial<DebugLogEntry> = {}): DebugLogEntry => (
   source: 'fal',
   title: 'fal-ai/Flux/model',
   message: 'Result received',
+  generationResult: { endpointId: 'fal-ai/Flux/model', modelLabel: 'Flux', requestId: 'Generation-AbC', files: [{ kind: 'image', url: 'https://media.example/image.png' }] },
   data: { requestId: 'Generation-AbC', data: { images: [{ url: 'https://media.example/image.png' }] } },
   ...overrides,
 });
 
 describe('Debug Log presenter', () => {
-  it('extracts each supported image and video output without changing signed URLs', () => {
-    const signedUrl = 'https://media.example/Some%20Image.png?Signature=AbC%2B123&expires=99#Original';
-    expect(getFalMediaFiles(resultEntry({ data: { data: {
-      images: [signedUrl, { url: 'http://media.example/second.jpg' }],
-      image: { url: 'https://media.example/third.webp' },
-      video: { url: 'https://media.example/movie.mp4' },
-    } } }))).toEqual([
-      { kind: 'image', url: signedUrl },
-      { kind: 'image', url: 'http://media.example/second.jpg' },
-      { kind: 'image', url: 'https://media.example/third.webp' },
-      { kind: 'video', url: 'https://media.example/movie.mp4' },
-    ]);
-    expect(getFalMediaFiles(resultEntry({ data: { data: { image: 'https://media.example/image', video: 'https://media.example/video' } } }))).toHaveLength(2);
+  it('reads typed result metadata independently of display prose and raw data', () => {
+    const entry = resultEntry({ message: 'Provider finished', data: undefined });
+    expect(presentDebugLogEntries([entry])[0].files).toEqual([{ kind: 'image', url: 'https://media.example/image.png' }]);
+    expect(presentDebugLogEntries([entry])[0].generationId).toBe('Generation-AbC');
   });
 
-  it('ignores malformed and unsafe URLs and links outside the structured output fields', () => {
-    expect(getFalMediaFiles(resultEntry({ data: {
-      url: 'https://media.example/request',
-      data: {
-        images: [null, 42, {}, { url: false }, '/relative.png', '//media.example/file', 'javascript:alert(1)', 'data:image/png;base64,x', 'file:///tmp/image', 'https://', 'https://media.example/\nfile'],
-        image: { nested: { url: 'https://media.example/nested' } },
-        video: 'ftp://media.example/movie',
-        input: { image: 'https://media.example/input' },
-        message: 'https://media.example/text',
-      },
-    } }))).toEqual([]);
-    expect(getFalMediaFiles(resultEntry({ data: { data: null } }))).toEqual([]);
-    expect(getFalMediaFiles(resultEntry({ data: undefined }))).toEqual([]);
-  });
-
-  it('only presents inbound fal results as generated media', () => {
-    for (const overrides of [
-      { source: 'gemini' },
-      { direction: 'outbound' },
-      { direction: 'error' },
-      { message: 'Request submitted' },
-    ] satisfies Partial<DebugLogEntry>[]) {
-      expect(getFalMediaFiles(resultEntry(overrides))).toEqual([]);
-    }
+  it('does not infer generated media from untyped diagnostics', () => {
+    expect(presentDebugLogEntries([resultEntry({ generationResult: undefined })])[0].files).toEqual([]);
   });
 
   it('filters both modes case-insensitively across model, Generation ID, messages and payload URLs', () => {
     const entries = presentDebugLogEntries([
       resultEntry(),
-      resultEntry({ id: 'ordinary', title: 'Ordinary log', direction: 'info', message: 'Diagnostic warning', data: undefined }),
+      resultEntry({ id: 'ordinary', title: 'Ordinary log', direction: 'info', message: 'Diagnostic warning', data: undefined, generationResult: undefined }),
     ]);
     for (const mediaOnly of [true, false]) {
       for (const search of [' FLUX ', 'generation-abc', 'RESULT RECEIVED', 'MEDIA.EXAMPLE/IMAGE']) {

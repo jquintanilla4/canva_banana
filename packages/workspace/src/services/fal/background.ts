@@ -4,7 +4,7 @@ import type { FalQueueUpdate, RemoveBackgroundOptions } from './types'; // Fal r
 import { ensureFalClientConfigured } from './client'; // Client configuration helper.
 import { FalPhaseError } from './errors'; // Phase-aware error wrapper.
 import { normalizeQueueLogs, resolveQueueRequestId } from './queue'; // Queue normalizers.
-import { logFalEvent } from './logging'; // Fal debug logging.
+import { logFalEvent, logFalResult } from './logging'; // Fal debug logging.
 import { emitFalPhase } from './phase'; // Phase update helper.
 import { uploadImageElementToFal } from './media'; // Media upload helper.
 import { extractInlineData, runFalDownloadStep } from './responses'; // Response parsing helper.
@@ -77,13 +77,15 @@ export const removeBackground = async (
   }
 
   options.abortSignal?.throwIfAborted();
-  logFalEvent('inbound', backgroundModelId, 'Result received', {
-    requestId: result?.requestId || latestRequestId,
-    data: (result?.data as Record<string, unknown>) ?? undefined,
-  });
-
   const data = result?.data as { image?: { url?: string } } | undefined;
   const outputUrl = data?.image?.url;
+  logFalResult({
+    endpointId: backgroundModelId,
+    modelLabel: options.modelLabel,
+    requestId: result?.requestId || latestRequestId,
+    data: result?.data,
+    files: outputUrl ? [{ kind: 'image', url: outputUrl }] : [],
+  });
   if (!outputUrl) {
     throw new Error('Fal.ai background removal API did not return an image.');
   }

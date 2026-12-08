@@ -4,7 +4,7 @@ import type { FalQueueUpdate, UpscaleImageOptions } from './types'; // Fal reque
 import { ensureFalClientConfigured } from './client'; // Client configuration helper.
 import { FalPhaseError } from './errors'; // Phase-aware error wrapper.
 import { normalizeQueueLogs, resolveQueueRequestId } from './queue'; // Queue normalizers.
-import { logFalEvent } from './logging'; // Fal debug logging.
+import { logFalEvent, logFalResult } from './logging'; // Fal debug logging.
 import { emitFalPhase } from './phase'; // Phase update helper.
 import { uploadImageElementToFal } from './media'; // Media upload helper.
 import { extractInlineData, runFalDownloadStep } from './responses'; // Response parsing helper.
@@ -87,26 +87,26 @@ export const upscaleCrystalImage = async (
   }
 
   options.abortSignal?.throwIfAborted();
-  logFalEvent('inbound', CRYSTAL_UPSCALER_MODEL_ID, 'Result received', {
-    requestId: result?.requestId || latestRequestId,
-    data: (result?.data as Record<string, unknown>) ?? undefined,
-  });
-
   const data = result?.data as { images?: Array<string | { url: string }> } | undefined; // Normalize response payload.
   const images = data?.images;
+  const imageUrls = (images ?? []).flatMap(imageEntry => {
+    const url = typeof imageEntry === 'string' ? imageEntry : imageEntry?.url;
+    return typeof url === 'string' ? [url] : [];
+  });
+  logFalResult({
+    endpointId: CRYSTAL_UPSCALER_MODEL_ID,
+    modelLabel: options.modelLabel,
+    requestId: result?.requestId || latestRequestId,
+    data: result?.data,
+    files: imageUrls.map(url => ({ kind: 'image', url })),
+  });
   if (!images || images.length === 0) {
     throw new Error('Fal.ai Crystal Upscaler did not return an image.');
   }
 
-  const imageUrls = images.map(imageEntry => {
-    if (typeof imageEntry === 'string') {
-      return imageEntry;
-    }
-    if (imageEntry && typeof imageEntry.url === 'string') {
-      return imageEntry.url;
-    }
+  if (imageUrls.length !== images.length) {
     throw new Error('Unexpected image reference returned by Fal.ai Crystal Upscaler.');
-  });
+  }
 
   emitFalPhase(options, CRYSTAL_UPSCALER_MODEL_ID, {
     phase: 'downloading',
@@ -218,23 +218,24 @@ export const upscaleSeedvrImage = async (
   }
 
   options.abortSignal?.throwIfAborted();
-  logFalEvent('inbound', SEEDVR_UPSCALER_MODEL_ID, 'Result received', {
-    requestId: result?.requestId || latestRequestId,
-    data: (result?.data as Record<string, unknown>) ?? undefined,
-  });
-
   const data = result?.data as { image?: string | { url?: string } } | undefined; // Normalize response payload.
   const imageEntry = data?.image;
-  if (!imageEntry) {
-    throw new Error('SeedVR2 Upscaler did not return an image.');
-  }
-
   const upscaledUrl = typeof imageEntry === 'string' // Accept string or { url } payloads.
     ? imageEntry
-    : typeof imageEntry.url === 'string'
+    : typeof imageEntry?.url === 'string'
       ? imageEntry.url
       : null;
 
+  logFalResult({
+    endpointId: SEEDVR_UPSCALER_MODEL_ID,
+    modelLabel: options.modelLabel,
+    requestId: result?.requestId || latestRequestId,
+    data: result?.data,
+    files: upscaledUrl ? [{ kind: 'image', url: upscaledUrl }] : [],
+  });
+  if (!imageEntry) {
+    throw new Error('SeedVR2 Upscaler did not return an image.');
+  }
   if (!upscaledUrl) {
     throw new Error('Unexpected image reference returned by SeedVR2 Upscaler.');
   }

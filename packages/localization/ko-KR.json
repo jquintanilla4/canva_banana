@@ -199,6 +199,7 @@
   "backups.empty": "아직 백업이 없습니다. 쓰기 가능한 .bcsnap 파일을 내보내거나 가져오면 자동 저장이 시작됩니다.",
   "debug.close": "디버그 로그 닫기",
   "debug.copied": "복사했습니다!",
+  "debug.copyLatestGeneration": "최근 생성 복사",
   "debug.empty": "기록된 디버그 이벤트가 없습니다.",
   "debug.title": "$ debug_log",
   "debug.searchLogs": "로그 검색",

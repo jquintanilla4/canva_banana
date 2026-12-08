@@ -86,6 +86,7 @@ export interface FalPhaseUpdate {
 }
 
 export interface FalPhaseOptions {
+  modelLabel?: string;
   abortSignal?: AbortSignal; // Retain the originating workspace during asynchronous uploads and polling.
   jobId?: string; // UI queue job id for debug correlation.
   onPhaseUpdate?: (update: FalPhaseUpdate) => void; // Hook for phase changes.

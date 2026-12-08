@@ -4,7 +4,7 @@ import type { FalQueueUpdate, FalVideoResult, GenerateVideoOptions } from './typ
 import { ensureFalClientConfigured } from './client'; // Client configuration helper.
 import { FalPhaseError } from './errors'; // Phase-aware error wrapper.
 import { normalizeQueueLogs, resolveQueueRequestId } from './queue'; // Queue normalizers.
-import { logFalEvent } from './logging'; // Fal debug logging.
+import { logFalEvent, logFalResult } from './logging'; // Fal debug logging.
 import { emitFalPhase } from './phase'; // Phase update helper.
 import { collectReferenceUploadUrls, REFERENCE_UPLOAD_CONCURRENCY, uploadImageElementToFal, uploadVideoToFal } from './media'; // Media upload helpers.
 import { convertReferencePromptMentionsToOrderedLabels, normalizeSeedanceReferencePromptMentions } from '../../utils/seedancePromptMentions';
@@ -62,7 +62,7 @@ import {
 const subscribeForVideoUrl = async (
   modelId: string,
   inputPayload: Record<string, unknown>,
-  options: Pick<GenerateVideoOptions, 'onQueueUpdate' | 'onPhaseUpdate' | 'jobId' | 'abortSignal'>,
+  options: Pick<GenerateVideoOptions, 'onQueueUpdate' | 'onPhaseUpdate' | 'jobId' | 'abortSignal' | 'modelLabel'>,
 ): Promise<FalVideoResult> => { // Subscribe and return video output.
   let latestRequestId: string | undefined; // Track latest queue request id.
 
@@ -115,11 +115,6 @@ const subscribeForVideoUrl = async (
   }
 
   options.abortSignal?.throwIfAborted();
-  logFalEvent('inbound', modelId, 'Result received', {
-    requestId: result?.requestId || latestRequestId,
-    data: (result?.data as Record<string, unknown>) ?? undefined,
-  });
-
   const data = result?.data as { video?: string | { url?: string }; draft_id?: unknown } | undefined;
   const videoEntry = data?.video;
   const videoUrl = typeof videoEntry === 'string'
@@ -127,6 +122,14 @@ const subscribeForVideoUrl = async (
     : videoEntry && typeof videoEntry.url === 'string'
       ? videoEntry.url
       : null;
+
+  logFalResult({
+    endpointId: modelId,
+    modelLabel: options.modelLabel,
+    requestId: result?.requestId || latestRequestId,
+    data: result?.data,
+    files: videoUrl ? [{ kind: 'video', url: videoUrl }] : [],
+  });
 
   if (!videoUrl) {
     throw new Error('Fal.ai API did not return a video.');
@@ -724,11 +727,6 @@ export const generateImageToVideo = async (
     }
 
     options.abortSignal?.throwIfAborted();
-    logFalEvent('inbound', modelId, 'Result received', {
-      requestId: result?.requestId || latestRequestId,
-      data: (result?.data as Record<string, unknown>) ?? undefined,
-    });
-
     const data = result?.data as { video?: string | { url?: string } } | undefined;
     const videoEntry = data?.video;
     const videoUrl = typeof videoEntry === 'string'
@@ -736,6 +734,14 @@ export const generateImageToVideo = async (
       : videoEntry && typeof videoEntry.url === 'string'
         ? videoEntry.url
         : null;
+
+    logFalResult({
+      endpointId: modelId,
+      modelLabel: options.modelLabel,
+      requestId: result?.requestId || latestRequestId,
+      data: result?.data,
+      files: videoUrl ? [{ kind: 'video', url: videoUrl }] : [],
+    });
 
     if (!videoUrl) {
       throw new Error('Fal.ai API did not return a video.');
