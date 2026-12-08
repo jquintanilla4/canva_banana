@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   checks:
-    runs-on: macos-latest
+    runs-on: macos-15
     env:
       UV_FROZEN: "true"
       UV_MANAGED_PYTHON: "true" # Use the standalone runtime verified by macOS packaging.
