@@ -27,7 +27,8 @@ describe('FLUX batch CSV import', () => {
 
   it('keeps the 1,000-row preview bounded while preserving every row in the confirmed payload', async () => {
     vi.stubGlobal('Blob', NodeBlob);
-    const file = new Blob(['prompt\n', ...Array.from({ length: 1000 }, (_, index) => `Prompt ${index + 1}\n`)]);
+    const csv = ['prompt\n', ...Array.from({ length: 1000 }, (_, index) => `Prompt ${index + 1}\n`)].join('');
+    const file = new Blob([csv]);
     const preview = await previewFluxBatchCsv(file);
     expect(preview.columns[0].count).toBe(1000);
     expect(preview.columns[0].examples).toHaveLength(5);
