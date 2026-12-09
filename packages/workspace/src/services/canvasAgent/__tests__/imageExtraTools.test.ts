@@ -70,13 +70,37 @@ describe('remove_background', () => {
     expect(prepared).toEqual([]);
   });
 
-  it('leaves an image that changed while the background was removed', async () => {
+  it('keeps a move made meanwhile but leaves an image whose file changed', async () => {
     const { fake } = setup();
     const original = fake.host.prepareBackgroundRemoval;
     fake.host.prepareBackgroundRemoval = async id => {
       const result = await original(id);
       fake.state.items = fake.state.items.map(item => ({ ...item, x: item.x + 10 }));
       return result;
+    };
+    const moved = await removeBackgroundTool.run({ id: 'photo' }, createToolContext(fake.host).context);
+    expect(moved.result).toMatchObject({ applied: true });
+    expect(fake.state.items[0]).toMatchObject({ x: 10 });
+    expect(fake.state.items[0].file.name).toBe('photo-nobg.png');
+
+    fake.host.prepareBackgroundRemoval = async id => {
+      const result = await original(id);
+      fake.state.items = fake.state.items.map(item => ({ ...item, file: new File(['edited'], 'edited.png', { type: 'image/png' }) }));
+      return result;
+    };
+    const replaced = await removeBackgroundTool.run({ id: 'photo' }, createToolContext(fake.host).context);
+    expect(replaced.result).toMatchObject({ charged: true, applied: false });
+    expect(fake.state.items[0].file.name).toBe('edited.png');
+  });
+
+  it('reports the charge when the canvas is busy as the result arrives', async () => {
+    const { fake } = setup();
+    let busy = false;
+    fake.host.isCanvasBusy = () => busy;
+    const original = fake.host.prepareBackgroundRemoval;
+    fake.host.prepareBackgroundRemoval = async id => {
+      busy = true;
+      return original(id);
     };
     const outcome = await removeBackgroundTool.run({ id: 'photo' }, createToolContext(fake.host).context);
     expect(outcome.result).toMatchObject({ charged: true, applied: false });

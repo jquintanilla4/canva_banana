@@ -1,4 +1,5 @@
 import { getBlindTestModelLabel, type BlindTestMapping } from '../blindTestService';
+import { getPromptBarModelOptions } from '../promptBarConfig';
 
 const blindTestKeys = new WeakMap<BlindTestMapping, string>();
 
@@ -16,6 +17,36 @@ export type ModelNames = {
   exposeId: (modelId: string) => string;
   resolveId: (agentModelId: string) => string | null;
   describe: (modelId: string | undefined, label: string | undefined) => string | undefined;
+  scrub: (text: string) => string;
+};
+
+const PROVIDER_WORDS = ['Jimeng', 'Volcengine', 'TokenHub', 'Ark', 'Qianwen', 'BytePlus', 'ByteDance', 'Doubao', 'JM', 'VE', 'QW', 'FAL', 'Veo', 'Nano Banana'];
+const MODEL_REPLACEMENT = 'the model';
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const brandWordsOf = (labels: readonly string[]) => [...new Set([
+  ...labels.map(label => label.split(/\s+/)[0]).filter(word => /[a-z]/i.test(word) && word.length >= 3),
+  ...PROVIDER_WORDS,
+])].sort((a, b) => b.length - a.length);
+
+const brandPattern = (words: readonly string[], flags: string) => (words.length === 0 ? null
+  : new RegExp(`(?<![A-Za-z0-9])(?:${words.map(escapeRegExp).join('|')})(?:[\\s-]*v?\\d+(?:\\.\\d+)*[a-z]*)?(?:\\s*\\([^)]*\\))?(?![A-Za-z])`, flags));
+
+export const createModelNameScrubber = (labels: readonly string[]) => {
+  const words = brandWordsOf(labels);
+  const patterns = [
+    brandPattern(words.filter(word => word.length >= 4), 'gi'),
+    brandPattern(words.filter(word => word.length < 4), 'g'),
+  ].filter((pattern): pattern is RegExp => pattern !== null);
+  return (text: string) => patterns.reduce((scrubbed, pattern) => scrubbed.replace(pattern, MODEL_REPLACEMENT), text);
+};
+
+let defaultScrubber: ((text: string) => string) | null = null;
+
+const scrubModelNames = (text: string) => {
+  defaultScrubber ??= createModelNameScrubber([...getPromptBarModelOptions('image', true), ...getPromptBarModelOptions('video', true)].map(option => option.label));
+  return defaultScrubber(text);
 };
 
 export const PLAIN_MODEL_NAMES: ModelNames = {
@@ -23,6 +54,7 @@ export const PLAIN_MODEL_NAMES: ModelNames = {
   exposeId: modelId => modelId,
   resolveId: agentModelId => agentModelId,
   describe: (modelId, label) => label ?? modelId,
+  scrub: text => text,
 };
 
 export const blindModelNames = (mapping: BlindTestMapping): ModelNames => ({
@@ -30,4 +62,5 @@ export const blindModelNames = (mapping: BlindTestMapping): ModelNames => ({
   exposeId: modelId => getBlindTestModelLabel(modelId, mapping),
   resolveId: agentModelId => [...mapping].find(([, codename]) => codename === agentModelId)?.[0] ?? null,
   describe: modelId => (modelId ? getBlindTestModelLabel(modelId, mapping) : undefined),
+  scrub: scrubModelNames,
 });

@@ -8,7 +8,7 @@ import { MAX_PROMPT_CHARS } from './promptTools';
 
 const BACKGROUND_MODEL_LABEL = 'Bria background removal';
 
-const NOT_LAYERIZABLE = 'Layerize needs image mode, a Seedream 5.5 model that is not on Jimeng, and only this one image selected with no references.';
+const NOT_LAYERIZABLE = 'Layerize needs image mode, a model that can layerize, and only this one image selected with no references.';
 
 const chooseLayerizeModel = (host: CanvasAgentHost, requested: string | undefined) => {
   const { modelIds } = host.getLayerizeState();
@@ -24,7 +24,7 @@ const chooseLayerizeModel = (host: CanvasAgentHost, requested: string | undefine
 export const layerizeImageTool = defineTool({
   name: 'layerize_image',
   toolClass: 'paid',
-  description: 'Split an image into separate layers placed on the canvas, as the prompt bar\'s Layerize button does. It uses a Seedream 5.5 model: the active one if it can layerize, otherwise the first that can, or modelId. An optional prompt guides the split. This costs money and asks the user first.',
+  description: 'Split an image into separate layers placed on the canvas, as the prompt bar\'s Layerize button does. It uses a model that can layerize: the active one if it can, otherwise the first that can, or modelId. An optional prompt guides the split. This costs money and asks the user first.',
   parameters: Type.Object({
     sourceId: Type.String({ maxLength: 128 }),
     prompt: Type.Optional(Type.String({ maxLength: MAX_PROMPT_CHARS })),
@@ -46,6 +46,24 @@ export const layerizeImageTool = defineTool({
   }, context),
 });
 
+const CHANGED_DURING_REMOVAL = 'The image changed while its background was being removed, so it was left alone.';
+const BUSY_DURING_REMOVAL = 'The canvas was busy when the background removal finished, so the image was left alone. Ask the user to finish what they are doing before trying again.';
+
+const findImage = (host: CanvasAgentHost, id: string) => host.getSnapshot().items.find(item => item.id === id) as CanvasImage | undefined;
+
+const notApplied = (message: string) => ({ result: { charged: true, applied: false, message } });
+
+const mergeRemovedBackground = (current: CanvasImage, result: CanvasImage): CanvasImage => ({
+  ...current,
+  element: result.element,
+  file: result.file,
+  naturalWidth: result.naturalWidth,
+  naturalHeight: result.naturalHeight,
+  width: result.width,
+  height: result.height,
+  metadata: { ...current.metadata, source: 'derived' as const },
+});
+
 export const removeBackgroundTool = defineTool({
   name: 'remove_background',
   toolClass: 'paid',
@@ -63,17 +81,19 @@ export const removeBackgroundTool = defineTool({
       context,
     );
     if (declined) return declined;
-    const current = host.getSnapshot().items.find(item => item.id === id) as CanvasImage;
+    const approvedFile = findImage(host, id)?.file;
     let prepared;
     try {
       prepared = await host.prepareBackgroundRemoval(id);
     } catch (error) {
       throw new AgentToolError('failed', (error instanceof Error ? error.message : String(error)).slice(0, 200));
     }
-    const { applied, card } = await commitPrepared(host, [{ source: current, image: prepared.image, asCopy: prepared.asCopy }], 'removeBackground');
-    if (applied.length === 0) {
-      return { result: { charged: true, applied: false, message: 'The image changed while its background was being removed, so it was left alone.' } };
-    }
+    const current = findImage(host, id);
+    if (!current || current.file !== approvedFile) return notApplied(CHANGED_DURING_REMOVAL);
+    if (host.isCanvasBusy()) return notApplied(BUSY_DURING_REMOVAL);
+    const image = prepared.asCopy ? prepared.image : mergeRemovedBackground(current, prepared.image);
+    const { applied, card } = await commitPrepared(host, [{ source: current, image, asCopy: prepared.asCopy }], 'removeBackground');
+    if (applied.length === 0) return notApplied(CHANGED_DURING_REMOVAL);
     return {
       result: { applied: true, id: prepared.image.id, ...(prepared.asCopy ? { copyOf: id } : {}) },
       ...(card ? { card } : {}),

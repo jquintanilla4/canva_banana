@@ -181,7 +181,6 @@ const VIEW_GESTURE_SETTLE_MS = 160;
 // handling cheap while container moves invisible to resize/scroll listeners self-heal.
 const WHEEL_RECT_TTL_MS = 300;
 
-
 const SELECTION_TOOLBAR_GAP_PX = 14;
 const SELECTION_TOP_BADGE_CLEARANCE_PX = 52;
 const SELECTION_TOP_TOOLBAR_MIN_BOTTOM_PX = 120;

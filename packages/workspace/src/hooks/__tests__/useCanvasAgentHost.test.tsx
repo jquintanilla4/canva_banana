@@ -289,6 +289,27 @@ describe('useCanvasAgentHost', () => {
     expect(result.current.modelNamesHidden()).toBe(true);
   });
 
+  it('gives blind test settings neutral ids and choices that map back to the real ones', () => {
+    const onChange = vi.fn();
+    const input = hostInput({
+      blindTestMapping: new Map(),
+      modelControls: [
+        control(),
+        control({ id: 'jimeng-seedance2-version-select', ariaLabel: 'Select Jimeng Seedance 2 channel', value: 'seedance2.0fast', onChange,
+          options: [{ value: 'seedance2.0fast', label: 'Standard Fast' }, { value: 'seedance2.0_vip', label: 'VIP' }] }),
+      ],
+    });
+    const { result } = renderHook(() => useCanvasAgentHost(input));
+    const settings = result.current.getSnapshot().settings;
+    expect(settings[1]).toMatchObject({ id: 'setting-2', label: 'Select the model the model channel', value: 'choice-1' });
+    expect(JSON.stringify(settings)).not.toMatch(/seedance|jimeng/i);
+    expect(result.current.setControl('jimeng-seedance2-version-select', 'choice-2')).toBe(false);
+    expect(result.current.setControl('setting-2', 'seedance2.0_vip')).toBe(false);
+    expect(result.current.setControl('setting-2', 'choice-2')).toBe(true);
+    expect(onChange).toHaveBeenCalledWith('seedance2.0_vip');
+    expect(JSON.stringify(result.current.getSettingsDisplay())).not.toMatch(/seedance|jimeng/i);
+  });
+
   it('describes enabled settings with the labels the prompt bar shows', () => {
     const display = describeSettingsForDisplay([
       control(),

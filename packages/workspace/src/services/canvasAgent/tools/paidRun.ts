@@ -172,7 +172,7 @@ const toOutcome = (result: GenerationRunResult, prepared: PreparedPaidRun, host:
     case 'failed':
       throw new AgentToolError('generation_failed', result.message, { jobId: result.jobId });
     default:
-      throw new AgentToolError('not_started', 'The app did not start this generation. A confirmation in the app may have been declined.');
+      throw new AgentToolError('not_started', 'The app did not start this generation. A confirmation in the app may have been declined, or the app found nothing to run, for example because the item is gone or the result is already on the canvas.');
   }
 };
 

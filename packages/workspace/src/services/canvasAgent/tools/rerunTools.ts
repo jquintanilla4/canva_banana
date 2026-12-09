@@ -44,6 +44,7 @@ export const rerunItemTool = defineTool({
         JSON.stringify(savedGeneration(host, id) ?? null),
         host.getItemsSignature(inputIds),
         runFingerprint(host.getSnapshot(), host.getRunInputsSignature()),
+        host.getSavedRunFallbackSignature(),
       ]),
       waitFor: isVideo ? 'queued' : 'placed',
       start: observer => host.rerunItem(id, observer),

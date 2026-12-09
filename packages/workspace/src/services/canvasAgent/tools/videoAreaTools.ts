@@ -24,6 +24,10 @@ import { MAX_NEGATIVE_PROMPT_CHARS, MAX_PROMPT_CHARS } from './promptTools';
 const MAX_LISTED_AREAS = 30;
 const PROMPT_PREVIEW_CHARS = 200;
 const BAR_TEXT_CHARS = 4000;
+const BAR_EXTRA_TEXT_CHARS = 1500;
+const MAX_AREA_MEMBERS = 40;
+const LIST_MEMBER_LIMITS = [MAX_AREA_MEMBERS, 10, 3, 0];
+const LIST_CHAR_BUDGET = 12000;
 const AREA_PADDING = 40;
 const BAR_ROOM = DEFAULT_VIDEO_PROMPT_BAR_SIZE.height + 120;
 const MAX_ROLE_CHANGES = 30;
@@ -62,7 +66,7 @@ const preview = (text: string, limit: number) => ({
 
 const roundRect = ({ x, y, width, height }: CanvasRect) => ({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) });
 
-const describeArea = (host: CanvasAgentHost, snapshot: VideoAreaSnapshot, area: CanvasVideoPromptArea) => {
+const describeArea = (host: CanvasAgentHost, snapshot: VideoAreaSnapshot, area: CanvasVideoPromptArea, memberLimit = MAX_AREA_MEMBERS) => {
   const bar = snapshot.bars.find(candidate => candidate.id === area.promptBarId);
   const membership = snapshot.memberships[area.id];
   return {
@@ -71,7 +75,8 @@ const describeArea = (host: CanvasAgentHost, snapshot: VideoAreaSnapshot, area: 
     ...roundRect(area),
     borderColor: colorNameOf(area.borderColor),
     bar: bar ? { id: bar.id, model: host.describeVideoBar(bar).model, prompt: preview(bar.prompt, PROMPT_PREVIEW_CHARS) } : null,
-    members: area.orderedMediaIds.map(id => ({
+    memberCount: area.orderedMediaIds.length,
+    members: area.orderedMediaIds.slice(0, memberLimit).map(id => ({
       id,
       role: roleOf(membership, id),
       ...(membership?.orderLabels[id] ? { label: membership.orderLabels[id] } : {}),
@@ -128,10 +133,15 @@ const rectParameter = Type.Object({
 
 const listAreas = (host: CanvasAgentHost) => {
   const snapshot = host.getVideoAreaState();
+  const listed = snapshot.areas.slice(0, MAX_LISTED_AREAS);
+  const fits = (limit: number) => limit === 0 || JSON.stringify(listed.map(area => describeArea(host, snapshot, area, limit))).length <= LIST_CHAR_BUDGET;
+  const memberLimit = LIST_MEMBER_LIMITS.find(fits) ?? 0;
   return {
     canCreate: snapshot.canCreate,
     total: snapshot.areas.length,
-    areas: snapshot.areas.slice(0, MAX_LISTED_AREAS).map(area => describeArea(host, snapshot, area)),
+    ...(memberLimit < MAX_AREA_MEMBERS && listed.some(area => area.orderedMediaIds.length > memberLimit)
+      ? { message: `Each area lists at most ${memberLimit} members here; memberCount gives the full count.` } : {}),
+    areas: listed.map(area => describeArea(host, snapshot, area, memberLimit)),
   };
 };
 
@@ -248,8 +258,8 @@ const describeBar = (host: CanvasAgentHost, bar: CanvasVideoPromptBar) => {
     areaId: bar.assignedAreaId,
     model: description.model,
     prompt: preview(bar.prompt, BAR_TEXT_CHARS),
-    ...(description.usesNegativePrompt ? { negativePrompt: preview(bar.negativePrompt, BAR_TEXT_CHARS) } : {}),
-    ...(description.usesSecondShotPrompt ? { secondShotPrompt: preview(bar.klingV3MultiPrompt ?? '', BAR_TEXT_CHARS) } : {}),
+    ...(description.usesNegativePrompt ? { negativePrompt: preview(bar.negativePrompt, BAR_EXTRA_TEXT_CHARS) } : {}),
+    ...(description.usesSecondShotPrompt ? { secondShotPrompt: preview(bar.klingV3MultiPrompt ?? '', BAR_EXTRA_TEXT_CHARS) } : {}),
     settings: description.controls,
     readyToSubmit: !description.submitBlocked,
     ...(description.submitError ? { submitProblem: description.submitError } : {}),
@@ -341,7 +351,7 @@ export const submitVideoBarTool = defineTool({
     const run = prepareBarRun(host, bar.id);
     const signature = () => {
       const current = host.prepareVideoBarRun(bar.id);
-      return JSON.stringify(['signature' in current ? current.signature : current.reason, runFingerprint(host.getSnapshot(), host.getRunInputsSignature())]);
+      return JSON.stringify(['signature' in current ? current.signature : current.reason, runFingerprint(host.getSnapshot(), host.getRunInputsSignature()), host.getSavedRunFallbackSignature()]);
     };
     return {
       summary: {
@@ -355,7 +365,10 @@ export const submitVideoBarTool = defineTool({
       },
       fingerprint: signature,
       waitFor: 'queued',
-      start: observer => host.submitVideoBarRun(prepareBarRun(host, bar.id).inputs, observer),
+      start: observer => {
+        assertCanvasIdle(host);
+        return host.submitVideoBarRun(prepareBarRun(host, bar.id).inputs, observer);
+      },
     };
   }, context),
 });

@@ -53,6 +53,19 @@ describe('rerun_item', () => {
     await expect(rerunItemTool.run({ id: 'result' }, context)).rejects.toMatchObject({ code: 'inputs_changed' });
     expect(ran).toBe(false);
   });
+
+  it('spends nothing when a live setting the saved run may fall back on changes during approval', async () => {
+    const fake = createFakeAgentHost({ items: [fakeCanvasItem('source'), generated('result', saved())] });
+    fake.state.savedRunFallbacks = { tool: 'BRUSH', paths: 0 };
+    let ran = false;
+    fake.host.rerunItem = async () => { ran = true; };
+    const { context } = createToolContext(fake.host, async () => {
+      fake.state.savedRunFallbacks = { tool: 'BRUSH', paths: 1 };
+      return 'approved';
+    });
+    await expect(rerunItemTool.run({ id: 'result' }, context)).rejects.toMatchObject({ code: 'inputs_changed' });
+    expect(ran).toBe(false);
+  });
 });
 
 describe('render_seedance_draft', () => {

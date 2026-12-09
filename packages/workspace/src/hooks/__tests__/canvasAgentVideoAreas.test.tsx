@@ -198,6 +198,18 @@ describe('video bar tool', () => {
     expect(state().videoPromptBars[0]).toMatchObject({ prompt: 'a calm sea', seedance2Duration: '5', modelId: SEEDANCE_2_VIDEO_MODEL_ID });
   });
 
+  it('shortens member lists so a crowded canvas stays within the result budget', async () => {
+    const crowd = Array.from({ length: 200 }, (_, index) => image(`item-${String(index).padStart(3, '0')}-${'x'.repeat(30)}`, 10 + (index % 20) * 25, 10 + Math.floor(index / 20) * 25));
+    const areas = Array.from({ length: 6 }, (_, index) => area({ id: `area-${index}`, sequence: index + 1, orderedMediaIds: crowd.map(item => item.id) }));
+    const { host } = setup({ images: crowd, videoPromptAreas: areas });
+    const outcome = await videoAreasTool.run({ action: 'list' }, createToolContext(host()).context);
+    const result = outcome.result as { message?: string; areas: Array<{ memberCount: number; members: unknown[] }> };
+    expect(JSON.stringify(result).length).toBeLessThan(15000);
+    expect(result.areas[0].memberCount).toBe(200);
+    expect(result.areas[0].members.length).toBeLessThan(40);
+    expect(result.message).toMatch(/memberCount/);
+  });
+
   it('rejects models the bar does not offer and shows codenames during a blind test', async () => {
     const mapping = new Map<string, string>();
     const { host } = setup(withBar(), { blindTestMapping: mapping });

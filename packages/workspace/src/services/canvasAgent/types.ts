@@ -121,6 +121,7 @@ export type CanvasAgentHost = {
   setVideoBarSetting: (bar: CanvasVideoPromptBar, controlId: string, value: string) => VideoBarSettingOutcome;
   prepareVideoBarRun: (barId: string) => VideoBarRun;
   rerunItem: (id: string, observer: GenerationRunObserver) => Promise<void>;
+  getSavedRunFallbackSignature: () => string;
   prepareBackgroundRemoval: (id: string) => Promise<{ image: CanvasImage; asCopy: boolean }>;
   getLayerizeState: () => { sourceId: string | null; modelIds: string[] };
   layerize: (observer: GenerationRunObserver) => Promise<void>;

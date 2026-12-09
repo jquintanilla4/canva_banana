@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blindModelNames, PLAIN_MODEL_NAMES } from '../modelNames';
+import { blindModelNames, createModelNameScrubber, PLAIN_MODEL_NAMES } from '../modelNames';
 
 describe('model names', () => {
   it('passes real ids and labels through when blind test is off', () => {
@@ -20,5 +20,16 @@ describe('model names', () => {
 
   it('hides a saved label that has no model id', () => {
     expect(blindModelNames(new Map()).describe(undefined, 'Flux')).toBeUndefined();
+  });
+
+  it('scrubs model and provider names from setting text', () => {
+    const scrub = createModelNameScrubber(['Flux 3', 'Kling v4', 'Seedance 2 (FAL)', 'GPT Image 2', 'Wan Vision Enhancer']);
+    expect(scrub('Select Flux 3 duration')).toBe('Select the model duration');
+    expect(scrub('Select a source video for Kling v4 Edit.')).toBe('Select a source video for the model Edit.');
+    expect(scrub('Seedance 2 (FAL) 1080p on Jimeng')).toBe('the model 1080p on the model');
+    expect(scrub('seedance2.0fast')).toBe('the model');
+    expect(scrub('GPT Image 2 quality')).toBe('the model Image 2 quality');
+    expect(scrub('Wanted aspect ratio, I\'ve got it, gpt')).toBe('Wanted aspect ratio, I\'ve got it, gpt');
+    expect(PLAIN_MODEL_NAMES.scrub('Flux 3')).toBe('Flux 3');
   });
 });

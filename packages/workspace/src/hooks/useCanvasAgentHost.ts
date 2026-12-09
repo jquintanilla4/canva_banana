@@ -82,6 +82,7 @@ export type CanvasAgentHostInput = {
   blindTestMapping?: BlindTestMapping;
   videoBars?: AgentVideoBars;
   runSavedGeneration?: (inputs: GenerationInputs, observer: GenerationRunObserver) => Promise<unknown>;
+  getSavedRunFallbacks?: () => unknown;
   layerize?: { sourceId: string | undefined; modelIds: readonly string[]; run: (observer: GenerationRunObserver) => Promise<unknown> };
   renderSeedanceDraft?: (id: string, resolution: SeedanceFinalResolution, observer: GenerationRunObserver) => Promise<unknown>;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
@@ -172,6 +173,39 @@ export const describeSettingsForDisplay = (controls: ReadonlyArray<PromptBarCont
     });
 };
 
+const BLIND_SETTING_ID = /^setting-(\d+)$/;
+const BLIND_CHOICE = /^choice-(\d+)$/;
+
+const blindIndex = (pattern: RegExp, text: string) => {
+  const match = pattern.exec(text);
+  return match ? Number(match[1]) - 1 : -1;
+};
+
+const exposeSettingsControls = (names: ModelNames, controls: AgentSettingsControl[]): AgentSettingsControl[] => (!names.hidden ? controls
+  : controls.map((control, index) => {
+    const choiceIndex = control.options.findIndex(option => option.value === control.value);
+    return {
+      ...control,
+      id: `setting-${index + 1}`,
+      label: names.scrub(control.label),
+      value: choiceIndex < 0 ? names.scrub(control.value) : `choice-${choiceIndex + 1}`,
+      options: control.options.map((option, optionIndex) => ({ ...option, value: `choice-${optionIndex + 1}`, label: names.scrub(option.label) })),
+    };
+  }));
+
+const findSelectControl = (names: ModelNames, controls: ReadonlyArray<PromptBarControl>, agentId: string, idOf: (control: SelectControl) => string) => {
+  const selects = controls.filter(isSelectControl);
+  return names.hidden ? selects[blindIndex(BLIND_SETTING_ID, agentId)] : selects.find(control => idOf(control) === agentId);
+};
+
+const resolveChoice = (names: ModelNames, control: SelectControl, value: string) => (
+  names.hidden ? control.options[blindIndex(BLIND_CHOICE, value)]?.value : value
+);
+
+const scrubDetails = (names: ModelNames, details: ApprovalDetail[]): ApprovalDetail[] => (
+  names.hidden ? details.map(detail => ({ key: names.scrub(detail.key), value: names.scrub(detail.value) })) : details
+);
+
 const videoBarsOf = (input: Pick<CanvasAgentHostInput, 'videoBars'>) => input.videoBars ?? NO_VIDEO_BARS;
 
 const stripBarPrefix = (bar: CanvasVideoPromptBar, controlId: string) => (
@@ -208,7 +242,7 @@ export const buildCanvasAgentSnapshot = (input: CanvasAgentHostInput): CanvasAge
     imageModelId: fal.falImageModelId,
     videoModelId: fal.falVideoModelId,
     selectedModelId: input.selectedModelId,
-    settings: describeSettingsControls(input.modelControls),
+    settings: exposeSettingsControls(modelNamesOf(input), describeSettingsControls(input.modelControls)),
     selection: {
       selectedIds: [...selection.selectedImageIds],
       primaryId: selection.primaryImageId,
@@ -357,9 +391,11 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       if (resolved) applyModelPickerChoice(latest.current.fal, resolved);
     },
     setControl: (controlId, value) => {
-      const control = latest.current.modelControls.find(candidate => candidate.id === controlId);
-      if (!control || !isSelectControl(control) || control.disabled) return false;
-      control.onChange(value);
+      const names = modelNamesOf(latest.current);
+      const control = findSelectControl(names, latest.current.modelControls, controlId, candidate => candidate.id);
+      const resolved = control && resolveChoice(names, control, value);
+      if (!control || control.disabled || resolved === undefined) return false;
+      control.onChange(resolved);
       return true;
     },
     runGeneration: observer => latest.current.submitPromptBar(jobTracker.wrap(observer)),
@@ -479,26 +515,29 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       const names = modelNamesOf(latest.current);
       const optionLabel = videoBarsOf(latest.current).modelOptions.find(option => option.value === view.selectedPickerId)?.label;
       const submitError = videoBarsOf(latest.current).getSubmitError(bar, context.membership);
+      const agentControls = describeSettingsControls(buildVideoBarControls(latest.current, bar, () => {})).map(control => ({ ...control, id: stripBarPrefix(bar, control.id) }));
       return {
         model: {
           id: names.exposeId(view.selectedPickerId),
           label: names.hidden ? names.exposeId(view.selectedPickerId) : view.removedEmbeddedModelLabel ?? optionLabel ?? view.selectedPickerId,
         },
-        controls: describeSettingsControls(buildVideoBarControls(latest.current, bar, () => {})).map(control => ({ ...control, id: stripBarPrefix(bar, control.id) })),
+        controls: exposeSettingsControls(names, agentControls),
         usesNegativePrompt: view.showEmbeddedNegativePrompt,
         usesSecondShotPrompt: view.isKlingV3EmbeddedModel && Boolean(bar.klingV3MultiPromptEnabled),
-        submitError,
+        submitError: submitError && names.scrub(submitError),
         submitBlocked: isEmbeddedVideoPromptBarSubmitBlocked(bar, context.membership, context.images, submitError),
       };
     },
     setVideoBarSetting: (bar, controlId, value) => {
       let next = bar;
       const controls = buildVideoBarControls(latest.current, bar, (barId, updater) => { if (barId === bar.id) next = updater(next); });
-      const control = controls.find(candidate => stripBarPrefix(bar, candidate.id) === controlId);
-      if (!control || !isSelectControl(control)) return 'unknown_control';
+      const names = modelNamesOf(latest.current);
+      const control = findSelectControl(names, controls, controlId, candidate => stripBarPrefix(bar, candidate.id));
+      if (!control) return 'unknown_control';
       if (control.disabled) return 'control_disabled';
-      if (!control.options.some(option => option.value === value && !option.disabled)) return 'invalid_value';
-      control.onChange(value);
+      const resolved = resolveChoice(names, control, value);
+      if (resolved === undefined || !control.options.some(option => option.value === resolved && !option.disabled)) return 'invalid_value';
+      control.onChange(resolved);
       return next;
     },
     prepareVideoBarRun: barId => {
@@ -510,7 +549,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       const { images, membership } = videoBarContext(input, bar);
       const submitError = videoBarsOf(input).getSubmitError(bar, membership);
       const inputs = membership && !isEmbeddedVideoPromptBarSubmitBlocked(bar, membership, images, submitError) ? buildEmbeddedVideoRunInputs(bar, membership) : null;
-      if (!membership || !inputs) return { ok: false, reason: 'not_ready', ...(submitError ? { message: submitError } : {}) };
+      if (!membership || !inputs) return { ok: false, reason: 'not_ready', ...(submitError ? { message: modelNamesOf(input).scrub(submitError) } : {}) };
       const controls = buildVideoBarControls(input, bar, () => {});
       const inputIds = area.orderedMediaIds.filter(id => !membership.ignoredMediaIds.includes(id));
       const { x: _x, y: _y, width: _width, height: _height, ...barSettings } = bar;
@@ -523,13 +562,14 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
         items: describeItemContent(images, area.orderedMediaIds, tokenOf),
         submitError,
       });
-      return { ok: true, inputs, inputIds, details: describeSettingsForDisplay(controls, input.t, input.locale), signature };
+      return { ok: true, inputs, inputIds, details: scrubDetails(modelNamesOf(input), describeSettingsForDisplay(controls, input.t, input.locale)), signature };
     },
     rerunItem: async (id, observer) => {
       const generation = latest.current.getCanvasDocument().state.images.find(item => item.id === id)?.metadata?.generation;
       if (!generation || !latest.current.runSavedGeneration) return;
       await latest.current.runSavedGeneration(generation, jobTracker.wrap(observer));
     },
+    getSavedRunFallbackSignature: () => JSON.stringify(latest.current.getSavedRunFallbacks?.() ?? null),
     prepareBackgroundRemoval: async id => {
       const image = findCommittedImage(id);
       const result = await removeImageBackground(image);
@@ -569,7 +609,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     getSettingsDisplay: () => {
       const { modelControls, t, locale } = latest.current;
-      return [...describeRunInputs(latest.current), ...describeSettingsForDisplay(modelControls, t, locale)];
+      return scrubDetails(modelNamesOf(latest.current), [...describeRunInputs(latest.current), ...describeSettingsForDisplay(modelControls, t, locale)]);
     },
     getDebugLogEntries: getDebugLogs,
     openDebugLog: view => latest.current.openDebugLog(view),

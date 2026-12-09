@@ -28,6 +28,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   savedSettings: Record<string, FakeSavedSettings>;
   videoPromptAreas: Array<{ id: string; x: number; y: number; width: number; height: number; memberIds?: string[] }>;
   videoAreaState: VideoAreaState;
+  savedRunFallbacks?: unknown;
   dismissedJobs: string[];
   batchCapabilities: { batches: boolean; pickCsv: boolean };
   placedBatchRows: Array<{ batchId: string; rowId: string; prompt: string }>;
@@ -330,6 +331,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     prepareVideoBarRun: () => ({ ok: false, reason: 'no_bar' }),
     submitVideoBarRun: async () => {},
     rerunItem: async () => {},
+    getSavedRunFallbackSignature: () => JSON.stringify(state.savedRunFallbacks ?? null),
     prepareBackgroundRemoval: async () => { throw new Error('Not used by the fake host.'); },
     getLayerizeState: () => ({ sourceId: null, modelIds: [] }),
     layerize: async () => {},
