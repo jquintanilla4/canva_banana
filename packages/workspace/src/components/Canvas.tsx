@@ -80,6 +80,16 @@ import { createCanvasInteractionGuard, isCanvasInteractionBoundaryTarget, isCanv
 // One-shot request to center a world point; a new token marks a fresh request.
 export type PanToAnchorRequest = Point & { token: number };
 
+export type CanvasViewState = { scale: number; pan: Point; width: number; height: number };
+
+export type CanvasViewApi = {
+  getView: () => CanvasViewState | null;
+  zoomToItems: (ids: readonly string[]) => boolean;
+  zoomToFit: () => boolean;
+  zoomBy: (direction: 'in' | 'out') => void;
+  setScale: (scale: number) => number;
+};
+
 interface CanvasProps {
   images: CanvasImage[];
   onImagesChange: (images: CanvasImage[]) => void;
@@ -174,6 +184,7 @@ interface CanvasProps {
   getVideoPromptBarSubmitError?: (bar: CanvasVideoPromptBar) => string | null;
   embeddedVideoPromptBarModelOptions: ReadonlyArray<{ value: string; label: string }>;
   onScaleChange?: (scale: number) => void;
+  viewApiRef?: React.MutableRefObject<CanvasViewApi | null>;
   isPresentationMode?: boolean;
 }
 
@@ -362,6 +373,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   getVideoPromptBarSubmitError,
   embeddedVideoPromptBarModelOptions,
   onScaleChange,
+  viewApiRef,
   isPresentationMode = false,
 }) => {
   const { locale, t } = useLocale();
@@ -887,6 +899,35 @@ export const Canvas: React.FC<CanvasProps> = ({
     }
     prevZoomOutTrigger.current = zoomOutTrigger;
   }, [zoomOutTrigger, applyZoom]);
+
+  useLayoutEffect(() => {
+    if (!viewApiRef) return;
+    viewApiRef.current = {
+      getView: () => {
+        const canvas = canvasRef.current;
+        if (!canvas || canvas.clientWidth === 0 || canvas.clientHeight === 0) return null;
+        return { scale: scaleRef.current, pan: { ...panRef.current }, width: canvas.clientWidth, height: canvas.clientHeight };
+      },
+      zoomToItems: ids => {
+        const idSet = new Set(ids);
+        const bounds = getBoundsForItems(imagesRef.current.filter(image => idSet.has(image.id)), []);
+        if (!bounds) return false;
+        zoomToBounds(bounds);
+        return true;
+      },
+      zoomToFit: () => {
+        if (!getBoundsForItems(images, notes, savedLayoutFrame)) return false;
+        zoomToFit();
+        return true;
+      },
+      zoomBy: direction => applyZoom(direction === 'in' ? KEYBOARD_ZOOM_MULTIPLIER : KEYBOARD_ZOOM_OUT_MULTIPLIER),
+      setScale: scale => {
+        if (scaleRef.current > 0 && Number.isFinite(scale) && scale > 0) applyZoom(scale / scaleRef.current);
+        return scaleRef.current;
+      },
+    };
+    return () => { viewApiRef.current = null; };
+  }, [applyZoom, getBoundsForItems, images, notes, savedLayoutFrame, viewApiRef, zoomToBounds, zoomToFit]);
 
   const prevPanToAnchorToken = useRef(0);
   useEffect(() => {

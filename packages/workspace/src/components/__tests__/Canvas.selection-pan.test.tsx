@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Canvas } from '../Canvas';
+import { Canvas, type CanvasViewApi } from '../Canvas';
 import { Tool, type CanvasImage, type CanvasNote, type CanvasVideoPromptArea, type CanvasVideoPromptBar } from '../../types';
 import { createLazyVideoFromUrl, isVideoPlaybackUnavailable, markVideoPlaybackUnavailable } from '../../services/mediaService';
 import { getGenerationTransferBlockReason } from '../../utils/generationPromptBarTransfer';
@@ -1099,5 +1099,34 @@ describe('Canvas selection temporary pan', () => {
     rerender(<Canvas {...props} images={[{ ...video, metadata: { source: 'generated', transcript } }]} soundItemIds={new Set(['video-1'])} />);
     fireEvent.click(screen.getByRole('button', { name: 'Show transcript' }));
     expect(within(screen.getByRole('dialog', { name: 'Transcript' })).getByText('Hi there')).toBeTruthy();
+  });
+
+  it('exposes an imperative view API that zooms without touching the selection', () => {
+    const viewApiRef: { current: CanvasViewApi | null } = { current: null };
+    const onScaleChange = vi.fn();
+    const onImageSelect = vi.fn();
+    const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const { unmount } = render(<Canvas {...buildCanvasProps({ images: [buildImage('a'), { ...buildImage('b'), x: 400, y: 300 }], onScaleChange, onImageSelect, viewApiRef })} />);
+    const api = viewApiRef.current;
+    expect(api?.getView()).toEqual({ scale: 1, pan: { x: 0, y: 0 }, width: 800, height: 600 });
+
+    act(() => { expect(api?.setScale(2)).toBe(2); });
+    expect(onScaleChange).toHaveBeenLastCalledWith(2);
+
+    act(() => { expect(api?.zoomToItems(['a'])).toBe(true); });
+    expect(api?.getView()?.scale).toBeCloseTo(Math.min(800 / 100, 600 / 80) * 0.9, 5);
+    expect(api?.zoomToItems(['ghost'])).toBe(false);
+
+    const before = api?.getView()?.scale ?? 0;
+    act(() => api?.zoomBy('out'));
+    expect(api?.getView()?.scale).toBeLessThan(before);
+    act(() => { expect(api?.zoomToFit()).toBe(true); });
+    expect(onImageSelect).not.toHaveBeenCalled();
+
+    unmount();
+    expect(viewApiRef.current).toBeNull();
+    widthSpy.mockRestore();
+    heightSpy.mockRestore();
   });
 });
