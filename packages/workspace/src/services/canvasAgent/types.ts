@@ -43,6 +43,18 @@ export type CanvasAgentSnapshot = {
   generation: { ready: boolean; blockedReason?: string; happyWanAction?: HappyWanSettings['action'] };
 };
 
+export type AgentView = { scale: number; visible: CanvasRect };
+
+export type AgentViewRequest =
+  | { kind: 'items'; ids: readonly string[] }
+  | { kind: 'fit' }
+  | { kind: 'step'; direction: 'in' | 'out' }
+  | { kind: 'scale'; scale: number };
+
+export const AGENT_VIEW_OPTIONS = ['metadataOverlay', 'fileNames', 'trackpadMode', 'zoomBadge'] as const;
+
+export type AgentViewOption = typeof AGENT_VIEW_OPTIONS[number];
+
 export type AgentPromptArea = CanvasRect & { id: string; memberIds?: readonly string[] };
 
 export type AgentDebugLogView = { search: string; mediaOnly: boolean };
@@ -83,6 +95,12 @@ export type CanvasAgentHost = {
   getDebugLogEntries: () => readonly DebugLogEntry[];
   openDebugLog: (view: AgentDebugLogView) => void;
   clearDebugLog: () => void;
+  getView: () => AgentView | null;
+  setView: (request: AgentViewRequest) => boolean;
+  getViewOptions: () => Record<AgentViewOption, boolean>;
+  setViewOption: (option: AgentViewOption, enabled: boolean) => void;
+  getNegativePrompt: () => { available: boolean; value: string };
+  setNegativePrompt: (text: string) => boolean;
   getSoundCaptionsEnabled: () => boolean;
   setSoundCaptionsEnabled: (enabled: boolean) => void;
   describeTranscription: (id: string, language: string | null) => ApprovalDetail[];

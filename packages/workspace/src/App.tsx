@@ -9,7 +9,8 @@ import type { WorkspaceHandle, WorkspaceProps } from './workspaceTypes';
 import React, { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { type ValueStore } from './utils/valueStore';
 import { Toolbar } from './components/Toolbar';
-import { Canvas } from './components/Canvas';
+import { Canvas, type CanvasViewApi } from './components/Canvas';
+import type { AgentViewOption } from './services/canvasAgent/types';
 import { MIN_STROKE_SIZE, MAX_STROKE_SIZE, KEYBOARD_STROKE_STEP } from './components/canvas/constants';
 import { RecordingOverlay } from './components/RecordingOverlay';
 import {
@@ -261,8 +262,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setStatusError(message === null ? null : { message, modelId });
   }, []);
 
-  const { showFileName, toggleFileName } = useFileNameVisibility(); // The user's View-menu choice survives desktop relaunches.
-  const { trackpadMode, toggleTrackpadMode } = useTrackpadMode(); // Trackpad zoom remains an explicit persisted opt-in.
+  const { showFileName, toggleFileName, setFileNameVisible } = useFileNameVisibility(); // The user's View-menu choice survives desktop relaunches.
+  const { trackpadMode, toggleTrackpadMode, setTrackpadModeEnabled } = useTrackpadMode(); // Trackpad zoom remains an explicit persisted opt-in.
   const { soundCaptions, setSoundCaptions, toggleSoundCaptions } = useSoundCaptions();
   const soundItemIds = useSoundItems(soundCaptions, displayedImages);
   const { transcribeItem, transcribingIds } = useItemTranscription({ getCanvasDocument, updateImagesMetadata });
@@ -529,6 +530,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     zoomOutTrigger,
     canvasScaleStore,
     showZoomLevelBadge,
+    setShowZoomLevelBadge,
     requestZoomIn,
     requestZoomOut,
     handleZoomToFit,
@@ -536,6 +538,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     requestZoomToSelection,
     handleToggleZoomLevelBadge,
   } = useZoomControls({ hasSelection: selectedImageIds.length > 0 });
+  const canvasViewApiRef = useRef<CanvasViewApi | null>(null);
 
   const selectedStillImageCount = useMemo(
     () => selectedImageIds.filter(id => images.find(img => img.id === id)?.mediaType === 'image').length,
@@ -1368,6 +1371,20 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const agentEditInputs = useMemo(() => (
     !fal.isVideoMode && activePrimaryImage ? { appMode, strokes: agentStrokes } : null
   ), [activePrimaryImage, agentStrokes, appMode, fal.isVideoMode]);
+  const agentViewOptions = useMemo(() => ({
+    values: { metadataOverlay: showMetadataOverlay, fileNames: showFileName, trackpadMode, zoomBadge: showZoomLevelBadge },
+    set: (option: AgentViewOption, enabled: boolean) => {
+      if (option === 'metadataOverlay') setShowMetadataOverlay(enabled);
+      else if (option === 'fileNames') setFileNameVisible(enabled);
+      else if (option === 'trackpadMode') setTrackpadModeEnabled(enabled);
+      else setShowZoomLevelBadge(enabled);
+    },
+  }), [setFileNameVisible, setShowZoomLevelBadge, setTrackpadModeEnabled, showFileName, showMetadataOverlay, showZoomLevelBadge, trackpadMode]);
+  const agentNegativePrompt = useMemo(() => ({
+    available: modelCapabilities.showNegativePrompt,
+    value: videoNegativePrompt,
+    set: setVideoNegativePrompt,
+  }), [modelCapabilities.showNegativePrompt, setVideoNegativePrompt, videoNegativePrompt]);
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,
     selectedModelId: selectedPromptBarModel,
@@ -1378,6 +1395,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     generationBlockedReason: isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : submitDisabledReason,
     happyWanAction: inferredHappyWanAction,
     openDebugLog: showDebugLog,
+    viewApiRef: canvasViewApiRef,
+    viewOptions: agentViewOptions,
+    negativePrompt: agentNegativePrompt,
     soundCaptions,
     setSoundCaptions,
     transcribeItem,
@@ -1597,6 +1617,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           trackpadMode={trackpadMode}
           panToAnchorRequest={panToAnchorRequest}
           onScaleChange={canvasScaleStore.set}
+          viewApiRef={canvasViewApiRef}
           onAnchorNoteCreate={createNote}
           onAnchorClick={focusNoteInPanel}
           onImageOrderChange={handleImageOrderChange}

@@ -1,5 +1,6 @@
 import { Type } from '@earendil-works/pi-ai';
-import { defineTool } from './defineTool';
+import { AgentToolError, defineTool } from './defineTool';
+import { activeModelLabel } from './paidRun';
 
 export const MAX_PROMPT_CHARS = 12000;
 
@@ -22,4 +23,23 @@ export const setPromptTool = defineTool({
   },
 });
 
-export const promptTools = [setPromptTool];
+export const MAX_NEGATIVE_PROMPT_CHARS = 2000;
+
+export const setNegativePromptTool = defineTool({
+  name: 'set_negative_prompt',
+  toolClass: 'free',
+  description: 'Write the negative prompt (what the video should avoid) in the prompt bar, the way the user would. An empty text clears it. Only some video models have a negative prompt; the value is kept per model family, so switching model can change it. Check get_generation_settings after switching.',
+  parameters: Type.Object({
+    text: Type.String({ maxLength: MAX_NEGATIVE_PROMPT_CHARS }),
+  }),
+  run: async ({ text }, { host }) => {
+    const model = activeModelLabel(host, host.getSnapshot());
+    if (!host.setNegativePrompt(text.trim())) {
+      throw new AgentToolError('negative_prompt_unavailable', 'The active model has no negative prompt. Switch to a video model that has one first.', { model });
+    }
+    await host.waitForRender();
+    return { result: { negativePrompt: host.getNegativePrompt().value, model } };
+  },
+});
+
+export const promptTools = [setPromptTool, setNegativePromptTool];

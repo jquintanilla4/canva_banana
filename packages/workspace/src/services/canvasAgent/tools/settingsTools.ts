@@ -16,11 +16,13 @@ const describeControl = (control: AgentSettingsControl) => ({
 export const describeSettings = (host: CanvasAgentHost) => {
   const snapshot = host.getSnapshot();
   const label = host.getModelOptions(snapshot.mode).find(option => option.value === snapshot.selectedModelId)?.label ?? snapshot.selectedModelId;
+  const negative = host.getNegativePrompt();
   return {
     provider: snapshot.provider,
     mode: snapshot.mode,
     model: { id: snapshot.selectedModelId, label },
     ...(snapshot.generation.happyWanAction ? { happyWanAction: snapshot.generation.happyWanAction } : {}),
+    ...(negative.available ? { negativePrompt: negative.value } : {}),
     controls: snapshot.settings.map(describeControl),
   };
 };

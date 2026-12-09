@@ -4,7 +4,8 @@ import type { AppState } from './useCanvasHistory';
 import { getPromptBarControlSignature, type PromptBarControl, type PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
 import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seedanceVideoPicker';
-import type { AgentDebugLogView, AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentDebugLogView, AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { CanvasViewApi } from '../components/Canvas';
 import type { GenerationRunObserver } from './useGeneration';
 import { createJobTracker } from '../services/canvasAgent/jobTracker';
 import type { FluxBatchResultRow } from '../services/fluxBatchService';
@@ -54,6 +55,9 @@ export type CanvasAgentHostInput = {
   generationBlockedReason?: UiMessage | null;
   happyWanAction?: HappyWanSettings['action'];
   openDebugLog: (view: AgentDebugLogView) => void;
+  viewApiRef?: { current: CanvasViewApi | null };
+  viewOptions?: { values: Record<AgentViewOption, boolean>; set: (option: AgentViewOption, enabled: boolean) => void };
+  negativePrompt?: { available: boolean; value: string; set: (text: string) => void };
   soundCaptions: boolean;
   setSoundCaptions: (enabled: boolean) => void;
   transcribeItem: (id: string, options: { language: string | null }) => Promise<TranscribeItemResult>;
@@ -158,6 +162,31 @@ export const buildRunInputsSignature = (input: CanvasAgentHostInput, tokenOf: Id
     controls: input.modelControls.map(getPromptBarControlSignature),
   });
 };
+
+export const readAgentView = (api: CanvasViewApi | null | undefined): AgentView | null => {
+  const view = api?.getView();
+  if (!view || view.scale <= 0) return null;
+  return {
+    scale: view.scale,
+    visible: { x: -view.pan.x / view.scale, y: -view.pan.y / view.scale, width: view.width / view.scale, height: view.height / view.scale },
+  };
+};
+
+const applyViewRequest = (api: CanvasViewApi | null | undefined, request: AgentViewRequest): boolean => {
+  if (!api || !api.getView()) return false;
+  switch (request.kind) {
+    case 'items': return api.zoomToItems(request.ids);
+    case 'fit': return api.zoomToFit();
+    case 'step':
+      api.zoomBy(request.direction);
+      return true;
+    default:
+      api.setScale(request.scale);
+      return true;
+  }
+};
+
+const NO_VIEW_OPTIONS: Record<AgentViewOption, boolean> = { metadataOverlay: false, fileNames: false, trackpadMode: false, zoomBadge: false };
 
 export const describeTranscription = (images: readonly CanvasImage[], id: string, language: string | null, t: Translate): ApprovalDetail[] => {
   const item = images.find(candidate => candidate.id === id);
@@ -285,6 +314,20 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     getDebugLogEntries: getDebugLogs,
     openDebugLog: view => latest.current.openDebugLog(view),
     clearDebugLog: clearDebugLogs,
+    getView: () => readAgentView(latest.current.viewApiRef?.current),
+    setView: request => applyViewRequest(latest.current.viewApiRef?.current, request),
+    getViewOptions: () => ({ ...(latest.current.viewOptions?.values ?? NO_VIEW_OPTIONS) }),
+    setViewOption: (option, enabled) => latest.current.viewOptions?.set(option, enabled),
+    getNegativePrompt: () => {
+      const negative = latest.current.negativePrompt;
+      return { available: negative?.available ?? false, value: negative?.value ?? '' };
+    },
+    setNegativePrompt: text => {
+      const negative = latest.current.negativePrompt;
+      if (!negative?.available) return false;
+      negative.set(text);
+      return true;
+    },
     getSoundCaptionsEnabled: () => latest.current.soundCaptions,
     setSoundCaptionsEnabled: enabled => latest.current.setSoundCaptions(enabled),
     describeTranscription: (id, language) => describeTranscription(latest.current.getCanvasDocument().images, id, language, latest.current.t),

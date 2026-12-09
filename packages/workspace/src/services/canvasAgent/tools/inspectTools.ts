@@ -70,7 +70,7 @@ export const listItemsTool = defineTool({
   }),
   run: ({ sort = 'newest', limit = DEFAULT_LIST_LIMIT, offset = 0, ...filter }, { host }) => {
     const snapshot = host.getSnapshot();
-    const context = { areas: host.getVideoPromptAreas() };
+    const context = { visible: host.getView()?.visible ?? null, areas: host.getVideoPromptAreas() };
     const matches = filterCanvasItems(describeCanvasItems(snapshot.items, snapshot.selection.selectedIds, context), filter);
     const ordered = sort === 'newest' ? [...matches].reverse() : matches;
     const page = takeWithinBudget(ordered.slice(offset, offset + limit));

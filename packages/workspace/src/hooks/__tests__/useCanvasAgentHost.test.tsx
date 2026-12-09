@@ -128,6 +128,45 @@ describe('useCanvasAgentHost', () => {
     expect(result.current.describeTranscription('ghost', 'ja').map(row => row.key)).toEqual(['Price', 'Language']);
   });
 
+  it('reads the view from the canvas API and passes view and negative prompt changes through', () => {
+    const api = {
+      getView: vi.fn(() => ({ scale: 2, pan: { x: -200, y: -100 }, width: 800, height: 600 })),
+      zoomToItems: vi.fn(() => true),
+      zoomToFit: vi.fn(() => true),
+      zoomBy: vi.fn(),
+      setScale: vi.fn(() => 1.5),
+    };
+    const setOption = vi.fn();
+    const setNegative = vi.fn();
+    const { result } = renderHook(() => useCanvasAgentHost(hostInput({
+      viewApiRef: { current: api },
+      viewOptions: { values: { metadataOverlay: true, fileNames: false, trackpadMode: false, zoomBadge: true }, set: setOption },
+      negativePrompt: { available: true, value: 'blurry', set: setNegative },
+    })));
+    expect(result.current.getView()).toEqual({ scale: 2, visible: { x: 100, y: 50, width: 400, height: 300 } });
+    expect(result.current.setView({ kind: 'items', ids: ['a'] })).toBe(true);
+    expect(api.zoomToItems).toHaveBeenCalledWith(['a']);
+    result.current.setView({ kind: 'step', direction: 'out' });
+    expect(api.zoomBy).toHaveBeenCalledWith('out');
+    result.current.setView({ kind: 'scale', scale: 1.5 });
+    expect(api.setScale).toHaveBeenCalledWith(1.5);
+    result.current.setViewOption('trackpadMode', true);
+    expect(setOption).toHaveBeenCalledWith('trackpadMode', true);
+    expect(result.current.getViewOptions()).toMatchObject({ metadataOverlay: true });
+    expect(result.current.getNegativePrompt()).toEqual({ available: true, value: 'blurry' });
+    expect(result.current.setNegativePrompt('text')).toBe(true);
+    expect(setNegative).toHaveBeenCalledWith('text');
+  });
+
+  it('has no view or negative prompt when the app does not provide them', () => {
+    const { result } = renderHook(() => useCanvasAgentHost(hostInput()));
+    expect(result.current.getView()).toBeNull();
+    expect(result.current.setView({ kind: 'fit' })).toBe(false);
+    expect(result.current.setNegativePrompt('x')).toBe(false);
+    const hidden = renderHook(() => useCanvasAgentHost(hostInput({ viewApiRef: { current: { getView: () => null } as never } })));
+    expect(hidden.result.current.getView()).toBeNull();
+  });
+
   it('describes enabled settings with the labels the prompt bar shows', () => {
     const display = describeSettingsForDisplay([
       control(),

@@ -1,11 +1,14 @@
 import type { CanvasImage, CanvasTranscript, FalQueueJob } from '../types';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
-import type { AgentDebugLogView, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentDebugLogView, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { DebugLogEntry } from '../services/debugLog';
 import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
 import type { AgentToolContext } from '../services/canvasAgent/tools/defineTool';
 import { createCsvAttachmentStore } from '../services/canvasAgent/csvAttachment';
+
+const FAKE_MIN_SCALE = 0.1;
+const FAKE_MAX_SCALE = 5;
 
 export type FakeGenerationBehavior = 'place' | 'fail' | 'hang' | 'not_started';
 
@@ -30,6 +33,10 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   debugLog: DebugLogEntry[];
   openedDebugLogViews: AgentDebugLogView[];
   itemRevisions: Record<string, number>;
+  view: AgentView | null;
+  viewRequests: AgentViewRequest[];
+  viewOptions: Record<AgentViewOption, boolean>;
+  negativePrompt: { available: boolean; value: string };
   soundCaptions: boolean;
   transcribeCalls: Array<{ id: string; language: string | null }>;
   transcribeError: string | null;
@@ -97,6 +104,10 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     debugLog: [],
     openedDebugLogViews: [],
     itemRevisions: {},
+    view: { scale: 1, visible: { x: 0, y: 0, width: 1000, height: 800 } },
+    viewRequests: [],
+    viewOptions: { metadataOverlay: false, fileNames: true, trackpadMode: false, zoomBadge: true },
+    negativePrompt: { available: false, value: '' },
     soundCaptions: false,
     transcribeCalls: [],
     transcribeError: null,
@@ -268,6 +279,41 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     getDebugLogEntries: () => state.debugLog,
     openDebugLog: view => { state.openedDebugLogViews.push(view); },
     clearDebugLog: () => { state.debugLog = []; },
+    getView: () => (state.view ? { scale: state.view.scale, visible: { ...state.view.visible } } : null),
+    setView: request => {
+      if (!state.view) return false;
+      state.viewRequests.push(request);
+      const zoomTo = (scale: number) => {
+        const clamped = Math.min(FAKE_MAX_SCALE, Math.max(FAKE_MIN_SCALE, scale));
+        const { visible } = state.view!;
+        const centerX = visible.x + visible.width / 2;
+        const centerY = visible.y + visible.height / 2;
+        const width = (visible.width * state.view!.scale) / clamped;
+        const height = (visible.height * state.view!.scale) / clamped;
+        state.view = { scale: clamped, visible: { x: centerX - width / 2, y: centerY - height / 2, width, height } };
+      };
+      if (request.kind === 'scale') zoomTo(request.scale);
+      else if (request.kind === 'step') zoomTo(state.view.scale * (request.direction === 'in' ? 1.25 : 0.8));
+      else {
+        const targets = request.kind === 'items' ? state.items.filter(item => request.ids.includes(item.id)) : state.items;
+        if (targets.length === 0) return false;
+        const minX = Math.min(...targets.map(item => item.x));
+        const minY = Math.min(...targets.map(item => item.y));
+        const maxX = Math.max(...targets.map(item => item.x + item.width));
+        const maxY = Math.max(...targets.map(item => item.y + item.height));
+        state.view = { scale: 2, visible: { x: minX, y: minY, width: maxX - minX, height: maxY - minY } };
+      }
+      return true;
+    },
+    getViewOptions: () => ({ ...state.viewOptions }),
+    setViewOption: (option, enabled) => { state.viewOptions = { ...state.viewOptions, [option]: enabled }; },
+    getNegativePrompt: () => ({ ...state.negativePrompt }),
+    setNegativePrompt: text => {
+      if (!state.negativePrompt.available) return false;
+      state.negativePrompt = { ...state.negativePrompt, value: text };
+      state.runInputs = { ...state.runInputs, negativePrompt: text };
+      return true;
+    },
     getSoundCaptionsEnabled: () => state.soundCaptions,
     setSoundCaptionsEnabled: enabled => { state.soundCaptions = enabled; },
     describeTranscription: (id, language) => [{ key: 'Language', value: language ?? 'auto' }, { key: 'Item', value: id }],
