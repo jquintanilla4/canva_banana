@@ -536,6 +536,8 @@
   "prompt.uploadFirst": "편집을 시작하려면 이미지를 업로드하거나 선택하세요…",
   "prompt.editIdea": "편집 내용이나 이미지 아이디어를 설명하세요… (Cmd/Ctrl + Enter로 생성)",
   "prompt.secondShot": "두 번째 샷을 설명하세요…",
+  "prompt.blindProvider.image": "이미지 모델",
+  "prompt.blindProvider.video": "동영상 모델",
   "prompt.negativeHint": "동영상에 어떤 내용이 나오면 안 되나요? (네거티브 프롬프트)",
   "prompt.textToImage": "만들고 싶은 이미지를 설명하세요… (Cmd/Ctrl + Enter로 생성)",
   "prompt.describeEdit": "편집할 내용을 설명하세요… (Cmd/Ctrl + Enter로 생성)",

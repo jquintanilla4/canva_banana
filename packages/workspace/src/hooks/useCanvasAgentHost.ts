@@ -255,7 +255,7 @@ export const buildCanvasAgentSnapshot = (input: CanvasAgentHostInput): CanvasAge
     jobs: falJobs,
     generation: {
       ready: input.generationReady,
-      ...(!input.generationReady && input.generationBlockedReason ? { blockedReason: renderUiMessage(input.generationBlockedReason, englishMessage) } : {}),
+      ...(!input.generationReady && input.generationBlockedReason ? { blockedReason: modelNamesOf(input).scrub(renderUiMessage(input.generationBlockedReason, englishMessage)) } : {}),
       ...(input.happyWanAction ? { happyWanAction: input.happyWanAction } : {}),
     },
   };

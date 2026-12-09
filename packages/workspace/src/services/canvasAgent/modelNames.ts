@@ -17,7 +17,7 @@ export type ModelNames = {
   exposeId: (modelId: string) => string;
   resolveId: (agentModelId: string) => string | null;
   describe: (modelId: string | undefined, label: string | undefined) => string | undefined;
-  scrub: (text: string) => string;
+  scrub: (text: string, replacement?: string) => string;
 };
 
 const PROVIDER_WORDS = ['Jimeng', 'Volcengine', 'TokenHub', 'Ark', 'Qianwen', 'BytePlus', 'ByteDance', 'Doubao', 'JM', 'VE', 'QW', 'FAL', 'Veo', 'Nano Banana'];
@@ -39,14 +39,18 @@ export const createModelNameScrubber = (labels: readonly string[]) => {
     brandPattern(words.filter(word => word.length >= 4), 'gi'),
     brandPattern(words.filter(word => word.length < 4), 'g'),
   ].filter((pattern): pattern is RegExp => pattern !== null);
-  return (text: string) => patterns.reduce((scrubbed, pattern) => scrubbed.replace(pattern, MODEL_REPLACEMENT), text);
+  return (text: string, replacement = MODEL_REPLACEMENT) => {
+    const scrubbed = patterns.reduce((current, pattern) => current.replace(pattern, () => replacement), text);
+    const repeated = new RegExp(`${escapeRegExp(replacement)}(?:\\s+${escapeRegExp(replacement)})+`, 'g');
+    return scrubbed.replace(repeated, () => replacement);
+  };
 };
 
-let defaultScrubber: ((text: string) => string) | null = null;
+let defaultScrubber: ((text: string, replacement?: string) => string) | null = null;
 
-const scrubModelNames = (text: string) => {
+const scrubModelNames = (text: string, replacement?: string) => {
   defaultScrubber ??= createModelNameScrubber([...getPromptBarModelOptions('image', true), ...getPromptBarModelOptions('video', true)].map(option => option.label));
-  return defaultScrubber(text);
+  return defaultScrubber(text, replacement);
 };
 
 export const PLAIN_MODEL_NAMES: ModelNames = {

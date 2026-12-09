@@ -33,6 +33,7 @@ type AppFooterProps = {
   onModelModeChange: PromptBarProps['onModelModeChange'];
   modelControls: PromptBarProps['modelControls'];
   promptPlaceholder: string;
+  multiPromptPlaceholder?: string;
   showNegativePrompt: boolean;
   negativePrompt: string;
   onNegativePromptChange: (value: string) => void;
@@ -71,6 +72,7 @@ export function AppFooter({
   onModelModeChange,
   modelControls,
   promptPlaceholder,
+  multiPromptPlaceholder,
   showNegativePrompt,
   negativePrompt,
   onNegativePromptChange,
@@ -136,7 +138,7 @@ export function AppFooter({
         showMultiPrompt={fal.isKlingV3VideoModel && fal.klingV3MultiPromptEnabled}
         multiPrompt={fal.klingV3MultiPrompt}
         onMultiPromptChange={fal.handleKlingV3MultiPromptChange}
-        multiPromptPlaceholder={t('prompt.secondKlingShortcut')}
+        multiPromptPlaceholder={multiPromptPlaceholder ?? t('prompt.secondKlingShortcut')}
         multiPromptOutlineColor={fal.isKlingV3VideoModel && fal.klingV3MultiPromptEnabled ? '#38bdf8' : undefined}
         negativePrompt={negativePrompt}
         onNegativePromptChange={onNegativePromptChange}

@@ -301,7 +301,7 @@ describe('useCanvasAgentHost', () => {
     });
     const { result } = renderHook(() => useCanvasAgentHost(input));
     const settings = result.current.getSnapshot().settings;
-    expect(settings[1]).toMatchObject({ id: 'setting-2', label: 'Select the model the model channel', value: 'choice-1' });
+    expect(settings[1]).toMatchObject({ id: 'setting-2', label: 'Select the model channel', value: 'choice-1' });
     expect(JSON.stringify(settings)).not.toMatch(/seedance|jimeng/i);
     expect(result.current.setControl('jimeng-seedance2-version-select', 'choice-2')).toBe(false);
     expect(result.current.setControl('setting-2', 'seedance2.0_vip')).toBe(false);

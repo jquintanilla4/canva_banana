@@ -94,7 +94,7 @@ export const scrubPromptBarControl = (control: PromptBarControl, scrub: (text: s
       ariaLabel: scrubText(control.ariaLabel, scrub),
       tooltip: scrubText(control.tooltip, scrub),
       errorMessage,
-      options: control.options.map(option => ({ ...option, label: scrub(option.label) })),
+      options: control.options.map(option => ({ ...option, label: scrub(option.label), tooltip: scrubText(option.tooltip, scrub) })),
     };
   }
 };

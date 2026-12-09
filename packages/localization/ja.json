@@ -536,6 +536,8 @@
   "prompt.uploadFirst": "編集を始めるには画像をアップロードするか選択…",
   "prompt.editIdea": "編集内容や画像のイメージを説明…（Cmd/Ctrl + Enter で生成）",
   "prompt.secondShot": "2 番目のショットを説明…",
+  "prompt.blindProvider.image": "画像モデル",
+  "prompt.blindProvider.video": "動画モデル",
   "prompt.negativeHint": "動画に含めたくない内容は？（ネガティブプロンプト）",
   "prompt.textToImage": "作成したい画像を説明…（Cmd/Ctrl + Enter で生成）",
   "prompt.describeEdit": "編集内容を説明…（Cmd/Ctrl + Enter で生成）",

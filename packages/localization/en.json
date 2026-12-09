@@ -536,6 +536,8 @@
   "prompt.uploadFirst": "Upload or select an image to begin editing...",
   "prompt.editIdea": "Describe your edit or image idea... (Cmd/Ctrl + Enter to generate)",
   "prompt.secondShot": "Describe the second shot...",
+  "prompt.blindProvider.image": "IMAGE MODELS",
+  "prompt.blindProvider.video": "VIDEO MODELS",
   "prompt.negativeHint": "What should the video avoid? (negative prompt)",
   "prompt.textToImage": "Describe the image you want to create... (Cmd/Ctrl + Enter to generate)",
   "prompt.describeEdit": "Describe your edit... (Cmd/Ctrl + Enter to generate)",

@@ -68,7 +68,8 @@ import { useCanvasMediaActions } from './hooks/useCanvasMediaActions';
 import { useFluxBatchCanvasPlacement } from './hooks/useFluxBatchCanvasPlacement';
 import { useCanvasAgentHost } from './hooks/useCanvasAgentHost';
 import { digestPaths } from './services/canvasAgent/runInputsDigest';
-import { blindTestKeyOf } from './services/canvasAgent/modelNames';
+import { blindModelNames, blindTestKeyOf } from './services/canvasAgent/modelNames';
+import { scrubPromptBarControl } from './components/promptBarControls';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useAudioRecordingToCanvas } from './hooks/useAudioRecordingToCanvas';
 import { useNotesPanel } from './hooks/useNotesPanel';
@@ -1464,12 +1465,17 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   });
   const providerLabels = useMemo<Record<ApiProviderId, string>>(() => ({
     google: PROVIDER_LABELS.google,
-    fal: blindTestEnabled && !fal.isVideoMode ? 'IMAGE MODELS'
+    fal: blindTestEnabled ? t(fal.isVideoMode ? 'prompt.blindProvider.video' : 'prompt.blindProvider.image')
       : modelCapabilities.provider === 'jimeng'
       ? 'JM CLI'
       : modelCapabilities.provider === 'volcengine' ? 'VOLCENGINE'
         : modelCapabilities.provider === 'tokenhub' ? 'TOKENHUB' : PROVIDER_LABELS.fal,
-  }), [blindTestEnabled, fal.isVideoMode, modelCapabilities.provider]);
+  }), [blindTestEnabled, fal.isVideoMode, modelCapabilities.provider, t]);
+  const blindFooterNames = blindTestEnabled ? blindModelNames(blindTestMapping) : null;
+  const blindSelectedModelLabel = promptBarModelOptions.find(option => option.value === selectedPromptBarModel)?.label;
+  const footerText = (text: string) => (blindFooterNames ? blindFooterNames.scrub(text, blindSelectedModelLabel) : text);
+  const footerSubmitDisabledReason = isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : submitDisabledReason;
+  const footerModelControls = blindFooterNames ? promptBarModelControls.map(control => scrubPromptBarControl(control, footerText)) : promptBarModelControls;
   const shouldShowNegativePrompt = modelCapabilities.showNegativePrompt;
   const isCameraPromptAccentActive = isCameraSettingsEnabled && hasCameraSettings(cameraSettings);
   const promptOutlineColor = isCameraPromptAccentActive
@@ -1837,12 +1843,13 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         disablePromptInput={disablePromptInput}
         submitLabel={happyWanAction ? t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) : undefined}
         submitDisabled={submitDisabled || isJimengCanvasVideoCatalogPending}
-        submitDisabledReason={isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : submitDisabledReason}
+        submitDisabledReason={footerSubmitDisabledReason && footerText(footerSubmitDisabledReason)}
         modelOptions={promptBarModelOptions}
         selectedModel={selectedPromptBarModel}
         onModelModeChange={handleModelModeChange}
-        modelControls={promptBarModelControls}
-        promptPlaceholder={modelCapabilities.promptPlaceholder ?? promptPlaceholderText}
+        modelControls={footerModelControls}
+        promptPlaceholder={footerText(modelCapabilities.promptPlaceholder ?? promptPlaceholderText)}
+        multiPromptPlaceholder={blindFooterNames ? t('prompt.secondShot') : undefined}
         showNegativePrompt={shouldShowNegativePrompt}
         negativePrompt={activeNegativePrompt}
         onNegativePromptChange={activeNegativePromptSetter}

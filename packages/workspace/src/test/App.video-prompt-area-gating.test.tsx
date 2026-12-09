@@ -313,6 +313,8 @@ const mockState = vi.hoisted(() => {
     lastCanvasProps: null as Record<string, unknown> | null,
     lastPromptBarProps: null as Record<string, unknown> | null,
     lastToolbarProps: null as Record<string, unknown> | null,
+    lastViewToolbarProps: null as Record<string, unknown> | null,
+    lastProviderLabels: null as Record<string, string> | null,
     keyboardShortcuts: null as { onGenerate: () => void; onTogglePresentationMode?: () => void; isPresentationMode?: boolean } | null,
     cropMode: null as { imageId: string; rect: { x: number; y: number; width: number; height: number } } | null,
     transformMode: null as { imageId: string } | null,
@@ -406,13 +408,21 @@ vi.mock('../components/FileMenu', () => ({
     </div>
   ),
 }));
-vi.mock('../components/ViewToolbar', () => ({ ViewToolbar: () => null }));
+vi.mock('../components/ViewToolbar', () => ({
+  ViewToolbar: (props: Record<string, unknown>) => {
+    mockState.lastViewToolbarProps = props;
+    return null;
+  },
+}));
 vi.mock('../components/ProviderSwitcher', () => ({
-  ProviderSwitcher: ({ onSelect }: { onSelect: (provider: 'fal') => void }) => (
-    <button type="button" onClick={() => onSelect('fal')}>
-      Switch To Fal
-    </button>
-  ),
+  ProviderSwitcher: ({ onSelect, labels }: { onSelect: (provider: 'fal') => void; labels?: Record<string, string> }) => {
+    mockState.lastProviderLabels = labels ?? null;
+    return (
+      <button type="button" onClick={() => onSelect('fal')}>
+        Switch To Fal
+      </button>
+    );
+  },
 }));
 vi.mock('../components/StatusBanner', () => ({ StatusBanner: () => null }));
 vi.mock('../components/ImageResizeToast', () => ({ ImageResizeToast: () => null }));
@@ -809,6 +819,28 @@ describe('App Seedream 5.5 footer actions', () => {
 });
 
 describe('App video prompt area gating', () => {
+  it('hides model and provider names in the footer prompt bar during a blind test', () => {
+    render(<App />);
+    const footerText = () => JSON.stringify([
+      mockState.lastPromptBarProps?.promptPlaceholder,
+      mockState.lastPromptBarProps?.multiPromptPlaceholder,
+      mockState.lastPromptBarProps?.submitDisabledReason,
+      mockState.lastProviderLabels?.fal,
+      (mockState.lastPromptBarProps?.modelOptions as Array<Record<string, unknown>>).map(({ label, tooltip }) => ({ label, tooltip })),
+      (mockState.lastPromptBarProps?.modelControls as Array<Record<string, unknown>>).map(({ prefixLabel, ariaLabel, tooltip, options }) => ({ prefixLabel, ariaLabel, tooltip, options })),
+    ]);
+    expect(footerText()).toMatch(/Seedance|VOLCENGINE/);
+
+    const toggle = mockState.lastViewToolbarProps?.onToggleBlindTest as (event: { altKey: boolean }) => void;
+    act(() => toggle({ altKey: false }));
+
+    expect(footerText()).not.toMatch(/Seedance|Volcengine|VOLCENGINE|Jimeng/);
+    expect(mockState.lastProviderLabels?.fal).toBe('VIDEO MODELS');
+    const codename = (mockState.lastPromptBarProps?.modelOptions as Array<{ value: string; label: string }>)
+      .find(option => option.value === mockState.lastPromptBarProps?.selectedModel)?.label ?? '';
+    expect(footerText()).toContain(codename);
+  });
+
   it('switches Seedance providers in the footer without changing the saved model ID', () => {
     mockState.runtimeConfig.tokenHubSeedanceEnabled = true;
     mockState.falState.seedance2VolcengineModel = 'seedance25';

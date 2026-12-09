@@ -27,6 +27,8 @@ describe('model names', () => {
     expect(scrub('Select Flux 3 duration')).toBe('Select the model duration');
     expect(scrub('Select a source video for Kling v4 Edit.')).toBe('Select a source video for the model Edit.');
     expect(scrub('Seedance 2 (FAL) 1080p on Jimeng')).toBe('the model 1080p on the model');
+    expect(scrub('Select Jimeng Seedance 2 channel', 'Swift Otter')).toBe('Select Swift Otter channel');
+    expect(scrub('Describe the first Kling v4 shot', 'Swift Otter')).toBe('Describe the first Swift Otter shot');
     expect(scrub('seedance2.0fast')).toBe('the model');
     expect(scrub('GPT Image 2 quality')).toBe('the model Image 2 quality');
     expect(scrub('Wanted aspect ratio, I\'ve got it, gpt')).toBe('Wanted aspect ratio, I\'ve got it, gpt');

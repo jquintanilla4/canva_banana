@@ -536,6 +536,8 @@
   "prompt.uploadFirst": "上传或选择图像以开始编辑…",
   "prompt.editIdea": "描述编辑内容或图像构想…（按 Cmd/Ctrl + Enter 生成）",
   "prompt.secondShot": "描述第二个镜头…",
+  "prompt.blindProvider.image": "图像模型",
+  "prompt.blindProvider.video": "视频模型",
   "prompt.negativeHint": "视频中需要避免什么？（负面提示词）",
   "prompt.textToImage": "描述要创建的图像…（按 Cmd/Ctrl + Enter 生成）",
   "prompt.describeEdit": "描述编辑内容…（按 Cmd/Ctrl + Enter 生成）",

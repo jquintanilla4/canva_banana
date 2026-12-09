@@ -1774,7 +1774,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                   inputDisabled={false}
                   submitDisabled={isEmbeddedVideoPromptBarSubmitBlocked(bar, barMembership, images, videoPromptBarSubmitError)}
                   submitLabel={happyWanAction ? t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) : undefined}
-                  submitDisabledReason={blindNames && typeof submitDisabledReason === 'string' ? blindNames.scrub(submitDisabledReason) : submitDisabledReason}
+                  submitDisabledReason={blindNames && typeof submitDisabledReason === 'string' ? blindNames.scrub(submitDisabledReason, selectedEmbeddedModelLabel) : submitDisabledReason}
                   modelOptions={embeddedModelOptionsForBar}
                   selectedModel={selectedPickerId}
                   onModelChange={(modelId) => onVideoPromptBarUpdate(bar.id, currentBar => normalizeEmbeddedPromptBarForModel(currentBar, modelId))}
@@ -1783,7 +1783,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                   onModelModeChange={() => {}}
                   modelModeDisabled
                   showModeSwitch={false}
-                  modelControls={blindNames ? buildVideoPromptBarControls(bar, arkAssetMentions).map(control => scrubPromptBarControl(control, blindNames.scrub)) : buildVideoPromptBarControls(bar, arkAssetMentions)}
+                  modelControls={blindNames ? buildVideoPromptBarControls(bar, arkAssetMentions).map(control => scrubPromptBarControl(control, text => blindNames.scrub(text, selectedEmbeddedModelLabel))) : buildVideoPromptBarControls(bar, arkAssetMentions)}
                   promptPlaceholder={happyWanAction
                     ? t(happyWanAction === 'generate' ? 'prompt.happyWanStaged' : 'prompt.happyWanEdit')
                     : isKlingV3EmbeddedModel ? (blindNames ? t('prompt.firstShotForModel', { model: selectedEmbeddedModelLabel }) : t('prompt.firstKling'))
