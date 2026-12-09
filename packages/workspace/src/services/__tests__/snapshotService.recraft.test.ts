@@ -1028,6 +1028,7 @@ describe('snapshotService (added times)', () => {
     { label: 'a saved added time', addedAt: 1_700_000_000_000, expected: 1_700_000_000_000 },
     { label: 'a missing added time', addedAt: undefined, expected: undefined },
     { label: 'an invalid added time', addedAt: 'yesterday', expected: undefined },
+    { label: 'an added time past the last valid date', addedAt: 9e15, expected: undefined },
   ])('restores $label', async ({ addedAt, expected }) => {
     stubImmediateImageLoad();
     const snapshotImage = {

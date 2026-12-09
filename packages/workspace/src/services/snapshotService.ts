@@ -152,10 +152,13 @@ const normalizeSnapshotPromptBarFalOptions = (value: unknown, modelId?: string):
   return normalized;
 };
 
-// Handles snapshot serialization/deserialization so canvases can be saved/restored across sessions.
+const MAX_DATE_MS = 8.64e15;
+
 const restoredAddedAt = (value: unknown): { addedAt?: number } => (
-  typeof value === 'number' && Number.isFinite(value) && value > 0 ? { addedAt: value } : {}
+  typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= MAX_DATE_MS ? { addedAt: value } : {}
 );
+
+// Handles snapshot serialization/deserialization so canvases can be saved/restored across sessions.
 
 export type SnapshotImageManifest = {
   id: string;
