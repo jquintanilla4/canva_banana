@@ -58,11 +58,12 @@ describe('falService (GPT Image 2)', () => {
     expect(fal.subscribe).not.toHaveBeenCalled();
   });
 
-  it('groups the GPT Image 2 landscape 16:9 sizes together', () => {
-    expect(GPT_IMAGE_2_IMAGE_SIZE_OPTIONS.slice(1, 4).map(({ value, label }) => [value, label])).toEqual([
-      ['landscape_16_9', 'Landscape 16:9 (1024x576)'],
-      ['2048x1152', 'HD Landscape 16:9 (2048x1152)'],
-      ['2560x1440', '2K Landscape 16:9 (2560x1440)'],
+  it('orders GPT Image 2 sizes by resolution group', () => {
+    expect(GPT_IMAGE_2_IMAGE_SIZE_OPTIONS.map(({ value }) => value)).toEqual([
+      'auto',
+      'square', 'portrait_16_9', 'portrait_4_3', 'landscape_4_3', 'landscape_16_9',
+      'square_hd', '1152x2048', '2048x1152',
+      '2048x2048', '1440x2560', '2560x1440',
     ]);
   });
 

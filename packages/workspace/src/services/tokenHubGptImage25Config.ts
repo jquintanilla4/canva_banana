@@ -23,20 +23,20 @@ export const isTokenHubGptImage25ProviderModel = (value: unknown): value is Toke
   value === 'og-image-2-5-flare-standard' || value === 'og-image-2-5-sunburst-standard';
 export const TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS = [
   { value: 'auto', label: 'Auto (default)', labelKey: 'picker.autoDefault' },
-  { value: '1280x720', label: 'Landscape 16:9 (1280x720)', labelKey: 'model.imageSize.landscape16x9_720' },
-  { value: '2048x1152', label: 'HD Landscape 16:9 (2048x1152)', labelKey: 'model.imageSize.landscape16x9Hd' },
-  { value: '2560x1440', label: '2K Landscape 16:9 (2560x1440)', labelKey: 'model.imageSize.landscape16x9_2k' },
   { value: '1024x1024', label: 'Square (1024x1024)', labelKey: 'model.imageSize.square1024' },
-  { value: '1536x1024', label: 'Landscape (1536x1024)', labelKey: 'model.imageSize.landscape1536' },
   { value: '1024x1536', label: 'Portrait (1024x1536)', labelKey: 'model.imageSize.portrait1536' },
+  { value: 'portrait_4_3', label: 'Portrait 3:4 (768x1024)', labelKey: 'model.imageSize.portrait3x4' },
+  { value: 'landscape_4_3', label: 'Landscape 4:3 (1024x768)', labelKey: 'model.imageSize.landscape4x3' },
+  { value: '1536x1024', label: 'Landscape (1536x1024)', labelKey: 'model.imageSize.landscape1536' },
+  { value: '1280x720', label: 'Landscape 16:9 (1280x720)', labelKey: 'model.imageSize.landscape16x9_720' },
+  { value: '1344x576', label: 'Cinematic 21:9 (1344x576)', labelKey: 'model.imageSize.cinematic' },
+  { value: '1152x2048', label: 'HD Portrait (1152x2048)', labelKey: 'model.imageSize.portraitHd' },
+  { value: '2048x1152', label: 'HD Landscape 16:9 (2048x1152)', labelKey: 'model.imageSize.landscape16x9Hd' },
+  { value: '2016x864', label: 'HD Cinematic 21:9 (2016x864)', labelKey: 'model.imageSize.cinematicHd' },
   { value: '2048x2048', label: '2K Square (2048x2048)', labelKey: 'model.imageSize.square2k' },
   { value: '1440x2560', label: '2K Portrait (1440x2560)', labelKey: 'model.imageSize.portrait2k' },
+  { value: '2560x1440', label: '2K Landscape 16:9 (2560x1440)', labelKey: 'model.imageSize.landscape16x9_2k' },
   { value: '2688x1152', label: '2K Cinematic 21:9 (2688x1152)', labelKey: 'model.imageSize.cinematic2k' },
-  { value: '1152x2048', label: 'HD Portrait (1152x2048)', labelKey: 'model.imageSize.portraitHd' },
-  { value: '2016x864', label: 'HD Cinematic 21:9 (2016x864)', labelKey: 'model.imageSize.cinematicHd' },
-  { value: 'landscape_4_3', label: 'Landscape 4:3 (1024x768)', labelKey: 'model.imageSize.landscape4x3' },
-  { value: 'portrait_4_3', label: 'Portrait 3:4 (768x1024)', labelKey: 'model.imageSize.portrait3x4' },
-  { value: '1344x576', label: 'Cinematic 21:9 (1344x576)', labelKey: 'model.imageSize.cinematic' },
 ] as const satisfies ReadonlyArray<{ value: FalImageSizeOption; label: string; labelKey: MessageKey }>;
 export type TokenHubGptImage25ImageSize = (typeof TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS)[number]['value'];
 export const TOKENHUB_GPT_IMAGE_25_VARIANT_OPTIONS = GPT_IMAGE_25_VARIANT_OPTIONS;
