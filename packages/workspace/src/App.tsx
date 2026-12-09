@@ -1411,6 +1411,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     undoCanvas: undo,
     redoCanvas: redo,
     getHistoryNeighbors,
+    canvasBusy: cropMode !== null || transformMode !== null || isResizing || displayedImages !== images,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,
     batchCapabilities,

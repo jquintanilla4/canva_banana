@@ -89,6 +89,7 @@ export type CanvasAgentHost = {
   canUndoEdit: (editId: string) => boolean;
   undoEdit: (editId: string, source?: 'agent' | 'user') => boolean;
   redoEdit: () => AgentRedoOutcome;
+  isCanvasBusy: () => boolean;
   historyMoveLanded: () => boolean;
   forgetRedo: () => void;
   getLastEditId: () => string | null;
@@ -114,4 +115,5 @@ export type CanvasAgentHost = {
 
 export type CanvasEdit =
   | { kind: 'move'; positions: ReadonlyMap<string, { x: number; y: number }> }
-  | { kind: 'delete'; ids: string[] };
+  | { kind: 'delete'; ids: string[] }
+  | { kind: 'images'; update: (images: readonly CanvasImage[]) => CanvasImage[] };

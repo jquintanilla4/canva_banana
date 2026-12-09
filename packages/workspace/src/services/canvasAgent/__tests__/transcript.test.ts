@@ -7,6 +7,7 @@ import {
   entriesToReplayTurns,
   normalizeTranscriptEntries,
 } from '../transcript';
+import { CANVAS_EDIT_ACTIONS } from '../transcriptTypes';
 import type { ChatTranscriptEntry } from '../transcriptTypes';
 
 const sequentialIds = () => {
@@ -64,6 +65,13 @@ describe('canvas agent transcript', () => {
     expect(tool.result).toHaveLength(TRANSCRIPT_LIMITS.resultChars);
     expect(tool.card?.kind === 'media' && tool.card.mediaIds).toHaveLength(TRANSCRIPT_LIMITS.mediaIds);
     expect('card' in entries[2]).toBe(false);
+  });
+
+  it('keeps every canvas edit action on reload and drops unknown ones', () => {
+    const entries = CANVAS_EDIT_ACTIONS.map((action, index) => ({ kind: 'tool', id: `t${index}`, turnId: 'turn', name: 'edit_items', args: '{}', status: 'done', card: { kind: 'canvasEdit', action, itemCount: 2, editId: `edit-${index}` } }));
+    const restored = normalizeTranscriptEntries([...entries, { ...entries[0], id: 'bad', card: { kind: 'canvasEdit', action: 'explode', itemCount: 1 } }]) ?? [];
+    expect(restored.slice(0, entries.length)).toEqual(entries);
+    expect('card' in restored[entries.length]).toBe(false);
   });
 
   it('keeps the previous prompt on prompt cards', () => {

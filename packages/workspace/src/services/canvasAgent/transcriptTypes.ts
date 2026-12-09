@@ -27,9 +27,13 @@ export type BatchApprovalSummary = {
   resolution?: string;
 };
 
+export const CANVAS_EDIT_ACTIONS = ['arrange', 'delete', 'tidy', 'transform', 'reorder'] as const;
+
+export type CanvasEditAction = typeof CANVAS_EDIT_ACTIONS[number];
+
 export type ResultCard =
   | { kind: 'media'; mediaIds: string[]; mediaType: 'image' | 'video'; modelLabel: string }
-  | { kind: 'canvasEdit'; action: 'arrange' | 'delete' | 'tidy'; itemCount: number; editId?: string }
+  | { kind: 'canvasEdit'; action: CanvasEditAction; itemCount: number; editId?: string }
   | { kind: 'job'; jobId: string; modelLabel: string }
   | { kind: 'batch'; batchId: string; total: number }
   | { kind: 'batchRow'; batchId: string; rowId: string; sourceRow: number }

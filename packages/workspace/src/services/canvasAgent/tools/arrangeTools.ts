@@ -39,7 +39,7 @@ export const arrangeItemsTool = defineTool({
 export const undoLastChangeTool = defineTool({
   name: 'undo_last_change',
   toolClass: 'free',
-  description: 'Undo the last canvas change the assistant made (an arrangement or a deletion). Only works while nothing else has changed the canvas since.',
+  description: 'Undo the last canvas change the assistant made, such as an arrangement, deletion, move, resize or layer change. Only works while nothing else has changed the canvas since.',
   parameters: Type.Object({}),
   run: async (_args, { host }) => {
     const editId = host.getLastEditId();

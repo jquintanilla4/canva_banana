@@ -36,6 +36,8 @@ const EDIT_LABEL_KEYS: Record<CanvasEditCard['action'], { one: MessageKey; other
   arrange: { one: 'agent.result.edit.arrange.one', other: 'agent.result.edit.arrange.other' },
   delete: { one: 'agent.result.edit.delete.one', other: 'agent.result.edit.delete.other' },
   tidy: { one: 'agent.result.edit.tidy.one', other: 'agent.result.edit.tidy.other' },
+  transform: { one: 'agent.result.edit.transform.one', other: 'agent.result.edit.transform.other' },
+  reorder: { one: 'agent.result.edit.reorder.one', other: 'agent.result.edit.reorder.other' },
 };
 
 const JOB_STATUS_KEYS: Record<FalQueueJob['status'], MessageKey> = {

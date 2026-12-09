@@ -75,7 +75,7 @@ export const groupItems = (allItems: readonly CanvasImage[], ids: readonly strin
   return collectGroups(entries, entry => findRoot(entry.item, byId, existingIds));
 };
 
-const areaAt = (item: { x: number; y: number; width: number; height: number }, areas: readonly (CanvasRect & { id: string })[]) => {
+export const areaAt = (item: { x: number; y: number; width: number; height: number }, areas: readonly (CanvasRect & { id: string })[]) => {
   const centerX = item.x + item.width / 2;
   const centerY = item.y + item.height / 2;
   return areas.find(area => centerX >= area.x && centerX <= area.x + area.width && centerY >= area.y && centerY <= area.y + area.height)?.id ?? null;

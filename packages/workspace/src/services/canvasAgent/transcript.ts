@@ -9,6 +9,7 @@ import type {
   ResultCard,
   ToolEntry,
 } from './transcriptTypes';
+import { CANVAS_EDIT_ACTIONS } from './transcriptTypes';
 
 export const TRANSCRIPT_LIMITS = Object.freeze({
   entries: 200,
@@ -55,7 +56,7 @@ const normalizeCard = (value: unknown): ResultCard | undefined => {
         : undefined;
     }
     case 'canvasEdit': {
-      const action = value.action === 'arrange' || value.action === 'delete' || value.action === 'tidy' ? value.action : null;
+      const action = CANVAS_EDIT_ACTIONS.find(known => known === value.action) ?? null;
       const itemCount = count(value.itemCount);
       const editId = id(value.editId);
       return action && itemCount !== null ? { kind: 'canvasEdit', action, itemCount, ...(editId ? { editId } : {}) } : undefined;

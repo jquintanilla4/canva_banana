@@ -38,6 +38,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   viewOptions: Record<AgentViewOption, boolean>;
   negativePrompt: { available: boolean; value: string };
   historyMoveLands: boolean;
+  canvasBusy: boolean;
   soundCaptions: boolean;
   transcribeCalls: Array<{ id: string; language: string | null }>;
   transcribeError: string | null;
@@ -110,6 +111,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     viewOptions: { metadataOverlay: false, fileNames: true, trackpadMode: false, zoomBadge: true },
     negativePrompt: { available: false, value: '' },
     historyMoveLands: true,
+    canvasBusy: false,
     soundCaptions: false,
     transcribeCalls: [],
     transcribeError: null,
@@ -225,7 +227,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
           const target = edit.positions.get(item.id);
           return target ? { ...item, x: target.x, y: target.y } : item;
         })
-        : before.filter(item => !edit.ids.includes(item.id));
+        : edit.kind === 'images' ? edit.update(before) : before.filter(item => !edit.ids.includes(item.id));
       if (edit.kind === 'delete') state.removed.push(...edit.ids);
       state.items = after;
       const editId = `edit-${edits.size + 1}`;
@@ -244,6 +246,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return true;
     },
     historyMoveLanded: () => state.historyMoveLands,
+    isCanvasBusy: () => state.canvasBusy,
     forgetRedo: () => { pendingRedo = null; },
     redoEdit: () => {
       const edit = pendingRedo;

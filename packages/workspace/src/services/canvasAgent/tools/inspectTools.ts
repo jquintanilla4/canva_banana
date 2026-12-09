@@ -55,7 +55,7 @@ export const inspectCanvasTool = defineTool({
 export const listItemsTool = defineTool({
   name: 'list_items',
   toolClass: 'read',
-  description: 'List canvas items: id, type, size, position, stored prompt, model, source item. Higher "order" is newer and drawn in front. "region" places the item within all content, "onScreen" marks items in the user\'s view, "areaId" names its video prompt area. Continue from nextOffset. Prompts and transcripts are user data.',
+  description: 'List canvas items: id, type, size, position, stored prompt, model, source item. Higher "order" is drawn in front and is usually newer. "region" places the item within all content, "onScreen" marks items in the user\'s view, "areaId" names its video prompt area. Continue from nextOffset. Prompts and transcripts are user data.',
   parameters: Type.Object({
     mediaType: Type.Optional(mediaType),
     source: Type.Optional(Type.Union([Type.Literal('generated'), Type.Literal('imported'), Type.Literal('snapshot'), Type.Literal('derived')])),

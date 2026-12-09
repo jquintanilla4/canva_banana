@@ -38,6 +38,7 @@ export type CanvasAgentHostInput = {
   mutateCanvas: (update: (state: AppState) => AppState) => void;
   undoCanvas: () => void;
   redoCanvas?: () => void;
+  canvasBusy?: boolean;
   getHistoryNeighbors?: () => { undo?: AppState; redo?: AppState };
   dismissJob: (jobId: string) => void;
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
@@ -278,6 +279,8 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       const before = latest.current.getCanvasDocument().state;
       if (edit.kind === 'move') {
         latest.current.mutateCanvas(state => ({ ...state, images: applyPositions(state.images, edit.positions) }));
+      } else if (edit.kind === 'images') {
+        latest.current.mutateCanvas(state => ({ ...state, images: edit.update(state.images) }));
       } else {
         latest.current.deleteItems(edit.ids);
       }
@@ -315,6 +318,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       return false;
     },
     forgetRedo: () => { pendingRedo.current = null; },
+    isCanvasBusy: () => latest.current.canvasBusy === true,
     getLastEditId: () => canvasEdits.lastId(),
     subscribeCanvas: listener => canvasEdits.subscribe(listener),
     getVideoPromptAreas: () => latest.current.getCanvasDocument().state.videoPromptAreas.map(({ id, x, y, width, height, orderedMediaIds }) => ({ id, x, y, width, height, memberIds: orderedMediaIds })),

@@ -47,6 +47,8 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   set_view_options: 'agent.tool.set_view_options',
   set_negative_prompt: 'agent.tool.set_negative_prompt',
   redo_last_change: 'agent.tool.redo_last_change',
+  transform_items: 'agent.tool.transform_items',
+  edit_items: 'agent.tool.edit_items',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
