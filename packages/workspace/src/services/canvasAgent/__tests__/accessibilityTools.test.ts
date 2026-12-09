@@ -33,7 +33,7 @@ describe('accessibility tools', () => {
   it('registers within the proxy tool cap', () => {
     const names = canvasAgentToolSpecs.map(spec => spec.name);
     expect(names).toEqual(expect.arrayContaining(['get_transcript', 'transcribe_item', 'set_sound_captions']));
-    expect(names.length + 1).toBeLessThanOrEqual(48);
+    expect(names.length + 1).toBeLessThanOrEqual(64);
     expect(new Set(names).size).toBe(names.length);
   });
 

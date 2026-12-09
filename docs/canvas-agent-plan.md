@@ -51,7 +51,7 @@ Proxy contract and limits:
 | Model | `modelId` must be in the live catalog from `GET /api/canvas-agent/models` (`canvas-agent-models.mjs`). That route lists the OpenRouter models the server key can use that take text and image input, return text, support `tools`, and serve chat completions. The list is cached per key for an hour. The server uses Pi's bundled `openrouter` entry when one exists, and otherwise builds a generic `openai-completions` entry from the live data. The default is `deepseek/deepseek-v4.1-flash`. |
 | Call | `models.streamSimple(model, context, { apiKey: env.OPENROUTER_API_KEY, maxTokens: 4096, signal })`. |
 | Body size | `readJsonBody(request, 6 * MAX_JSON_BODY_BYTES)`, which leaves room for four thumbnails. Over the limit returns 413. |
-| Shape caps | At most 120 messages, 48 tools, 12,000 characters of system prompt, 16,000 per text part, 4 image parts, and roles limited to `user`, `assistant`, `toolResult`. Violations return 400. |
+| Shape caps | At most 120 messages, 64 active tools, 12,000 characters of system prompt, 16,000 per text part, 4 image parts, and roles limited to `user`, `assistant`, `toolResult`. Violations return 400. |
 | Abort | `response.once('close')` aborts the upstream call. `AbortSignal.timeout(120_000)` bounds each request. |
 | Response | `text/event-stream`. Each line is `data: <ProxyAssistantMessageEvent>` with `partial` stripped. `toolcall_start` carries `id` and `toolName`. `done` and `error` carry `usage`. |
 | Errors | Missing key returns 503. Provider failures become one generic `error` event with no upstream detail. |

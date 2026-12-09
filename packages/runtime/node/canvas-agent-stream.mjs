@@ -7,7 +7,7 @@ export const CANVAS_AGENT_STREAM_PATH = '/api/canvas-agent/stream';
 
 const MAX_BODY_BYTES = 6 * MAX_JSON_BODY_BYTES;
 const MAX_MESSAGES = 120;
-const MAX_TOOLS = 48;
+const MAX_TOOLS = 64;
 const MAX_SYSTEM_CHARS = 24_000;
 const MAX_TEXT_CHARS = 16_000;
 const MAX_IMAGE_PARTS = 4;

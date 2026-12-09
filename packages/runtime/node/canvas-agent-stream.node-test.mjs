@@ -206,14 +206,14 @@ test('canvas agent stream caps the tools active across tool declarations', async
   const url = await startServer(t, { streamImpl });
   const tools = (prefix, count) => Array.from({ length: count }, (_, index) => ({ name: `${prefix}${index}`, description: 'd', parameters: { type: 'object', properties: {} } }));
   const declare = (toolsAdded, extra = {}) => ({ role: 'system', content: '', toolsAdded, timestamp: 1, ...extra });
-  const tooMany = { messages: [declare(tools('a', 30)), declare(tools('b', 19)), userMessage('hi')] };
+  const tooMany = { messages: [declare(tools('a', 40)), declare(tools('b', 25)), userMessage('hi')] };
   assert.equal((await post(url, requestBody({ context: tooMany }))).status, 400);
   const badRemoval = { messages: [declare(tools('a', 2), { toolsRemoved: ['a0'] }), userMessage('hi')] };
   assert.equal((await post(url, requestBody({ context: badRemoval }))).status, 400);
   assert.equal(contexts.length, 0);
-  const atCap = { messages: [declare(tools('a', 30)), declare(tools('b', 18)), userMessage('hi')] };
+  const atCap = { messages: [declare(tools('a', 40)), declare(tools('b', 24)), userMessage('hi')] };
   assert.equal((await post(url, requestBody({ context: atCap }))).status, 200);
-  const swapped = { messages: [declare(tools('a', 48)), declare(tools('b', 10), { toolsRemoved: tools('a', 10).map(({ name }) => ({ name })) }), userMessage('hi')] };
+  const swapped = { messages: [declare(tools('a', 64)), declare(tools('b', 10), { toolsRemoved: tools('a', 10).map(({ name }) => ({ name })) }), userMessage('hi')] };
   assert.equal((await post(url, requestBody({ context: swapped }))).status, 200);
 });
 
