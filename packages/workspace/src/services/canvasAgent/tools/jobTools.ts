@@ -20,7 +20,7 @@ export const describeJob = (host: CanvasAgentHost, jobId: string) => {
   return {
     jobId,
     status: job.status,
-    model: job.modelLabel,
+    model: host.describeModel(job.modelId, job.modelLabel),
     ...(placedMediaIds.length ? { placedMediaIds } : {}),
     ...(job.error ? { error: job.error.slice(0, 200) } : {}),
   };
@@ -72,7 +72,7 @@ export const retryJobTool = defineTool({
     const inputIds = collectGenerationInputIds(job.retryInputs);
     const fingerprint = () => JSON.stringify([host.getJob(jobId)?.status ?? 'missing', host.getItemsSignature(inputIds)]);
     return {
-      summary: { tool: 'retry_job', toolClass: 'paid', modelLabel: job.modelLabel, mode: isVideo ? 'video' : 'image', prompt: job.prompt, inputIds: [], details: [] },
+      summary: { tool: 'retry_job', toolClass: 'paid', modelLabel: host.describeModel(job.modelId, job.modelLabel), mode: isVideo ? 'video' : 'image', prompt: job.prompt, inputIds: [], details: [] },
       fingerprint,
       waitFor: isVideo ? 'queued' : 'placed',
       start: async observer => {

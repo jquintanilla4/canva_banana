@@ -1,6 +1,5 @@
 import { Type } from 'typebox';
 import type { CanvasImage } from '../../../types';
-import { areaAt } from '../arrangeLayout';
 import {
   MAX_ITEM_SIZE,
   MIN_ITEM_SIZE,
@@ -45,28 +44,31 @@ const mergeById = (requests: readonly ItemTransformRequest[]) => {
 
 const planTransforms = (host: CanvasAgentHost, requests: readonly ItemTransformRequest[]) => {
   const items = new Map(host.getSnapshot().items.map(item => [item.id, item]));
-  const areas = host.getVideoPromptAreas();
   const changes = new Map<string, ItemGeometry>();
-  const skipped: Array<{ id: string; reason: 'prompt_area' }> = [];
   const unchanged: string[] = [];
   for (const request of mergeById(requests)) {
     const item = items.get(request.id) as CanvasImage;
     const geometry = resolveTransform(item, request);
-    if (!geometryChanged(item, geometry)) {
-      unchanged.push(request.id);
-    } else if (areaAt(item, areas) !== areaAt(geometry, areas)) {
-      skipped.push({ id: request.id, reason: 'prompt_area' });
-    } else {
-      changes.set(request.id, geometry);
-    }
+    if (geometryChanged(item, geometry)) changes.set(request.id, geometry);
+    else unchanged.push(request.id);
   }
-  return { changes, skipped, unchanged };
+  return { changes, unchanged };
+};
+
+const describeAreaChanges = (host: CanvasAgentHost, before: ReadonlyArray<{ id: string; memberIds?: readonly string[] }>, ids: ReadonlySet<string>) => {
+  const owner = (areas: ReadonlyArray<{ id: string; memberIds?: readonly string[] }>, id: string) => areas.find(area => area.memberIds?.includes(id))?.id ?? null;
+  const after = host.getVideoPromptAreas();
+  return [...ids].flatMap(id => {
+    const from = owner(before, id);
+    const to = owner(after, id);
+    return from === to ? [] : [{ id, from, to }];
+  });
 };
 
 export const transformItemsTool = defineTool({
   name: 'transform_items',
   toolClass: 'free',
-  description: `Move, resize or rotate items. x and y are the top-left corner in canvas units, as list_items reports. Give only width or only height to keep the aspect ratio; a resized item without x and y keeps its centre. Sizes run from ${MIN_ITEM_SIZE} to ${MAX_ITEM_SIZE}. rotationDegrees is absolute and clockwise. This changes how big an item is drawn, not its pixels. Changes that would move an item into or out of a video prompt area are skipped. One undo reverts the whole call.`,
+  description: `Move, resize or rotate items. x and y are the top-left corner in canvas units, as list_items reports. Give only width or only height to keep the aspect ratio; a resized item without x and y keeps its centre. Sizes run from ${MIN_ITEM_SIZE} to ${MAX_ITEM_SIZE}. rotationDegrees is absolute and clockwise. This changes how big an item is drawn, not its pixels. Moving an item into or out of a video prompt area changes its membership, as dragging does. One undo reverts the whole call.`,
   parameters: Type.Object({
     changes: Type.Array(Type.Object({
       id: Type.String({ maxLength: 128 }),
@@ -80,13 +82,13 @@ export const transformItemsTool = defineTool({
   run: async ({ changes: requests }, { host }) => {
     assertKnownIds(host, requests.map(request => request.id));
     assertCanvasIdle(host);
-    const { changes, skipped, unchanged } = planTransforms(host, requests);
-    if (changes.size === 0) {
-      return { result: { changed: [], skipped, unchanged, message: skipped.length > 0 ? 'Nothing changed.' : 'Everything was already like that.' } };
-    }
+    const { changes, unchanged } = planTransforms(host, requests);
+    if (changes.size === 0) return { result: { changed: [], unchanged, message: 'Everything was already like that.' } };
+    const areasBefore = host.getVideoPromptAreas();
     const editId = await host.applyCanvasEdit({ kind: 'images', update: images => applyGeometry(images, changes) });
+    const areaChanges = describeAreaChanges(host, areasBefore, new Set(changes.keys()));
     return {
-      result: { changed: [...changes].map(([id, geometry]) => describeGeometry(id, geometry)), skipped, unchanged },
+      result: { changed: [...changes].map(([id, geometry]) => describeGeometry(id, geometry)), unchanged, ...(areaChanges.length > 0 ? { areaChanges } : {}) },
       ...(editId ? { card: { kind: 'canvasEdit' as const, action: 'transform' as const, itemCount: changes.size, editId } } : {}),
     };
   },

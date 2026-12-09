@@ -17,6 +17,7 @@ export type ApprovalSummary = {
   details: ApprovalDetail[];
   batch?: BatchApprovalSummary;
   warning?: 'may_be_charged_twice';
+  alwaysAsk?: true;
 };
 
 export type BatchApprovalSummary = {

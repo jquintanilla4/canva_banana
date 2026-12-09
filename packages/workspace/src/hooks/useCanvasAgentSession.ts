@@ -104,7 +104,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     const run = runRef.current;
     if (!run || signal?.aborted) return 'expired';
     const requestId = createConversationId();
-    const auto = runSettingsRef.current.autoApprove && summary.toolClass === 'paid';
+    const auto = runSettingsRef.current.autoApprove && summary.toolClass === 'paid' && !summary.alwaysAsk;
     const entry: ApprovalEntry = {
       kind: 'approval', id: requestId, toolCallId, requestId, status: auto ? 'approved' : 'pending', summary,
       ...(auto ? { auto: true as const } : {}),

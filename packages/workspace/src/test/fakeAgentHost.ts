@@ -350,6 +350,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return item ? { mediaType: item.mediaType, src: `blob:${id}` } : null;
     },
     getDebugLogEntries: () => state.debugLog,
+    describeModel: (modelId, label) => label ?? modelId,
+    modelNamesHidden: () => false,
     openDebugLog: view => { state.openedDebugLogViews.push(view); },
     clearDebugLog: () => { state.debugLog = []; },
     getView: () => (state.view ? { scale: state.view.scale, visible: { ...state.view.visible } } : null),

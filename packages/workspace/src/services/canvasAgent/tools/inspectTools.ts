@@ -71,7 +71,7 @@ export const listItemsTool = defineTool({
   }),
   run: ({ sort = 'newest', limit = DEFAULT_LIST_LIMIT, offset = 0, ...filter }, { host }) => {
     const snapshot = host.getSnapshot();
-    const context = { visible: host.getView()?.visible ?? null, areas: host.getVideoPromptAreas() };
+    const context = { visible: host.getView()?.visible ?? null, areas: host.getVideoPromptAreas(), describeModel: host.describeModel };
     const matches = filterCanvasItems(describeCanvasItems(snapshot.items, snapshot.selection.selectedIds, context), filter);
     const recency = new Map(snapshot.items.map((item, order) => [item.id, { addedAt: item.addedAt, order }]));
     const newest = [...matches].sort((left, right) => newerFirst(recency.get(left.id) ?? { order: 0 }, recency.get(right.id) ?? { order: 0 }));
@@ -131,7 +131,7 @@ export const listJobsTool = defineTool({
           return {
             jobId: job.id,
             status: job.status,
-            model: job.modelLabel,
+            model: host.describeModel(job.modelId, job.modelLabel),
             prompt: job.prompt.slice(0, 160),
             ...(placedMediaIds.length ? { placedMediaIds } : {}),
             ...(job.error ? { error: job.error.slice(0, 200) } : {}),

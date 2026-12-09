@@ -14,7 +14,7 @@ const MAX_DETAILS = 12;
 export type WaitFor = 'placed' | 'queued';
 
 export type GenerationRunResult =
-  | { status: 'placed'; mediaIds: string[]; mediaType: 'image' | 'video'; modelLabel?: string; jobId?: string }
+  | { status: 'placed'; mediaIds: string[]; mediaType: 'image' | 'video'; modelLabel?: string; modelId?: string; jobId?: string }
   | { status: 'submitted'; jobId: string }
   | { status: 'running'; mediaIds: string[]; jobId?: string }
   | { status: 'failed'; message: string; mediaIds: string[]; jobId?: string }
@@ -144,19 +144,19 @@ export const startAndWait = (prepared: Pick<PreparedPaidRun, 'start' | 'waitFor'
   }).then(
     () => {
       const first = placed[0];
-      if (first) finish({ status: 'placed', mediaIds: mediaIds(), mediaType: first.mediaType, modelLabel: first.modelLabel, jobId });
+      if (first) finish({ status: 'placed', mediaIds: mediaIds(), mediaType: first.mediaType, modelLabel: first.modelLabel, modelId: first.modelId, jobId });
       else finish(jobId ? { status: 'failed', message: 'The generation finished without a result.', mediaIds: [], jobId } : { status: 'not_started' });
     },
     error => finish({ status: 'failed', message: error instanceof Error ? error.message : String(error), mediaIds: mediaIds(), jobId }),
   );
 });
 
-const toOutcome = (result: GenerationRunResult, prepared: PreparedPaidRun): AgentToolOutcome => {
+const toOutcome = (result: GenerationRunResult, prepared: PreparedPaidRun, host: CanvasAgentHost): AgentToolOutcome => {
   const extras = prepared.extras ?? {};
   const modelLabel = prepared.summary.modelLabel ?? '';
   switch (result.status) {
     case 'placed': {
-      const card: ResultCard = { kind: 'media', mediaIds: result.mediaIds, mediaType: result.mediaType, modelLabel: result.modelLabel ?? modelLabel };
+      const card: ResultCard = { kind: 'media', mediaIds: result.mediaIds, mediaType: result.mediaType, modelLabel: host.describeModel(result.modelId, result.modelLabel) ?? modelLabel };
       return { result: { status: 'placed', mediaIds: result.mediaIds, jobId: result.jobId, ...extras }, card };
     }
     case 'submitted':
@@ -176,7 +176,7 @@ const toOutcome = (result: GenerationRunResult, prepared: PreparedPaidRun): Agen
   }
 };
 
-export const runPaidTool = async (prepare: () => Promise<PreparedPaidRun>, { signal, requestApproval }: AgentToolContext): Promise<AgentToolOutcome> => {
+export const runPaidTool = async (prepare: () => Promise<PreparedPaidRun>, { host, signal, requestApproval }: AgentToolContext): Promise<AgentToolOutcome> => {
   const prepared = await prepare();
   const fingerprint = prepared.fingerprint();
   const decision = await requestApproval(prepared.summary);
@@ -191,5 +191,5 @@ export const runPaidTool = async (prepare: () => Promise<PreparedPaidRun>, { sig
     throw new AgentToolError('inputs_changed', 'The prompt bar or selection changed while waiting for approval. Prepare the request again.');
   }
   const waitMs = prepared.waitFor === 'queued' ? QUEUE_WAIT_MS : PLACEMENT_WAIT_MS;
-  return toOutcome(await startAndWait(prepared, waitMs, signal), prepared);
+  return toOutcome(await startAndWait(prepared, waitMs, signal), prepared, host);
 };

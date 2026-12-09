@@ -46,11 +46,19 @@ describe('transform_items', () => {
     expect(state.items).toBe(before);
   });
 
-  it('skips moves into or out of a video prompt area', async () => {
-    const { context, state } = setup([{ id: 'area-1', x: 1000, y: 0, width: 500, height: 500 }]);
+  it('moves items across video prompt area edges and reports membership changes', async () => {
+    const { context, state, host } = setup();
+    let areas = [{ id: 'area-1', x: 1000, y: 0, width: 500, height: 500, memberIds: [] as string[] }];
+    host.getVideoPromptAreas = () => areas;
+    const apply = host.applyCanvasEdit;
+    host.applyCanvasEdit = async edit => {
+      const editId = await apply(edit);
+      areas = [{ ...areas[0], memberIds: state.items.filter(item => item.x >= 1000).map(item => item.id) }];
+      return editId;
+    };
     const outcome = await transformItemsTool.run({ changes: [{ id: 'a', x: 1100 }, { id: 'b', x: 250 }] }, context);
-    expect(outcome.result).toMatchObject({ changed: [{ id: 'b', x: 250 }], skipped: [{ id: 'a', reason: 'prompt_area' }] });
-    expect(state.items[0].x).toBe(0);
+    expect(outcome.result).toMatchObject({ changed: [{ id: 'a', x: 1100 }, { id: 'b', x: 250 }], areaChanges: [{ id: 'a', from: null, to: 'area-1' }] });
+    expect(state.items[0].x).toBe(1100);
   });
 
   it('rejects unknown ids and waits while the user is editing', async () => {

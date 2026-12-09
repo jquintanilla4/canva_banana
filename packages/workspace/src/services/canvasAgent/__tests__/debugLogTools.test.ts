@@ -39,6 +39,13 @@ describe('debug log tools', () => {
     expect(names).toEqual(expect.arrayContaining(['read_debug_log', 'get_debug_log_entry', 'open_debug_log', 'clear_debug_log']));
   });
 
+  it('refuses to read the log while blind test hides model names', async () => {
+    const { context, host } = setup();
+    host.modelNamesHidden = () => true;
+    await expect(async () => readDebugLogTool.run({}, context)).rejects.toMatchObject({ code: 'blind_test_on' });
+    await expect(async () => getDebugLogEntryTool.run({ id: 'flux' }, context)).rejects.toMatchObject({ code: 'blind_test_on' });
+  });
+
   it('lists entries newest first with sources and paging', async () => {
     const page = await read({ limit: 2 });
     expect(page.entries.map(item => item.id)).toEqual(['kling', 'fail']);

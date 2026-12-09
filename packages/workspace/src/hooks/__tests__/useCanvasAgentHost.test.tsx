@@ -259,6 +259,36 @@ describe('useCanvasAgentHost', () => {
     expect(result.current.host.getNotes()).toEqual([{ id: 'n1', text: 'old' }]);
   });
 
+  it('updates video prompt area membership when the assistant moves items, as a drag does', async () => {
+    const area = { id: 'area-1', sequence: 1, label: 'A', x: 1000, y: 0, width: 500, height: 500, orderedMediaIds: [], promptBarId: null };
+    const { result } = renderHook(() => {
+      const history = useCanvasHistory({ images: [{ id: 'a', x: 0, y: 0, width: 10, height: 10, rotation: 0, mediaType: 'image' } as unknown as CanvasImage], paths: [], notes: [], videoPromptAreas: [area], videoPromptBars: [] });
+      const host = useCanvasAgentHost(hostInput({ getCanvasDocument: history.getCanvasDocument, mutateCanvas: history.setState, undoCanvas: history.undo }));
+      return { history, host };
+    });
+    let pending: Promise<string | null> = Promise.resolve(null);
+    act(() => { pending = result.current.host.applyCanvasEdit({ kind: 'move', positions: new Map([['a', { x: 1100, y: 100 }]]) }); });
+    await pending;
+    expect(result.current.history.getCanvasDocument().state.videoPromptAreas[0].orderedMediaIds).toEqual(['a']);
+    expect(result.current.host.getVideoPromptAreas()[0].memberIds).toEqual(['a']);
+  });
+
+  it('shows the agent blind test codenames instead of model ids and names', () => {
+    const mapping = new Map<string, string>();
+    const input = hostInput({
+      selectedModelId: 'fal-ai/flux',
+      blindTestMapping: mapping,
+      getModelOptions: () => [{ value: 'fal-ai/flux', label: 'Flux' }, { value: 'fal-ai/kling', label: 'Kling' }],
+    });
+    const { result } = renderHook(() => useCanvasAgentHost(input));
+    const options = result.current.getModelOptions('image');
+    expect(options.map(option => option.value)).toEqual([mapping.get('fal-ai/flux'), mapping.get('fal-ai/kling')]);
+    expect(options.every(option => option.label === option.value && !/flux|kling/i.test(option.label))).toBe(true);
+    expect(result.current.getSnapshot().selectedModelId).toBe(mapping.get('fal-ai/flux'));
+    expect(result.current.describeModel('fal-ai/kling', 'Kling')).toBe(mapping.get('fal-ai/kling'));
+    expect(result.current.modelNamesHidden()).toBe(true);
+  });
+
   it('describes enabled settings with the labels the prompt bar shows', () => {
     const display = describeSettingsForDisplay([
       control(),

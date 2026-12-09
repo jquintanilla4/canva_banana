@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ApiProviderId, CanvasImage, CanvasNote, FalQueueJob } from '../types';
+import type { ApiProviderId, CanvasImage, CanvasNote, FalQueueJob, VideoModelCapabilityProfile } from '../types';
+import { syncVideoPromptAreaMembership } from '../utils/videoPromptAreas';
+import type { BlindTestMapping } from '../services/blindTestService';
+import { blindModelNames, PLAIN_MODEL_NAMES, type ModelNames } from '../services/canvasAgent/modelNames';
 import type { AppState } from './useCanvasHistory';
 import { getPromptBarControlSignature, type PromptBarControl, type PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
@@ -46,6 +49,8 @@ export type CanvasAgentHostInput = {
   undoCanvas: () => void;
   redoCanvas?: () => void;
   canvasBusy?: boolean;
+  blindTestMapping?: BlindTestMapping;
+  videoPromptAreaProfiles?: Record<string, VideoModelCapabilityProfile>;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
   downloadItems?: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
   openUploadPicker?: () => 'opened' | 'needs_user_click';
@@ -133,6 +138,10 @@ export const describeSettingsForDisplay = (controls: ReadonlyArray<PromptBarCont
       return { key: typeof labelSource === 'string' ? modelText(labelSource) : renderUiMessage(labelSource, t), value: optionLabel };
     });
 };
+
+const modelNamesOf = ({ blindTestMapping }: Pick<CanvasAgentHostInput, 'blindTestMapping'>): ModelNames => (
+  blindTestMapping ? blindModelNames(blindTestMapping) : PLAIN_MODEL_NAMES
+);
 
 export const buildCanvasAgentSnapshot = (input: CanvasAgentHostInput): CanvasAgentSnapshot => {
   const { getCanvasDocument, prompt, apiProvider, fal, selection, falJobs } = input;
@@ -271,15 +280,26 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       setTimeout(finish, RENDER_WAIT_MS);
     });
     return {
-    getSnapshot: () => buildCanvasAgentSnapshot(latest.current),
-    getModelOptions: mode => latest.current.getModelOptions(mode).map(toAgentOption),
+    getSnapshot: () => {
+      const snapshot = buildCanvasAgentSnapshot(latest.current);
+      const { exposeId } = modelNamesOf(latest.current);
+      return { ...snapshot, imageModelId: exposeId(snapshot.imageModelId), videoModelId: exposeId(snapshot.videoModelId), selectedModelId: exposeId(snapshot.selectedModelId) };
+    },
+    getModelOptions: mode => {
+      const names = modelNamesOf(latest.current);
+      return latest.current.getModelOptions(mode).map(toAgentOption).map(option => (
+        names.hidden ? { ...option, value: names.exposeId(option.value), label: names.exposeId(option.value) } : option
+      ));
+    },
+    describeModel: (modelId, label) => modelNamesOf(latest.current).describe(modelId, label),
+    modelNamesHidden: () => modelNamesOf(latest.current).hidden,
     setPrompt: text => latest.current.setPrompt(text),
     select: ids => {
       if (ids.length > 0) latest.current.ensureSelectionTool();
       latest.current.selection.replaceCanvasSelection(ids);
     },
     setMode: mode => latest.current.onModeChange(mode),
-    setModel: modelId => applyModelPickerChoice(latest.current.fal, modelId),
+    setModel: modelId => applyModelPickerChoice(latest.current.fal, modelNamesOf(latest.current).resolveId(modelId)),
     setControl: (controlId, value) => {
       const control = latest.current.modelControls.find(candidate => candidate.id === controlId);
       if (!control || !isSelectControl(control) || control.disabled) return false;
@@ -299,10 +319,12 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     applyCanvasEdit: async edit => {
       pendingRedo.current = null;
       const before = latest.current.getCanvasDocument().state;
-      if (edit.kind === 'move') {
-        latest.current.mutateCanvas(state => ({ ...state, images: applyPositions(state.images, edit.positions) }));
-      } else if (edit.kind === 'images') {
-        latest.current.mutateCanvas(state => ({ ...state, images: edit.update(state.images) }));
+      if (edit.kind === 'move' || edit.kind === 'images') {
+        const profileByAreaId = latest.current.videoPromptAreaProfiles;
+        latest.current.mutateCanvas(state => {
+          const images = edit.kind === 'move' ? applyPositions(state.images, edit.positions) : edit.update(state.images);
+          return { ...state, images, videoPromptAreas: syncVideoPromptAreaMembership(state.videoPromptAreas, images, { profileByAreaId }) };
+        });
       } else if (edit.kind === 'notes') {
         const notes = latest.current.notes;
         if (notes) notes.commit(edit.update);

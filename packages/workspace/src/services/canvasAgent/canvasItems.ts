@@ -30,7 +30,10 @@ export type CanvasRegion = 'top-left' | 'top' | 'top-right' | 'left' | 'center' 
 export type CanvasItemContext = {
   visible?: CanvasRect | null;
   areas?: ReadonlyArray<{ id: string; memberIds?: readonly string[] }>;
+  describeModel?: ModelDescriber;
 };
+
+export type ModelDescriber = (modelId: string | undefined, label: string | undefined) => string | undefined;
 
 const REGION_GRID: readonly CanvasRegion[][] = [
   ['top-left', 'top', 'top-right'],
@@ -87,10 +90,11 @@ export const describeCanvasItem = (
   order: number,
   existingIds: ReadonlySet<string>,
   selectedIds: ReadonlySet<string>,
-  layout: { bounds: CanvasRect | null; visible?: CanvasRect | null; areaByItem?: ReadonlyMap<string, string> } = { bounds: null },
+  layout: { bounds: CanvasRect | null; visible?: CanvasRect | null; areaByItem?: ReadonlyMap<string, string>; describeModel?: ModelDescriber } = { bounds: null },
 ): CanvasItemDescriptor => {
   const prompt = getItemPrompt(item);
-  const model = item.metadata?.generation?.modelLabel ?? item.metadata?.modelLabel;
+  const label = item.metadata?.generation?.modelLabel ?? item.metadata?.modelLabel;
+  const model = layout.describeModel ? layout.describeModel(item.metadata?.generation?.modelId, label) : label;
   const sourceItemId = getItemSourceId(item, existingIds);
   const transcript = item.metadata?.transcript?.text.trim();
   const hasSound = item.mediaType === 'audio' || (item.mediaType === 'video' && item.hasAudio === true);
@@ -123,7 +127,7 @@ export const describeCanvasItems = (items: readonly CanvasImage[], selectedIds: 
   const selected = new Set(selectedIds);
   const areaByItem = new Map<string, string>();
   context.areas?.forEach(area => area.memberIds?.forEach(id => { if (!areaByItem.has(id)) areaByItem.set(id, area.id); }));
-  const layout = { bounds: getContentBounds(items), visible: context.visible, areaByItem };
+  const layout = { bounds: getContentBounds(items), visible: context.visible, areaByItem, describeModel: context.describeModel };
   return items.map((item, order) => describeCanvasItem(item, order, existingIds, selected, layout));
 };
 
