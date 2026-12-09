@@ -126,6 +126,7 @@ export const startCsvBatchTool = defineTool({
     });
     if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
     if (decision !== 'approved') return { result: { denied: true, message: 'The user declined this batch. Do not retry unless they ask again.' }, denied: true };
+    if (context.csv.get() !== attached) throw new AgentToolError('inputs_changed', 'The attached CSV changed while waiting for approval. Prepare the batch again.');
     const upload = await buildFluxBatchUpload(attached.file, found.index, settings, signal);
     const batchId = await submitFluxBatch(crypto.randomUUID(), upload, signal);
     return {
@@ -219,6 +220,10 @@ export const retryCsvRowTool = defineTool({
     });
     if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
     if (decision !== 'approved') return { result: { denied: true, message: 'The user declined this retry.' }, denied: true };
+    const current = await getFluxBatchRow(batchId, rowId);
+    if (current.status !== row.status || current.attemptId !== row.attemptId) {
+      throw new AgentToolError('inputs_changed', 'The row changed while waiting for approval. Check it again before retrying.', { status: current.status });
+    }
     await retryFluxBatchRow(batchId, row);
     return { result: { queued: true, sourceRow: row.sourceRow } };
   },

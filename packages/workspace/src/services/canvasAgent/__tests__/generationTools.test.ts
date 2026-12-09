@@ -230,4 +230,29 @@ describe('retry_job', () => {
     expect(await errorCode(retryJobTool.run({ jobId: 'job-1' }, context))).toBe('not_retryable');
   });
 
+  it('refuses the retry when one of its saved inputs changes during approval', async () => {
+    const fake = setup({ nextGeneration: 'fail' });
+    expect(await errorCode(generateImageTool.run({ prompt: 'a red kite' }, fake.context))).toBe('generation_failed');
+    fake.state.jobs = fake.state.jobs.map(job => ({ ...job, retryInputs: { modelMode: 'image', primaryImageId: 'src' } as FalQueueJob['retryInputs'] }));
+    const changed = createToolContext(fake.host, async () => {
+      fake.state.itemRevisions = { src: 1 };
+      return 'approved';
+    });
+    expect(await errorCode(retryJobTool.run({ jobId: 'job-1' }, changed.context))).toBe('inputs_changed');
+    expect(fake.state.runs).toHaveLength(1);
+  });
+});
+
+describe('approval fingerprint', () => {
+  it('refuses to run when inputs outside the prompt bar controls change during approval', async () => {
+    for (const change of [{ negativePrompt: 'blurry' }, { secondShotPrompt: 'shot two' }, { referenceOrder: ['ref', 'src'] }, { edit: { appMode: 'ANNOTATE', strokes: { count: 1, hash: 'a' } } }]) {
+      const fake = setup({ runInputs: {} });
+      const { context } = createToolContext(fake.host, async () => {
+        fake.state.runInputs = change;
+        return 'approved';
+      });
+      expect(await errorCode(editImageTool.run({ sourceId: 'src', prompt: 'make it red' }, context))).toBe('inputs_changed');
+      expect(fake.state.runs).toEqual([]);
+    }
+  });
 });

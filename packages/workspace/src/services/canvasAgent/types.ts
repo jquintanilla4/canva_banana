@@ -61,6 +61,7 @@ export type CanvasAgentHost = {
   getItemPreview: (id: string) => AgentItemPreview | null;
   getItemThumbnail: (id: string) => ItemThumbnail | null;
   getRunInputsSignature: () => string;
+  getItemsSignature: (ids: readonly string[]) => string;
   getSettingsDisplay: () => ApprovalDetail[];
   loadItemSettings: (id: string) => 'loaded' | 'unavailable' | 'no_saved_settings';
   setLastFrame: (id: string | null) => void;

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiProviderId, CanvasImage, FalQueueJob } from '../types';
 import type { AppState } from './useCanvasHistory';
-import type { PromptBarControl, PromptBarControlOption } from '../components/promptBarControls';
+import { getPromptBarControlSignature, type PromptBarControl, type PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
 import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seedanceVideoPicker';
 import type { AgentDebugLogView, AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
@@ -19,6 +19,7 @@ import type { useFalSettings } from './useFalSettings';
 import type { useSelectionState } from './useSelectionState';
 import { clearDebugLogs, getDebugLogs } from '../services/debugLog';
 import { HAPPY_WAN_SUBMIT_LABELS, type HappyWanSettings } from '../services/happyWanConfig';
+import { createIdentityTokens, describeItemContent, type PathsDigest } from '../services/canvasAgent/runInputsDigest';
 
 const RENDER_WAIT_MS = 150;
 
@@ -35,7 +36,7 @@ export type CanvasAgentHostInput = {
   dismissJob: (jobId: string) => void;
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
   batchCapabilities: { batches: boolean; pickCsv: boolean };
-  runInputs: { promptPrefix: string; boundingBoxes: unknown };
+  runInputs: AgentRunInputs;
   prompt: string;
   setPrompt: (text: string) => void;
   apiProvider: ApiProviderId;
@@ -57,6 +58,15 @@ export type CanvasAgentHostInput = {
   loadItemSettings: (id: string) => boolean;
   t: Translate;
   locale: string;
+};
+
+export type AgentRunInputs = {
+  promptPrefix: string;
+  boundingBoxes: unknown;
+  negativePrompt: string;
+  secondShotPrompt: string;
+  referenceOrder: readonly string[];
+  edit: { appMode: string; strokes: PathsDigest | null } | null;
 };
 
 type SelectControl = Extract<PromptBarControl, { options: unknown }>;
@@ -125,6 +135,32 @@ export const buildCanvasAgentSnapshot = (input: CanvasAgentHostInput): CanvasAge
   };
 };
 
+type IdentityTokens = ReturnType<typeof createIdentityTokens>;
+
+const selectionRoleIds = ({ selection }: CanvasAgentSnapshot) => [
+  ...selection.selectedIds, ...selection.referenceIds, ...selection.elementIds,
+  selection.primaryId, selection.tailFrameId, selection.sourceVideoId, selection.sourceAudioId,
+].filter((id): id is string => Boolean(id));
+
+export const buildRunInputsSignature = (input: CanvasAgentHostInput, tokenOf: IdentityTokens) => {
+  const document = input.getCanvasDocument();
+  const snapshot = buildCanvasAgentSnapshot(input);
+  return JSON.stringify({
+    ...input.runInputs,
+    documentVersion: document.version,
+    items: describeItemContent(document.images, [...selectionRoleIds(snapshot), ...input.runInputs.referenceOrder], tokenOf),
+    controls: input.modelControls.map(getPromptBarControlSignature),
+  });
+};
+
+export const describeRunInputs = ({ runInputs, happyWanAction, t }: CanvasAgentHostInput): ApprovalDetail[] => [
+  ...(happyWanAction ? [{ key: t('agent.approval.videoAction'), value: t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) }] : []),
+  ...(runInputs.negativePrompt ? [{ key: t('agent.approval.negativePrompt'), value: runInputs.negativePrompt }] : []),
+  ...(runInputs.secondShotPrompt ? [{ key: t('agent.approval.secondShot'), value: runInputs.secondShotPrompt }] : []),
+  ...(runInputs.edit?.strokes?.count ? [{ key: t('agent.approval.annotations'), value: String(runInputs.edit.strokes.count) }] : []),
+  ...(runInputs.promptPrefix.trim() ? [{ key: t('agent.approval.camera'), value: runInputs.promptPrefix.trim() }] : []),
+];
+
 export const getItemPreview = (items: readonly CanvasImage[], id: string): AgentItemPreview | null => {
   const item = items.find(candidate => candidate.id === id);
   if (!item) return null;
@@ -137,6 +173,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
   const renderWaiters = useRef<Array<() => void>>([]);
   const [jobTracker] = useState(createJobTracker);
   const [canvasEdits] = useState(createCanvasEditLog);
+  const [tokenOf] = useState(createIdentityTokens);
   useEffect(() => {
     jobTracker.notify();
   }, [input.falJobs, jobTracker]);
@@ -216,23 +253,23 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     removeItems: ids => latest.current.deleteItems(ids),
     getItemPreview: id => getItemPreview(latest.current.getCanvasDocument().images, id),
-    getRunInputsSignature: () => JSON.stringify({
-      ...latest.current.runInputs,
-      controls: latest.current.modelControls.map(control => [control.id, 'value' in control ? control.value : null, control.disabled]),
+    getRunInputsSignature: () => buildRunInputsSignature(latest.current, tokenOf),
+    getItemsSignature: ids => JSON.stringify({
+      documentVersion: latest.current.getCanvasDocument().version,
+      items: describeItemContent(latest.current.getCanvasDocument().images, ids, tokenOf),
     }),
     getItemThumbnail: id => {
       const item = latest.current.getCanvasDocument().images.find(candidate => candidate.id === id);
       return item ? createItemThumbnail(item) : null;
     },
     getSettingsDisplay: () => {
-      const { happyWanAction, modelControls, t, locale } = latest.current;
-      const settings = describeSettingsForDisplay(modelControls, t, locale);
-      return happyWanAction ? [{ key: t('agent.approval.videoAction'), value: t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) }, ...settings] : settings;
+      const { modelControls, t, locale } = latest.current;
+      return [...describeRunInputs(latest.current), ...describeSettingsForDisplay(modelControls, t, locale)];
     },
     getDebugLogEntries: getDebugLogs,
     openDebugLog: view => latest.current.openDebugLog(view),
     clearDebugLog: clearDebugLogs,
     waitForRender,
     };
-  }, [canvasEdits, jobTracker]);
+  }, [canvasEdits, jobTracker, tokenOf]);
 };

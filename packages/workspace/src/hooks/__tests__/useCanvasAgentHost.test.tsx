@@ -2,7 +2,9 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { formatMessage, type Translate } from '../../../../localization/index.mjs';
 import type { PromptBarControl } from '../../components/promptBarControls';
-import { describeSettingsForDisplay, useCanvasAgentHost, type CanvasAgentHostInput } from '../useCanvasAgentHost';
+import { buildRunInputsSignature, describeSettingsForDisplay, useCanvasAgentHost, type AgentRunInputs, type CanvasAgentHostInput } from '../useCanvasAgentHost';
+import { createIdentityTokens } from '../../services/canvasAgent/runInputsDigest';
+import type { CanvasImage } from '../../types';
 import type { AppState } from '../useCanvasHistory';
 
 const englishT: Translate = (key, values) => formatMessage('en', key, values);
@@ -34,6 +36,7 @@ const hostInput = (overrides: Partial<CanvasAgentHostInput> = {}) => ({
   deleteItems: () => {},
   ensureSelectionTool: vi.fn(),
   batchCapabilities: { batches: false, pickCsv: false },
+  runInputs: { promptPrefix: '', boundingBoxes: undefined, negativePrompt: '', secondShotPrompt: '', referenceOrder: [], edit: null },
   t: englishT,
   locale: 'en',
   ...overrides,
@@ -58,6 +61,42 @@ describe('useCanvasAgentHost', () => {
       { key: 'Select aspect ratio', value: '16:9' },
     ]);
     expect(result.current.getSnapshot().generation).toEqual({ ready: true, happyWanAction: 'extend' });
+  });
+
+  it('lists the inputs the prompt bar controls do not show before the settings', () => {
+    const runInputs: AgentRunInputs = {
+      promptPrefix: 'Shot on a 35mm lens. ', boundingBoxes: undefined, negativePrompt: 'blurry', secondShotPrompt: 'the kite lands',
+      referenceOrder: [], edit: { appMode: 'ANNOTATE', strokes: { count: 3, hash: 'abc' } },
+    };
+    const { result } = renderHook(() => useCanvasAgentHost(hostInput({ runInputs })));
+    expect(result.current.getSettingsDisplay()).toEqual([
+      { key: 'Negative prompt', value: 'blurry' },
+      { key: 'Second shot prompt', value: 'the kite lands' },
+      { key: 'Annotation strokes', value: '3' },
+      { key: 'Camera', value: 'Shot on a 35mm lens.' },
+      { key: 'Select aspect ratio', value: '16:9' },
+    ]);
+  });
+
+  it('fingerprints what generation reads and ignores what it does not', () => {
+    const file = new File(['a'], 'a.png');
+    const item = (overrides: Partial<CanvasImage> = {}) => ({ id: 'a', mediaType: 'image', x: 0, y: 0, rotation: 0, naturalWidth: 10, naturalHeight: 10, file, ...overrides }) as CanvasImage;
+    const other = { id: 'b', mediaType: 'image', x: 0, y: 0, rotation: 0, naturalWidth: 10, naturalHeight: 10, file: new File(['b'], 'b.png') } as CanvasImage;
+    const selection = { replaceCanvasSelection: vi.fn(), selectedImageIds: ['a'], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [], elementImageIds: [], primaryImageId: 'a', videoLastFrameImageId: null, sourceVideoId: null, sourceAudioId: null };
+    const keyframes = (timestampSeconds: number) => ({ kind: 'keyframes', id: 'flux-keyframes', label: 'Keyframes', entries: [{ imageId: 'a', timestampSeconds }], disabled: false }) as unknown as PromptBarControl;
+    const tokenOf = createIdentityTokens();
+    const signature = (images: CanvasImage[], overrides: Partial<CanvasAgentHostInput> = {}, version = 1) => buildRunInputsSignature(
+      hostInput({ selection, getCanvasDocument: () => ({ version, images, state: {} as AppState }), modelControls: [control(), keyframes(1)], ...overrides } as Partial<CanvasAgentHostInput>),
+      tokenOf,
+    );
+    const base = signature([item(), other]);
+
+    expect(signature([item({ x: 50, y: 80 }), { ...other }])).toBe(base);
+    expect(signature([item(), { ...other, rotation: 90 }])).toBe(base);
+    expect(signature([item({ rotation: 90 }), other])).not.toBe(base);
+    expect(signature([item({ file: new File(['c'], 'a.png') }), other])).not.toBe(base);
+    expect(signature([item(), other], {}, 2)).not.toBe(base);
+    expect(signature([item(), other], { modelControls: [control(), keyframes(2)] })).not.toBe(base);
   });
 
   it('opens the debug log through the app with the requested view', () => {

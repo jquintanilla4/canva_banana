@@ -128,4 +128,26 @@ describe('CSV batch tools', () => {
     expect(approvals[1]).toMatchObject({ tool: 'cancel_csv_batch', toolClass: 'destructive' });
     expect(service.cancelFluxBatch).toHaveBeenCalledWith('batch-1');
   });
+
+  it('does not retry a row that changed or was retried while the card was open', async () => {
+    const row = { id: 'row-1', batchId: 'batch-1', sourceRow: 2, status: 'failed', input: { prompt: 'A red fox' }, attemptId: 'a', error: null };
+    for (const later of [{ ...row, status: 'running' }, { ...row, attemptId: 'b' }]) {
+      service.getFluxBatchRow.mockResolvedValueOnce(row).mockResolvedValueOnce(later);
+      const { context } = setup();
+      expect(await errorCode(() => retryCsvRowTool.run({ batchId: 'batch-1', rowId: 'row-1' }, context))).toBe('inputs_changed');
+    }
+    expect(service.retryFluxBatchRow).not.toHaveBeenCalled();
+  });
+
+  it('does not start a batch when the attached CSV was replaced during approval', async () => {
+    const fake = createFakeAgentHost();
+    const { context } = createToolContext(fake.host, async () => {
+      await attach(context);
+      return 'approved';
+    });
+    await attach(context);
+
+    expect(await errorCode(() => startCsvBatchTool.run({ column: 'prompt' }, context))).toBe('inputs_changed');
+    expect(service.submitFluxBatch).not.toHaveBeenCalled();
+  });
 });

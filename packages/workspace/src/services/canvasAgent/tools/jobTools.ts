@@ -2,6 +2,7 @@ import { Type } from '@earendil-works/pi-ai';
 import type { FalQueueJob } from '../../../types';
 import type { CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
+import { collectGenerationInputIds } from '../runInputsDigest';
 import { runPaidTool } from './paidRun';
 
 const MAX_WAIT_JOBS = 4;
@@ -68,7 +69,8 @@ export const retryJobTool = defineTool({
       throw new AgentToolError('not_retryable', 'Only failed jobs with saved inputs can be retried.', { status: job.status });
     }
     const isVideo = job.retryInputs.modelMode === 'video';
-    const fingerprint = () => host.getJob(jobId)?.status ?? 'missing';
+    const inputIds = collectGenerationInputIds(job.retryInputs);
+    const fingerprint = () => JSON.stringify([host.getJob(jobId)?.status ?? 'missing', host.getItemsSignature(inputIds)]);
     return {
       summary: { tool: 'retry_job', toolClass: 'paid', modelLabel: job.modelLabel, mode: isVideo ? 'video' : 'image', prompt: job.prompt, inputIds: [], details: [] },
       fingerprint,

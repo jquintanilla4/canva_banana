@@ -65,6 +65,7 @@ import { useSnapshotIO } from './hooks/useSnapshotIO';
 import { useCanvasMediaActions } from './hooks/useCanvasMediaActions';
 import { useFluxBatchCanvasPlacement } from './hooks/useFluxBatchCanvasPlacement';
 import { useCanvasAgentHost } from './hooks/useCanvasAgentHost';
+import { digestPaths } from './services/canvasAgent/runInputsDigest';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useAudioRecordingToCanvas } from './hooks/useAudioRecordingToCanvas';
 import { useNotesPanel } from './hooks/useNotesPanel';
@@ -1351,6 +1352,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const promptBarModelOptions = mapModelOptions(withSelectedSeedanceVideoPickerOption(
     getAvailableModelOptions(fal.falModelMode), selectedPromptBarModel,
   ));
+  const agentStrokes = useMemo(() => (appMode === 'ANNOTATE' ? digestPaths(paths) : null), [appMode, paths]);
+  const agentEditInputs = useMemo(() => (
+    !fal.isVideoMode && activePrimaryImage ? { appMode, strokes: agentStrokes } : null
+  ), [activePrimaryImage, agentStrokes, appMode, fal.isVideoMode]);
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,
     selectedModelId: selectedPromptBarModel,
@@ -1374,6 +1379,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     runInputs: {
       promptPrefix: cameraPromptPrefix,
       boundingBoxes: canUseBoundingBoxes && !isPresentationMode ? fluxImageBoundingBoxes : undefined,
+      negativePrompt: modelCapabilities.showNegativePrompt ? videoNegativePrompt.trim() : '',
+      secondShotPrompt: fal.isKlingV3VideoModel && fal.klingV3MultiPromptEnabled ? fal.klingV3MultiPrompt.trim() : '',
+      referenceOrder: seedanceReferenceOrderIds,
+      edit: agentEditInputs,
     },
     t,
     locale,

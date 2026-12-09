@@ -29,6 +29,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   placements: Record<string, string[]>;
   debugLog: DebugLogEntry[];
   openedDebugLogViews: AgentDebugLogView[];
+  itemRevisions: Record<string, number>;
 };
 
 export const fakeCanvasItem = (id: string, extra: Partial<CanvasImage> & { prompt?: string } = {}): CanvasImage => {
@@ -92,6 +93,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     placements: {},
     debugLog: [],
     openedDebugLogViews: [],
+    itemRevisions: {},
     settingsByModel: {
       'image-model-a': [aspectRatioControl()],
       'image-model-b': [aspectRatioControl()],
@@ -247,6 +249,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       .filter(control => !control.disabled)
       .map(control => ({ key: control.label, value: control.options.find(option => option.value === control.value)?.label ?? control.value })),
     getRunInputsSignature: () => JSON.stringify(state.runInputs),
+    getItemsSignature: ids => JSON.stringify(ids.map(id => [id, state.itemRevisions[id] ?? 0])),
     getItemThumbnail: id => {
       const item = state.items.find(candidate => candidate.id === id);
       if (!item) return null;
