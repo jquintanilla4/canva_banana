@@ -10,7 +10,9 @@ import { formatDuration } from '../services/audioService';
 import { SeedanceDraftActions } from './SeedanceDraftActions';
 import { hasVolcengineLastFrame } from '../services/volcengineMedia';
 import { HAPPY_WAN_SUBMIT_LABELS } from '../services/happyWanConfig';
-import type { BlindTestMapping } from '../services/blindTestService';
+import { applyBlindTestMode, getBlindTestModelLabel, type BlindTestMapping } from '../services/blindTestService';
+import { blindModelNames } from '../services/canvasAgent/modelNames';
+import { scrubPromptBarControl } from './promptBarControls';
 import type { VolcengineAssetMention } from '../services/volcengineSettings';
 import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
 import { getVideoDraft } from '../services/seedanceDraft/draft';
@@ -1687,11 +1689,14 @@ export const Canvas: React.FC<CanvasProps> = ({
         const removedEmbeddedModelOption = removedEmbeddedModelLabel
           ? { value: selectedEmbeddedModelId, label: removedEmbeddedModelLabel, disabled: true }
           : null; // Keep the retired choice visible while supported choices remain selectable.
-        const embeddedModelOptionsForBar = removedEmbeddedModelOption
+        const embeddedModelOptionsForBar = applyBlindTestMode(removedEmbeddedModelOption
           ? [removedEmbeddedModelOption, ...embeddedVideoPromptBarModelOptions]
-          : withSelectedSeedanceVideoPickerOption(embeddedVideoPromptBarModelOptions, selectedPickerId);
-        const selectedEmbeddedModelLabel = embeddedModelOptionsForBar.find(option => option.value === selectedPickerId)?.label ?? 'Seedance 2';
+          : withSelectedSeedanceVideoPickerOption(embeddedVideoPromptBarModelOptions, selectedPickerId), blindTestMapping ?? new Map(), Boolean(blindTestMapping));
+        const selectedEmbeddedModelLabel = embeddedModelOptionsForBar.find(option => option.value === selectedPickerId)?.label
+          ?? (blindTestMapping ? getBlindTestModelLabel(selectedPickerId, blindTestMapping) : 'Seedance 2');
         const videoPromptBarSubmitError = getVideoPromptBarSubmitError?.(bar) ?? null;
+        const blindNames = blindTestMapping ? blindModelNames(blindTestMapping) : null;
+        const submitDisabledReason = videoPromptBarSubmitError ?? jimengMultiframeDisabledReason;
 
         if (!isAssigned) {
           return (
@@ -1712,7 +1717,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                 onMouseDown={handleVideoPromptBarPointerDown(bar.id)}
                 className="mb-3 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left text-xs font-semibold uppercase tracking-[0.18em] text-gray-300"
               >
-                {t('canvas.seedanceBar')}
+                {t(blindTestMapping ? 'canvas.videoPromptBar' : 'canvas.seedanceBar')}
               </button>
               <div className="rounded-xl border border-dashed border-white/10 bg-black/20 px-4 py-5 text-sm text-gray-400">
                 {t('canvas.dragIntoArea')}
@@ -1769,7 +1774,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                   inputDisabled={false}
                   submitDisabled={isEmbeddedVideoPromptBarSubmitBlocked(bar, barMembership, images, videoPromptBarSubmitError)}
                   submitLabel={happyWanAction ? t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) : undefined}
-                  submitDisabledReason={videoPromptBarSubmitError ?? jimengMultiframeDisabledReason}
+                  submitDisabledReason={blindNames && typeof submitDisabledReason === 'string' ? blindNames.scrub(submitDisabledReason) : submitDisabledReason}
                   modelOptions={embeddedModelOptionsForBar}
                   selectedModel={selectedPickerId}
                   onModelChange={(modelId) => onVideoPromptBarUpdate(bar.id, currentBar => normalizeEmbeddedPromptBarForModel(currentBar, modelId))}
@@ -1778,14 +1783,15 @@ export const Canvas: React.FC<CanvasProps> = ({
                   onModelModeChange={() => {}}
                   modelModeDisabled
                   showModeSwitch={false}
-                  modelControls={buildVideoPromptBarControls(bar, arkAssetMentions)}
+                  modelControls={blindNames ? buildVideoPromptBarControls(bar, arkAssetMentions).map(control => scrubPromptBarControl(control, blindNames.scrub)) : buildVideoPromptBarControls(bar, arkAssetMentions)}
                   promptPlaceholder={happyWanAction
                     ? t(happyWanAction === 'generate' ? 'prompt.happyWanStaged' : 'prompt.happyWanEdit')
-                    : isKlingV3EmbeddedModel ? t('prompt.firstKling') : t('prompt.stagedVideo', { model: selectedEmbeddedModelLabel })}
+                    : isKlingV3EmbeddedModel ? (blindNames ? t('prompt.firstShotForModel', { model: selectedEmbeddedModelLabel }) : t('prompt.firstKling'))
+                      : t('prompt.stagedVideo', { model: selectedEmbeddedModelLabel })}
                   showMultiPrompt={isKlingV3EmbeddedModel && Boolean(bar.klingV3MultiPromptEnabled)}
                   multiPrompt={bar.klingV3MultiPrompt ?? ''}
                   onMultiPromptChange={(nextPrompt) => onVideoPromptBarUpdate(bar.id, currentBar => ({ ...currentBar, klingV3MultiPrompt: nextPrompt }))}
-                  multiPromptPlaceholder={t('prompt.secondKling')}
+                  multiPromptPlaceholder={blindNames ? t('prompt.secondShot') : t('prompt.secondKling')}
                   multiPromptOutlineColor={isKlingV3EmbeddedModel && bar.klingV3MultiPromptEnabled ? '#38bdf8' : undefined}
                   showNegativePrompt={showEmbeddedNegativePrompt}
                   negativePrompt={bar.negativePrompt}

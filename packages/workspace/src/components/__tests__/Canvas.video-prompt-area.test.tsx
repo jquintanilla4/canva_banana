@@ -400,6 +400,39 @@ describe('Canvas video prompt area tool', () => {
 
     expect((screen.getByRole('button', { name: 'Generate' }) as HTMLButtonElement).disabled).toBe(false);
   });
+  it('shows only codenames in an embedded bar during a blind test', () => {
+    const area: CanvasVideoPromptArea = { id: 'area-1', sequence: 1, label: 'Video prompt area 01', x: 40, y: 60, width: 720, height: 360, promptBarId: 'bar-1', orderedMediaIds: [] };
+    const bar = {
+      id: 'bar-1', assignedAreaId: 'area-1', modelId: 'fal-ai/kling-video/v3/pro', x: 0, y: 0, width: 720, height: 190,
+      prompt: '', negativePrompt: '', klingV3MultiPrompt: '', klingV3MultiPromptEnabled: true,
+    } as unknown as CanvasVideoPromptBar;
+    const mapping = new Map<string, string>();
+    render(
+      <Canvas
+        {...buildCanvasProps({
+          videoPromptAreas: [area],
+          videoPromptBars: [bar],
+          videoPromptAreaMemberships: { 'area-1': { orderedMediaIds: [], acceptedImageIds: [], acceptedVideoIds: [], acceptedAudioIds: [], elementImageIds: [], ignoredMediaIds: [], orderLabels: {} } },
+          embeddedVideoPromptBarModelOptions: [
+            { value: 'volcengine/seedance-2', label: 'Seedance 2' },
+            { value: 'fal-ai/kling-video/v3/pro', label: 'Kling 3.0 Pro' },
+          ],
+          buildVideoPromptBarControls: () => [{
+            id: 'bar-1-kling-v3-audio-select', prefixLabel: 'Audio', ariaLabel: 'Toggle Kling 3.0 Pro audio generation',
+            options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], value: 'on', onChange: vi.fn(), disabled: false,
+          }],
+          getVideoPromptBarSubmitError: () => 'Add a source video for Kling 3.0 Pro.',
+          blindTestMapping: mapping,
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('combobox', { name: 'Select video model' }));
+    const listbox = screen.getByRole('listbox', { name: 'Select video model' });
+    expect(within(listbox).getAllByRole('option').map(option => option.textContent)).toEqual(expect.arrayContaining([mapping.get('volcengine/seedance-2'), mapping.get('fal-ai/kling-video/v3/pro')]));
+    expect(document.body.textContent).not.toMatch(/Kling|Seedance/);
+    expect([...document.querySelectorAll("[aria-label],[title],[placeholder]")].map(element => ["aria-label", "title", "placeholder"].map(name => element.getAttribute(name) ?? "").join(" ")).join(" ")).not.toMatch(/Kling|Seedance/);
+  });
+
   it('shows and applies an embedded model submit error', () => {
     const submitError = 'Flux 3 Keyframes requires at least two keyframes.';
     render(

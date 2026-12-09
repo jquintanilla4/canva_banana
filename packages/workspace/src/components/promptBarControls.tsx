@@ -79,6 +79,26 @@ export interface PromptBarVolcengineControl {
 
 export type PromptBarControl = PromptBarSelectControl | PromptBarColorControl | PromptBarActionControl | PromptBarKeyframesControl | PromptBarVolcengineControl;
 
+const scrubText = <T,>(value: T, scrub: (text: string) => string): T => (typeof value === 'string' ? scrub(value) as T : value);
+
+export const scrubPromptBarControl = (control: PromptBarControl, scrub: (text: string) => string): PromptBarControl => {
+  const errorMessage = scrubText(control.kind === 'volcengine-settings' ? undefined : control.errorMessage, scrub);
+  switch (control.kind) {
+    case 'volcengine-settings': return { ...control, ariaLabel: scrubText(control.ariaLabel, scrub) };
+    case 'color': return { ...control, prefixLabel: scrub(control.prefixLabel), ariaLabel: scrub(control.ariaLabel), errorMessage };
+    case 'action':
+    case 'keyframes': return { ...control, label: scrub(control.label), ariaLabel: scrub(control.ariaLabel), errorMessage };
+    default: return {
+      ...control,
+      prefixLabel: scrubText(control.prefixLabel, scrub),
+      ariaLabel: scrubText(control.ariaLabel, scrub),
+      tooltip: scrubText(control.tooltip, scrub),
+      errorMessage,
+      options: control.options.map(option => ({ ...option, label: scrub(option.label) })),
+    };
+  }
+};
+
 export const getPromptBarControlSignature = (control: PromptBarControl): string => {
   if (control.kind === 'volcengine-settings') return `${control.id}-${JSON.stringify(control.settings)}-${control.supportsDraft}-${control.disabled}`;
   if (control.kind === 'action') return `${control.id}-${control.disabled}-${control.label}`;
