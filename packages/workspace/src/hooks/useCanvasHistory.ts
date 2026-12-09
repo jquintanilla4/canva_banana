@@ -159,8 +159,10 @@ export const useCanvasHistory = (
   const displayedVideoPromptBars = liveVideoPromptBars ?? currentState.videoPromptBars;
 
   useLayoutEffect(() => {
-    currentImagesRef.current = currentState.images; // Event handlers only read image state from a committed render.
     currentStateRef.current = currentState;
+  }, [currentState]);
+  useLayoutEffect(() => {
+    currentImagesRef.current = currentState.images; // Event handlers only read image state from a committed render.
     const currentDraft = imageDraftRef.current;
     if (!currentDraft) {
       return;

@@ -231,6 +231,34 @@ describe('useCanvasAgentHost', () => {
     });
   });
 
+  it('commits assistant note and stroke edits as undoable history entries', async () => {
+    const { result } = renderHook(() => {
+      const history = useCanvasHistory({ images: [], paths: [{ points: [{ x: 0, y: 0 }], color: '#fff', size: 2, tool: 'annotate' }] as unknown as AppState['paths'], notes: [{ id: 'n1', text: 'old' }], videoPromptAreas: [], videoPromptBars: [] });
+      const host = useCanvasAgentHost(hostInput({
+        getCanvasDocument: history.getCanvasDocument,
+        mutateCanvas: history.setState,
+        undoCanvas: history.undo,
+        redoCanvas: history.redo,
+        getHistoryNeighbors: history.getHistoryNeighbors,
+        notes: { current: history.displayedNotes, commit: update => history.commit({ notes: update(history.displayedNotes) }), nextLabel: () => 1, show: vi.fn() },
+      }));
+      return { history, host };
+    });
+    let pending: Promise<string | null> = Promise.resolve(null);
+    act(() => { pending = result.current.host.applyCanvasEdit({ kind: 'notes', update: notes => notes.map(note => ({ ...note, text: 'new' })) }); });
+    const noteEdit = await pending;
+    expect(result.current.host.getNotes()).toEqual([{ id: 'n1', text: 'new' }]);
+    expect(result.current.host.getStrokeCount()).toBe(1);
+    act(() => { pending = result.current.host.applyCanvasEdit({ kind: 'clearStrokes' }); });
+    const strokeEdit = await pending;
+    expect(result.current.host.getStrokeCount()).toBe(0);
+    expect(noteEdit).not.toBeNull();
+    act(() => { expect(result.current.host.undoEdit(strokeEdit as string, 'agent')).toBe(true); });
+    expect(result.current.host.getStrokeCount()).toBe(1);
+    act(() => { expect(result.current.host.undoEdit(noteEdit as string, 'agent')).toBe(true); });
+    expect(result.current.host.getNotes()).toEqual([{ id: 'n1', text: 'old' }]);
+  });
+
   it('describes enabled settings with the labels the prompt bar shows', () => {
     const display = describeSettingsForDisplay([
       control(),

@@ -49,6 +49,8 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   redo_last_change: 'agent.tool.redo_last_change',
   transform_items: 'agent.tool.transform_items',
   edit_items: 'agent.tool.edit_items',
+  notes: 'agent.tool.notes',
+  clear_strokes: 'agent.tool.clear_strokes',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -80,10 +82,14 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   clear_failed_jobs: 'agent.approval.title.clear_failed_jobs',
   clear_debug_log: 'agent.approval.title.clear_debug_log',
   transcribe_item: 'agent.approval.title.transcribe_item',
+  delete_note: 'agent.approval.title.delete_note',
+  clear_strokes: 'agent.approval.title.clear_strokes',
 };
 
 const CONFIRM_LABEL_KEYS: Record<string, TranslationKey> = {
   delete_items: 'agent.approval.confirmDelete',
+  delete_note: 'agent.approval.confirmDelete',
+  clear_strokes: 'agent.approval.confirm.clear_strokes',
   cancel_csv_batch: 'agent.approval.confirm.cancel_csv_batch',
   clear_failed_jobs: 'agent.approval.confirm.clear_failed_jobs',
   clear_debug_log: 'agent.approval.confirm.clear_debug_log',
@@ -93,6 +99,7 @@ const DESCRIPTION_KEYS: Record<string, TranslationKey> = {
   cancel_csv_batch: 'agent.approval.description.cancel_csv_batch',
   clear_failed_jobs: 'agent.approval.description.clear_failed_jobs',
   clear_debug_log: 'agent.approval.description.clear_debug_log',
+  clear_strokes: 'agent.approval.description.clear_strokes',
 };
 
 export const getConfirmLabel = (name: string, t: Translate): string => {

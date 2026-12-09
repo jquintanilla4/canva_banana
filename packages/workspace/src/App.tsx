@@ -18,6 +18,7 @@ import {
   AppMode,
   ApiProviderId,
   type CanvasImage,
+  type CanvasNote,
   type CanvasRect,
   type CanvasVideoPromptBar,
   type GenerationPlacedPayload,
@@ -1387,6 +1388,15 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     value: videoNegativePrompt,
     set: setVideoNegativePrompt,
   }), [modelCapabilities.showNegativePrompt, setVideoNegativePrompt, videoNegativePrompt]);
+  const agentNotes = useMemo(() => ({
+    current: displayedNotes,
+    commit: (update: (notes: readonly CanvasNote[]) => CanvasNote[]) => handleCommit({ notes: update(displayedNotes) }),
+    nextLabel: () => noteLabelCounterRef.current++,
+    show: (note: CanvasNote) => {
+      focusNoteInPanel(note.id);
+      if (note.anchor) handleJumpToAnchor(note.anchor);
+    },
+  }), [displayedNotes, focusNoteInPanel, handleCommit, handleJumpToAnchor, noteLabelCounterRef]);
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,
     selectedModelId: selectedPromptBarModel,
@@ -1413,6 +1423,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     redoCanvas: redo,
     getHistoryNeighbors,
     duplicateImages,
+    notes: agentNotes,
     canvasBusy: cropMode !== null || transformMode !== null || isResizing || displayedImages !== images,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,

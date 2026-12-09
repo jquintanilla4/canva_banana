@@ -41,6 +41,8 @@ const EDIT_LABEL_KEYS: Record<CanvasEditCard['action'], { one: MessageKey; other
   duplicate: { one: 'agent.result.edit.duplicate.one', other: 'agent.result.edit.duplicate.other' },
   crop: { one: 'agent.result.edit.crop.one', other: 'agent.result.edit.crop.other' },
   resize: { one: 'agent.result.edit.resize.one', other: 'agent.result.edit.resize.other' },
+  notes: { one: 'agent.result.edit.notes.one', other: 'agent.result.edit.notes.other' },
+  clearStrokes: { one: 'agent.result.edit.clearStrokes.one', other: 'agent.result.edit.clearStrokes.other' },
 };
 
 const JOB_STATUS_KEYS: Record<FalQueueJob['status'], MessageKey> = {

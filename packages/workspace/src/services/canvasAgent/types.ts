@@ -1,7 +1,7 @@
 import type { ApprovalDetail } from './transcriptTypes';
 import type { FluxBatchResultRow } from '../fluxBatchService';
 import type { ItemThumbnail } from './thumbnails';
-import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasRect, CanvasTranscript, FalQueueJob } from '../../types';
+import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasNote, CanvasRect, CanvasTranscript, FalQueueJob } from '../../types';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
 import type { DebugLogEntry } from '../debugLog';
 import type { HappyWanSettings } from '../happyWanConfig';
@@ -93,6 +93,10 @@ export type CanvasAgentHost = {
   prepareDuplicates: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
   prepareCrop: (id: string, rect: CanvasRect) => Promise<{ image: CanvasImage; asCopy: boolean }>;
   prepareResize: (id: string, width: number, height: number) => Promise<CanvasImage | null>;
+  getNotes: () => readonly CanvasNote[];
+  nextNoteLabel: () => number;
+  showNote: (id: string) => void;
+  getStrokeCount: () => number;
   historyMoveLanded: () => boolean;
   forgetRedo: () => void;
   getLastEditId: () => string | null;
@@ -119,4 +123,6 @@ export type CanvasAgentHost = {
 export type CanvasEdit =
   | { kind: 'move'; positions: ReadonlyMap<string, { x: number; y: number }> }
   | { kind: 'delete'; ids: string[] }
-  | { kind: 'images'; update: (images: readonly CanvasImage[]) => CanvasImage[] };
+  | { kind: 'images'; update: (images: readonly CanvasImage[]) => CanvasImage[] }
+  | { kind: 'notes'; update: (notes: readonly CanvasNote[]) => CanvasNote[] }
+  | { kind: 'clearStrokes' };

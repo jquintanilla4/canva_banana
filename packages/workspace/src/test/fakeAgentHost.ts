@@ -1,4 +1,4 @@
-import type { CanvasImage, CanvasTranscript, FalQueueJob } from '../types';
+import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob } from '../types';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
 import type { AgentDebugLogView, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { DebugLogEntry } from '../services/debugLog';
@@ -40,6 +40,9 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   historyMoveLands: boolean;
   canvasBusy: boolean;
   failingFileEdits: string[];
+  notes: CanvasNote[];
+  shownNotes: string[];
+  strokeCount: number;
   soundCaptions: boolean;
   transcribeCalls: Array<{ id: string; language: string | null }>;
   transcribeError: string | null;
@@ -114,6 +117,9 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     historyMoveLands: true,
     canvasBusy: false,
     failingFileEdits: [],
+    notes: [],
+    shownNotes: [],
+    strokeCount: 0,
     soundCaptions: false,
     transcribeCalls: [],
     transcribeError: null,
@@ -223,6 +229,14 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     },
     applyCanvasEdit: async edit => {
       pendingRedo = null;
+      if (edit.kind === 'notes' || edit.kind === 'clearStrokes') {
+        if (edit.kind === 'notes') state.notes = edit.update(state.notes);
+        else state.strokeCount = 0;
+        const editId = `edit-${edits.size + 1}`;
+        edits.set(editId, { after: state.items, before: state.items });
+        lastEditId = editId;
+        return editId;
+      }
       const before = state.items;
       const after = edit.kind === 'move'
         ? before.map(item => {
@@ -259,6 +273,10 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       const cropped = { ...item, file: new File(['c'], `${id}-cropped.png`), width: rect.width, height: rect.height, x: item.x + rect.x, y: item.y + rect.y };
       return item.file.name.endsWith('.gif') ? { image: { ...cropped, id: `${id}-crop` }, asCopy: true } : { image: cropped, asCopy: false };
     },
+    getNotes: () => state.notes,
+    nextNoteLabel: () => state.notes.reduce((max, note) => Math.max(max, note.label ?? 0), 0) + 1,
+    showNote: id => { state.shownNotes.push(id); },
+    getStrokeCount: () => state.strokeCount,
     prepareResize: async (id, width, height) => {
       const item = state.items.find(candidate => candidate.id === id) as CanvasImage;
       if (item.file.name.endsWith('.svg')) return null;

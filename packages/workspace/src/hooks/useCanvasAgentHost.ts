@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ApiProviderId, CanvasImage, FalQueueJob } from '../types';
+import type { ApiProviderId, CanvasImage, CanvasNote, FalQueueJob } from '../types';
 import type { AppState } from './useCanvasHistory';
 import { getPromptBarControlSignature, type PromptBarControl, type PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
@@ -45,6 +45,12 @@ export type CanvasAgentHostInput = {
   redoCanvas?: () => void;
   canvasBusy?: boolean;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
+  notes?: {
+    current: readonly CanvasNote[];
+    commit: (update: (notes: readonly CanvasNote[]) => CanvasNote[]) => void;
+    nextLabel: () => number;
+    show: (note: CanvasNote) => void;
+  };
   getHistoryNeighbors?: () => { undo?: AppState; redo?: AppState };
   dismissJob: (jobId: string) => void;
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
@@ -292,6 +298,12 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
         latest.current.mutateCanvas(state => ({ ...state, images: applyPositions(state.images, edit.positions) }));
       } else if (edit.kind === 'images') {
         latest.current.mutateCanvas(state => ({ ...state, images: edit.update(state.images) }));
+      } else if (edit.kind === 'notes') {
+        const notes = latest.current.notes;
+        if (notes) notes.commit(edit.update);
+        else latest.current.mutateCanvas(state => ({ ...state, notes: edit.update(state.notes) }));
+      } else if (edit.kind === 'clearStrokes') {
+        latest.current.mutateCanvas(state => ({ ...state, paths: [] }));
       } else {
         latest.current.deleteItems(edit.ids);
       }
@@ -337,6 +349,13 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       if (!isGifImage(image)) return { image: cropped, asCopy: false };
       return { image: { ...cropped, id: crypto.randomUUID(), x: image.x + image.width + CROP_COPY_GAP, y: image.y }, asCopy: true };
     },
+    getNotes: () => latest.current.notes?.current ?? latest.current.getCanvasDocument().state.notes,
+    nextNoteLabel: () => latest.current.notes?.nextLabel() ?? latest.current.getCanvasDocument().state.notes.reduce((max, note) => Math.max(max, note.label ?? 0), 0) + 1,
+    showNote: id => {
+      const note = latest.current.notes?.current.find(candidate => candidate.id === id);
+      if (note) latest.current.notes?.show(note);
+    },
+    getStrokeCount: () => latest.current.getCanvasDocument().state.paths.length,
     prepareResize: async (id, width, height) => {
       const image = findCommittedImage(id);
       return preservesOriginalImage(image) ? null : resizeCanvasImage(image, width, height);
