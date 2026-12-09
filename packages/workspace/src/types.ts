@@ -48,6 +48,21 @@ export interface CanvasImageMetadata {
   creativity?: number;
   generation?: GenerationInputs;
   volcengineLastFrameTaskId?: string;
+  transcript?: CanvasTranscript;
+}
+
+export interface CanvasTranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface CanvasTranscript {
+  text: string;
+  language?: string;
+  segments: CanvasTranscriptSegment[];
+  modelId: string;
+  createdAt: number;
 }
 
 export type CanvasMediaType = 'image' | 'video' | 'audio';

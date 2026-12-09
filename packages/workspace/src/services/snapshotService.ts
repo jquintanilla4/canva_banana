@@ -11,6 +11,7 @@ import { isGptImage26Quality, isGptImage26Background, isGptImage26ReasoningEffor
 import { isTokenHubGptImage25Quality, isTokenHubGptImage25Background, isTokenHubGptImage25Variant } from './tokenHubGptImage25Config';
 import { isTokenHubNanoBananaThinkingLevel } from './tokenHubNanoBananaConfig';
 import { normalizeStoryboardSnapshot } from './storyboardSnapshot';
+import { normalizeTranscript } from './transcript';
 import { isKrea3Variant, isKrea3ReasoningLevel } from './krea3Config';
 import { isIdeogram45Quality, isIdeogram45EditPrecision } from './ideogram45Config';
 import { isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat } from './grokImageConfig';
@@ -2458,6 +2459,7 @@ export const normalizeSnapshotImageMetadata = (
     ? Math.max(0, Math.min(10, Math.round(rawCreativity * 2) / 2))
     : undefined;
   const generation = normalizeGenerationInputs((rawMetadata as { generation?: unknown }).generation);
+  const transcript = normalizeTranscript((rawMetadata as { transcript?: unknown }).transcript);
 
   const metadata: CanvasImage['metadata'] = {
     source,
@@ -2470,6 +2472,7 @@ export const normalizeSnapshotImageMetadata = (
     ...(source === 'generated' && isArkIdentifier(rawMetadata.volcengineLastFrameTaskId)
       ? { volcengineLastFrameTaskId: rawMetadata.volcengineLastFrameTaskId }
       : {}),
+    ...(transcript ? { transcript } : {}),
   };
 
   return metadata;
