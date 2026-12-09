@@ -61,6 +61,7 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   layerize_image: 'agent.tool.layerize_image',
   remove_background: 'agent.tool.remove_background',
   app_chrome: 'agent.tool.app_chrome',
+  snapshot_file: 'agent.tool.snapshot_file',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -82,6 +83,7 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   layerize_image: 'agent.tool.running.layerize_image',
   remove_background: 'agent.tool.running.remove_background',
   app_chrome: 'agent.tool.running.app_chrome',
+  snapshot_file: 'agent.tool.running.snapshot_file',
 };
 
 const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {

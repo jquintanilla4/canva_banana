@@ -45,6 +45,34 @@ export type AgentChromeState = {
   drawing: AgentDrawingState;
 };
 
+export type AgentFileState = {
+  fileName: string | null;
+  savesToFile: boolean;
+  autosave: boolean;
+};
+
+export type AgentBackupSummary = {
+  id: string;
+  fileName: string;
+  updatedAt: number;
+  size: number;
+};
+
+export type AgentExportOutcome =
+  | { status: 'exported'; fileName: string; via: 'dialog' | 'download'; savesToFile: boolean }
+  | { status: 'cancelled' }
+  | { status: 'failed'; message?: string };
+
+export type AgentSaveOutcome = 'saved' | 'no_target' | 'failed';
+
+export type AgentFiles = {
+  state: AgentFileState;
+  saveNow: () => Promise<AgentSaveOutcome>;
+  exportSnapshot: () => Promise<AgentExportOutcome>;
+  setAutosave: (enabled: boolean) => void;
+  listBackups: () => Promise<AgentBackupSummary[]>;
+};
+
 export type AgentChrome = {
   state: AgentChromeState;
   setPanelOpen: (panel: AgentPanel, open: boolean) => void;
@@ -181,6 +209,11 @@ export type CanvasAgentHost = {
   setPresentationMode: (enabled: boolean) => void;
   setLanguage: (language: string) => Promise<'ok' | 'unavailable' | 'failed'>;
   setDrawing: (change: AgentDrawingChange) => void;
+  getFileState: () => AgentFileState;
+  saveSnapshotNow: () => Promise<AgentSaveOutcome>;
+  exportSnapshot: () => Promise<AgentExportOutcome>;
+  setAutosave: (enabled: boolean) => void;
+  listBackups: () => Promise<AgentBackupSummary[]>;
   clearDebugLog: () => void;
   getView: () => AgentView | null;
   setView: (request: AgentViewRequest) => boolean;

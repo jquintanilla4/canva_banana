@@ -491,6 +491,8 @@
   "agent.approval.draft.restore": "重新下载已完成的 {resolution} 视频。不会产生新费用。",
   "agent.presentationExitHint": "演示模式已开启。按 {shortcut} 退出。",
   "agent.tool.app_chrome": "已更改应用界面",
+  "agent.tool.snapshot_file": "已处理画布文件",
+  "agent.tool.running.snapshot_file": "正在处理画布文件",
   "agent.tool.running.app_chrome": "正在更改应用界面",
   "agent.result.edit.removeBackground.one": "已移除 1 张图片的背景",
   "agent.result.edit.removeBackground.other": "已移除 {count} 张图片的背景",

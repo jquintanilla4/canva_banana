@@ -2,7 +2,7 @@ import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob } from '../
 import type { CameraSettingsSelection } from '../utils/cameraSettings';
 import type { CanvasDownloadOutcome } from '../hooks/useCanvasMediaActions';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
-import type { AgentChromeState, AgentDebugLogView, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentBackupSummary, AgentChromeState, AgentDebugLogView, AgentFileState, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { DebugLogEntry } from '../services/debugLog';
 import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
@@ -30,6 +30,9 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   videoAreaState: VideoAreaState;
   savedRunFallbacks?: unknown;
   chrome: AgentChromeState;
+  files: AgentFileState;
+  saveCount: number;
+  backups: AgentBackupSummary[];
   dismissedJobs: string[];
   batchCapabilities: { batches: boolean; pickCsv: boolean };
   placedBatchRows: Array<{ batchId: string; rowId: string; prompt: string }>;
@@ -113,6 +116,9 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     savedSettings: {},
     videoPromptAreas: [],
     videoAreaState: { areas: [], bars: [] },
+    files: { fileName: null, savesToFile: false, autosave: true },
+    saveCount: 0,
+    backups: [],
     chrome: {
       panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false },
       availablePanels: ['notes', 'queue', 'backups', 'debug_log', 'jimeng_setup'],
@@ -355,6 +361,19 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       state.chrome = { ...state.chrome, language };
       return 'ok';
     },
+    getFileState: () => state.files,
+    saveSnapshotNow: async () => {
+      if (!state.files.fileName) return 'no_target';
+      state.saveCount += 1;
+      return 'saved';
+    },
+    exportSnapshot: async () => {
+      const fileName = 'banana-canvas-snapshot.bcsnap';
+      state.files = { ...state.files, fileName, savesToFile: false };
+      return { status: 'exported', fileName, via: 'download', savesToFile: false };
+    },
+    setAutosave: enabled => { state.files = { ...state.files, autosave: enabled }; },
+    listBackups: async () => state.backups,
     setDrawing: change => {
       const { appMode, tool, ...rest } = change;
       const drawing = { ...state.chrome.drawing, ...rest, ...(appMode ? { appMode, tool: appMode === 'ANNOTATE' ? 'BRUSH' : 'PAN' } : {}), ...(tool ? { tool } : {}) };

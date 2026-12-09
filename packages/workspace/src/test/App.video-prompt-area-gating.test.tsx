@@ -527,6 +527,8 @@ vi.mock('../hooks/useSnapshotIO', () => ({
     importSnapshotFromFile: vi.fn(),
     importSnapshotWithPicker: mockState.importSnapshotWithPicker,
     autosaveSnapshot: vi.fn(),
+    saveSnapshotNow: vi.fn(async () => 'no_target'),
+    hasSnapshotFileTarget: () => false,
   }),
 }));
 

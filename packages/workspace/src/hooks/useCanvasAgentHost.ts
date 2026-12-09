@@ -12,7 +12,7 @@ import type { AppState } from './useCanvasHistory';
 import { getPromptBarControlSignature, type PromptBarControl, type PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
 import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seedanceVideoPicker';
-import type { AgentChrome, AgentChromeState, AgentDebugLogView, AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentChrome, AgentChromeState, AgentFiles, AgentDebugLogView, AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { CanvasViewApi } from '../components/Canvas';
 import type { GenerationRunObserver } from './useGeneration';
 import { createJobTracker } from '../services/canvasAgent/jobTracker';
@@ -84,6 +84,7 @@ export type CanvasAgentHostInput = {
   runSavedGeneration?: (inputs: GenerationInputs, observer: GenerationRunObserver) => Promise<unknown>;
   getSavedRunFallbacks?: () => unknown;
   chrome?: AgentChrome;
+  files?: AgentFiles;
   layerize?: { sourceId: string | undefined; modelIds: readonly string[]; run: (observer: GenerationRunObserver) => Promise<unknown> };
   renderSeedanceDraft?: (id: string, resolution: SeedanceFinalResolution, observer: GenerationRunObserver) => Promise<unknown>;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
@@ -595,6 +596,11 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       return await chrome.setLanguage(language) ? 'ok' : 'failed';
     },
     setDrawing: change => latest.current.chrome?.setDrawing(change),
+    getFileState: () => latest.current.files?.state ?? { fileName: null, savesToFile: false, autosave: false },
+    saveSnapshotNow: async () => latest.current.files ? latest.current.files.saveNow() : 'no_target',
+    exportSnapshot: async () => latest.current.files ? latest.current.files.exportSnapshot() : { status: 'failed' },
+    setAutosave: enabled => latest.current.files?.setAutosave(enabled),
+    listBackups: async () => latest.current.files ? latest.current.files.listBackups() : [],
     getSavedRunFallbackSignature: () => JSON.stringify(latest.current.getSavedRunFallbacks?.() ?? null),
     prepareBackgroundRemoval: async id => {
       const image = findCommittedImage(id);

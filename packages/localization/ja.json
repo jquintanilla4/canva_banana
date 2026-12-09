@@ -491,6 +491,8 @@
   "agent.approval.draft.restore": "完成済みの{resolution}動画を再ダウンロードします。新たな料金は発生しません。",
   "agent.presentationExitHint": "プレゼンテーションモードがオンです。{shortcut} で終了します。",
   "agent.tool.app_chrome": "アプリの表示を変更しました",
+  "agent.tool.snapshot_file": "キャンバスファイルを操作しました",
+  "agent.tool.running.snapshot_file": "キャンバスファイルを操作しています",
   "agent.tool.running.app_chrome": "アプリの表示を変更しています",
   "agent.result.edit.removeBackground.one": "1枚の画像の背景を削除しました",
   "agent.result.edit.removeBackground.other": "{count}枚の画像の背景を削除しました",

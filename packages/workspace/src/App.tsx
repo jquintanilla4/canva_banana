@@ -10,7 +10,8 @@ import React, { useState, useRef, useCallback, useEffect, useMemo, useSyncExtern
 import { type ValueStore } from './utils/valueStore';
 import { Toolbar } from './components/Toolbar';
 import { Canvas, type CanvasViewApi } from './components/Canvas';
-import type { AgentChrome, AgentViewOption } from './services/canvasAgent/types';
+import type { AgentChrome, AgentFiles, AgentViewOption } from './services/canvasAgent/types';
+import { listBackupSessions } from './services/backupService';
 import { KEYBOARD_SHORTCUT_LABELS } from './utils/keyboardShortcutLabels';
 import { localeOptions, normalizeLocale } from '../../localization/index.mjs';
 import { MIN_STROKE_SIZE, MAX_STROKE_SIZE, KEYBOARD_STROKE_STEP } from './components/canvas/constants';
@@ -556,10 +557,12 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     activeSnapshotFileName,
     writeSnapshot,
     detachSnapshotTarget,
-    exportSnapshot: handleExportSnapshot,
+    exportSnapshot,
     importSnapshotFromFile: handleImportSnapshotFromFile,
     importSnapshotWithPicker,
     autosaveSnapshot,
+    saveSnapshotNow,
+    hasSnapshotFileTarget,
   } = useSnapshotIO({
     ui: {
       appMode,
@@ -596,6 +599,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     happyWanAction: inferredHappyWanAction,
     setRestoredHappyWan,
   });
+  const handleExportSnapshot = useCallback(async () => { await exportSnapshot(); }, [exportSnapshot]);
   // Keep latest autosave function in a ref to avoid effect churn.
   const autosaveSnapshotRef = useRef(autosaveSnapshot);
 
@@ -1491,6 +1495,13 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       if (nextColor) setBrushColor(nextColor);
     },
   };
+  const agentFiles: AgentFiles = {
+    state: { fileName: activeSnapshotFileName, savesToFile: hasSnapshotFileTarget(), autosave: autosaveEnabled },
+    saveNow: saveSnapshotNow,
+    exportSnapshot: () => exportSnapshot({ allowPicker: false }),
+    setAutosave: setAutosaveEnabled,
+    listBackups: async () => (await listBackupSessions()).map(({ id, fileName, updatedAt, size }) => ({ id, fileName, updatedAt, size })),
+  };
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,
     selectedModelId: selectedPromptBarModel,
@@ -1537,6 +1548,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     }),
     layerize: agentLayerize,
     chrome: agentChrome,
+    files: agentFiles,
     renderSeedanceDraft: renderSeedanceDraftForAgent,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,

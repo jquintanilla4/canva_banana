@@ -1073,6 +1073,68 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it('downloads instead of opening the browser picker when asked, then saves now with autosave off', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const showSaveFilePicker = vi.fn();
+    Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: showSaveFilePicker });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:agent-export') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    vi.mocked(saveBackupSessionBinary).mockClear();
+    try {
+      const { result } = renderHook(() => useSnapshotIO({
+        ui: {
+          appMode: 'CANVAS', tool: Tool.PAN, brushSize: 20, eraserSize: 20, brushColor: '#ff0000', prompt: '', apiProvider: 'fal',
+          setAppMode: vi.fn(), setTool: vi.fn(), setBrushSize: vi.fn(), setEraserSize: vi.fn(), setBrushColor: vi.fn(),
+          setPrompt: vi.fn(), setApiProvider: vi.fn(), setError: vi.fn(), setToastMessage: vi.fn(), setIsFileMenuOpen: vi.fn(),
+        },
+        fal: { setJimengSessionId: vi.fn(), setSeedanceArkSettings: vi.fn() } as unknown as UseFalSettingsResult,
+        selection: {
+          selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [],
+          seedanceReferenceOrderIds: [], elementImageIds: [], videoLastFrameImageId: null,
+        } as unknown as SelectionStateResult,
+        noteLabelCounterRef: { current: 1 },
+        displayedImages: [],
+        displayedNotes: [],
+        displayedPaths: [],
+        displayedVideoPromptAreas: [],
+        displayedVideoPromptBars: [],
+        resetHistory: vi.fn(),
+        providerAvailability: { google: true, fal: true },
+        availableProviders: ['google', 'fal'],
+        autosaveEnabled: false,
+      }));
+
+      expect(await result.current.saveSnapshotNow()).toBe('no_target');
+
+      let outcome: Awaited<ReturnType<typeof result.current.exportSnapshot>> | undefined;
+      await act(async () => {
+        outcome = await result.current.exportSnapshot({ allowPicker: false });
+      });
+      expect(showSaveFilePicker).not.toHaveBeenCalled();
+      expect(outcome).toEqual({ status: 'exported', fileName: expect.stringMatching(/\.bcsnap$/), via: 'download', savesToFile: false });
+      expect(result.current.hasSnapshotFileTarget()).toBe(false);
+      expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
+
+      result.current.autosaveSnapshot();
+      expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
+
+      let saved: string | undefined;
+      await act(async () => {
+        saved = await result.current.saveSnapshotNow();
+      });
+      expect(saved).toBe('saved');
+      expect(saveBackupSessionBinary).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(window, 'showSaveFilePicker');
+      if (originalCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreateObjectURL });
+      else Reflect.deleteProperty(URL, 'createObjectURL');
+      if (originalRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevokeObjectURL });
+      else Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
+  });
+
   it('aborts a failed browser file-handle write without committing partial snapshot bytes', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const writeError = new Error('Snapshot disk write failed.');
