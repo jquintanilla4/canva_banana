@@ -136,9 +136,10 @@ const commitPrepared = async (host: CanvasAgentHost, prepared: PreparedEdit[], a
   if (prepared.length === 0) return { applied: [] as PreparedEdit[], changedMeanwhile: [] as string[], card: undefined as ResultCard | undefined };
   assertCanvasIdle(host);
   const editId = await host.applyCanvasEdit({ kind: 'images', update: applyPrepared(prepared) });
-  const after = new Set(host.getSnapshot().items);
-  const applied = prepared.filter(edit => after.has(edit.image));
-  const changedMeanwhile = prepared.filter(edit => !after.has(edit.image)).map(edit => edit.source.id);
+  const after = new Map(host.getSnapshot().items.map(item => [item.id, item.file]));
+  const landed = (edit: PreparedEdit) => after.get(edit.image.id) === edit.image.file;
+  const applied = prepared.filter(landed);
+  const changedMeanwhile = prepared.filter(edit => !landed(edit)).map(edit => edit.source.id);
   const card = editId && applied.length > 0 ? { kind: 'canvasEdit' as const, action, itemCount: applied.length, editId } : undefined;
   return { applied, changedMeanwhile, card };
 };
@@ -231,7 +232,7 @@ const runResize = async (host: CanvasAgentHost, ids: readonly string[], pixelWid
 export const editItemsTool = defineTool({
   name: 'edit_items',
   toolClass: 'free',
-  description: `Change items. duplicate places a copy of each item below it. reorder moves items in the drawing order: layer "front" or "back" puts them above or below everything, "forward" or "backward" moves them one step; this changes the "order" list_items reports. crop cuts each image to crop, given as fractions of the item from its top-left (0 to 1); GIFs keep the original and get a cropped still copy. resize_pixels changes the pixel size of the image file (up to ${MAX_PIXEL_SIZE}) and draws it at that size; give one side to keep the aspect ratio. Crop and resize work on images only, at most ${MAX_FILE_EDIT_IDS} at a time. One undo reverts the whole call.`,
+  description: `Change items. duplicate places a copy of each item below it. reorder moves items in the drawing order: layer "front" or "back" puts them above or below everything, "forward" or "backward" moves them one step; this changes the "order" list_items reports, not when items were added. crop cuts each image to crop, given as fractions of the item from its top-left (0 to 1); GIFs keep the original and get a cropped still copy. resize_pixels changes the pixel size of the image file (up to ${MAX_PIXEL_SIZE}) and draws it at that size; give one side to keep the aspect ratio. Crop and resize work on images only, at most ${MAX_FILE_EDIT_IDS} at a time. One undo reverts the whole call.`,
   parameters: Type.Object({
     action: Type.Union([Type.Literal('duplicate'), Type.Literal('reorder'), Type.Literal('crop'), Type.Literal('resize_pixels')]),
     ids: Type.Array(Type.String({ maxLength: 128 }), { minItems: 1, maxItems: MAX_EDIT_IDS }),

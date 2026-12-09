@@ -1,5 +1,6 @@
 import type { CanvasImage, CanvasMediaType, CanvasRect } from '../../types';
 import { radiansToDegrees } from './canvasEdits';
+import { formatAddedAt } from './itemRecency';
 
 export type CanvasItemDescriptor = {
   id: string;
@@ -10,6 +11,7 @@ export type CanvasItemDescriptor = {
   x: number;
   y: number;
   rotationDegrees?: number;
+  added?: string;
   source: string;
   prompt?: string;
   model?: string;
@@ -101,6 +103,7 @@ export const describeCanvasItem = (
     x: Math.round(item.x),
     y: Math.round(item.y),
     ...(Math.abs(item.rotation) > 0.001 ? { rotationDegrees: radiansToDegrees(item.rotation) } : {}),
+    ...(item.addedAt !== undefined ? { added: formatAddedAt(item.addedAt) } : {}),
     source: item.metadata?.source ?? 'imported',
     ...(prompt ? { prompt: prompt.slice(0, PROMPT_PREVIEW_CHARS) } : {}),
     ...(model ? { model } : {}),

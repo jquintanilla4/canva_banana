@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearDebugLogs, getDebugLogs } from '../../services/debugLog';
 import type { CanvasImage } from '../../types';
 import { useCanvasHistory, type AppState } from '../useCanvasHistory';
@@ -195,5 +195,27 @@ describe('useCanvasHistory image drafts', () => {
 
     expect(result.current.images.map(image => image.id)).toEqual(['original', 'generated']);
     expect(result.current.images[0]?.y).toBe(0);
+  });
+});
+
+describe('useCanvasHistory added times', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('stamps items when they first enter history and keeps the stamp through moves, undo and redo', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    const loaded = buildImage('loaded');
+    const { result } = renderHook(() => useCanvasHistory(buildState([loaded])));
+    act(() => { result.current.setState(previous => ({ ...previous, images: [...previous.images, buildImage('first')] })); });
+    vi.setSystemTime(2_000);
+    act(() => { result.current.setLiveImages([...result.current.displayedImages, buildImage('second', { addedAt: 5 })]); });
+    act(() => { result.current.commit(); });
+    vi.setSystemTime(3_000);
+    act(() => { result.current.setState(previous => ({ ...previous, images: previous.images.map(image => ({ ...image, x: 50 })) })); });
+
+    expect(result.current.images.map(image => [image.id, image.addedAt])).toEqual([['loaded', undefined], ['first', 1_000], ['second', 2_000]]);
+    act(() => { result.current.undo(); });
+    act(() => { result.current.redo(); });
+    expect(result.current.images.map(image => image.addedAt)).toEqual([undefined, 1_000, 2_000]);
   });
 });

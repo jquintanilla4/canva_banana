@@ -383,6 +383,7 @@ export interface CanvasImage {
   file: File;
   isPlaying?: boolean;
   isFavorite?: boolean;
+  addedAt?: number;
   hasAudio?: boolean;
   videoDuration?: number; // Saved seconds keep lazy snapshot videos metadata-free on restore.
   metadata?: CanvasImageMetadata;

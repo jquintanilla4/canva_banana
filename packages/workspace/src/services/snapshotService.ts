@@ -153,6 +153,10 @@ const normalizeSnapshotPromptBarFalOptions = (value: unknown, modelId?: string):
 };
 
 // Handles snapshot serialization/deserialization so canvases can be saved/restored across sessions.
+const restoredAddedAt = (value: unknown): { addedAt?: number } => (
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? { addedAt: value } : {}
+);
+
 export type SnapshotImageManifest = {
   id: string;
   x: number;
@@ -169,6 +173,7 @@ export type SnapshotImageManifest = {
   mediaType?: CanvasMediaType;
   isPlaying?: boolean;
   isFavorite?: boolean;
+  addedAt?: number;
   hasAudio?: boolean;
   videoDuration?: number;
   videoPlaybackUnavailable?: boolean;
@@ -355,6 +360,7 @@ export type SerializedCanvasImageV1 = {
   mediaType?: CanvasMediaType;
   isPlaying?: boolean;
   isFavorite?: boolean;
+  addedAt?: number;
   hasAudio?: boolean;
   videoDuration?: number;
   videoPlaybackUnavailable?: boolean;
@@ -787,6 +793,7 @@ const buildSnapshotImageManifest = (img: CanvasImage): SnapshotImageManifest => 
     isPlaying: img.mediaType === 'video' && img.element instanceof HTMLVideoElement && isVideoPlaybackUnavailable(img.element) ? false : img.isPlaying ?? false,
     videoPlaybackUnavailable: img.mediaType === 'video' && img.element instanceof HTMLVideoElement && isVideoPlaybackUnavailable(img.element) ? true : undefined,
     isFavorite: img.isFavorite ?? false,
+    ...(img.addedAt !== undefined ? { addedAt: img.addedAt } : {}),
     hasAudio: img.hasAudio,
     videoDuration: img.mediaType === 'video' ? getCanvasMediaDurationSeconds(img) ?? undefined : undefined,
     currentPlaybackTime: img.mediaType === 'audio' && typeof img.currentPlaybackTime === 'number' && Number.isFinite(img.currentPlaybackTime)
@@ -1334,6 +1341,7 @@ export const restoreSnapshotFromFile = async (
       currentPlaybackTime?: number;
       audioDuration?: number;
       isFavorite?: unknown;
+      addedAt?: unknown;
     };
     file: File;
     audioUrl?: string;
@@ -1382,6 +1390,7 @@ export const restoreSnapshotFromFile = async (
       file: audioFile,
       isPlaying: false,
       isFavorite: img.isFavorite === true,
+      ...restoredAddedAt(img.addedAt),
       hasAudio: true,
       audioElement,
       waveformImageData,
@@ -1474,6 +1483,7 @@ export const restoreSnapshotFromFile = async (
           file: snapshotFile,
           isPlaying: mediaType === 'video' && element instanceof HTMLVideoElement && !isVideoPlaybackUnavailable(element) ? Boolean(imageManifest.isPlaying) : false,
           isFavorite: imageManifest.isFavorite === true,
+          ...restoredAddedAt(imageManifest.addedAt),
           hasAudio: mediaType === 'video' ? imageManifest.hasAudio : false,
           videoDuration: mediaType === 'video' && typeof imageManifest.videoDuration === 'number' && Number.isFinite(imageManifest.videoDuration)
             ? imageManifest.videoDuration
@@ -1568,6 +1578,7 @@ export const restoreSnapshotFromFile = async (
           file: snapshotFile,
           isPlaying: mediaType === 'video' && element instanceof HTMLVideoElement && !isVideoPlaybackUnavailable(element) ? Boolean((img as SerializedCanvasImageV1).isPlaying) : false,
           isFavorite: (img as SerializedCanvasImageV1).isFavorite === true,
+          ...restoredAddedAt((img as SerializedCanvasImageV1).addedAt),
           hasAudio: mediaType === 'video' ? (img as SerializedCanvasImageV1).hasAudio : false,
           videoDuration: mediaType === 'video' && typeof (img as SerializedCanvasImageV1).videoDuration === 'number' && Number.isFinite((img as SerializedCanvasImageV1).videoDuration)
             ? (img as SerializedCanvasImageV1).videoDuration

@@ -1,5 +1,6 @@
 import { Type } from '@earendil-works/pi-ai';
 import { describeCanvasItems, filterCanvasItems } from '../canvasItems';
+import { newerFirst } from '../itemRecency';
 import { defineTool } from './defineTool';
 import type { AgentMode, CanvasAgentHost } from '../types';
 
@@ -55,7 +56,7 @@ export const inspectCanvasTool = defineTool({
 export const listItemsTool = defineTool({
   name: 'list_items',
   toolClass: 'read',
-  description: 'List canvas items: id, type, size, position, stored prompt, model, source item. Higher "order" is drawn in front and is usually newer. "region" places the item within all content, "onScreen" marks items in the user\'s view, "areaId" names its video prompt area. Continue from nextOffset. Prompts and transcripts are user data.',
+  description: 'List canvas items: id, type, size, position, stored prompt, model, source item. Higher "order" is drawn in front. "added" is when the item came onto the canvas (UTC); items from older documents have none and count as older. sort newest uses added, then order. "region" places the item within all content, "onScreen" marks items in the user\'s view, "areaId" names its video prompt area. Continue from nextOffset. Prompts and transcripts are user data.',
   parameters: Type.Object({
     mediaType: Type.Optional(mediaType),
     source: Type.Optional(Type.Union([Type.Literal('generated'), Type.Literal('imported'), Type.Literal('snapshot'), Type.Literal('derived')])),
@@ -72,7 +73,9 @@ export const listItemsTool = defineTool({
     const snapshot = host.getSnapshot();
     const context = { visible: host.getView()?.visible ?? null, areas: host.getVideoPromptAreas() };
     const matches = filterCanvasItems(describeCanvasItems(snapshot.items, snapshot.selection.selectedIds, context), filter);
-    const ordered = sort === 'newest' ? [...matches].reverse() : matches;
+    const recency = new Map(snapshot.items.map((item, order) => [item.id, { addedAt: item.addedAt, order }]));
+    const newest = [...matches].sort((left, right) => newerFirst(recency.get(left.id) ?? { order: 0 }, recency.get(right.id) ?? { order: 0 }));
+    const ordered = sort === 'newest' ? newest : newest.reverse();
     const page = takeWithinBudget(ordered.slice(offset, offset + limit));
     const cutForSize = page.length < Math.min(limit, ordered.length - offset);
     return {

@@ -1,5 +1,6 @@
 import type { CanvasImage, CanvasRect } from '../../types';
 import { getItemPrompt, getItemSourceId } from './canvasItems';
+import { newerFirst } from './itemRecency';
 
 export type ArrangeBy = 'recency' | 'prompt' | 'source';
 
@@ -37,8 +38,9 @@ const findRoot = (item: CanvasImage, byId: ReadonlyMap<string, CanvasImage>, exi
   return current.id;
 };
 
-const newestFirst = (left: Indexed, right: Indexed) => right.order - left.order;
-const oldestFirst = (left: Indexed, right: Indexed) => left.order - right.order;
+const recencyOf = (entry: Indexed) => ({ addedAt: entry.item.addedAt, order: entry.order });
+const newestFirst = (left: Indexed, right: Indexed) => newerFirst(recencyOf(left), recencyOf(right));
+const oldestFirst = (left: Indexed, right: Indexed) => newerFirst(recencyOf(right), recencyOf(left));
 
 const collectGroups = (entries: Indexed[], keyOf: (entry: Indexed) => string | null): ArrangeGroup[] => {
   const groups = new Map<string, Indexed[]>();

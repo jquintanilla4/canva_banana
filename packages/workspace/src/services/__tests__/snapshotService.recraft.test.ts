@@ -1023,6 +1023,33 @@ describe('snapshotService (legacy image favorites)', () => {
   });
 });
 
+describe('snapshotService (added times)', () => {
+  it.each([
+    { label: 'a saved added time', addedAt: 1_700_000_000_000, expected: 1_700_000_000_000 },
+    { label: 'a missing added time', addedAt: undefined, expected: undefined },
+    { label: 'an invalid added time', addedAt: 'yesterday', expected: undefined },
+  ])('restores $label', async ({ addedAt, expected }) => {
+    stubImmediateImageLoad();
+    const snapshotImage = {
+      id: 'legacy-image',
+      dataUrl: 'data:image/png;base64,AA==',
+      fileName: 'legacy.png',
+      fileType: 'image/png',
+      mediaType: 'image',
+      width: 100,
+      height: 80,
+      ...(addedAt === undefined ? {} : { addedAt }),
+    };
+    const snapshotJson = JSON.stringify({ version: 1, createdAt: new Date(0).toISOString(), state: { images: [snapshotImage], notes: [], paths: [] } });
+    const snapshotFile = new File([snapshotJson], 'legacy.json', { type: 'application/json' }) as File & { text: () => Promise<string> };
+    snapshotFile.text = () => Promise.resolve(snapshotJson);
+
+    const restored = await restoreSnapshotFromFile(snapshotFile, { brushSize: 20, eraserSize: 20, brushColor: '#ff0000' });
+
+    expect(restored.images[0]?.addedAt).toBe(expected);
+  });
+});
+
 describe('snapshotService (Sync v3 metadata)', () => {
   it('normalizes legacy lip sync audio mode snapshots into sync mode', () => {
     const metadata = normalizeSnapshotImageMetadata({

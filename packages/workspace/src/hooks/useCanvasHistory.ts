@@ -63,6 +63,13 @@ type CanvasHistoryState = {
   promptEdits: (PromptEdit | undefined)[];
 };
 
+const stampAddedImages = (prevState: AppState, nextState: AppState): AppState => {
+  const previousIds = new Set(prevState.images.map(image => image.id));
+  if (nextState.images.every(image => previousIds.has(image.id))) return nextState;
+  const addedAt = Date.now();
+  return { ...nextState, images: nextState.images.map(image => previousIds.has(image.id) ? image : { ...image, addedAt }) };
+};
+
 const appendHistory = (current: CanvasHistoryState, nextState: AppState, prompt: string, maxHistory: number, mentions?: MentionEdit): CanvasHistoryState => {
   const history = current.history.slice(0, current.index + 1);
   const promptEdits = current.promptEdits.slice(0, current.index + 1);
@@ -189,7 +196,7 @@ export const useCanvasHistory = (
         return prompt === current.prompt ? current : { ...current, prompt };
       }
 
-      return appendHistory(current, nextState, prompt, maxHistory, mentions);
+      return appendHistory(current, stampAddedImages(prevState, nextState), prompt, maxHistory, mentions);
     });
   }, [maxHistory]);
 
@@ -203,7 +210,7 @@ export const useCanvasHistory = (
       }
 
       const newHistory = [...current.history]; // Keep undo depth unchanged.
-      newHistory[current.index] = nextState; // Replace current snapshot only.
+      newHistory[current.index] = stampAddedImages(prevState, nextState); // Replace current snapshot only.
 
       return {
         ...current,
@@ -300,7 +307,7 @@ export const useCanvasHistory = (
         }; // The post-commit effect reports only additions that arrived during this draft.
       }
 
-      return appendHistory(current, nextState, current.prompt, maxHistory);
+      return appendHistory(current, stampAddedImages(prevState, nextState), current.prompt, maxHistory);
     });
 
     clearLiveImages();
