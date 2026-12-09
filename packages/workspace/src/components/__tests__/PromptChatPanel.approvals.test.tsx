@@ -164,9 +164,11 @@ describe('PromptChatPanel approvals', () => {
     expect(screen.getByRole('status', { name: '' }).textContent).toBe('Processing');
 
     fake.state.items = [...fake.state.items, fakeCanvasItem('video-1', { mediaType: 'video' } as Partial<ReturnType<typeof fakeCanvasItem>>)];
-    act(() => fake.finishJob('job-1', ['video-1']));
+    await act(async () => {
+      fake.finishJob('job-1', ['video-1']);
+    });
 
-    expect(screen.getByText('Done')).toBeTruthy();
+    expect(await screen.findByText('Done')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Select on canvas' })).toBeTruthy();
   });
 
