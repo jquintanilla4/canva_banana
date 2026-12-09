@@ -39,6 +39,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   negativePrompt: { available: boolean; value: string };
   historyMoveLands: boolean;
   canvasBusy: boolean;
+  failingFileEdits: string[];
   soundCaptions: boolean;
   transcribeCalls: Array<{ id: string; language: string | null }>;
   transcribeError: string | null;
@@ -112,6 +113,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     negativePrompt: { available: false, value: '' },
     historyMoveLands: true,
     canvasBusy: false,
+    failingFileEdits: [],
     soundCaptions: false,
     transcribeCalls: [],
     transcribeError: null,
@@ -247,6 +249,21 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     },
     historyMoveLanded: () => state.historyMoveLands,
     isCanvasBusy: () => state.canvasBusy,
+    prepareDuplicates: async ids => ids.map(id => {
+      const item = state.items.find(candidate => candidate.id === id);
+      return item && !state.failingFileEdits.includes(id) ? { ...item, id: `${id}-copy`, y: item.y + item.height + 20 } : null;
+    }),
+    prepareCrop: async (id, rect) => {
+      const item = state.items.find(candidate => candidate.id === id) as CanvasImage;
+      if (state.failingFileEdits.includes(id)) throw new Error('decode failed');
+      const cropped = { ...item, file: new File(['c'], `${id}-cropped.png`), width: rect.width, height: rect.height, x: item.x + rect.x, y: item.y + rect.y };
+      return item.file.name.endsWith('.gif') ? { image: { ...cropped, id: `${id}-crop` }, asCopy: true } : { image: cropped, asCopy: false };
+    },
+    prepareResize: async (id, width, height) => {
+      const item = state.items.find(candidate => candidate.id === id) as CanvasImage;
+      if (item.file.name.endsWith('.svg')) return null;
+      return { ...item, file: new File(['r'], `${id}-resized.png`), naturalWidth: width, naturalHeight: height };
+    },
     forgetRedo: () => { pendingRedo = null; },
     redoEdit: () => {
       const edit = pendingRedo;

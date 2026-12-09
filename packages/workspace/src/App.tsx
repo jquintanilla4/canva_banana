@@ -654,6 +654,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
 
   const {
     duplicateImage: handleDuplicateImage,
+    duplicateImages,
   } = useDuplicateCanvasMedia({
     displayedImages,
     setState,
@@ -1411,6 +1412,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     undoCanvas: undo,
     redoCanvas: redo,
     getHistoryNeighbors,
+    duplicateImages,
     canvasBusy: cropMode !== null || transformMode !== null || isResizing || displayedImages !== images,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { preservesOriginalImage } from '../services/stillImagePolicy';
 import type { CanvasImage } from '../types';
 import type { AppState, CommitOverrides } from './useCanvasHistory';
-import { getNaturalSize, loadMediaFromBlob } from '../services/mediaService';
+import { resizeCanvasImage } from '../services/imageOperations';
+import { preservesOriginalImage } from '../services/stillImagePolicy';
 
 type UseImageResizeArgs = {
   images: CanvasImage[];
@@ -141,52 +141,7 @@ export function useImageResize({
     setIsProcessing(true);
     try {
       handleCommit();
-      const resized = await Promise.all(resizableImages.map(async (img) => {
-        const centerX = img.x + img.width / 2;
-        const centerY = img.y + img.height / 2;
-        if (preservesOriginalImage(img)) return { ...img, width: nextWidth, height: nextHeight, x: centerX - nextWidth / 2, y: centerY - nextHeight / 2 };
-        const canvas = document.createElement('canvas');
-        canvas.width = nextWidth;
-        canvas.height = nextHeight;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          throw new Error('Unable to resize image.');
-        }
-        ctx.drawImage(img.element, 0, 0, nextWidth, nextHeight);
-
-        const targetType = img.file?.type || 'image/png';
-        const blob = await new Promise<Blob>((resolve, reject) => {
-          canvas.toBlob(result => {
-            if (result) {
-              resolve(result);
-            } else {
-              reject(new Error('Failed to create resized image.'));
-            }
-          }, targetType);
-        });
-        const element = await loadMediaFromBlob(blob, 'image');
-        const { naturalWidth, naturalHeight } = getNaturalSize(element);
-        const baseName = img.file?.name?.replace(/\.[^.]+$/, '') || 'image';
-        const extension = blob.type.includes('png')
-          ? '.png'
-          : blob.type.includes('jpeg') || blob.type.includes('jpg')
-            ? '.jpg'
-            : blob.type === 'image/webp' ? '.webp' : '.png';
-        const resizedFile = new File([blob], `${baseName}-resized${extension}`, { type: blob.type });
-
-        return {
-          ...img,
-          element,
-          width: nextWidth,
-          height: nextHeight,
-          naturalWidth,
-          naturalHeight,
-          file: resizedFile,
-          x: centerX - nextWidth / 2,
-          y: centerY - nextHeight / 2,
-          metadata: { ...img.metadata, source: img.metadata?.source ?? 'derived' },
-        };
-      }));
+      const resized = await Promise.all(resizableImages.map(img => resizeCanvasImage(img, nextWidth, nextHeight)));
 
       setState(prevState => ({
         ...prevState,

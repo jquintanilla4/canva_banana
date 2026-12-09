@@ -23,6 +23,9 @@ import { getMediaDurationSeconds, type TranscribeItemResult } from './useItemTra
 import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../services/fal/transcribe';
 import { formatDuration } from '../services/audioService';
 import { HAPPY_WAN_SUBMIT_LABELS, type HappyWanSettings } from '../services/happyWanConfig';
+import { cropCanvasImage, resizeCanvasImage } from '../services/imageOperations';
+import { isGifImage } from '../services/gifMedia';
+import { preservesOriginalImage } from '../services/stillImagePolicy';
 import { createIdentityTokens, describeItemContent, type PathsDigest } from '../services/canvasAgent/runInputsDigest';
 
 const RENDER_WAIT_MS = 150;
@@ -33,12 +36,15 @@ type AgentSelection = Pick<ReturnType<typeof useSelectionState>,
   | 'videoLastFrameImageId' | 'elementImageIds' | 'sourceVideoId' | 'sourceAudioId' | 'replaceCanvasSelection'
   | 'setVideoLastFrameImageId' | 'handleImageSelection'>;
 
+const CROP_COPY_GAP = 32;
+
 export type CanvasAgentHostInput = {
   getCanvasDocument: () => { version: number; images: readonly CanvasImage[]; state: AppState };
   mutateCanvas: (update: (state: AppState) => AppState) => void;
   undoCanvas: () => void;
   redoCanvas?: () => void;
   canvasBusy?: boolean;
+  duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
   getHistoryNeighbors?: () => { undo?: AppState; redo?: AppState };
   dismissJob: (jobId: string) => void;
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
@@ -238,6 +244,11 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     waiters.forEach(resolve => resolve());
   });
   return useMemo<CanvasAgentHost>(() => {
+    const findCommittedImage = (id: string) => {
+      const image = latest.current.getCanvasDocument().state.images.find(item => item.id === id);
+      if (!image) throw new Error('The item is no longer on the canvas.');
+      return image;
+    };
     const waitForRender = () => new Promise<void>(resolve => {
       let settled = false;
       const finish = () => {
@@ -319,6 +330,17 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     forgetRedo: () => { pendingRedo.current = null; },
     isCanvasBusy: () => latest.current.canvasBusy === true,
+    prepareDuplicates: async ids => latest.current.duplicateImages?.(ids) ?? ids.map(() => null),
+    prepareCrop: async (id, rect) => {
+      const image = findCommittedImage(id);
+      const cropped = await cropCanvasImage(image, rect);
+      if (!isGifImage(image)) return { image: cropped, asCopy: false };
+      return { image: { ...cropped, id: crypto.randomUUID(), x: image.x + image.width + CROP_COPY_GAP, y: image.y }, asCopy: true };
+    },
+    prepareResize: async (id, width, height) => {
+      const image = findCommittedImage(id);
+      return preservesOriginalImage(image) ? null : resizeCanvasImage(image, width, height);
+    },
     getLastEditId: () => canvasEdits.lastId(),
     subscribeCanvas: listener => canvasEdits.subscribe(listener),
     getVideoPromptAreas: () => latest.current.getCanvasDocument().state.videoPromptAreas.map(({ id, x, y, width, height, orderedMediaIds }) => ({ id, x, y, width, height, memberIds: orderedMediaIds })),

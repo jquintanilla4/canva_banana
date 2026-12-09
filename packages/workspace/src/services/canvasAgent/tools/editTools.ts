@@ -15,6 +15,7 @@ import {
   type LayerMove,
 } from '../canvasEdits';
 import type { CanvasAgentHost } from '../types';
+import type { ResultCard } from '../transcriptTypes';
 import { AgentToolError, defineTool } from './defineTool';
 import { assertKnownIds } from './paidRun';
 
@@ -109,19 +110,141 @@ const runReorder = async (host: CanvasAgentHost, ids: readonly string[], layer: 
   };
 };
 
+type PreparedEdit = { sourceId: string; sourceFile: File; image: CanvasImage; asCopy: boolean };
+type SkippedEdit = { id: string; reason: string; message?: string };
+
+const MAX_FILE_EDIT_IDS = 20;
+const MAX_PIXEL_SIZE = 8192;
+
+const applyPrepared = (prepared: readonly PreparedEdit[]) => (images: readonly CanvasImage[]) => {
+  const files = new Map(images.map(image => [image.id, image.file]));
+  const live = prepared.filter(edit => files.get(edit.sourceId) === edit.sourceFile);
+  const replacements = new Map(live.filter(edit => !edit.asCopy).map(edit => [edit.sourceId, edit.image]));
+  const copies = live.filter(edit => edit.asCopy).map(edit => edit.image);
+  const replaced = images.map(image => replacements.get(image.id) ?? image);
+  return copies.length > 0 ? [...replaced, ...copies] : replaced;
+};
+
+const failure = (id: string, error: unknown): SkippedEdit => ({ id, reason: 'failed', message: (error instanceof Error ? error.message : String(error)).slice(0, 200) });
+
+const commitPrepared = async (host: CanvasAgentHost, prepared: PreparedEdit[], action: 'duplicate' | 'crop' | 'resize') => {
+  if (prepared.length === 0) return { applied: [] as PreparedEdit[], changedMeanwhile: [] as string[], card: undefined as ResultCard | undefined };
+  const editId = await host.applyCanvasEdit({ kind: 'images', update: applyPrepared(prepared) });
+  const after = new Set(host.getSnapshot().items);
+  const applied = prepared.filter(edit => after.has(edit.image));
+  const changedMeanwhile = prepared.filter(edit => !after.has(edit.image)).map(edit => edit.sourceId);
+  const card = editId && applied.length > 0 ? { kind: 'canvasEdit' as const, action, itemCount: applied.length, editId } : undefined;
+  return { applied, changedMeanwhile, card };
+};
+
+const CHANGED_MEANWHILE = 'Some items changed while their files were being prepared, so they were left alone.';
+
+const withCard = <T extends object>(result: T, card: ResultCard | undefined, changedMeanwhile: string[]) => ({
+  result: { ...result, ...(changedMeanwhile.length > 0 ? { changedMeanwhile, message: CHANGED_MEANWHILE } : {}) },
+  ...(card ? { card } : {}),
+});
+
+const itemsById = (host: CanvasAgentHost) => new Map(host.getSnapshot().items.map(item => [item.id, item]));
+
+const runDuplicate = async (host: CanvasAgentHost, ids: readonly string[]) => {
+  const items = itemsById(host);
+  const unique = [...new Set(ids)];
+  const copies = await host.prepareDuplicates(unique);
+  const prepared = copies.flatMap((image, index) => {
+    const source = items.get(unique[index]);
+    return source && image ? [{ sourceId: source.id, sourceFile: source.file, image, asCopy: true }] : [];
+  });
+  const { applied, changedMeanwhile, card } = await commitPrepared(host, prepared, 'duplicate');
+  const failed = unique.filter(id => !prepared.some(edit => edit.sourceId === id));
+  return withCard({ duplicated: applied.map(edit => ({ sourceId: edit.sourceId, id: edit.image.id })), ...(failed.length > 0 ? { failed } : {}) }, card, changedMeanwhile);
+};
+
+type CropFractions = { left: number; top: number; width: number; height: number };
+
+const runCrop = async (host: CanvasAgentHost, ids: readonly string[], crop: CropFractions | undefined) => {
+  if (!crop) throw new AgentToolError('missing_crop', 'crop needs crop: { left, top, width, height } as fractions of the item from 0 to 1.');
+  if (crop.width <= 0 || crop.height <= 0 || crop.left + crop.width > 1.0001 || crop.top + crop.height > 1.0001) {
+    throw new AgentToolError('invalid_crop', 'The crop must fit inside the item: left + width and top + height must each be at most 1.');
+  }
+  const items = itemsById(host);
+  const skipped: SkippedEdit[] = [];
+  const prepared: PreparedEdit[] = [];
+  for (const id of new Set(ids)) {
+    const item = items.get(id) as CanvasImage;
+    if (item.mediaType !== 'image') {
+      skipped.push({ id, reason: 'not_image' });
+      continue;
+    }
+    const rect = { x: crop.left * item.width, y: crop.top * item.height, width: Math.min(crop.width * item.width, item.width), height: Math.min(crop.height * item.height, item.height) };
+    try {
+      const { image, asCopy } = await host.prepareCrop(id, rect);
+      prepared.push({ sourceId: id, sourceFile: item.file, image, asCopy });
+    } catch (error) {
+      skipped.push(failure(id, error));
+    }
+  }
+  const { applied, changedMeanwhile, card } = await commitPrepared(host, prepared, 'crop');
+  const cropped = applied.map(edit => ({ id: edit.sourceId, ...(edit.asCopy ? { newId: edit.image.id, note: 'GIFs keep the original; the crop is a new still image beside it.' } : {}), width: Math.round(edit.image.width), height: Math.round(edit.image.height) }));
+  return withCard({ cropped, skipped }, card, changedMeanwhile);
+};
+
+const resolvePixelSize = (item: CanvasImage, width: number | undefined, height: number | undefined) => {
+  const aspect = item.naturalWidth > 0 && item.naturalHeight > 0 ? item.naturalWidth / item.naturalHeight : item.width / item.height;
+  const nextWidth = width ?? Math.round((height as number) * aspect);
+  const nextHeight = height ?? Math.round((width as number) / aspect);
+  return { width: Math.max(1, Math.min(MAX_PIXEL_SIZE, nextWidth)), height: Math.max(1, Math.min(MAX_PIXEL_SIZE, nextHeight)) };
+};
+
+const runResize = async (host: CanvasAgentHost, ids: readonly string[], pixelWidth: number | undefined, pixelHeight: number | undefined) => {
+  if (pixelWidth === undefined && pixelHeight === undefined) throw new AgentToolError('missing_size', 'resize_pixels needs pixelWidth, pixelHeight, or both.');
+  const items = itemsById(host);
+  const skipped: SkippedEdit[] = [];
+  const prepared: PreparedEdit[] = [];
+  for (const id of new Set(ids)) {
+    const item = items.get(id) as CanvasImage;
+    if (item.mediaType !== 'image') {
+      skipped.push({ id, reason: 'not_image' });
+      continue;
+    }
+    const size = resolvePixelSize(item, pixelWidth, pixelHeight);
+    try {
+      const image = await host.prepareResize(id, size.width, size.height);
+      if (image) prepared.push({ sourceId: id, sourceFile: item.file, image, asCopy: false });
+      else skipped.push({ id, reason: 'keeps_original', message: 'SVG and GIF items keep their original file. Use transform_items to change how big they are drawn.' });
+    } catch (error) {
+      skipped.push(failure(id, error));
+    }
+  }
+  const { applied, changedMeanwhile, card } = await commitPrepared(host, prepared, 'resize');
+  const resized = applied.map(edit => ({ id: edit.sourceId, pixelWidth: edit.image.naturalWidth, pixelHeight: edit.image.naturalHeight }));
+  return withCard({ resized, skipped }, card, changedMeanwhile);
+};
+
 export const editItemsTool = defineTool({
   name: 'edit_items',
   toolClass: 'free',
-  description: 'Change items in place. reorder moves the items in the drawing order: layer "front" or "back" puts them above or below everything, "forward" or "backward" moves them one step. This changes the "order" list_items reports, so order no longer means newer for those items. One undo reverts the whole call.',
+  description: `Change items. duplicate places a copy of each item below it. reorder moves items in the drawing order: layer "front" or "back" puts them above or below everything, "forward" or "backward" moves them one step; this changes the "order" list_items reports. crop cuts each image to crop, given as fractions of the item from its top-left (0 to 1); GIFs keep the original and get a cropped still copy. resize_pixels changes the image file's pixel size (up to ${MAX_PIXEL_SIZE}); give one side to keep the aspect ratio. Crop and resize work on images only, at most ${MAX_FILE_EDIT_IDS} at a time. One undo reverts the whole call.`,
   parameters: Type.Object({
-    action: Type.Literal('reorder'),
+    action: Type.Union([Type.Literal('duplicate'), Type.Literal('reorder'), Type.Literal('crop'), Type.Literal('resize_pixels')]),
     ids: Type.Array(Type.String({ maxLength: 128 }), { minItems: 1, maxItems: MAX_EDIT_IDS }),
     layer: Type.Optional(Type.Union([Type.Literal('front'), Type.Literal('back'), Type.Literal('forward'), Type.Literal('backward')])),
+    crop: Type.Optional(Type.Object({
+      left: Type.Number({ minimum: 0, maximum: 1 }),
+      top: Type.Number({ minimum: 0, maximum: 1 }),
+      width: Type.Number({ minimum: 0.01, maximum: 1 }),
+      height: Type.Number({ minimum: 0.01, maximum: 1 }),
+    })),
+    pixelWidth: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_PIXEL_SIZE })),
+    pixelHeight: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_PIXEL_SIZE })),
   }),
-  run: async ({ ids, layer }, { host }) => {
+  run: async ({ action, ids, layer, crop, pixelWidth, pixelHeight }, { host }) => {
     assertKnownIds(host, ids);
     assertCanvasIdle(host);
-    return runReorder(host, ids, layer);
+    if (action === 'reorder') return runReorder(host, ids, layer);
+    if (new Set(ids).size > MAX_FILE_EDIT_IDS) throw new AgentToolError('too_many_items', `${action} works on at most ${MAX_FILE_EDIT_IDS} items at a time.`);
+    if (action === 'duplicate') return runDuplicate(host, ids);
+    if (action === 'crop') return runCrop(host, ids, crop);
+    return runResize(host, ids, pixelWidth, pixelHeight);
   },
 });
 

@@ -5,7 +5,7 @@ import { redoLastChangeTool, undoLastChangeTool } from '../tools/arrangeTools';
 import { AgentToolError } from '../tools/defineTool';
 import { editItemsTool, transformItemsTool } from '../tools/editTools';
 
-const box = (id: string, x: number) => fakeCanvasItem(id, { x, y: 0, width: 100, height: 100, rotation: 0 } as Partial<CanvasImage>);
+const box = (id: string, x: number, overrides: Partial<CanvasImage> = {}) => fakeCanvasItem(id, { x, y: 0, width: 100, height: 100, rotation: 0, naturalWidth: 400, naturalHeight: 200, mediaType: 'image', file: new File(['x'], `${id}.png`), ...overrides } as Partial<CanvasImage>);
 
 const errorCode = async (promise: unknown) => {
   try {
@@ -79,5 +79,75 @@ describe('edit_items reorder', () => {
     expect(outcome.card).toBeUndefined();
     expect(outcome.result).toMatchObject({ reordered: 0 });
     expect(await errorCode(editItemsTool.run({ action: 'reorder', ids: ['c'] }, context))).toBe('missing_layer');
+  });
+});
+
+describe('edit_items file edits', () => {
+  const fileSetup = () => {
+    const fake = createFakeAgentHost({ items: [box('a', 0), box('gif', 200, { file: new File(['g'], 'anim.gif') }), box('svg', 400, { file: new File(['s'], 'logo.svg') }), box('vid', 600, { mediaType: 'video' })] });
+    return { ...fake, ...createToolContext(fake.host) };
+  };
+
+  it('duplicates items below their sources as one undoable edit', async () => {
+    const { context, state } = fileSetup();
+    const outcome = await editItemsTool.run({ action: 'duplicate', ids: ['a', 'vid'] }, context);
+    expect(outcome.result).toEqual({ duplicated: [{ sourceId: 'a', id: 'a-copy' }, { sourceId: 'vid', id: 'vid-copy' }] });
+    expect(outcome.card).toMatchObject({ action: 'duplicate', itemCount: 2 });
+    expect(state.items.find(item => item.id === 'a-copy')).toMatchObject({ y: 120 });
+    await undoLastChangeTool.run({}, context);
+    expect(state.items).toHaveLength(4);
+  });
+
+  it('reports duplicates that could not be made', async () => {
+    const { context, state } = fileSetup();
+    state.failingFileEdits = ['a'];
+    const outcome = await editItemsTool.run({ action: 'duplicate', ids: ['a', 'vid'] }, context);
+    expect(outcome.result).toEqual({ duplicated: [{ sourceId: 'vid', id: 'vid-copy' }], failed: ['a'] });
+  });
+
+  it('crops images in place, adds a still copy for GIFs, and skips other media', async () => {
+    const { context, state } = fileSetup();
+    const outcome = await editItemsTool.run({ action: 'crop', ids: ['a', 'gif', 'vid'], crop: { left: 0.25, top: 0, width: 0.5, height: 1 } }, context);
+    expect(outcome.result).toMatchObject({
+      cropped: [{ id: 'a', width: 50, height: 100 }, { id: 'gif', newId: 'gif-crop', width: 50 }],
+      skipped: [{ id: 'vid', reason: 'not_image' }],
+    });
+    expect(state.items.find(item => item.id === 'a')).toMatchObject({ x: 25, width: 50 });
+    expect(state.items.find(item => item.id === 'gif')?.file.name).toBe('anim.gif');
+    expect(state.items.some(item => item.id === 'gif-crop')).toBe(true);
+    expect(outcome.card).toMatchObject({ action: 'crop', itemCount: 2 });
+  });
+
+  it('rejects a crop that does not fit and reports items that failed', async () => {
+    const { context, state } = fileSetup();
+    const code = async (promise: unknown) => { try { await promise; } catch (error) { return (error as AgentToolError).code; } return 'none'; };
+    expect(await code(editItemsTool.run({ action: 'crop', ids: ['a'], crop: { left: 0.6, top: 0, width: 0.5, height: 1 } }, context))).toBe('invalid_crop');
+    expect(await code(editItemsTool.run({ action: 'crop', ids: ['a'] }, context))).toBe('missing_crop');
+    state.failingFileEdits = ['a'];
+    const outcome = await editItemsTool.run({ action: 'crop', ids: ['a'], crop: { left: 0, top: 0, width: 0.5, height: 0.5 } }, context);
+    expect(outcome.result).toMatchObject({ cropped: [], skipped: [{ id: 'a', reason: 'failed', message: 'decode failed' }] });
+    expect(outcome.card).toBeUndefined();
+  });
+
+  it('resizes pixels keeping the aspect ratio, and leaves SVG and GIF originals alone', async () => {
+    const { context, state } = fileSetup();
+    const outcome = await editItemsTool.run({ action: 'resize_pixels', ids: ['a', 'svg'], pixelWidth: 200 }, context);
+    expect(outcome.result).toMatchObject({ resized: [{ id: 'a', pixelWidth: 200, pixelHeight: 100 }], skipped: [{ id: 'svg', reason: 'keeps_original' }] });
+    expect(state.items[0].file.name).toBe('a-resized.png');
+    expect(outcome.card).toMatchObject({ action: 'resize', itemCount: 1 });
+  });
+
+  it('leaves an item alone if its file changed while the edit was being prepared', async () => {
+    const { context, host, state, editCanvas } = fileSetup();
+    const prepare = host.prepareResize;
+    host.prepareResize = async (id, width, height) => {
+      const image = await prepare(id, width, height);
+      editCanvas(state.items.map(item => item.id === id ? { ...item, file: new File(['u'], 'user.png') } : item));
+      return image;
+    };
+    const outcome = await editItemsTool.run({ action: 'resize_pixels', ids: ['a'], pixelWidth: 200 }, context);
+    expect(outcome.result).toMatchObject({ resized: [], changedMeanwhile: ['a'] });
+    expect(outcome.card).toBeUndefined();
+    expect(state.items[0].file.name).toBe('user.png');
   });
 });
