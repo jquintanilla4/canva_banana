@@ -42,18 +42,6 @@ export const logFalEvent = (
   });
 };
 
-const isSafeMediaUrl = (candidate: string): boolean => {
-  if (typeof candidate !== 'string' || !/^https?:\/\//i.test(candidate) || [...candidate].some(character => character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127)) {
-    return false;
-  }
-  try {
-    const url = new URL(candidate);
-    return Boolean(url.hostname && (url.protocol === 'https:' || url.protocol === 'http:'));
-  } catch {
-    return false;
-  }
-};
-
 export const logFalResult = ({ endpointId, modelLabel = endpointId, requestId, files, data }: {
   endpointId: string;
   modelLabel?: string;
@@ -65,7 +53,7 @@ export const logFalResult = ({ endpointId, modelLabel = endpointId, requestId, f
     endpointId,
     modelLabel,
     requestId,
-    files: files.filter(file => isSafeMediaUrl(file.url)),
+    files,
   };
   addDebugLog({
     direction: 'inbound',

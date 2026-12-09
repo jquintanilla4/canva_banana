@@ -3273,6 +3273,21 @@ export const useGeneration = (args: UseGenerationArgs) => {
           },
         }));
 
+        if (qianwenResult) {
+          addDebugLog({
+            direction: 'inbound',
+            source: 'qianwen',
+            title: t('model.option.happyWanQianwen'),
+            data: { jobId: falJobId, taskId: qianwenResult.taskId, requestId: qianwenResult.requestId },
+            generationResult: {
+              endpointId: videoModelIdForRequest,
+              modelLabel: jobModelLabel,
+              requestId: qianwenResult.requestId,
+              files: [{ kind: 'video', url: qianwenResult.videoUrl }],
+            },
+          });
+        }
+
         setFalJobs(prev => prev.map(job => {
           if (job.id !== falJobId) {
             return job;

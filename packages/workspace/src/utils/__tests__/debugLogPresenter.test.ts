@@ -50,4 +50,23 @@ describe('Debug Log presenter', () => {
     expect(filterDebugLogEntries({ entries, search: '', mediaOnly: true }).map(item => item.entry.id)).toEqual(['last-tie', 'first-tie', 'middle', 'old']);
     expect(filterDebugLogEntries({ entries, search: '', mediaOnly: false }).map(item => item.entry.id)).toEqual(['old', 'middle', 'first-tie', 'last-tie']);
   });
+
+  it('shows only the newest Qianwen result per task and preserves retry history in full logs', () => {
+    const task = { source: 'qianwen', data: { taskId: 'task-a' } };
+    const refreshedUrl = 'https://media.example/video.mp4?Signature=refreshed';
+    const entries = presentDebugLogEntries([
+      resultEntry({ ...task, id: 'initial', message: 'Initial result' }),
+      resultEntry({ ...task, id: 'other-task', data: { taskId: 'task-b' } }),
+      resultEntry({ id: 'fal-result', data: task.data }),
+      resultEntry({ ...task, id: 'refreshed', generationResult: {
+        endpointId: 'qianwen/happy-wan', modelLabel: 'HappyWan (QW)', files: [{ kind: 'video', url: refreshedUrl }],
+      } }),
+    ]);
+    const mediaResults = filterDebugLogEntries({ entries, search: '', mediaOnly: true });
+    expect(mediaResults.map(item => item.entry.id)).toEqual(['refreshed', 'fal-result', 'other-task']);
+    expect(mediaResults[0].files).toEqual([{ kind: 'video', url: refreshedUrl }]);
+    expect(filterDebugLogEntries({ entries, search: 'Initial result', mediaOnly: true })).toEqual([]);
+    expect(filterDebugLogEntries({ entries, search: '', mediaOnly: false }).map(item => item.entry.id))
+      .toEqual(['initial', 'other-task', 'fal-result', 'refreshed']);
+  });
 });

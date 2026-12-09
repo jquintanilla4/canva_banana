@@ -232,7 +232,7 @@
   "debug.imageFile": "图片 {number}",
   "debug.videoFile": "视频 {number}",
   "debug.noMatches": "没有与搜索条件匹配的日志。",
-  "debug.noMedia": "暂无 fal 生成的媒体结果。",
+  "debug.noMedia": "暂无生成的媒体结果。",
   "settings.closeKeys": "关闭密钥管理",
   "settings.session": "仅当前会话",
   "settings.restart": "重启服务",

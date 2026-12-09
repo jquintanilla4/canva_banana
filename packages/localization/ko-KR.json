@@ -232,7 +232,7 @@
   "debug.imageFile": "이미지 {number}",
   "debug.videoFile": "동영상 {number}",
   "debug.noMatches": "검색과 일치하는 로그가 없습니다.",
-  "debug.noMedia": "아직 fal에서 생성한 미디어 결과가 없습니다.",
+  "debug.noMedia": "아직 생성된 미디어가 없습니다.",
   "settings.closeKeys": "API 키 관리 닫기",
   "settings.session": "이 세션에서만 사용",
   "settings.restart": "서비스 재시작",

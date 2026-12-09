@@ -104,7 +104,7 @@ describe('DebugLogPanel', () => {
     openMediaResults();
     expect(screen.getByRole('status').textContent).toBe('No logs match your search.');
     searchLogs('');
-    expect(screen.getByRole('status').textContent).toBe('No generated fal media results yet.');
+    expect(screen.getByRole('status').textContent).toBe('No generated media results yet.');
   });
 
   it('does not serialize diagnostics again when typing or changing the filter', () => {

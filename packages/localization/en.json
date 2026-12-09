@@ -232,7 +232,7 @@
   "debug.imageFile": "Image {number}",
   "debug.videoFile": "Video {number}",
   "debug.noMatches": "No logs match your search.",
-  "debug.noMedia": "No generated fal media results yet.",
+  "debug.noMedia": "No generated media results yet.",
   "settings.closeKeys": "Close manage keys",
   "settings.session": "Session only",
   "settings.restart": "Restart Services",

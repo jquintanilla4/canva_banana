@@ -30,11 +30,20 @@ export const filterDebugLogEntries = ({ entries, search, mediaOnly }: {
   mediaOnly: boolean;
 }): PresentedDebugLogEntry[] => {
   const query = search.trim().toLowerCase();
+  const seenQianwenTasks = new Set<string>();
   return entries
-    .filter(item => (!mediaOnly || item.files.length > 0) && (!query || item.searchText.includes(query)))
+    .filter(item => !mediaOnly || item.files.length > 0)
     .sort((a, b) => mediaOnly
       ? b.entry.timestamp - a.entry.timestamp || b.insertionIndex - a.insertionIndex
-      : a.entry.timestamp - b.entry.timestamp || a.insertionIndex - b.insertionIndex);
+      : a.entry.timestamp - b.entry.timestamp || a.insertionIndex - b.insertionIndex)
+    .filter(item => {
+      const taskId = item.entry.data?.taskId;
+      if (mediaOnly && item.entry.source === 'qianwen' && typeof taskId === 'string' && taskId) {
+        if (seenQianwenTasks.has(taskId)) return false;
+        seenQianwenTasks.add(taskId);
+      }
+      return !query || item.searchText.includes(query);
+    });
 };
 
 export const formatDebugLogTimestamp = (timestamp: number): string => {

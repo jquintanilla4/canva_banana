@@ -28,6 +28,7 @@ import {
 import { Tool, type CanvasImage, type FalQueueJob, type GenerationFalOptions, type GenerationInputs } from '../../types';
 import { generateImage as generateFalImage, generateImageEdit as generateFalImageEdit, generateImageToVideo, uploadVideoToFal } from '../../services/falService';
 import { generateImage as generateGoogleImage, generateImageEdit as generateGoogleImageEdit } from '../../services/geminiService';
+import { clearDebugLogs, getDebugLogs } from '../../services/debugLog';
 import { loadMediaFromBlob, markVideoPlaybackUnavailable } from '../../services/mediaService';
 import { generateSeedanceVideo } from '../../services/volcengineService';
 import { runJimengCanvasGeneration } from '../../services/jimengCanvasGeneration';
@@ -41,6 +42,7 @@ import { serializeGptImage2GenerationOptions } from '../../services/gptImage2Run
 import { serializeGptImage25GenerationOptions } from '../../services/gptImage25RunSettings';
 import { HAPPY_WAN_ENDPOINTS, HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHappyWanSettings } from '../../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
+import { filterDebugLogEntries, presentDebugLogEntries } from '../../utils/debugLogPresenter';
 
 vi.mock('../../services/falService', async () => {
   const actual = await vi.importActual<typeof import('../../services/falService')>('../../services/falService');
@@ -267,6 +269,8 @@ describe('useGeneration (seedance 2)', () => {
   });
 
   describe('HappyWan orchestration', () => {
+    afterEach(clearDebugLogs);
+
     const mount = (
       images: CanvasImage[], selection: Partial<SelectionStateResult>, prompt: string, provider: 'fal' | 'qianwen' = 'fal',
       getCanvasDocument?: () => { version: number },
@@ -465,6 +469,38 @@ describe('useGeneration (seedance 2)', () => {
       }, { retryJobId: 'failed-job' }));
       expect(setError).toHaveBeenCalledWith({ key: 'generation.pickFirstFrame' });
       expect(generateImageToVideo).not.toHaveBeenCalled();
+    });
+
+    it('shows the signed Qianwen result in Media Results before download and after it fails', async () => {
+      const videoUrl = 'https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/happywan.mp4?Signature=AbC%2B123&Expires=999';
+      let entriesAtDownload: ReturnType<typeof getDebugLogs> = [];
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        const pathname = new URL(url).pathname;
+        if (pathname.endsWith('/tasks')) return Response.json({
+          request_id: 'result-request',
+          output: { task_id: 'result-task', task_status: 'SUCCEEDED', video_url: videoUrl },
+        });
+        if (pathname.endsWith('/result-task/video')) {
+          entriesAtDownload = getDebugLogs();
+          return new Response(null, { status: 502 });
+        }
+        throw new Error('Unexpected request');
+      }));
+      const { result, setState, setError, getJobs } = mount([], {}, 'Animate this scene', 'qianwen');
+      await act(async () => result.current.handleGenerate());
+
+      expect(setState).not.toHaveBeenCalled();
+      expect(setError).toHaveBeenLastCalledWith({ key: 'model.happyWan.qianwenDownloadFailed' });
+      expect(getJobs()[0]).toMatchObject({ status: 'FAILED', providerJobId: 'result-task' });
+      for (const logs of [entriesAtDownload, getDebugLogs()]) {
+        const entries = filterDebugLogEntries({ entries: presentDebugLogEntries(logs), mediaOnly: true, search: 'result-task' });
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject({
+          entry: { source: 'qianwen' },
+          generationId: 'result-request',
+          files: [{ kind: 'video', url: videoUrl }],
+        });
+      }
     });
 
     it('does not append a Qianwen result to a canvas opened after submission', async () => {

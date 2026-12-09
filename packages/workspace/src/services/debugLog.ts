@@ -57,6 +57,18 @@ export interface DebugLogInput {
   generationResult?: DebugLogGenerationResult;
 }
 
+const isSafeMediaUrl = (candidate: string): boolean => {
+  if (typeof candidate !== 'string' || !/^https?:\/\//i.test(candidate) || [...candidate].some(character => character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127)) {
+    return false;
+  }
+  try {
+    const url = new URL(candidate);
+    return Boolean(url.hostname && (url.protocol === 'https:' || url.protocol === 'http:'));
+  } catch {
+    return false;
+  }
+};
+
 export const addDebugLog = ({ direction, source, title, message, data, generationResult }: DebugLogInput): DebugLogEntry => {
   const entry: DebugLogEntry = {
     id: generateId(),
@@ -66,7 +78,10 @@ export const addDebugLog = ({ direction, source, title, message, data, generatio
     title,
     message,
     data,
-    generationResult,
+    generationResult: generationResult && {
+      ...generationResult,
+      files: generationResult.files.filter(file => isSafeMediaUrl(file.url)),
+    },
   };
 
   entries.push(entry);
