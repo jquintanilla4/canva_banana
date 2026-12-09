@@ -52,6 +52,7 @@ type UseCanvasMediaActionsResult = {
   handleFilesDrop: (files: FileList, point: Point) => void;
   handleFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   handleDownload: () => void;
+  downloadItems: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
   handleBackgroundRemoval: () => Promise<void>;
   handleStartCrop: (imageId: string) => void;
   handleCropRectChange: (rect: { x: number; y: number; width: number; height: number; }) => void;
@@ -63,6 +64,12 @@ type UseCanvasMediaActionsResult = {
 
 const isImageCanvasMedia = (img: CanvasImage | null | undefined): img is CanvasImage & { element: HTMLImageElement } =>
   !!img && img.mediaType === 'image';
+
+export type CanvasDownloadOutcome = {
+  status: 'done' | 'cancelled' | 'busy';
+  downloaded: number;
+  skipped: ReadonlyArray<{ id: string; fileName: string; message: string }>;
+};
 
 export function useCanvasMediaActions({
   requestSvgExportFormat, cancelSvgExportFormat,
@@ -320,27 +327,40 @@ export function useCanvasMediaActions({
     e.target.value = '';
   }, [handleFilesDrop]);
 
-  const handleDownload = useCallback(async () => {
-    if (selectedImageIds.length === 0 || isDownloadingRef.current) return;
+  const downloadItems = useCallback(async (ids: readonly string[]): Promise<CanvasDownloadOutcome> => {
+    if (isDownloadingRef.current) return { status: 'busy', downloaded: 0, skipped: [] };
     const imageById = new Map(images.map(image => [image.id, image]));
-    const selectedMedia = selectedImageIds.flatMap(id => {
-      const image = imageById.get(id);
-      return image ? [image] : [];
-    });
-    if (selectedMedia.length === 0) return;
+    const media = ids.flatMap(id => imageById.get(id) ?? []);
+    if (media.length === 0) return { status: 'done', downloaded: 0, skipped: [] };
     isDownloadingRef.current = true;
     try {
+      const svgFormat = media.some(isSvgImage) && requestSvgExportFormat ? await requestSvgExportFormat() : undefined;
+      if (svgFormat === null) return { status: 'cancelled', downloaded: 0, skipped: [] };
+      const result = await downloadCanvasMediaSelection(media, setDownloadProgress, { svgFormat });
+      return { status: 'done', downloaded: result.downloadedCount, skipped: result.skipped };
+    } catch (error) {
+      if (error instanceof CanvasMediaDownloadCancelledError) return { status: 'cancelled', downloaded: 0, skipped: [] };
+      throw error;
+    } finally {
+      isDownloadingRef.current = false;
+      setDownloadProgress(null);
+    }
+  }, [images, requestSvgExportFormat]);
+
+  const handleDownload = useCallback(async () => {
+    const selectedCount = selectedImageIds.filter(id => images.some(image => image.id === id)).length;
+    if (selectedCount === 0 || isDownloadingRef.current) return;
+    try {
       setError(null);
-      const svgFormat = selectedMedia.some(isSvgImage) && requestSvgExportFormat ? await requestSvgExportFormat() : undefined;
-      if (svgFormat === null) return;
-      const result = await downloadCanvasMediaSelection(selectedMedia, setDownloadProgress, { svgFormat });
+      const result = await downloadItems(selectedImageIds);
+      if (result.status !== 'done') return;
       const skippedNames = result.skipped.slice(0, 3).map(item => item.fileName).join(', ');
       const skippedSuffix = result.skipped.length > 3 ? `, +${result.skipped.length - 3} more` : '';
-      const successMessage = selectedMedia.length === 1
+      const successMessage = selectedCount === 1
         ? 'Download started'
-        : result.downloadedCount === 1
+        : result.downloaded === 1
           ? 'Downloaded 1 selected item'
-          : `Downloaded ${result.downloadedCount} selected items as ZIP`;
+          : `Downloaded ${result.downloaded} selected items as ZIP`;
       const toastMessage = result.skipped.length > 0
         ? `${successMessage}; skipped ${result.skipped.length}: ${skippedNames}${skippedSuffix}`
         : successMessage;
@@ -351,13 +371,9 @@ export function useCanvasMediaActions({
         setToastMessage(currentMessage => currentMessage === toastMessage ? null : currentMessage);
       }, 3000);
     } catch (error) {
-      if (error instanceof CanvasMediaDownloadCancelledError) return;
       setError(error instanceof Error ? error.message : 'No downloadable source found for this item.');
-    } finally {
-      isDownloadingRef.current = false;
-      setDownloadProgress(null);
     }
-  }, [images, requestSvgExportFormat, selectedImageIds, setError, setToastMessage]);
+  }, [downloadItems, images, selectedImageIds, setError, setToastMessage]);
 
   const handleBackgroundRemoval = useCallback(async () => {
     if (backgroundPendingRef.current) return;
@@ -491,6 +507,7 @@ export function useCanvasMediaActions({
     handleFilesDrop,
     handleFileChange,
     handleDownload,
+    downloadItems,
     handleBackgroundRemoval,
     handleStartCrop,
     handleCropRectChange,

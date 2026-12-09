@@ -604,6 +604,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     handleFilesDrop,
     handleFileChange,
     handleDownload,
+    downloadItems,
     handleBackgroundRemoval,
     handleStartCrop,
     handleCropRectChange,
@@ -1093,6 +1094,12 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const handleUploadClick = () => {
     fileInputRef.current?.click();
   };
+  const openUploadPicker = useCallback((): 'opened' | 'needs_user_click' => {
+    if (navigator.userActivation && !navigator.userActivation.isActive) return 'needs_user_click';
+    if (!fileInputRef.current) return 'needs_user_click';
+    fileInputRef.current.click();
+    return 'opened';
+  }, []);
 
   // Re-run a past generation using the saved metadata on the selected image.
   const handleRerunGeneration = useCallback((imageId: string) => {
@@ -1430,6 +1437,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     duplicateImages,
     notes: agentNotes,
     camera: agentCamera,
+    downloadItems,
+    openUploadPicker,
     canvasBusy: cropMode !== null || transformMode !== null || isResizing || displayedImages !== images,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,

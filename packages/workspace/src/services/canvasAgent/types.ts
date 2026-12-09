@@ -6,6 +6,7 @@ import type { GenerationRunObserver } from '../../hooks/useGeneration';
 import type { DebugLogEntry } from '../debugLog';
 import type { HappyWanSettings } from '../happyWanConfig';
 import type { CameraSettingsSelection } from '../../utils/cameraSettings';
+import type { CanvasDownloadOutcome } from '../../hooks/useCanvasMediaActions';
 
 export type AgentMode = 'image' | 'video';
 
@@ -100,6 +101,8 @@ export type CanvasAgentHost = {
   getStrokeCount: () => number;
   getCameraSettings: () => { available: boolean; selection: CameraSettingsSelection; promptPrefix: string };
   setCameraSettings: (selection: CameraSettingsSelection) => void;
+  downloadItems: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
+  openUploadPicker: () => 'opened' | 'needs_user_click';
   historyMoveLanded: () => boolean;
   forgetRedo: () => void;
   getLastEditId: () => string | null;

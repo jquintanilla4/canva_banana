@@ -25,6 +25,7 @@ import { formatDuration } from '../services/audioService';
 import { HAPPY_WAN_SUBMIT_LABELS, type HappyWanSettings } from '../services/happyWanConfig';
 import { cropCanvasImage, resizeCanvasImage } from '../services/imageOperations';
 import { EMPTY_CAMERA_SELECTION, type CameraSettingsSelection } from '../utils/cameraSettings';
+import type { CanvasDownloadOutcome } from './useCanvasMediaActions';
 import { isGifImage } from '../services/gifMedia';
 import { preservesOriginalImage } from '../services/stillImagePolicy';
 import { createIdentityTokens, describeItemContent, type PathsDigest } from '../services/canvasAgent/runInputsDigest';
@@ -46,6 +47,8 @@ export type CanvasAgentHostInput = {
   redoCanvas?: () => void;
   canvasBusy?: boolean;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
+  downloadItems?: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
+  openUploadPicker?: () => 'opened' | 'needs_user_click';
   camera?: { available: boolean; selection: CameraSettingsSelection; set: (selection: CameraSettingsSelection) => void };
   notes?: {
     current: readonly CanvasNote[];
@@ -363,6 +366,8 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       return { available: camera?.available ?? false, selection: camera?.selection ?? EMPTY_CAMERA_SELECTION, promptPrefix: latest.current.runInputs.promptPrefix };
     },
     setCameraSettings: selection => { latest.current.camera?.set(selection); },
+    downloadItems: async ids => latest.current.downloadItems?.(ids) ?? { status: 'busy', downloaded: 0, skipped: [] },
+    openUploadPicker: () => latest.current.openUploadPicker?.() ?? 'needs_user_click',
     prepareResize: async (id, width, height) => {
       const image = findCommittedImage(id);
       return preservesOriginalImage(image) ? null : resizeCanvasImage(image, width, height);

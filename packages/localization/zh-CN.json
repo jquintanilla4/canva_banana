@@ -460,6 +460,7 @@
   "agent.result.edit.clearStrokes.other": "已清除 {count} 条笔画",
   "agent.tool.notes": "已处理笔记",
   "agent.tool.camera_settings": "已处理相机设置",
+  "agent.tool.canvas_files": "已处理文件",
   "agent.tool.clear_strokes": "已清除笔画",
   "agent.approval.title.delete_note": "删除笔记",
   "agent.approval.title.clear_strokes": "清除绘制的笔画",

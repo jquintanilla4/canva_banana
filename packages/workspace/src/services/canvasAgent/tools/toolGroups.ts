@@ -27,6 +27,7 @@ export type ToolGroup = { name: string; summary: string; tools: readonly string[
 export const TOOL_GROUPS: readonly ToolGroup[] = [
   { name: 'jobs', summary: 'make variations, list and retry generation jobs', tools: ['list_jobs', 'retry_job', 'create_variations'] },
   { name: 'edit', summary: 'move, resize, rotate, duplicate or crop items, change their pixel size, change which items are drawn in front, clear drawn strokes', tools: ['transform_items', 'edit_items', 'clear_strokes'] },
+  { name: 'files', summary: 'download items to the computer, open the upload picker', tools: ['canvas_files'] },
   { name: 'camera', summary: 'read and change the camera, lens and focal length added to prompts', tools: ['camera_settings'] },
   { name: 'notes', summary: 'list, add, edit, show and delete the user\'s notes and canvas pins', tools: ['notes'] },
   { name: 'organize', summary: 'arrange canvas items into groups or grids, clear failed jobs from the queue', tools: ['arrange_items', 'clear_failed_jobs'] },

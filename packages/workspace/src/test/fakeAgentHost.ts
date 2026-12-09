@@ -1,5 +1,6 @@
 import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob } from '../types';
 import type { CameraSettingsSelection } from '../utils/cameraSettings';
+import type { CanvasDownloadOutcome } from '../hooks/useCanvasMediaActions';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
 import type { AgentDebugLogView, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { DebugLogEntry } from '../services/debugLog';
@@ -46,6 +47,9 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   strokeCount: number;
   cameraAvailable: boolean;
   camera: CameraSettingsSelection;
+  downloads: string[][];
+  downloadOutcome: CanvasDownloadOutcome | null;
+  uploadPicker: 'opened' | 'needs_user_click';
   soundCaptions: boolean;
   transcribeCalls: Array<{ id: string; language: string | null }>;
   transcribeError: string | null;
@@ -125,6 +129,9 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     strokeCount: 0,
     cameraAvailable: true,
     camera: { cameraId: null, lensId: null, focalLengthIds: [] },
+    downloads: [],
+    downloadOutcome: null,
+    uploadPicker: 'opened',
     soundCaptions: false,
     transcribeCalls: [],
     transcribeError: null,
@@ -284,6 +291,11 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     getStrokeCount: () => state.strokeCount,
     getCameraSettings: () => ({ available: state.cameraAvailable, selection: state.camera, promptPrefix: state.camera.cameraId ? `Shot on ${state.camera.cameraId}. ` : '' }),
     setCameraSettings: selection => { state.camera = selection; },
+    downloadItems: async ids => {
+      state.downloads.push([...ids]);
+      return state.downloadOutcome ?? { status: 'done', downloaded: ids.length, skipped: [] };
+    },
+    openUploadPicker: () => state.uploadPicker,
     prepareResize: async (id, width, height) => {
       const item = state.items.find(candidate => candidate.id === id) as CanvasImage;
       if (item.file.name.endsWith('.svg')) return null;

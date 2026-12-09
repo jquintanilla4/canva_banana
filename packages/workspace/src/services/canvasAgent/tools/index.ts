@@ -9,6 +9,7 @@ import { arrangeTools } from './arrangeTools';
 import { editTools } from './editTools';
 import { noteTools } from './noteTools';
 import { cameraSettingsTool } from './cameraTools';
+import { canvasFilesTool } from './fileTools';
 import { tidyTools } from './tidyTools';
 import { csvBatchTools } from './csvBatchTools';
 import { visionTools } from './visionTools';
@@ -27,6 +28,7 @@ export const canvasAgentToolSpecs: readonly CanvasAgentToolSpec[] = [
   ...editTools,
   ...noteTools,
   cameraSettingsTool,
+  canvasFilesTool,
   ...tidyTools,
   ...csvBatchTools,
   ...visionTools,
