@@ -691,6 +691,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
               className={`${promptTextareaClassName} transition-[min-height,max-height,padding-top,font-size] duration-300 ease-out ${isMiniMode ? 'pt-[0.22rem] text-[0.98rem]' : ''}`}
               style={{ minHeight: `${textareaMinHeightRem}rem`, maxHeight: `${textareaMaxHeightRem}rem`, ...textareaPaintStyle }}
               aria-label={t('prompt.input')}
+              aria-description={resolvedPlaceholder}
               aria-autocomplete={klingAutocompleteAvailable ? 'list' : undefined}
               aria-haspopup={klingAutocompleteAvailable ? 'listbox' : undefined}
               aria-controls={klingSuggestionsOpen ? klingSuggestionListId : undefined}
