@@ -276,7 +276,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       if (state.transcribeError) throw new Error(state.transcribeError);
       const transcript: CanvasTranscript = { text: `Speech in ${id}`, language: language ?? 'en', segments: [{ start: 0, end: 1, text: `Speech in ${id}` }], modelId: 'fal-ai/wizper', createdAt: 1 };
       state.items = state.items.map(item => (item.id === id ? { ...item, metadata: { source: 'generated', ...item.metadata, transcript } } : item));
-      return { transcript, charged: true };
+      return { transcript, charged: true, stored: true };
     },
   };
   const finishJob = (jobId: string, mediaIds: string[]) => {

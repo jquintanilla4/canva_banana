@@ -84,7 +84,7 @@ export type CanvasAgentHost = {
   getSoundCaptionsEnabled: () => boolean;
   setSoundCaptionsEnabled: (enabled: boolean) => void;
   describeTranscription: (id: string, language: string | null) => ApprovalDetail[];
-  transcribeItem: (id: string, options: { language: string | null }) => Promise<{ transcript: CanvasTranscript; charged: boolean }>;
+  transcribeItem: (id: string, options: { language: string | null }) => Promise<{ transcript: CanvasTranscript; charged: boolean; stored: boolean }>;
 };
 
 export type CanvasEdit =

@@ -21,4 +21,10 @@ describe('detectMediaAudio', () => {
     expect(await detectMediaAudio(huge, decode)).toBe(false);
     expect(decode).not.toHaveBeenCalled();
   });
+
+  it('checks the size before reading a lazy snapshot file', async () => {
+    const lazy = { size: MAX_AUDIO_PROBE_BYTES + 1, name: 'huge.mp4', type: 'video/mp4', arrayBuffer: vi.fn() } as unknown as File;
+    expect(await detectMediaAudio(lazy, vi.fn())).toBe(false);
+    expect(lazy.arrayBuffer).not.toHaveBeenCalled();
+  });
 });

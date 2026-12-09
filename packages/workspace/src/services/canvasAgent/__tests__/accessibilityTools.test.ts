@@ -67,6 +67,24 @@ describe('accessibility tools', () => {
     await expectToolError(() => getTranscript.run({ id: 'ghost' }, context), 'unknown_item');
   });
 
+  it('pages a transcript that has text but no timed lines', async () => {
+    const text = 'y'.repeat(14_000);
+    const fake = createFakeAgentHost({ items: [fakeCanvasItem('plain', { mediaType: 'audio', metadata: { source: 'generated', transcript: { text, segments: [], modelId: 'fal-ai/wizper', createdAt: 1 } } })] });
+    const { context } = createToolContext(fake.host);
+    const first = (await getTranscript.run({ id: 'plain' }, context)).result as { nextOffset: number; text: string; totalChars: number };
+    expect(first).toMatchObject({ nextOffset: 6000, totalChars: 14_000 });
+    const last = (await getTranscript.run({ id: 'plain', offset: 12_000 }, context)).result as { nextOffset: number | null; text: string };
+    expect(last.nextOffset).toBeNull();
+    expect(last.text).toHaveLength(2000);
+  });
+
+  it('tells the agent when a finished transcript could not be saved', async () => {
+    const fake = createFakeAgentHost({ items: items() });
+    fake.host.transcribeItem = async () => ({ transcript: transcript(1), charged: true, stored: false });
+    const { context } = createToolContext(fake.host);
+    expect((await transcribeItem.run({ id: 'clip' }, context)).result).toMatchObject({ status: 'transcribed', stored: false, message: expect.stringContaining('not saved') });
+  });
+
   it('asks before transcribing, guesses the language from the prompt, and stores the result', async () => {
     const { context, approvals, state } = setup();
     const outcome = await transcribeItem.run({ id: 'clip' }, context);

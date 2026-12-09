@@ -7,7 +7,7 @@ type CanvasDocument = { version: number; images: readonly CanvasImage[] };
 
 export type TranscribeItemOptions = { language?: string | null };
 
-export type TranscribeItemResult = { transcript: CanvasTranscript; charged: boolean };
+export type TranscribeItemResult = { transcript: CanvasTranscript; charged: boolean; stored: boolean };
 
 type UseItemTranscriptionInput = {
   getCanvasDocument: () => CanvasDocument;
@@ -37,19 +37,21 @@ export const useItemTranscription = ({ getCanvasDocument, updateImagesMetadata, 
     const { images, version } = getCanvasDocument();
     const item = images.find(image => image.id === id);
     if (!isTranscribableItem(item)) return Promise.reject(new Error('Only video and audio items can be transcribed.'));
-    if (item.metadata?.transcript) return Promise.resolve({ transcript: item.metadata.transcript, charged: false });
+    if (item.metadata?.transcript) return Promise.resolve({ transcript: item.metadata.transcript, charged: false, stored: true });
     const inFlight = running.current.get(id);
     if (inFlight) return inFlight;
 
     const language = resolveTranscriptLanguage(options.language, item.metadata?.generation?.prompt ?? item.metadata?.prompt);
     const job = transcribe(item.file, { language, durationSeconds: getMediaDurationSeconds(item) })
       .then(transcript => {
-        if (getCanvasDocument().version === version) {
+        const current = getCanvasDocument();
+        const stored = current.version === version && current.images.some(image => image.id === id && image.file === item.file);
+        if (stored) {
           updateImagesMetadata((metadata, image) => (image.id === id && image.file === item.file
             ? { ...(metadata ?? { source: 'imported' }), transcript }
             : metadata));
         }
-        return { transcript, charged: true };
+        return { transcript, charged: true, stored };
       })
       .finally(() => {
         running.current.delete(id);

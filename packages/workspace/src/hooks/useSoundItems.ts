@@ -1,31 +1,38 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CanvasImage } from '../types';
 import { detectMediaAudio, type AudioDecoder } from '../utils/detectMediaAudio';
 
-const probeResults = new WeakMap<File, boolean>();
-const probesInFlight = new WeakSet<File>();
+type ProbeResults = ReadonlyMap<File, boolean>;
 
 const knownToHaveSound = (item: CanvasImage) => item.mediaType === 'audio' || (item.mediaType === 'video' && item.hasAudio === true);
 
-const needsProbe = (item: CanvasImage) => item.mediaType === 'video' && item.hasAudio !== true && Boolean(item.file) && !probeResults.has(item.file) && !probesInFlight.has(item.file);
+const needsProbe = (item: CanvasImage, probed: ProbeResults) => item.mediaType === 'video' && item.hasAudio !== true && Boolean(item.file) && !probed.has(item.file);
+
+const keepCurrentFiles = (probed: ProbeResults, images: readonly CanvasImage[], file: File, hasSound: boolean): ProbeResults => {
+  const current = new Set(images.map(item => item.file));
+  const next = new Map([...probed].filter(([probedFile]) => current.has(probedFile)));
+  next.set(file, hasSound);
+  return next;
+};
 
 export const useSoundItems = (enabled: boolean, images: readonly CanvasImage[], decode?: AudioDecoder): ReadonlySet<string> | null => {
-  const [probeRevision, setProbeRevision] = useState(0);
-  const pending = useMemo(() => (enabled ? images.filter(needsProbe) : []), [enabled, images, probeRevision]);
+  const [probed, setProbed] = useState<ProbeResults>(() => new Map());
+  const probing = useRef(false);
+  const latestImages = useRef(images);
+  useEffect(() => { latestImages.current = images; }, [images]);
+  const nextFile = enabled ? images.find(item => needsProbe(item, probed))?.file : undefined;
 
   useEffect(() => {
-    const next = pending[0];
-    if (!next) return;
-    probesInFlight.add(next.file);
-    void detectMediaAudio(next.file, decode).then(hasSound => {
-      probeResults.set(next.file, hasSound);
-      probesInFlight.delete(next.file);
-      setProbeRevision(revision => revision + 1);
+    if (!nextFile || probing.current) return;
+    probing.current = true;
+    void detectMediaAudio(nextFile, decode).then(hasSound => {
+      probing.current = false;
+      setProbed(current => keepCurrentFiles(current, latestImages.current, nextFile, hasSound));
     });
-  }, [decode, pending]);
+  }, [decode, nextFile, probed]);
 
   return useMemo(() => {
     if (!enabled) return null;
-    return new Set(images.filter(item => knownToHaveSound(item) || (item.mediaType === 'video' && probeResults.get(item.file) === true)).map(item => item.id));
-  }, [enabled, images, probeRevision]);
+    return new Set(images.filter(item => knownToHaveSound(item) || (item.mediaType === 'video' && probed.get(item.file) === true)).map(item => item.id));
+  }, [enabled, images, probed]);
 };

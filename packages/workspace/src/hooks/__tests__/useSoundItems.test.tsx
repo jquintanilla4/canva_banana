@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { CanvasImage } from '../../types';
 import { useSoundItems } from '../useSoundItems';
@@ -22,6 +22,25 @@ describe('useSoundItems', () => {
     expect(result.current).toEqual(new Set(['a', 'known']));
     await waitFor(() => expect(result.current).toEqual(new Set(['a', 'known', 'probed'])));
     expect(decode).toHaveBeenCalledTimes(1);
+  });
+
+  it('probes one file at a time even while the canvas keeps changing', async () => {
+    const resolvers: Array<() => void> = [];
+    const decode = vi.fn(() => new Promise<{ numberOfChannels: number; length: number }>(resolve => {
+      resolvers.push(() => resolve({ numberOfChannels: 1, length: 1 }));
+    }));
+    const first = [item('one', 'video'), item('two', 'video'), item('three', 'video')];
+    const { result, rerender } = renderHook(({ images }) => useSoundItems(true, images, decode), { initialProps: { images: first } });
+    await waitFor(() => expect(decode).toHaveBeenCalledTimes(1));
+    rerender({ images: [...first] });
+    rerender({ images: [...first].reverse() });
+    await act(async () => { await Promise.resolve(); });
+    expect(decode).toHaveBeenCalledTimes(1);
+    for (let index = 0; index < 3; index += 1) {
+      await waitFor(() => expect(decode).toHaveBeenCalledTimes(index + 1));
+      await act(async () => { resolvers[index](); });
+    }
+    expect(result.current).toEqual(new Set(['one', 'two', 'three']));
   });
 
   it('leaves silent videos unmarked', async () => {

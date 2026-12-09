@@ -4,7 +4,7 @@ import { getBlindTestModelLabel, type BlindTestMapping } from '../../../services
 import { normalizeFalModelId } from '../../../services/modelConfig';
 import { getVideoDraft } from '../../../services/seedanceDraft/draft';
 import { getSeedream55ModelProvider } from '../../../services/seedream55Config';
-import { Tool, type CanvasImage, type CanvasImageMetadata, type CanvasNote, type Path, type Point } from '../../../types';
+import { Tool, type CanvasImage, type CanvasImageMetadata, type CanvasNote, type CanvasTranscriptSegment, type Path, type Point } from '../../../types';
 import { CROP_HANDLE_SIZE, NOTE_PIN_BORDER, NOTE_PIN_FILL, NOTE_PIN_LABEL_FONT_SIZE, ROTATION_HANDLE_DISTANCE, TRANSFORM_HANDLE_SIZE } from '../constants';
 import { getImageBounds, getImageCenter, getImageRotation, getNotePinGeometry } from '../geometry';
 import { isVideoImage } from '../mediaGuards';
@@ -421,13 +421,18 @@ const getCaptionTime = (image: CanvasImage, audioPlaybackTime: number | undefine
   return image.mediaType === 'video' && image.element instanceof HTMLVideoElement ? image.element.currentTime : undefined;
 };
 
-const drawCaption = (ctx: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, height: number, scale: number): void => {
+const captionFitCache = new WeakMap<CanvasTranscriptSegment, { key: string; fit: ReturnType<typeof fitTextWithinBox> }>();
+
+const drawCaption = (ctx: CanvasRenderingContext2D, segment: CanvasTranscriptSegment, x: number, y: number, width: number, height: number, scale: number): void => {
   const bandHeight = height * CAPTION_BAND_RATIO;
   const padding = Math.max(4 / scale, bandHeight * 0.1);
   const innerWidth = width - padding * 2;
   const innerHeight = bandHeight - padding * 2;
   if (innerWidth <= 0 || innerHeight <= 0) return;
-  const fit = fitTextWithinBox(ctx, text, innerWidth, innerHeight, Math.max(14, bandHeight * 0.4));
+  const fitKey = `${innerWidth}|${innerHeight}`;
+  const cached = captionFitCache.get(segment);
+  const fit = cached?.key === fitKey ? cached.fit : fitTextWithinBox(ctx, segment.text, innerWidth, innerHeight, Math.max(14, bandHeight * 0.4));
+  if (cached?.key !== fitKey) captionFitCache.set(segment, { key: fitKey, fit });
   if (fit.fontSize * scale < CAPTION_MIN_FONT_SCREEN_PX) return;
   const bandY = y + height - bandHeight;
   const maxLines = Math.max(1, Math.floor(innerHeight / fit.lineHeight));
@@ -441,7 +446,7 @@ const drawCaption = (ctx: CanvasRenderingContext2D, text: string, x: number, y: 
   ctx.font = `${fit.fontSize}px sans-serif`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  fit.lines.slice(-maxLines).forEach((line, index) => ctx.fillText(line, x + padding, bandY + padding + fit.fontSize + index * fit.lineHeight));
+  fit.lines.slice(0, maxLines).forEach((line, index) => ctx.fillText(line, x + padding, bandY + padding + fit.fontSize + index * fit.lineHeight));
   ctx.restore();
 };
 
@@ -762,11 +767,10 @@ export function drawCanvas({
       }
     }
 
+    ctx.globalAlpha = 1;
     const captionTime = soundItemIds ? getCaptionTime(image, audioPlaybackTime) : undefined;
     const captionSegment = captionTime === undefined ? null : findActiveSegment(image.metadata?.transcript, captionTime);
-    if (captionSegment) drawCaption(ctx, captionSegment.text, baseX, baseY, image.width, image.height, scale);
-
-    ctx.globalAlpha = 1;
+    if (captionSegment) drawCaption(ctx, captionSegment, baseX, baseY, image.width, image.height, scale);
 
     const padding = 5 / scale;
     const isSelected = selectedSet.has(image.id);

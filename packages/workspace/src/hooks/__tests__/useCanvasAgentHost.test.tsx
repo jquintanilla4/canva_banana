@@ -109,7 +109,7 @@ describe('useCanvasAgentHost', () => {
   it('passes Sound Captions and transcription through to the app with a priced approval', async () => {
     const setSoundCaptions = vi.fn();
     const transcript = { text: 'hi', segments: [], modelId: 'fal-ai/wizper', createdAt: 1 };
-    const transcribeItem = vi.fn(async () => ({ transcript, charged: true }));
+    const transcribeItem = vi.fn(async () => ({ transcript, charged: true, stored: true }));
     const images = [{ id: 'clip', mediaType: 'video', videoDuration: 75 }];
     const { result } = renderHook(() => useCanvasAgentHost(hostInput({
       soundCaptions: true, setSoundCaptions, transcribeItem,
@@ -118,7 +118,7 @@ describe('useCanvasAgentHost', () => {
     expect(result.current.getSoundCaptionsEnabled()).toBe(true);
     result.current.setSoundCaptionsEnabled(false);
     expect(setSoundCaptions).toHaveBeenCalledWith(false);
-    await expect(result.current.transcribeItem('clip', { language: 'ko' })).resolves.toEqual({ transcript, charged: true });
+    await expect(result.current.transcribeItem('clip', { language: 'ko' })).resolves.toEqual({ transcript, charged: true, stored: true });
     expect(transcribeItem).toHaveBeenCalledWith('clip', { language: 'ko' });
     expect(result.current.describeTranscription('clip', null)).toEqual([
       { key: 'Price', value: '$0.00111 per compute second' },

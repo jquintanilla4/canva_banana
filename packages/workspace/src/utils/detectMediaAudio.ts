@@ -15,8 +15,8 @@ const decodeWithAudioContext: AudioDecoder = async data => {
 
 export const detectMediaAudio = async (file: File, decode: AudioDecoder = decodeWithAudioContext): Promise<boolean> => {
   try {
+    if (file.size === 0 || file.size > MAX_AUDIO_PROBE_BYTES) return false;
     const realFile = await ensureRealSnapshotFile(file);
-    if (realFile.size === 0 || realFile.size > MAX_AUDIO_PROBE_BYTES) return false;
     const decoded = await decode(await realFile.arrayBuffer());
     return decoded.numberOfChannels > 0 && decoded.length > 0;
   } catch {

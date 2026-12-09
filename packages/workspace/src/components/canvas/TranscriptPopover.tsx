@@ -25,8 +25,8 @@ export function TranscriptPopover({ transcript, onClose }: TranscriptPopoverProp
         {!hasSegments && <p className="whitespace-pre-wrap">{transcript.text || t('canvas.transcriptEmpty')}</p>}
         {hasSegments && (
           <ol className="space-y-1">
-            {transcript.segments.map(segment => (
-              <li key={`${segment.start}-${segment.end}`} className="flex gap-2">
+            {transcript.segments.map((segment, index) => (
+              <li key={index} className="flex gap-2">
                 <span className="shrink-0 font-mono text-xs text-gray-400">{formatDuration(segment.start)}</span>
                 <span>{segment.text}</span>
               </li>

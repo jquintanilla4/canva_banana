@@ -38,7 +38,7 @@ describe('useItemTranscription', () => {
 
   it('returns a stored transcript without charging again', async () => {
     const { hook, transcribe } = setup([clip({ metadata: { source: 'imported', transcript } })]);
-    await expect(hook.result.current.transcribeItem('v')).resolves.toEqual({ transcript, charged: false });
+    await expect(hook.result.current.transcribeItem('v')).resolves.toEqual({ transcript, charged: false, stored: true });
     expect(transcribe).not.toHaveBeenCalled();
   });
 
@@ -55,7 +55,7 @@ describe('useItemTranscription', () => {
     let job: Promise<unknown> = Promise.resolve();
     act(() => { job = hook.result.current.transcribeItem('v'); });
     document.version = 2;
-    await act(async () => { finish(transcript); await job; });
+    await act(async () => { finish(transcript); await expect(job).resolves.toEqual({ transcript, charged: true, stored: false }); });
     expect(updateImagesMetadata).not.toHaveBeenCalled();
   });
 });
