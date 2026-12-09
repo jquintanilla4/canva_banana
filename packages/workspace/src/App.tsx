@@ -1397,6 +1397,11 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       if (note.anchor) handleJumpToAnchor(note.anchor);
     },
   }), [displayedNotes, focusNoteInPanel, handleCommit, handleJumpToAnchor, noteLabelCounterRef]);
+  const agentCamera = useMemo(() => ({
+    available: isCameraSettingsEnabled,
+    selection: cameraSettings,
+    set: setCameraSettings,
+  }), [cameraSettings, isCameraSettingsEnabled]);
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,
     selectedModelId: selectedPromptBarModel,
@@ -1424,6 +1429,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     getHistoryNeighbors,
     duplicateImages,
     notes: agentNotes,
+    camera: agentCamera,
     canvasBusy: cropMode !== null || transformMode !== null || isResizing || displayedImages !== images,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,

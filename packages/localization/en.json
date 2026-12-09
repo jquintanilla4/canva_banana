@@ -459,6 +459,7 @@
   "agent.result.edit.clearStrokes.one": "Cleared 1 stroke",
   "agent.result.edit.clearStrokes.other": "Cleared {count} strokes",
   "agent.tool.notes": "Worked with notes",
+  "agent.tool.camera_settings": "Worked with camera settings",
   "agent.tool.clear_strokes": "Cleared strokes",
   "agent.approval.title.delete_note": "Delete a note",
   "agent.approval.title.clear_strokes": "Clear drawn strokes",

@@ -24,6 +24,7 @@ import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../services/fal/transcribe'
 import { formatDuration } from '../services/audioService';
 import { HAPPY_WAN_SUBMIT_LABELS, type HappyWanSettings } from '../services/happyWanConfig';
 import { cropCanvasImage, resizeCanvasImage } from '../services/imageOperations';
+import { EMPTY_CAMERA_SELECTION, type CameraSettingsSelection } from '../utils/cameraSettings';
 import { isGifImage } from '../services/gifMedia';
 import { preservesOriginalImage } from '../services/stillImagePolicy';
 import { createIdentityTokens, describeItemContent, type PathsDigest } from '../services/canvasAgent/runInputsDigest';
@@ -45,6 +46,7 @@ export type CanvasAgentHostInput = {
   redoCanvas?: () => void;
   canvasBusy?: boolean;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
+  camera?: { available: boolean; selection: CameraSettingsSelection; set: (selection: CameraSettingsSelection) => void };
   notes?: {
     current: readonly CanvasNote[];
     commit: (update: (notes: readonly CanvasNote[]) => CanvasNote[]) => void;
@@ -356,6 +358,11 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       if (note) latest.current.notes?.show(note);
     },
     getStrokeCount: () => latest.current.getCanvasDocument().state.paths.length,
+    getCameraSettings: () => {
+      const camera = latest.current.camera;
+      return { available: camera?.available ?? false, selection: camera?.selection ?? EMPTY_CAMERA_SELECTION, promptPrefix: latest.current.runInputs.promptPrefix };
+    },
+    setCameraSettings: selection => { latest.current.camera?.set(selection); },
     prepareResize: async (id, width, height) => {
       const image = findCommittedImage(id);
       return preservesOriginalImage(image) ? null : resizeCanvasImage(image, width, height);

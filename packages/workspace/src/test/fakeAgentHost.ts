@@ -1,4 +1,5 @@
 import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob } from '../types';
+import type { CameraSettingsSelection } from '../utils/cameraSettings';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
 import type { AgentDebugLogView, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { DebugLogEntry } from '../services/debugLog';
@@ -43,6 +44,8 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   notes: CanvasNote[];
   shownNotes: string[];
   strokeCount: number;
+  cameraAvailable: boolean;
+  camera: CameraSettingsSelection;
   soundCaptions: boolean;
   transcribeCalls: Array<{ id: string; language: string | null }>;
   transcribeError: string | null;
@@ -120,6 +123,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     notes: [],
     shownNotes: [],
     strokeCount: 0,
+    cameraAvailable: true,
+    camera: { cameraId: null, lensId: null, focalLengthIds: [] },
     soundCaptions: false,
     transcribeCalls: [],
     transcribeError: null,
@@ -277,6 +282,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     nextNoteLabel: () => state.notes.reduce((max, note) => Math.max(max, note.label ?? 0), 0) + 1,
     showNote: id => { state.shownNotes.push(id); },
     getStrokeCount: () => state.strokeCount,
+    getCameraSettings: () => ({ available: state.cameraAvailable, selection: state.camera, promptPrefix: state.camera.cameraId ? `Shot on ${state.camera.cameraId}. ` : '' }),
+    setCameraSettings: selection => { state.camera = selection; },
     prepareResize: async (id, width, height) => {
       const item = state.items.find(candidate => candidate.id === id) as CanvasImage;
       if (item.file.name.endsWith('.svg')) return null;

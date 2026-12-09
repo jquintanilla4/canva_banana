@@ -459,6 +459,7 @@
   "agent.result.edit.clearStrokes.one": "획 1개를 지웠습니다",
   "agent.result.edit.clearStrokes.other": "획 {count}개를 지웠습니다",
   "agent.tool.notes": "메모를 다뤘습니다",
+  "agent.tool.camera_settings": "카메라 설정을 다뤘습니다",
   "agent.tool.clear_strokes": "획을 지웠습니다",
   "agent.approval.title.delete_note": "메모 삭제",
   "agent.approval.title.clear_strokes": "그린 획 지우기",

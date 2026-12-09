@@ -1,6 +1,7 @@
 import { Type } from '@earendil-works/pi-ai';
 import type { AgentMode, AgentSettingsControl, CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
+import { findUnknownIds } from '../canvasItems';
 
 export type SettingChange = { control: string; value: string };
 type Unsupported = { control: string; value: string; reason: string; allowed?: string[] };
@@ -91,19 +92,29 @@ export const getGenerationSettingsTool = defineTool({
   run: (_params, { host }) => ({ result: describeSettings(host) }),
 });
 
+const loadSavedSettings = async (host: CanvasAgentHost, itemId: string) => {
+  if (findUnknownIds(host.getSnapshot().items, [itemId]).length > 0) throw new AgentToolError('unknown_item', 'fromItemId is not on the canvas. Call list_items to get current ids.');
+  const loaded = host.loadItemSettings(itemId);
+  if (loaded === 'no_saved_settings') throw new AgentToolError('no_saved_settings', 'That item has no saved generation settings.');
+  if (loaded === 'unavailable') throw new AgentToolError('saved_settings_unavailable', 'The saved settings of that item cannot be loaded, because its model or provider is not available.');
+  await host.waitForRender();
+};
+
 export const setGenerationSettingsTool = defineTool({
   name: 'set_generation_settings',
   toolClass: 'free',
-  description: 'Change the prompt bar generation settings. Switch mode, switch the model to an id from list_models, and set controls by the ids from get_generation_settings. Mode and model apply first, then each setting in order. The result lists what applied and what is unsupported, with allowed values.',
+  description: 'Change the prompt bar generation settings. Switch mode, switch the model to an id from list_models, and set controls by the ids from get_generation_settings. fromItemId first loads the saved settings, inputs and prompt of an item, like the reuse-settings button. Then mode and model apply, then each setting in order. The result lists what applied and what is unsupported, with allowed values.',
   parameters: Type.Object({
     mode: Type.Optional(Type.Union([Type.Literal('image'), Type.Literal('video')])),
     modelId: Type.Optional(Type.String({ maxLength: 160 })),
     settings: settingChangesParameter,
+    fromItemId: Type.Optional(Type.String({ maxLength: 128 })),
   }),
-  run: async ({ mode, modelId, settings = [] }, { host }) => {
+  run: async ({ mode, modelId, settings = [], fromItemId }, { host }) => {
     if (host.getSnapshot().provider !== 'fal') {
       throw new AgentToolError('unsupported_provider', 'Generation settings can only be changed for the FAL provider.');
     }
+    if (fromItemId) await loadSavedSettings(host, fromItemId);
     await applyModelAndMode(host, { mode, modelId });
     const { applied, unsupported } = await applySettingChanges(host, settings);
     return { result: { applied, unsupported, settings: describeSettings(host) } };

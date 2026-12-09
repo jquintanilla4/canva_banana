@@ -459,6 +459,7 @@
   "agent.result.edit.clearStrokes.one": "1本のストロークを消去しました",
   "agent.result.edit.clearStrokes.other": "{count}本のストロークを消去しました",
   "agent.tool.notes": "メモを操作しました",
+  "agent.tool.camera_settings": "カメラ設定を操作しました",
   "agent.tool.clear_strokes": "ストロークを消去しました",
   "agent.approval.title.delete_note": "メモを削除",
   "agent.approval.title.clear_strokes": "描画したストロークを消去",

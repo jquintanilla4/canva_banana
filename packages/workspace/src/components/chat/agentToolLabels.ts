@@ -50,6 +50,7 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   transform_items: 'agent.tool.transform_items',
   edit_items: 'agent.tool.edit_items',
   notes: 'agent.tool.notes',
+  camera_settings: 'agent.tool.camera_settings',
   clear_strokes: 'agent.tool.clear_strokes',
 };
 

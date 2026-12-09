@@ -5,6 +5,7 @@ import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasNote, CanvasRec
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
 import type { DebugLogEntry } from '../debugLog';
 import type { HappyWanSettings } from '../happyWanConfig';
+import type { CameraSettingsSelection } from '../../utils/cameraSettings';
 
 export type AgentMode = 'image' | 'video';
 
@@ -97,6 +98,8 @@ export type CanvasAgentHost = {
   nextNoteLabel: () => number;
   showNote: (id: string) => void;
   getStrokeCount: () => number;
+  getCameraSettings: () => { available: boolean; selection: CameraSettingsSelection; promptPrefix: string };
+  setCameraSettings: (selection: CameraSettingsSelection) => void;
   historyMoveLanded: () => boolean;
   forgetRedo: () => void;
   getLastEditId: () => string | null;
