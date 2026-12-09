@@ -441,6 +441,7 @@
   "agent.tool.set_view": "Moved the view",
   "agent.tool.set_view_options": "Changed view options",
   "agent.tool.set_negative_prompt": "Wrote the negative prompt",
+  "agent.tool.redo_last_change": "Redid the last change",
   "agent.tool.running.transcribe_item": "Transcribing speech",
   "agent.approval.title.transcribe_item": "Transcribe speech",
   "agent.approval.price": "Price",

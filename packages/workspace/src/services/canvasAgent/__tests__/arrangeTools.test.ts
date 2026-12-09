@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../../test/fakeAgentHost';
 import type { CanvasImage, FalQueueJob } from '../../../types';
-import { arrangeItemsTool, undoLastChangeTool } from '../tools/arrangeTools';
+import { arrangeItemsTool, redoLastChangeTool, undoLastChangeTool } from '../tools/arrangeTools';
 import { clearFailedJobsTool, deleteItemsTool } from '../tools/tidyTools';
 import { AgentToolError } from '../tools/defineTool';
 
@@ -104,5 +104,45 @@ describe('clear_failed_jobs', () => {
     const { context } = createToolContext(fake.host, 'denied');
     expect((await clearFailedJobsTool.run({}, context)).denied).toBe(true);
     expect(fake.state.dismissedJobs).toEqual([]);
+  });
+});
+
+describe('redo_last_change', () => {
+  const positions = (items: readonly CanvasImage[]) => items.map(item => [item.id, item.x]);
+
+  it('redoes what undo_last_change reverted, and undo works again after', async () => {
+    const { context, state } = setup();
+    await arrangeItemsTool.run({ by: 'source' }, context);
+    const arranged = positions(state.items);
+    await undoLastChangeTool.run({}, context);
+    expect(await redoLastChangeTool.run({}, context)).toEqual({ result: { redone: true } });
+    expect(positions(state.items)).toEqual(arranged);
+    expect(await errorCode(redoLastChangeTool.run({}, context))).toBe('nothing_to_redo');
+    await undoLastChangeTool.run({}, context);
+    expect(positions(state.items)).toEqual([['root', 900], ['other', 0], ['edit', 400]]);
+  });
+
+  it('has nothing to redo without an assistant undo or after the user undid from the card', async () => {
+    const { context, host } = setup();
+    expect(await errorCode(redoLastChangeTool.run({}, context))).toBe('nothing_to_redo');
+    await arrangeItemsTool.run({ by: 'source' }, context);
+    host.undoEdit('edit-1');
+    expect(await errorCode(redoLastChangeTool.run({}, context))).toBe('nothing_to_redo');
+  });
+
+  it('refuses when the canvas changed after the undo', async () => {
+    const { context, state, editCanvas } = setup();
+    await arrangeItemsTool.run({ by: 'source' }, context);
+    await undoLastChangeTool.run({}, context);
+    editCanvas([...state.items, linked('new', 50)]);
+    expect(await errorCode(redoLastChangeTool.run({}, context))).toBe('canvas_changed');
+  });
+
+  it('forgets the undo once the assistant makes another edit', async () => {
+    const { context } = setup();
+    await arrangeItemsTool.run({ by: 'source' }, context);
+    await undoLastChangeTool.run({}, context);
+    await arrangeItemsTool.run({ by: 'recency' }, context);
+    expect(await errorCode(redoLastChangeTool.run({}, context))).toBe('nothing_to_redo');
   });
 });

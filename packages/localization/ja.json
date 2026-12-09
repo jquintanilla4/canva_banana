@@ -441,6 +441,7 @@
   "agent.tool.set_view": "表示を移動しました",
   "agent.tool.set_view_options": "表示オプションを変更しました",
   "agent.tool.set_negative_prompt": "ネガティブプロンプトを書きました",
+  "agent.tool.redo_last_change": "直前の変更をやり直しました",
   "agent.tool.running.transcribe_item": "音声を文字起こし中",
   "agent.approval.title.transcribe_item": "音声を文字起こし",
   "agent.approval.price": "料金",

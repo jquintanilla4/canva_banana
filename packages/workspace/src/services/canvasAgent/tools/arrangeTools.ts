@@ -44,7 +44,7 @@ export const undoLastChangeTool = defineTool({
   run: async (_args, { host }) => {
     const editId = host.getLastEditId();
     if (!editId) throw new AgentToolError('nothing_to_undo', 'The assistant has not changed the canvas in this session.');
-    if (!host.undoEdit(editId)) {
+    if (!host.undoEdit(editId, 'agent')) {
       throw new AgentToolError('canvas_changed', 'The canvas changed after that edit, so it cannot be undone safely. The user can still use Undo in the toolbar.');
     }
     await host.waitForRender();
@@ -52,4 +52,18 @@ export const undoLastChangeTool = defineTool({
   },
 });
 
-export const arrangeTools = [arrangeItemsTool, undoLastChangeTool];
+export const redoLastChangeTool = defineTool({
+  name: 'redo_last_change',
+  toolClass: 'free',
+  description: 'Redo the change that undo_last_change just reverted. It never redoes anything the user undid, and it refuses if anything changed the canvas since the undo.',
+  parameters: Type.Object({}),
+  run: async (_args, { host }) => {
+    const outcome = host.redoEdit();
+    if (outcome === 'nothing_to_redo') throw new AgentToolError('nothing_to_redo', 'There is no assistant undo to redo. Only the last undo_last_change can be redone.');
+    if (outcome === 'canvas_changed') throw new AgentToolError('canvas_changed', 'The canvas changed after the undo, so it cannot be redone safely. The user can still use Redo in the toolbar.');
+    await host.waitForRender();
+    return { result: { redone: true } };
+  },
+});
+
+export const arrangeTools = [arrangeItemsTool, undoLastChangeTool, redoLastChangeTool];

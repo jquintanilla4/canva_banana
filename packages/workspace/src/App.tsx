@@ -213,6 +213,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     getCanvasDocument,
     undo,                  // Undo last committed action
     redo,                  // Redo last undone action
+    getHistoryNeighbors,
     canUndo,               // Whether undo is currently possible
     canRedo,               // Whether redo is currently possible
     retainedStates,
@@ -1408,6 +1409,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     loadItemSettings: handleMetadataToPromptBar,
     mutateCanvas: setState,
     undoCanvas: undo,
+    redoCanvas: redo,
+    getHistoryNeighbors,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,
     batchCapabilities,

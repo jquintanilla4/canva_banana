@@ -59,6 +59,19 @@ describe('applyAgentEvent', () => {
     expect(state.entries[0]).toMatchObject({ status: 'denied' });
   });
 
+  it('hides a call to a grouped tool that failed only because its group was not loaded yet', () => {
+    const state = run([
+      { type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'read_debug_log', args: {} },
+      { type: 'tool_execution_end', toolCallId: 'call-1', toolName: 'read_debug_log', result: toolResult('Tool read_debug_log not found'), isError: true },
+      { type: 'tool_execution_start', toolCallId: 'call-2', toolName: 'read_debug_log', args: {} },
+      { type: 'tool_execution_end', toolCallId: 'call-2', toolName: 'read_debug_log', result: toolResult('{"total":0}'), isError: false },
+      { type: 'tool_execution_start', toolCallId: 'call-3', toolName: 'made_up_tool', args: {} },
+      { type: 'tool_execution_end', toolCallId: 'call-3', toolName: 'made_up_tool', result: toolResult('Tool made_up_tool not found'), isError: true },
+    ] as AgentEvent[]);
+
+    expect(state.entries.map(entry => entry.kind === 'tool' ? [entry.id, entry.status] : null)).toEqual([['call-2', 'done'], ['call-3', 'error']]);
+  });
+
   it('marks unfinished tools as interrupted', () => {
     const state = run([{ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'list_items', args: {} }] as AgentEvent[]);
 

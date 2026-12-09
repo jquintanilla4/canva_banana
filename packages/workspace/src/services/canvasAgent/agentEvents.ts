@@ -1,6 +1,7 @@
 import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core';
 import { TRANSCRIPT_LIMITS } from './transcript';
 import type { ChatTranscriptEntry, ResultCard, ToolEntry } from './transcriptTypes';
+import { groupOfTool } from './tools/toolGroups';
 
 export type AgentEventState = {
   entries: ChatTranscriptEntry[];
@@ -35,6 +36,8 @@ const stringifyArgs = (args: unknown): string => {
     return '{}';
   }
 };
+
+const isGroupLoadMiss = (toolName: string, isError: boolean, text: string) => isError && groupOfTool(toolName) !== undefined && text === `Tool ${toolName} not found`;
 
 const updateTool = (entries: ChatTranscriptEntry[], id: string, update: (entry: ToolEntry) => ToolEntry) => entries.map(entry => (
   entry.kind === 'tool' && entry.id === id ? update(entry) : entry
@@ -71,6 +74,9 @@ export const applyAgentEvent = (state: AgentEventState, event: AgentEvent, creat
       return { ...state, entries: [...state.entries, entry] };
     }
     case 'tool_execution_end': {
+      if (isGroupLoadMiss(event.toolName, event.isError, resultText(event.result))) {
+        return { ...state, entries: state.entries.filter(entry => !(entry.kind === 'tool' && entry.id === event.toolCallId)) };
+      }
       const details = resultDetails(event.result);
       const status: ToolEntry['status'] = details.denied ? 'denied' : event.isError ? 'error' : 'done';
       return {

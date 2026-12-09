@@ -121,6 +121,12 @@ export const useCanvasHistory = (
 
   const historyStatesRef = useRef(historyState.history);
   useLayoutEffect(() => { historyStatesRef.current = historyState.history; }, [historyState.history]);
+  const historyPositionRef = useRef(historyState);
+  useLayoutEffect(() => { historyPositionRef.current = historyState; }, [historyState]);
+  const getHistoryNeighbors = useCallback((): { undo?: AppState; redo?: AppState } => {
+    const { history, index } = historyPositionRef.current;
+    return { undo: history[index - 1], redo: history[index + 1] };
+  }, []);
   const mountedRef = useRef(false);
   const retainedStates = useRef(new Set<AppState>());
   const prevMediaObjectUrlsRef = useRef<Set<string>>(new Set());
@@ -426,6 +432,7 @@ export const useCanvasHistory = (
     getCanvasDocument,
     undo,
     redo,
+    getHistoryNeighbors,
     canUndo,
     canRedo,
     resetHistory,

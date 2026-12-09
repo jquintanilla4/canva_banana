@@ -1,11 +1,12 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { formatMessage, type Translate } from '../../../../localization/index.mjs';
 import type { PromptBarControl } from '../../components/promptBarControls';
 import { buildRunInputsSignature, describeSettingsForDisplay, useCanvasAgentHost, type AgentRunInputs, type CanvasAgentHostInput } from '../useCanvasAgentHost';
 import { createIdentityTokens } from '../../services/canvasAgent/runInputsDigest';
 import type { CanvasImage } from '../../types';
-import type { AppState } from '../useCanvasHistory';
+import { useCanvasHistory, type AppState } from '../useCanvasHistory';
+import type { CanvasAgentHost } from '../../services/canvasAgent/types';
 
 const englishT: Translate = (key, values) => formatMessage('en', key, values);
 
@@ -165,6 +166,67 @@ describe('useCanvasAgentHost', () => {
     expect(result.current.setNegativePrompt('x')).toBe(false);
     const hidden = renderHook(() => useCanvasAgentHost(hostInput({ viewApiRef: { current: { getView: () => null } as never } })));
     expect(hidden.result.current.getView()).toBeNull();
+  });
+
+  describe('redo against the real canvas history', () => {
+    const image = (id: string, x: number) => ({ id, x, y: 0, width: 10, height: 10, mediaType: 'image' }) as unknown as CanvasImage;
+    const setupHistory = () => renderHook(() => {
+      const history = useCanvasHistory({ images: [image('a', 0)], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+      const host = useCanvasAgentHost(hostInput({
+        getCanvasDocument: history.getCanvasDocument,
+        mutateCanvas: history.setState,
+        undoCanvas: history.undo,
+        redoCanvas: history.redo,
+        getHistoryNeighbors: history.getHistoryNeighbors,
+      }));
+      return { history, host };
+    });
+    const moveA = async (result: { current: { host: CanvasAgentHost } }, x: number) => {
+      let pending: Promise<string | null> = Promise.resolve(null);
+      act(() => { pending = result.current.host.applyCanvasEdit({ kind: 'move', positions: new Map([['a', { x, y: 0 }]]) }); });
+      const editId = await pending;
+      if (!editId) throw new Error('The edit was not recorded.');
+      return editId;
+    };
+    const xOfA = (result: { current: { history: ReturnType<typeof useCanvasHistory> } }) => result.current.history.getCanvasDocument().images[0].x;
+
+    it('redoes an assistant undo', async () => {
+      const { result } = setupHistory();
+      const editId = await moveA(result, 50);
+      act(() => { expect(result.current.host.undoEdit(editId, 'agent')).toBe(true); });
+      expect(xOfA(result)).toBe(0);
+      act(() => { expect(result.current.host.redoEdit()).toBe('redone'); });
+      expect(xOfA(result)).toBe(50);
+      expect(result.current.host.canUndoEdit(editId)).toBe(true);
+    });
+
+    it('never redoes a user undo', async () => {
+      const { result } = setupHistory();
+      const editId = await moveA(result, 50);
+      act(() => { result.current.host.undoEdit(editId); });
+      act(() => { expect(result.current.host.redoEdit()).toBe('nothing_to_redo'); });
+      expect(xOfA(result)).toBe(0);
+    });
+
+    it('refuses after a user edit, a user undo or redo, or a new document', async () => {
+      const cases: Array<(history: ReturnType<typeof useCanvasHistory>) => void> = [
+        history => history.setState(state => ({ ...state, images: [...state.images, image('c', 9)] })),
+        history => history.undo(),
+        history => { history.undo(); history.redo(); history.redo(); history.setState(state => ({ ...state })); },
+        history => history.resetHistory({ images: [image('a', 0)], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }),
+      ];
+      for (const change of cases) {
+        const { result, unmount } = setupHistory();
+        act(() => result.current.history.setState(state => ({ ...state, images: [...state.images, image('b', 5)] })));
+        const editId = await moveA(result, 50);
+        act(() => { result.current.host.undoEdit(editId, 'agent'); });
+        act(() => change(result.current.history));
+        const before = result.current.history.getCanvasDocument().state;
+        act(() => { expect(result.current.host.redoEdit()).toBe('canvas_changed'); });
+        expect(result.current.history.getCanvasDocument().state).toBe(before);
+        unmount();
+      }
+    });
   });
 
   it('describes enabled settings with the labels the prompt bar shows', () => {

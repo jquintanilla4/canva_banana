@@ -127,6 +127,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
   const canvasListeners = new Set<() => void>();
   const notifyCanvas = () => canvasListeners.forEach(listener => listener());
   const edits = new Map<string, { after: readonly CanvasImage[]; before: readonly CanvasImage[] }>();
+  let pendingRedo: { after: readonly CanvasImage[]; before: readonly CanvasImage[] } | null = null;
   let lastEditId: string | null = null;
   const notifyJobs = () => jobListeners.forEach(listener => listener());
   const updateJob = (jobId: string, status: FalQueueJob['status'], error?: string) => {
@@ -215,6 +216,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return 'loaded';
     },
     applyCanvasEdit: async edit => {
+      pendingRedo = null;
       const before = state.items;
       const after = edit.kind === 'move'
         ? before.map(item => {
@@ -231,12 +233,22 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return editId;
     },
     canUndoEdit: editId => edits.get(editId)?.after === state.items,
-    undoEdit: editId => {
+    undoEdit: (editId, source = 'user') => {
       const edit = edits.get(editId);
       if (!edit || edit.after !== state.items) return false;
+      pendingRedo = source === 'agent' ? edit : null;
       state.items = edit.before;
       notifyCanvas();
       return true;
+    },
+    redoEdit: () => {
+      const edit = pendingRedo;
+      pendingRedo = null;
+      if (!edit) return 'nothing_to_redo';
+      if (state.items !== edit.before) return 'canvas_changed';
+      state.items = edit.after;
+      notifyCanvas();
+      return 'redone';
     },
     getLastEditId: () => lastEditId,
     subscribeCanvas: listener => {

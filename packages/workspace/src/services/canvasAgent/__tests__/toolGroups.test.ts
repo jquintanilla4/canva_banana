@@ -19,7 +19,7 @@ describe('tool groups', () => {
   });
 
   it('keeps the always-sent core set small', () => {
-    expect(schemaSize(CORE_TOOL_NAMES)).toBeLessThan(9_000);
+    expect(schemaSize(CORE_TOOL_NAMES)).toBeLessThan(10_000);
     expect(schemaSize(CORE_TOOL_NAMES)).toBeLessThan(schemaSize(specNames) / 2);
   });
 

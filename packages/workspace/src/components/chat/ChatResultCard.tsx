@@ -163,7 +163,7 @@ const CanvasEditCardView: React.FC<{ card: CanvasEditCard; actions: ResultCardAc
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
       <p className="text-xs font-semibold text-gray-300">{t(card.itemCount === 1 ? keys.one : keys.other, { count: card.itemCount })}</p>
-      {undone ? (
+      {undone && !canUndo ? (
         <span role="status" className="text-xs text-gray-500">{t('agent.result.edit.undone')}</span>
       ) : (
         <button

@@ -441,6 +441,7 @@
   "agent.tool.set_view": "已移动视图",
   "agent.tool.set_view_options": "已更改视图选项",
   "agent.tool.set_negative_prompt": "已写入负面提示词",
+  "agent.tool.redo_last_change": "已重做上一次更改",
   "agent.tool.running.transcribe_item": "正在转录语音",
   "agent.approval.title.transcribe_item": "转录语音",
   "agent.approval.price": "价格",

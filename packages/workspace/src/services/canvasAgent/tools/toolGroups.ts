@@ -14,15 +14,19 @@ export const CORE_TOOL_NAMES: readonly string[] = [
   'set_generation_settings',
   'generate_image',
   'edit_image',
+  'upscale_image',
   'generate_video',
   'wait_for_jobs',
+  'undo_last_change',
+  'redo_last_change',
+  'delete_items',
 ];
 
 export type ToolGroup = { name: string; summary: string; tools: readonly string[] };
 
 export const TOOL_GROUPS: readonly ToolGroup[] = [
-  { name: 'jobs', summary: 'upscale images, make variations, list and retry generation jobs', tools: ['list_jobs', 'retry_job', 'upscale_image', 'create_variations'] },
-  { name: 'organize', summary: 'arrange, delete, and undo changes to canvas items; clear failed jobs', tools: ['arrange_items', 'undo_last_change', 'delete_items', 'clear_failed_jobs'] },
+  { name: 'jobs', summary: 'make variations, list and retry generation jobs', tools: ['list_jobs', 'retry_job', 'create_variations'] },
+  { name: 'organize', summary: 'arrange canvas items into groups or grids, clear failed jobs from the queue', tools: ['arrange_items', 'clear_failed_jobs'] },
   { name: 'csv', summary: 'batch image generation from a CSV file', tools: ['open_csv_file', 'inspect_csv', 'preview_csv_rows', 'start_csv_batch', 'list_csv_batches', 'inspect_csv_batch', 'cancel_csv_batch', 'retry_csv_row', 'show_csv_result'] },
   { name: 'debug_log', summary: 'read, open, or clear the generation debug log (requests, errors, successful results)', tools: ['read_debug_log', 'get_debug_log_entry', 'open_debug_log', 'clear_debug_log'] },
   { name: 'view', summary: 'move and zoom the user\'s view, focus items, read what is on screen, turn view options on or off', tools: ['get_view', 'set_view', 'set_view_options'] },

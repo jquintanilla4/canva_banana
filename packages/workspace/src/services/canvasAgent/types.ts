@@ -43,6 +43,8 @@ export type CanvasAgentSnapshot = {
   generation: { ready: boolean; blockedReason?: string; happyWanAction?: HappyWanSettings['action'] };
 };
 
+export type AgentRedoOutcome = 'redone' | 'nothing_to_redo' | 'canvas_changed';
+
 export type AgentView = { scale: number; visible: CanvasRect };
 
 export type AgentViewRequest =
@@ -85,7 +87,8 @@ export type CanvasAgentHost = {
   subscribeJobs: (listener: () => void) => () => void;
   applyCanvasEdit: (edit: CanvasEdit) => Promise<string | null>;
   canUndoEdit: (editId: string) => boolean;
-  undoEdit: (editId: string) => boolean;
+  undoEdit: (editId: string, source?: 'agent' | 'user') => boolean;
+  redoEdit: () => AgentRedoOutcome;
   getLastEditId: () => string | null;
   subscribeCanvas: (listener: () => void) => () => void;
   getVideoPromptAreas: () => AgentPromptArea[];

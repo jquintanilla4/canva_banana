@@ -37,6 +37,8 @@ export type CanvasAgentHostInput = {
   getCanvasDocument: () => { version: number; images: readonly CanvasImage[]; state: AppState };
   mutateCanvas: (update: (state: AppState) => AppState) => void;
   undoCanvas: () => void;
+  redoCanvas?: () => void;
+  getHistoryNeighbors?: () => { undo?: AppState; redo?: AppState };
   dismissJob: (jobId: string) => void;
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
   batchCapabilities: { batches: boolean; pickCsv: boolean };
@@ -217,8 +219,9 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
   const latest = useRef(input);
   const renderWaiters = useRef<Array<() => void>>([]);
   const [jobTracker] = useState(createJobTracker);
-  const [canvasEdits] = useState(createCanvasEditLog);
+  const [canvasEdits] = useState(() => createCanvasEditLog<AppState>());
   const [tokenOf] = useState(createIdentityTokens);
+  const pendingRedo = useRef<{ editId: string; version: number; after: AppState; restored: AppState } | null>(null);
   useEffect(() => {
     jobTracker.notify();
   }, [input.falJobs, jobTracker]);
@@ -270,6 +273,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       return latest.current.loadItemSettings(id) ? 'loaded' : 'unavailable';
     },
     applyCanvasEdit: async edit => {
+      pendingRedo.current = null;
       const before = latest.current.getCanvasDocument().state;
       if (edit.kind === 'move') {
         latest.current.mutateCanvas(state => ({ ...state, images: applyPositions(state.images, edit.positions) }));
@@ -281,10 +285,24 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       return after === before ? null : canvasEdits.record(after);
     },
     canUndoEdit: editId => canvasEdits.stateOf(editId) === latest.current.getCanvasDocument().state,
-    undoEdit: editId => {
-      if (canvasEdits.stateOf(editId) !== latest.current.getCanvasDocument().state) return false;
+    undoEdit: (editId, source = 'user') => {
+      const document = latest.current.getCanvasDocument();
+      const after = canvasEdits.stateOf(editId);
+      if (!after || after !== document.state) return false;
+      const restored = latest.current.getHistoryNeighbors?.().undo;
+      pendingRedo.current = source === 'agent' && restored ? { editId, version: document.version, after, restored } : null;
       latest.current.undoCanvas();
       return true;
+    },
+    redoEdit: () => {
+      const record = pendingRedo.current;
+      pendingRedo.current = null;
+      if (!record) return 'nothing_to_redo';
+      const { redoCanvas, getHistoryNeighbors, getCanvasDocument } = latest.current;
+      const document = getCanvasDocument();
+      if (!redoCanvas || document.version !== record.version || document.state !== record.restored || getHistoryNeighbors?.().redo !== record.after) return 'canvas_changed';
+      redoCanvas();
+      return 'redone';
     },
     getLastEditId: () => canvasEdits.lastId(),
     subscribeCanvas: listener => canvasEdits.subscribe(listener),
