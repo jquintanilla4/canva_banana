@@ -33,6 +33,9 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   files: AgentFileState;
   saveCount: number;
   backups: AgentBackupSummary[];
+  safetyBackups: number;
+  safetyBackupError?: Error;
+  pickedFile?: string;
   dismissedJobs: string[];
   batchCapabilities: { batches: boolean; pickCsv: boolean };
   placedBatchRows: Array<{ batchId: string; rowId: string; prompt: string }>;
@@ -119,6 +122,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     files: { fileName: null, savesToFile: false, autosave: true },
     saveCount: 0,
     backups: [],
+    safetyBackups: 0,
     chrome: {
       panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false },
       availablePanels: ['notes', 'queue', 'backups', 'debug_log', 'jimeng_setup'],
@@ -374,6 +378,25 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     },
     setAutosave: enabled => { state.files = { ...state.files, autosave: enabled }; },
     listBackups: async () => state.backups,
+    saveSafetyBackup: async () => {
+      if (state.safetyBackupError) throw state.safetyBackupError;
+      if (state.items.length === 0) return 'skipped_empty';
+      state.safetyBackups += 1;
+      return 'saved';
+    },
+    replaceCanvas: async (request, beforeReplace) => {
+      if (request.source === 'file') {
+        if (!state.pickedFile) return { status: 'cancelled' };
+        await beforeReplace(state.pickedFile);
+        state.items = [];
+        return { status: 'replaced', fileName: state.pickedFile };
+      }
+      const backup = state.backups.find(entry => entry.id === request.backupId);
+      if (!backup) return { status: 'not_found' };
+      await beforeReplace(backup.fileName);
+      state.items = [];
+      return { status: 'replaced', fileName: backup.fileName };
+    },
     setDrawing: change => {
       const { appMode, tool, ...rest } = change;
       const drawing = { ...state.chrome.drawing, ...rest, ...(appMode ? { appMode, tool: appMode === 'ANNOTATE' ? 'BRUSH' : 'PAN' } : {}), ...(tool ? { tool } : {}) };

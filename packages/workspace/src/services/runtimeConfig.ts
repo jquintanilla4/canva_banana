@@ -143,6 +143,7 @@ export type DesktopBeginBackupSnapshotPayload = {
   updatedAt: number;
   fileName: string;
   size: number;
+  kind?: 'safety';
 };
 
 export type DesktopSnapshotWritePayload = {
@@ -182,6 +183,7 @@ export type DesktopSnapshotBackupSummary = {
   updatedAt: number;
   fileName: string;
   size: number;
+  kind?: 'safety';
 };
 
 export type DesktopSnapshotWriteResult = {

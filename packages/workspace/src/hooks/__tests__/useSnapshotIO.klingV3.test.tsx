@@ -12,12 +12,14 @@ import type { SelectionStateResult } from '../useSelectionState';
 import type { UseFalSettingsResult } from '../useFalSettings';
 
 vi.mock('../../services/backupService', () => ({
+  SAFETY_BACKUP_LIMIT: 5,
+  pruneSafetyBackups: vi.fn(async () => {}),
   pruneBackupSessions: vi.fn(async () => {}),
   saveBackupSession: vi.fn(async () => {}),
   saveBackupSessionBinary: vi.fn(async () => {}),
 }));
 
-import { saveBackupSessionBinary } from '../../services/backupService';
+import { pruneSafetyBackups, saveBackupSessionBinary } from '../../services/backupService';
 
 const buildMeta = (): SnapshotMetaState => ({
   appMode: 'CANVAS',
@@ -437,6 +439,55 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(setError).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'snapshot.importFailed' }));
   });
 
+  it('saves a labelled safety copy of a non-empty canvas and skips an empty one', async () => {
+    vi.mocked(saveBackupSessionBinary).mockClear();
+    const empty = renderEmptySnapshotIO(false);
+    expect(await empty.result.current.saveSafetyBackup()).toBe('skipped_empty');
+    expect(saveBackupSessionBinary).not.toHaveBeenCalled();
+
+    const { result } = renderEmptySnapshotIO(false, { snapshot: { displayedImages: [buildImage()] } });
+    let outcome: string | undefined;
+    await act(async () => {
+      outcome = await result.current.saveSafetyBackup(['restored-backup']);
+    });
+    expect(outcome).toBe('saved');
+    expect(saveBackupSessionBinary).toHaveBeenCalledWith(expect.objectContaining({ kind: 'safety', fileName: expect.stringMatching(/\.bcsnap$/) }), expect.anything());
+    const savedId = vi.mocked(saveBackupSessionBinary).mock.calls[0][0].id;
+    expect(pruneSafetyBackups).toHaveBeenCalledWith(5, [savedId, 'restored-backup']);
+  });
+
+  it('runs the agent check after a file is picked and imports nothing when it fails', async () => {
+    const pickedFile = new File([buildEmptyBinarySnapshotFileBytes()], 'picked.bcsnap');
+    const showOpenFilePicker = vi.fn(async () => [{ kind: 'file', name: 'picked.bcsnap', getFile: async () => pickedFile, createWritable: vi.fn(), queryPermission: async () => 'denied', requestPermission: async () => 'denied' }]);
+    Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: showOpenFilePicker });
+    try {
+      const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+      const refused = new Error('safety copy failed');
+      await act(async () => {
+        await expect(result.current.importSnapshotWithPicker(vi.fn(), { beforeImport: async () => { throw refused; } })).rejects.toBe(refused);
+      });
+      expect(resetHistory).not.toHaveBeenCalled();
+      expect(setError).not.toHaveBeenCalled();
+
+      const beforeImport = vi.fn(async () => {});
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current.importSnapshotWithPicker(vi.fn(), { beforeImport });
+      });
+      expect(beforeImport).toHaveBeenCalledWith('picked.bcsnap');
+      expect(outcome).toEqual({ status: 'imported', fileName: 'picked.bcsnap' });
+      expect(resetHistory).toHaveBeenCalledTimes(1);
+
+      showOpenFilePicker.mockRejectedValueOnce(new DOMException('Must be handling a user gesture.', 'SecurityError'));
+      await act(async () => {
+        outcome = await result.current.importSnapshotWithPicker(vi.fn(), { beforeImport });
+      });
+      expect(outcome).toEqual({ status: 'needs_user_click' });
+    } finally {
+      Reflect.deleteProperty(window, 'showOpenFilePicker');
+    }
+  });
+
   it('drops queued autosaves after unmount while completing the active native write', async () => {
     const bytes = buildEmptyBinarySnapshotFileBytes();
     let resume!: () => void;
@@ -820,7 +871,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       }]),
     });
     const { result, setError } = renderEmptySnapshotIO(true);
-    let olderImport: Promise<void> = Promise.resolve();
+    let olderImport: Promise<unknown> = Promise.resolve();
 
     act(() => {
       olderImport = result.current.importSnapshotWithPicker(vi.fn());

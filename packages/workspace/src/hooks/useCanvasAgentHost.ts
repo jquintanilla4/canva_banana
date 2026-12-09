@@ -601,6 +601,11 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     exportSnapshot: async () => latest.current.files ? latest.current.files.exportSnapshot() : { status: 'failed' },
     setAutosave: enabled => latest.current.files?.setAutosave(enabled),
     listBackups: async () => latest.current.files ? latest.current.files.listBackups() : [],
+    saveSafetyBackup: async keepIds => {
+      if (!latest.current.files) throw new Error('Backups are unavailable.');
+      return latest.current.files.saveSafetyBackup(keepIds);
+    },
+    replaceCanvas: async (request, beforeReplace) => latest.current.files ? latest.current.files.replaceCanvas(request, beforeReplace) : { status: 'unavailable' },
     getSavedRunFallbackSignature: () => JSON.stringify(latest.current.getSavedRunFallbacks?.() ?? null),
     prepareBackgroundRemoval: async id => {
       const image = findCommittedImage(id);

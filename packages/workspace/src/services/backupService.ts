@@ -17,6 +17,7 @@ export type BackupSessionRecord = {
   updatedAt: number;
   fileName: string;
   size: number;
+  kind?: 'safety';
   blob?: Blob;
   source?: DesktopSnapshotReadSource;
 };
@@ -72,6 +73,7 @@ const writeDesktopBackupBlob = async (record: BackupSessionRecord, fileMenu: Ret
     updatedAt: record.updatedAt,
     fileName: record.fileName,
     size: record.size,
+    ...(record.kind ? { kind: record.kind } : {}),
   });
   try {
     for (let offset = 0; offset < record.blob.size; offset += DESKTOP_BACKUP_CHUNK_BYTES) {
@@ -117,6 +119,7 @@ const writeDesktopBackupBinary = async (record: BackupSessionRecord, binary: Sna
     updatedAt: record.updatedAt,
     fileName: record.fileName,
     size: record.size,
+    ...(record.kind ? { kind: record.kind } : {}),
   });
   try {
     await writeSnapshotBinaryStreaming(binary, {
@@ -369,9 +372,18 @@ const deleteBackupSessionInStorage = async (id: string, storage: BackupStorage):
 
 export const deleteBackupSession = (id: string): Promise<void> => deleteBackupSessionInStorage(id, captureBackupStorage());
 
-export const pruneBackupSessions = async (limit: number): Promise<void> => {
+export const SAFETY_BACKUP_LIMIT = 5;
+
+const pruneBackupKind = async (limit: number, isKind: (session: BackupSessionSummary) => boolean, keepIds: readonly string[]): Promise<void> => {
   const storage = captureBackupStorage();
-  const sessions = await listBackupSessionsInStorage(storage);
-  if (sessions.length <= limit) return;
-  await Promise.all(sessions.slice(limit).map(session => deleteBackupSessionInStorage(session.id, storage)));
-}; // Keep only recent backups, deleting from the same project that supplied the list.
+  const sessions = (await listBackupSessionsInStorage(storage)).filter(isKind);
+  const kept = new Set(keepIds);
+  const stale = sessions.slice(limit).filter(session => !kept.has(session.id));
+  await Promise.all(stale.map(session => deleteBackupSessionInStorage(session.id, storage)));
+};
+
+export const pruneBackupSessions = (limit: number): Promise<void> =>
+  pruneBackupKind(limit, session => session.kind !== 'safety', []);
+
+export const pruneSafetyBackups = (limit: number, keepIds: readonly string[] = []): Promise<void> =>
+  pruneBackupKind(limit, session => session.kind === 'safety', keepIds); // Keep only recent backups, deleting from the same project that supplied the list.

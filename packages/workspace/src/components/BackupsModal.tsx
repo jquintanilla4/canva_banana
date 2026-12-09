@@ -116,6 +116,9 @@ export const BackupsModal: React.FC<BackupsModalProps> = ({
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-sm font-medium">{session.fileName}</p>
+                      {session.kind === 'safety' && (
+                        <p className="text-xs text-amber-200">{t('backups.safetyCopy')}</p>
+                      )}
                       <p className="text-xs text-gray-400">
                         {t('common.updated')} {new Date(session.updatedAt).toLocaleString(locale)}
                       </p>

@@ -395,6 +395,7 @@ const normalizeBackupSummary = (payload, size = payload?.size) => {
     updatedAt,
     fileName: sanitizeSnapshotFileName(payload?.fileName),
     size: Number.isSafeInteger(size) && size >= 0 ? size : 0,
+    ...(payload?.kind === 'safety' ? { kind: 'safety' } : {}),
   };
 };
 

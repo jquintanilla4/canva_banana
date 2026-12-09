@@ -1,0 +1,50 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '../../localization/LocaleProvider';
+import { ChatApprovalCard } from '../chat/ChatApprovalCard';
+import { BackupsModal } from '../BackupsModal';
+import type { ApprovalEntry } from '../../services/canvasAgent/transcriptTypes';
+
+const withLocale = (node: React.ReactNode) => render(<LocaleProvider standalone hasDesktopBridge={false}>{node}</LocaleProvider>);
+
+const approval = (replaceCanvas: ApprovalEntry['summary']['replaceCanvas']): ApprovalEntry => ({
+  kind: 'approval',
+  id: 'approval-1',
+  toolCallId: 'call-1',
+  requestId: 'request-1',
+  status: 'pending',
+  summary: { tool: 'replace_canvas', toolClass: 'destructive', inputIds: [], details: [], replaceCanvas },
+});
+
+const actions = { decide: vi.fn(() => true), getPreview: () => null };
+
+describe('replacing the canvas', () => {
+  it('names the backup and warns that undo cannot bring the canvas back', () => {
+    withLocale(<ChatApprovalCard entry={approval({ source: 'backup', fileName: 'scene.bcsnap', savedAt: Date.UTC(2026, 11, 1) })} actions={actions} />);
+    expect(screen.getByRole('heading', { name: 'Replace the canvas' })).toBeTruthy();
+    expect(screen.getByText(/Replace the whole canvas with the backup “scene\.bcsnap”, saved/)).toBeTruthy();
+    expect(screen.getByText('A safety copy of the current canvas is saved to Backups first. Undo cannot bring the current canvas back.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Replace canvas' })).toBeTruthy();
+  });
+
+  it('explains that a file is chosen next', () => {
+    withLocale(<ChatApprovalCard entry={approval({ source: 'file' })} actions={actions} />);
+    expect(screen.getByText('Replace the whole canvas with a canvas file you choose next.')).toBeTruthy();
+  });
+
+  it('labels safety copies in the Backups window', () => {
+    withLocale(
+      <BackupsModal
+        isOpen
+        isLoading={false}
+        onClose={vi.fn()}
+        onRestore={vi.fn()}
+        sessions={[
+          { id: 'a', createdAt: 1, updatedAt: 1, fileName: 'safe.bcsnap', size: 10, kind: 'safety' },
+          { id: 'b', createdAt: 1, updatedAt: 1, fileName: 'normal.bcsnap', size: 10 },
+        ]}
+      />,
+    );
+    expect(screen.getAllByText('Safety copy, saved before the assistant replaced the canvas')).toHaveLength(1);
+  });
+});

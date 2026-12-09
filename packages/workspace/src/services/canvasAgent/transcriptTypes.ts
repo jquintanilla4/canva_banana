@@ -19,7 +19,10 @@ export type ApprovalSummary = {
   warning?: 'may_be_charged_twice';
   alwaysAsk?: true;
   draftRender?: { resolution: '1080p' | '4k'; action: 'render' | 'resume' | 'restore' };
+  replaceCanvas?: ReplaceCanvasSummary;
 };
+
+export type ReplaceCanvasSummary = { source: 'backup' | 'file'; fileName?: string; savedAt?: number };
 
 export type BatchApprovalSummary = {
   fileName: string;

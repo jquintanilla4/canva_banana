@@ -62,6 +62,7 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   remove_background: 'agent.tool.remove_background',
   app_chrome: 'agent.tool.app_chrome',
   snapshot_file: 'agent.tool.snapshot_file',
+  replace_canvas: 'agent.tool.replace_canvas',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -84,6 +85,7 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   remove_background: 'agent.tool.running.remove_background',
   app_chrome: 'agent.tool.running.app_chrome',
   snapshot_file: 'agent.tool.running.snapshot_file',
+  replace_canvas: 'agent.tool.running.replace_canvas',
 };
 
 const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
@@ -99,6 +101,7 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   retry_csv_row: 'agent.approval.title.retry_csv_row',
   clear_failed_jobs: 'agent.approval.title.clear_failed_jobs',
   clear_debug_log: 'agent.approval.title.clear_debug_log',
+  replace_canvas: 'agent.approval.title.replace_canvas',
   transcribe_item: 'agent.approval.title.transcribe_item',
   delete_note: 'agent.approval.title.delete_note',
   clear_strokes: 'agent.approval.title.clear_strokes',
@@ -118,6 +121,7 @@ const CONFIRM_LABEL_KEYS: Record<string, TranslationKey> = {
   cancel_csv_batch: 'agent.approval.confirm.cancel_csv_batch',
   clear_failed_jobs: 'agent.approval.confirm.clear_failed_jobs',
   clear_debug_log: 'agent.approval.confirm.clear_debug_log',
+  replace_canvas: 'agent.approval.confirm.replace_canvas',
 };
 
 const DESCRIPTION_KEYS: Record<string, TranslationKey> = {

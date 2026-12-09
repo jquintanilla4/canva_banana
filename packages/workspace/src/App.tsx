@@ -12,6 +12,7 @@ import { Toolbar } from './components/Toolbar';
 import { Canvas, type CanvasViewApi } from './components/Canvas';
 import type { AgentChrome, AgentFiles, AgentViewOption } from './services/canvasAgent/types';
 import { listBackupSessions } from './services/backupService';
+import { openBackupSource } from './hooks/useBackupsManager';
 import { KEYBOARD_SHORTCUT_LABELS } from './utils/keyboardShortcutLabels';
 import { localeOptions, normalizeLocale } from '../../localization/index.mjs';
 import { MIN_STROKE_SIZE, MAX_STROKE_SIZE, KEYBOARD_STROKE_STEP } from './components/canvas/constants';
@@ -562,6 +563,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     importSnapshotWithPicker,
     autosaveSnapshot,
     saveSnapshotNow,
+    saveSafetyBackup,
     hasSnapshotFileTarget,
   } = useSnapshotIO({
     ui: {
@@ -1500,7 +1502,23 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     saveNow: saveSnapshotNow,
     exportSnapshot: () => exportSnapshot({ allowPicker: false }),
     setAutosave: setAutosaveEnabled,
-    listBackups: async () => (await listBackupSessions()).map(({ id, fileName, updatedAt, size }) => ({ id, fileName, updatedAt, size })),
+    listBackups: async () => (await listBackupSessions()).map(({ id, fileName, updatedAt, size, kind }) => ({ id, fileName, updatedAt, size, ...(kind ? { kind } : {}) })),
+    saveSafetyBackup,
+    replaceCanvas: async (request, beforeReplace) => {
+      if (request.source === 'file') {
+        const outcome = await importSnapshotWithPicker(() => {}, { beforeImport: beforeReplace });
+        if (outcome.status === 'imported') return { status: 'replaced', fileName: outcome.fileName };
+        if (outcome.status === 'fallback' || outcome.status === 'failed') return { status: 'unavailable' };
+        return { status: outcome.status };
+      }
+      const backup = (await listBackupSessions()).find(session => session.id === request.backupId);
+      if (!backup) return { status: 'not_found' };
+      await beforeReplace(backup.fileName);
+      const source = await openBackupSource(backup.id);
+      if (!source) return { status: 'not_found' };
+      await handleImportSnapshotFromFile(source, { throwOnError: true });
+      return { status: 'replaced', fileName: backup.fileName };
+    },
   };
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,

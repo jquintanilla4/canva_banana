@@ -21,6 +21,7 @@ import { rerunTools } from './rerunTools';
 import { imageExtraTools } from './imageExtraTools';
 import { chromeTools } from './chromeTools';
 import { snapshotFileTools } from './snapshotFileTools';
+import { replaceCanvasTools } from './replaceCanvasTools';
 
 export const canvasAgentToolSpecs: readonly CanvasAgentToolSpec[] = [
   ...inspectTools,
@@ -45,4 +46,5 @@ export const canvasAgentToolSpecs: readonly CanvasAgentToolSpec[] = [
   ...imageExtraTools,
   ...chromeTools,
   ...snapshotFileTools,
+  ...replaceCanvasTools,
 ] as readonly CanvasAgentToolSpec[];

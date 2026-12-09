@@ -36,7 +36,7 @@ const StatusLine: React.FC<{ entry: ApprovalEntry; title: string }> = ({ entry, 
 };
 
 export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: ApprovalCardActions }> = ({ entry, actions }) => {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const [expanded, setExpanded] = useState(false);
   const { summary } = entry;
   const title = getApprovalTitle(summary.tool, t);
@@ -94,6 +94,19 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
         <p className={`mt-2 text-xs ${summary.draftRender.action === 'render' ? 'text-amber-200' : 'text-gray-300'}`}>
           {t(DRAFT_RENDER_KEYS[summary.draftRender.action], { resolution: resolutionLabel(summary.draftRender.resolution) })}
         </p>
+      )}
+      {summary.replaceCanvas && (
+        <div className="space-y-1 text-sm leading-6 text-gray-200">
+          <p>
+            {summary.replaceCanvas.source === 'backup'
+              ? t('agent.approval.replace.backup', {
+                name: summary.replaceCanvas.fileName ?? '',
+                date: summary.replaceCanvas.savedAt ? new Date(summary.replaceCanvas.savedAt).toLocaleString(locale) : '',
+              })
+              : t('agent.approval.replace.file')}
+          </p>
+          <p className="text-xs text-red-200">{t('agent.approval.replace.safety')}</p>
+        </div>
       )}
       {summary.details.length > 0 && (
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">

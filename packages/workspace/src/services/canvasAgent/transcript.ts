@@ -104,6 +104,13 @@ const normalizeDraftRender = (value: unknown): ApprovalSummary['draftRender'] | 
   return resolution && action ? { resolution, action } : null;
 };
 
+const normalizeReplaceCanvas = (value: unknown): ApprovalSummary['replaceCanvas'] | null => {
+  if (!isRecord(value) || (value.source !== 'backup' && value.source !== 'file')) return null;
+  const fileName = clamp(value.fileName, TRANSCRIPT_LIMITS.nameChars);
+  const savedAt = count(value.savedAt);
+  return { source: value.source, ...(fileName ? { fileName } : {}), ...(savedAt !== null ? { savedAt } : {}) };
+};
+
 const normalizeSummary = (value: unknown): ApprovalSummary | null => {
   if (!isRecord(value)) return null;
   const tool = clamp(value.tool, TRANSCRIPT_LIMITS.nameChars);
@@ -128,6 +135,8 @@ const normalizeSummary = (value: unknown): ApprovalSummary | null => {
   if (value.warning === 'may_be_charged_twice') summary.warning = value.warning;
   const draftRender = normalizeDraftRender(value.draftRender);
   if (draftRender) summary.draftRender = draftRender;
+  const replaceCanvas = normalizeReplaceCanvas(value.replaceCanvas);
+  if (replaceCanvas) summary.replaceCanvas = replaceCanvas;
   return summary;
 };
 

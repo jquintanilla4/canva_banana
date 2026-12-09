@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import type { ApprovalSummary } from '../transcriptTypes';
+import { createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../../test/fakeAgentHost';
+import { replaceCanvasTool } from '../tools/replaceCanvasTools';
+
+const BACKUP = { id: 'backup-1', fileName: 'scene.bcsnap', updatedAt: Date.UTC(2026, 11, 1), size: 100 };
+
+const setup = (decide: 'approved' | 'denied' | ((summary: ApprovalSummary) => Promise<'approved' | 'denied'>) = 'approved') => {
+  const fake = createFakeAgentHost({ items: [fakeCanvasItem('a')] });
+  fake.state.backups = [BACKUP];
+  return { ...fake, ...createToolContext(fake.host, decide) };
+};
+
+const errorOf = async (promise: unknown) => {
+  try {
+    await promise;
+  } catch (error) {
+    return error as { code: string; extra?: Record<string, unknown> };
+  }
+  throw new Error('expected an error');
+};
+
+describe('replace_canvas', () => {
+  it('asks first, saves a safety copy, then restores the backup', async () => {
+    const { context, approvals, state } = setup();
+    const { result } = await replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context);
+    expect(approvals[0]).toMatchObject({ tool: 'replace_canvas', toolClass: 'destructive', replaceCanvas: { source: 'backup', fileName: 'scene.bcsnap', savedAt: BACKUP.updatedAt } });
+    expect(state.safetyBackups).toBe(1);
+    expect(state.items).toHaveLength(0);
+    expect(result).toMatchObject({ replaced: true, fileName: 'scene.bcsnap', safetyCopy: 'saved_to_backups' });
+  });
+
+  it('keeps the canvas when the user declines', async () => {
+    const { context, state } = setup('denied');
+    const { result } = await replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context);
+    expect(result).toMatchObject({ denied: true });
+    expect(state.items).toHaveLength(1);
+    expect(state.safetyBackups).toBe(0);
+  });
+
+  it('replaces nothing when the safety copy fails', async () => {
+    const { context, state } = setup();
+    state.safetyBackupError = new Error('Disk full');
+    const error = await errorOf(replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context));
+    expect(error).toMatchObject({ code: 'safety_backup_failed', extra: { reason: 'Disk full' } });
+    expect(state.items).toHaveLength(1);
+  });
+
+  it('replaces nothing when the canvas changed while the user decided', async () => {
+    const { context, state } = setup(async () => {
+      state.documentVersion += 1;
+      return 'approved';
+    });
+    const error = await errorOf(replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context));
+    expect(error.code).toBe('canvas_changed');
+    expect(state.items).toHaveLength(1);
+    expect(state.safetyBackups).toBe(0);
+  });
+
+  it('refuses unknown backups and a busy canvas before asking', async () => {
+    const { context, approvals, state } = setup();
+    expect((await errorOf(replaceCanvasTool.run({ action: 'restore_backup', backupId: 'nope' }, context))).code).toBe('unknown_backup');
+    expect((await errorOf(replaceCanvasTool.run({ action: 'restore_backup' }, context))).code).toBe('missing_backup');
+    state.canvasBusy = true;
+    expect((await errorOf(replaceCanvasTool.run({ action: 'open_file' }, context))).code).toBe('canvas_busy');
+    expect(approvals).toHaveLength(0);
+  });
+
+  it('opens a picked file, and reports a closed picker without changes', async () => {
+    const { context, approvals, state } = setup();
+    expect((await replaceCanvasTool.run({ action: 'open_file' }, context)).result).toMatchObject({ replaced: false, cancelled: true });
+    expect(approvals[0].replaceCanvas).toEqual({ source: 'file' });
+    expect(state.items).toHaveLength(1);
+
+    state.pickedFile = 'other.bcsnap';
+    expect((await replaceCanvasTool.run({ action: 'open_file' }, context)).result).toMatchObject({ replaced: true, fileName: 'other.bcsnap', safetyCopy: 'saved_to_backups' });
+  });
+
+  it('skips the safety copy for an empty canvas', async () => {
+    const { context, state } = setup();
+    state.items = [];
+    const { result } = await replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context);
+    expect(result).toMatchObject({ replaced: true, safetyCopy: 'not_needed_empty_canvas' });
+    expect(state.safetyBackups).toBe(0);
+  });
+});

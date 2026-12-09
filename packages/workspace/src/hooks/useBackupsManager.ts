@@ -11,6 +11,15 @@ type UseBackupsManagerArgs = {
   setError: (message: string | null) => void;
 };
 
+export const openBackupSource = async (sessionId: string): Promise<SnapshotByteSource | null> => {
+  const fileMenu = getDesktopBridge()?.fileMenu;
+  const session = await getBackupSession(sessionId);
+  if (!session) return null;
+  if (session.source) return createDesktopSnapshotSource(session.source, fileMenu);
+  if (session.blob) return new File([session.blob], session.fileName, { type: session.blob.type || 'application/octet-stream' });
+  return null;
+};
+
 // Backup session listing and restore flow behind the backups modal.
 export function useBackupsManager({
   isBackupsOpen,
@@ -40,21 +49,13 @@ export function useBackupsManager({
   }, [setError]);
 
   const handleRestoreBackup = useCallback(async (sessionId: string) => {
-    const fileMenu = getDesktopBridge()?.fileMenu;
     try {
-      const session = await getBackupSession(sessionId);
-      if (!session) {
+      const source = await openBackupSource(sessionId);
+      if (!source) {
         setError('Backup not found.');
         return;
       }
-      if (session.source) {
-        await importSnapshotFromFile(createDesktopSnapshotSource(session.source, fileMenu));
-      } else if (session.blob) {
-        const backupFile = new File([session.blob], session.fileName, {
-          type: session.blob.type || 'application/octet-stream',
-        });
-        await importSnapshotFromFile(backupFile);
-      }
+      await importSnapshotFromFile(source);
       setIsBackupsOpen(false);
     } catch (err) {
       console.error(err);

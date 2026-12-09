@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+import { getBackupSession, listBackupSessions } from '../services/backupService';
 import type { CanvasAgentHost } from '../services/canvasAgent/types';
 import { WindowsTitleBar } from '../components/WindowsTitleBar';
 import { getJimengCanvasCatalog } from '../services/jimengCanvasService';
@@ -317,6 +318,7 @@ const mockState = vi.hoisted(() => {
     lastToolbarProps: null as Record<string, unknown> | null,
     lastViewToolbarProps: null as Record<string, unknown> | null,
     lastBannerMessage: null as string | null,
+    importSnapshotFromFile: vi.fn(async () => {}),
     lastChatPanelProps: null as { agentHost: CanvasAgentHost; isSuppressed?: boolean } | null,
     lastProviderLabels: null as Record<string, string> | null,
     keyboardShortcuts: null as { onGenerate: () => void; onTogglePresentationMode?: () => void; isPresentationMode?: boolean } | null,
@@ -524,8 +526,9 @@ vi.mock('../hooks/useSnapshotIO', () => ({
   useSnapshotIO: () => ({
     activeSnapshotFileName: mockState.activeSnapshotFileName,
     exportSnapshot: vi.fn(),
-    importSnapshotFromFile: vi.fn(),
+    importSnapshotFromFile: mockState.importSnapshotFromFile,
     importSnapshotWithPicker: mockState.importSnapshotWithPicker,
+    saveSafetyBackup: vi.fn(async () => 'saved'),
     autosaveSnapshot: vi.fn(),
     saveSnapshotNow: vi.fn(async () => 'no_target'),
     hasSnapshotFileTarget: () => false,
@@ -708,6 +711,8 @@ afterEach(() => {
   mockState.lastPromptBarProps = null;
   mockState.lastToolbarProps = null;
   mockState.lastBannerMessage = null;
+  mockState.importSnapshotFromFile.mockReset();
+  mockState.importSnapshotFromFile.mockResolvedValue(undefined);
   mockState.lastChatPanelProps = null;
   mockState.keyboardShortcuts = null;
   mockState.cropMode = null;
@@ -1287,6 +1292,24 @@ describe('App video prompt area gating', () => {
     expect(mockState.lastBannerMessage).toBe('Presentation mode is on. Press Cmd/Ctrl+Shift+P to leave it.');
     act(() => { host().setPresentationMode(false); });
     expect(mockState.lastCanvasProps?.isPresentationMode).toBe(false);
+  });
+
+  it('runs the agent check before restoring a backup and imports nothing when it fails', async () => {
+    vi.mocked(listBackupSessions).mockResolvedValue([{ id: 'backup-1', createdAt: 1, updatedAt: 2, fileName: 'scene.bcsnap', size: 3 }]);
+    vi.mocked(getBackupSession).mockResolvedValue({ id: 'backup-1', createdAt: 1, updatedAt: 2, fileName: 'scene.bcsnap', size: 3, blob: new Blob(['x']) });
+    render(<App />);
+    const host = mockState.lastChatPanelProps!.agentHost;
+
+    const refused = new Error('safety copy failed');
+    await expect(host.replaceCanvas({ source: 'backup', backupId: 'backup-1' }, async () => { throw refused; })).rejects.toBe(refused);
+    expect(getBackupSession).not.toHaveBeenCalled();
+    expect(mockState.importSnapshotFromFile).not.toHaveBeenCalled();
+
+    const beforeReplace = vi.fn(async () => {});
+    await expect(host.replaceCanvas({ source: 'backup', backupId: 'backup-1' }, beforeReplace)).resolves.toEqual({ status: 'replaced', fileName: 'scene.bcsnap' });
+    expect(beforeReplace).toHaveBeenCalledWith('scene.bcsnap');
+    expect(mockState.importSnapshotFromFile).toHaveBeenCalledWith(expect.any(File), { throwOnError: true });
+    await expect(host.replaceCanvas({ source: 'backup', backupId: 'gone' }, beforeReplace)).resolves.toEqual({ status: 'not_found' });
   });
 
   it('toggles presentation mode from the shortcut handler and hides app chrome', () => {
