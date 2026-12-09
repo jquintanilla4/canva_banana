@@ -1040,6 +1040,7 @@
   "jimeng.signingIn": "Signing in…",
   "canvas.firstFrameBadge": "First frame",
   "canvas.lastFrameBadge": "Last frame",
+  "canvas.soundBadge": "Sound",
   "canvas.creativityValue": "Creativity {value}",
   "model.status.draftBusy": "Wait for the current request before clearing the pending render.",
   "model.status.draftExpired": "This Seedance Draft has expired. Generate a new Draft to render a final video.",

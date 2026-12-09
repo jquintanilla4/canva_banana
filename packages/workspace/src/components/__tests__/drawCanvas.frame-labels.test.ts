@@ -609,3 +609,25 @@ describe('drawCanvas culling and path cache', () => {
     expect(vi.mocked(ctx.moveTo)).toHaveBeenCalledWith(-50 + 20, -20);
   });
 });
+
+it('draws the sound badge only on items the Sound Captions setting marks', () => {
+  const ctx = buildContext();
+  const args: Parameters<typeof drawCanvas>[0] = {
+    canvas: buildCanvas(640, 480), ctx, pan: { x: 0, y: 0 }, scale: 1,
+    images: [{ ...buildImage('loud', 10), width: 300, height: 200 }, { ...buildImage('quiet', 330), width: 300, height: 200 }],
+    notes: [], paths: [], selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [],
+    elementImageIds: [], videoLastFrameImageId: null, sourceVideoId: null, tailSelectionEnabled: false,
+    isKlingO3VideoInputMode: false, isKlingO3ReferenceMode: false, isSeedance15FflfMode: false,
+    isKlingV3ControlVideoInputMode: false, isVeo31ExtendMode: false, isWanAnimateVideoInputMode: false,
+    isWan27VideoMode: false, showMetadataOverlay: false, cropMode: null, transformMode: null,
+  };
+  const labels = vi.mocked(ctx.fillText);
+
+  drawCanvas(args);
+  expect(labels.mock.calls.map(([label]) => label)).not.toContain('Sound');
+  drawCanvas({ ...args, soundItemIds: new Set(['loud']) });
+  expect(labels.mock.calls.filter(([label]) => label === 'Sound')).toHaveLength(1);
+  labels.mockClear();
+  drawCanvas({ ...args, soundItemIds: new Set(['loud']), isPresentationMode: true });
+  expect(labels.mock.calls.map(([label]) => label)).not.toContain('Sound');
+});

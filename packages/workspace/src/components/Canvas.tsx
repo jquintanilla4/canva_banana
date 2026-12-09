@@ -154,6 +154,7 @@ interface CanvasProps {
   onRetryVolcengineLastFrame?: (imageId: string) => void;
   downloadingLastFrames?: ReadonlySet<string>;
   showMetadataOverlay: boolean;
+  soundItemIds?: ReadonlySet<string> | null;
   blindTestMapping?: BlindTestMapping;
   transformMode: { imageId: string; } | null;
   onStartTransform: (imageId: string) => void;
@@ -339,6 +340,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   onRetryVolcengineLastFrame,
   downloadingLastFrames,
   showMetadataOverlay,
+  soundItemIds = null,
   blindTestMapping,
   transformMode,
   onStartTransform,
@@ -734,6 +736,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       imageLodCache: imageLodCacheRef.current ?? undefined,
       gifPlayback: gifPlaybackRef.current ?? undefined,
       audioPlaybackTimes: audioPlaybackTimesRef.current,
+      soundItemIds,
       isPresentationMode,
       isViewGesture: performance.now() < viewGestureUntilRef.current,
     });
@@ -741,7 +744,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     if (perfHudEnabled) {
       recordCanvasDraw(performance.now() - drawStart);
     }
-  }, [blindTestMapping, gifPlaybackRef, reconcileGifs, disabledMediaIds, effectiveCropMode, effectiveTransformMode, elementImageIds, elementImageOrderLabels, frameRoleLabelsEnabled, images, isKlingO3ReferenceMode, isPresentationMode, isSeedance15FflfMode, isKlingO3VideoInputMode, isKlingV3ControlVideoInputMode, isVeo31ExtendMode, isWanAnimateVideoInputMode, isWan27VideoMode, notes, paths, perfHudEnabled, referenceAudioIds, referenceImageIds, referenceImageOrderLabels, referenceVideoIds, selectedImageIds, showMetadataOverlay, sourceVideoId, t, tailSelectionEnabled, videoLastFrameImageId]);
+  }, [blindTestMapping, gifPlaybackRef, reconcileGifs, disabledMediaIds, effectiveCropMode, effectiveTransformMode, elementImageIds, elementImageOrderLabels, frameRoleLabelsEnabled, images, isKlingO3ReferenceMode, isPresentationMode, isSeedance15FflfMode, isKlingO3VideoInputMode, isKlingV3ControlVideoInputMode, isVeo31ExtendMode, isWanAnimateVideoInputMode, isWan27VideoMode, notes, paths, perfHudEnabled, referenceAudioIds, referenceImageIds, referenceImageOrderLabels, referenceVideoIds, selectedImageIds, showMetadataOverlay, soundItemIds, sourceVideoId, t, tailSelectionEnabled, videoLastFrameImageId]);
 
   useEffect(() => {
     drawRef.current = draw;

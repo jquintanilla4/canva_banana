@@ -1040,6 +1040,7 @@
   "jimeng.signingIn": "正在登录…",
   "canvas.firstFrameBadge": "首帧",
   "canvas.lastFrameBadge": "尾帧",
+  "canvas.soundBadge": "有声",
   "canvas.creativityValue": "创意程度 {value}",
   "model.status.draftBusy": "请等待当前请求完成后再清除待处理渲染。",
   "model.status.draftExpired": "此 Seedance 草稿已过期。请生成新草稿，再渲染最终视频。",

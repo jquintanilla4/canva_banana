@@ -84,6 +84,7 @@ import { useGenerationPromptBarTransfer } from './hooks/useGenerationPromptBarTr
 import { useFileNameVisibility } from './hooks/useFileNameVisibility';
 import { useTrackpadMode } from './hooks/useTrackpadMode';
 import { useSoundCaptions } from './hooks/useSoundCaptions';
+import { useSoundItems } from './hooks/useSoundItems';
 import { useCanvasStressHarness } from './hooks/useCanvasStressHarness';
 import { AppModals } from './components/app/AppModals';
 import { AppFooter } from './components/app/AppFooter';
@@ -261,6 +262,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const { showFileName, toggleFileName } = useFileNameVisibility(); // The user's View-menu choice survives desktop relaunches.
   const { trackpadMode, toggleTrackpadMode } = useTrackpadMode(); // Trackpad zoom remains an explicit persisted opt-in.
   const { soundCaptions, setSoundCaptions, toggleSoundCaptions } = useSoundCaptions();
+  const soundItemIds = useSoundItems(soundCaptions, displayedImages);
   const [isPresentationMode, setIsPresentationMode] = useState(false);
   const retryingFalJobIdsRef = useRef(new Set<string>());
 
@@ -1608,6 +1610,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           onRetryVolcengineLastFrame={retryLastFrame}
           downloadingLastFrames={downloadingLastFrames}
           showMetadataOverlay={showMetadataOverlay}
+          soundItemIds={soundItemIds}
           blindTestMapping={blindTestEnabled ? blindTestMapping : undefined}
           transformMode={transformMode}
           onStartTransform={handleStartTransform}

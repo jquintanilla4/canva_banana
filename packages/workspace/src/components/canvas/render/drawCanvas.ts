@@ -527,6 +527,7 @@ type DrawCanvasArgs = {
   imageLodCache?: ImageLodCache;
   gifPlayback?: GifPlayback;
   audioPlaybackTimes?: Readonly<Record<string, number>>;
+  soundItemIds?: ReadonlySet<string> | null;
   isPresentationMode?: boolean;
   // True while a view gesture (pan or zoom) is in flight; expensive reconciliation (LOD
   // tier jobs, path scale-drift re-raster) is deferred to the settle frame that follows.
@@ -569,6 +570,7 @@ export function drawCanvas({
   imageLodCache,
   gifPlayback,
   audioPlaybackTimes,
+  soundItemIds = null,
   isPresentationMode = false,
   isViewGesture = false,
 }: DrawCanvasArgs) {
@@ -659,6 +661,9 @@ export function drawCanvas({
     }
 
     if (showItemChrome && isGifImage(image)) drawCanvasBadge(ctx, 'GIF', baseX + 8 / scale, baseY + 8 / scale, scale, { fill: 'rgba(17, 24, 39, 0.85)', stroke: '#6b7280', text: '#fff' });
+    if (showItemChrome && soundItemIds?.has(image.id)) {
+      drawCanvasBadge(ctx, translate('canvas.soundBadge'), baseX + 8 / scale, baseY + 8 / scale, scale, { fill: 'rgba(17, 24, 39, 0.85)', stroke: '#38bdf8', text: '#e0f2fe' });
+    }
 
     const metadata = image.metadata;
     if (showItemTextOverlay && showMetadataOverlay && metadata && metadata.source !== 'imported') {

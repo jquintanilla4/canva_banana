@@ -1040,6 +1040,7 @@
   "jimeng.signingIn": "サインイン中…",
   "canvas.firstFrameBadge": "最初のフレーム",
   "canvas.lastFrameBadge": "最後のフレーム",
+  "canvas.soundBadge": "音声あり",
   "canvas.creativityValue": "創造性 {value}",
   "model.status.draftBusy": "保留中のレンダリングを消去する前に現在のリクエストが完了するまでお待ちください。",
   "model.status.draftExpired": "この Seedance ドラフトは期限切れです。最終動画をレンダリングするには新しいドラフトを生成してください。",
