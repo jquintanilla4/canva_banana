@@ -1254,6 +1254,7 @@ describe('App video prompt area gating', () => {
     expect(screen.getByText('Generate')).toBeTruthy();
     expect(screen.getByText('Switch To Fal')).toBeTruthy();
     expect(mockState.lastCanvasProps?.isPresentationMode).toBe(false);
+    expect(screen.getByRole('button', { name: 'Open canvas assistant' })).toBeTruthy();
 
     act(() => {
       mockState.keyboardShortcuts?.onTogglePresentationMode?.();
@@ -1264,6 +1265,7 @@ describe('App video prompt area gating', () => {
     expect(screen.queryByText('Generate')).toBeNull();
     expect(screen.queryByText('Switch To Fal')).toBeNull();
     expect(mockState.lastCanvasProps?.isPresentationMode).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Open canvas assistant' })).toBeNull();
     expect(mockState.keyboardShortcuts?.isPresentationMode).toBe(true);
   });
 

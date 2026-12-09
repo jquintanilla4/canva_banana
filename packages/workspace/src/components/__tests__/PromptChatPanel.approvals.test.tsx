@@ -70,6 +70,23 @@ describe('PromptChatPanel approvals', () => {
     expect(screen.getByText('No longer on the canvas.')).toBeTruthy();
   });
 
+  it('keeps a turn and its pending approval while the panel is hidden', async () => {
+    agentScript.queue(generateCall(), reply('Here is your kite.'));
+    const fake = createFakeAgentHost({ items: [fakeCanvasItem('existing')] });
+    const panel = (isSuppressed: boolean) => <PromptChatPanel isOpen isSuppressed={isSuppressed} onToggle={() => {}} agentHost={fake.host} />;
+    const { rerender } = render(panel(false));
+
+    sendMessage('Make a red kite');
+    await screen.findByRole('region', { name: 'Generate image' });
+    rerender(panel(true));
+    expect(screen.queryByRole('region', { name: 'Generate image' })).toBeNull();
+    rerender(panel(false));
+
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Generate image' })).getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('Here is your kite.')).toBeTruthy();
+    expect(fake.state.runs).toHaveLength(1);
+  });
+
   it('tells the model when the user declines and spends nothing', async () => {
     agentScript.queue(generateCall(), reply('Okay, I will not generate it.'));
     const fake = renderPanel();

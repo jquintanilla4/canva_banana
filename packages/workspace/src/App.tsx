@@ -1720,14 +1720,14 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
 
       {/* App chrome: every overlay below hides in presentation mode. RecordingOverlay (above)
           deliberately stays visible so presentations can be recorded. */}
+      <PromptChatPanel
+        isOpen={isPromptChatOpen}
+        isSuppressed={hasBlockingOverlay || isPresentationMode}
+        onToggle={() => setIsPromptChatOpen(prev => !prev)}
+        agentHost={canvasAgentHost}
+        blindTestKey={blindTestKeyOf(blindTestEnabled ? blindTestMapping : undefined)}
+      />
       {!isPresentationMode && (<>
-        <PromptChatPanel
-          isOpen={isPromptChatOpen}
-          isSuppressed={hasBlockingOverlay}
-          onToggle={() => setIsPromptChatOpen(prev => !prev)}
-          agentHost={canvasAgentHost}
-          blindTestKey={blindTestKeyOf(blindTestEnabled ? blindTestMapping : undefined)}
-        />
         <NotesPanel
           isOpen={isNotesPanelOpen}
           isSuppressed={hasBlockingOverlay}
