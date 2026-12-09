@@ -201,6 +201,22 @@ test('canvas agent stream validates the context shape', async (t) => {
   assert.equal(contexts.length, 0);
 });
 
+test('canvas agent stream caps the tools active across tool declarations', async (t) => {
+  const { streamImpl, contexts } = fauxStream([fauxAssistantMessage('ok')]);
+  const url = await startServer(t, { streamImpl });
+  const tools = (prefix, count) => Array.from({ length: count }, (_, index) => ({ name: `${prefix}${index}`, description: 'd', parameters: { type: 'object', properties: {} } }));
+  const declare = (toolsAdded, extra = {}) => ({ role: 'system', content: '', toolsAdded, timestamp: 1, ...extra });
+  const tooMany = { messages: [declare(tools('a', 30)), declare(tools('b', 19)), userMessage('hi')] };
+  assert.equal((await post(url, requestBody({ context: tooMany }))).status, 400);
+  const badRemoval = { messages: [declare(tools('a', 2), { toolsRemoved: ['a0'] }), userMessage('hi')] };
+  assert.equal((await post(url, requestBody({ context: badRemoval }))).status, 400);
+  assert.equal(contexts.length, 0);
+  const atCap = { messages: [declare(tools('a', 30)), declare(tools('b', 18)), userMessage('hi')] };
+  assert.equal((await post(url, requestBody({ context: atCap }))).status, 200);
+  const swapped = { messages: [declare(tools('a', 48)), declare(tools('b', 10), { toolsRemoved: tools('a', 10).map(({ name }) => ({ name })) }), userMessage('hi')] };
+  assert.equal((await post(url, requestBody({ context: swapped }))).status, 200);
+});
+
 test('canvas agent stream relays a text turn as proxy events without partial messages', async (t) => {
   const { streamImpl, contexts } = fauxStream([fauxAssistantMessage('Your canvas is empty.')]);
   const url = await startServer(t, { streamImpl });

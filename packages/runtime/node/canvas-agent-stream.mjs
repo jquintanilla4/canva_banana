@@ -72,6 +72,10 @@ const validateSystemMessage = (message) => {
     || !message.toolsAdded.every(tool => isRecord(tool) && typeof tool.name === 'string' && typeof tool.description === 'string' && isRecord(tool.parameters)))) {
     reject('Tool declarations are invalid.');
   }
+  if (message.toolsRemoved !== undefined && (!Array.isArray(message.toolsRemoved)
+    || !message.toolsRemoved.every(tool => isRecord(tool) && typeof tool.name === 'string'))) {
+    reject('Tool removals are invalid.');
+  }
   if (message.sections !== undefined && (!isRecord(message.sections)
     || Object.values(message.sections).some(value => value !== null && (typeof value !== 'string' || value.length > MAX_SYSTEM_CHARS)))) {
     reject('System sections are invalid.');
@@ -94,10 +98,14 @@ export const normalizeCanvasAgentContext = (context) => {
   const { messages } = context;
   if (messages.length === 0 || messages.length > MAX_MESSAGES) reject('Context has too many or too few messages.');
   let images = 0;
+  const activeTools = new Set();
   for (const message of messages) {
     if (!isRecord(message)) reject('Messages must be objects.');
     if (message.role === 'system') {
       validateSystemMessage(message);
+      message.toolsRemoved?.forEach(tool => activeTools.delete(tool.name));
+      message.toolsAdded?.forEach(tool => activeTools.add(tool.name));
+      if (activeTools.size > MAX_TOOLS) reject('Too many tools are declared.');
       continue;
     }
     if (message.role === 'assistant') {
