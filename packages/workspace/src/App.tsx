@@ -263,8 +263,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setStatusError(message === null ? null : { message, modelId });
   }, []);
 
-  const { showFileName, toggleFileName, setFileNameVisible } = useFileNameVisibility(); // The user's View-menu choice survives desktop relaunches.
-  const { trackpadMode, toggleTrackpadMode, setTrackpadModeEnabled } = useTrackpadMode(); // Trackpad zoom remains an explicit persisted opt-in.
+  const { showFileName, toggleFileName, setFileNameVisible } = useFileNameVisibility();
+  const { trackpadMode, toggleTrackpadMode, setTrackpadModeEnabled } = useTrackpadMode();
   const { soundCaptions, setSoundCaptions, toggleSoundCaptions } = useSoundCaptions();
   const soundItemIds = useSoundItems(soundCaptions, displayedImages);
   const { transcribeItem, transcribingIds } = useItemTranscription({ getCanvasDocument, updateImagesMetadata });

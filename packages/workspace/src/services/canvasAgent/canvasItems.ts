@@ -36,11 +36,13 @@ const REGION_GRID: readonly CanvasRegion[][] = [
 
 export const getContentBounds = (items: readonly CanvasRect[]): CanvasRect | null => {
   if (items.length === 0) return null;
-  const minX = Math.min(...items.map(item => item.x));
-  const minY = Math.min(...items.map(item => item.y));
-  const maxX = Math.max(...items.map(item => item.x + item.width));
-  const maxY = Math.max(...items.map(item => item.y + item.height));
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  const edges = items.reduce((bounds, item) => ({
+    minX: Math.min(bounds.minX, item.x),
+    minY: Math.min(bounds.minY, item.y),
+    maxX: Math.max(bounds.maxX, item.x + item.width),
+    maxY: Math.max(bounds.maxY, item.y + item.height),
+  }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
+  return { x: edges.minX, y: edges.minY, width: edges.maxX - edges.minX, height: edges.maxY - edges.minY };
 };
 
 const gridIndex = (center: number, start: number, size: number) => (size <= 0 ? 1 : Math.min(2, Math.max(0, Math.floor(((center - start) / size) * 3))));
@@ -53,7 +55,6 @@ export const regionOf = (item: CanvasRect, bounds: CanvasRect | null): CanvasReg
 };
 
 export const rectsOverlap = (a: CanvasRect, b: CanvasRect) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-
 
 export type CanvasItemFilter = {
   mediaType?: CanvasMediaType;

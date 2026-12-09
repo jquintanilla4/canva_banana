@@ -37,6 +37,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   viewRequests: AgentViewRequest[];
   viewOptions: Record<AgentViewOption, boolean>;
   negativePrompt: { available: boolean; value: string };
+  historyMoveLands: boolean;
   soundCaptions: boolean;
   transcribeCalls: Array<{ id: string; language: string | null }>;
   transcribeError: string | null;
@@ -108,6 +109,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     viewRequests: [],
     viewOptions: { metadataOverlay: false, fileNames: true, trackpadMode: false, zoomBadge: true },
     negativePrompt: { available: false, value: '' },
+    historyMoveLands: true,
     soundCaptions: false,
     transcribeCalls: [],
     transcribeError: null,
@@ -241,6 +243,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       notifyCanvas();
       return true;
     },
+    historyMoveLanded: () => state.historyMoveLands,
+    forgetRedo: () => { pendingRedo = null; },
     redoEdit: () => {
       const edit = pendingRedo;
       pendingRedo = null;

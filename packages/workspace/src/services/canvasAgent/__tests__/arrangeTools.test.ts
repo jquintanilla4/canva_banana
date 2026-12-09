@@ -138,6 +138,26 @@ describe('redo_last_change', () => {
     expect(await errorCode(redoLastChangeTool.run({}, context))).toBe('canvas_changed');
   });
 
+  it('reports when a user change at the same moment absorbed the undo or redo', async () => {
+    const { context, state } = setup();
+    await arrangeItemsTool.run({ by: 'source' }, context);
+    state.historyMoveLands = false;
+    expect(await errorCode(undoLastChangeTool.run({}, context))).toBe('canvas_changed');
+    state.historyMoveLands = true;
+    await arrangeItemsTool.run({ by: 'source' }, context);
+    await undoLastChangeTool.run({}, context);
+    state.historyMoveLands = false;
+    expect(await errorCode(redoLastChangeTool.run({}, context))).toBe('canvas_changed');
+  });
+
+  it('forgets the undo when the chat changes', async () => {
+    const { context, host } = setup();
+    await arrangeItemsTool.run({ by: 'source' }, context);
+    await undoLastChangeTool.run({}, context);
+    host.forgetRedo();
+    expect(await errorCode(redoLastChangeTool.run({}, context))).toBe('nothing_to_redo');
+  });
+
   it('forgets the undo once the assistant makes another edit', async () => {
     const { context } = setup();
     await arrangeItemsTool.run({ by: 'source' }, context);

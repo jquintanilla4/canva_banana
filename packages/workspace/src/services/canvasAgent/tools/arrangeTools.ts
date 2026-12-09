@@ -48,6 +48,9 @@ export const undoLastChangeTool = defineTool({
       throw new AgentToolError('canvas_changed', 'The canvas changed after that edit, so it cannot be undone safely. The user can still use Undo in the toolbar.');
     }
     await host.waitForRender();
+    if (!host.historyMoveLanded()) {
+      throw new AgentToolError('canvas_changed', 'The user was changing the canvas at the same moment, so the undo applied to their change instead. Tell the user and let them check the canvas.');
+    }
     return { result: { undone: true } };
   },
 });
@@ -62,6 +65,9 @@ export const redoLastChangeTool = defineTool({
     if (outcome === 'nothing_to_redo') throw new AgentToolError('nothing_to_redo', 'There is no assistant undo to redo. Only the last undo_last_change can be redone.');
     if (outcome === 'canvas_changed') throw new AgentToolError('canvas_changed', 'The canvas changed after the undo, so it cannot be redone safely. The user can still use Redo in the toolbar.');
     await host.waitForRender();
+    if (!host.historyMoveLanded()) {
+      throw new AgentToolError('canvas_changed', 'The user was changing the canvas at the same moment, so the redo did not apply. The user can still use Redo in the toolbar.');
+    }
     return { result: { redone: true } };
   },
 });

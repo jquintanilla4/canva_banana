@@ -66,7 +66,7 @@ export const setViewTool = defineTool({
   parameters: Type.Object({
     action: Type.Union([Type.Literal('focus_items'), Type.Literal('fit_all'), Type.Literal('zoom_in'), Type.Literal('zoom_out'), Type.Literal('set_zoom')]),
     ids: Type.Optional(Type.Array(Type.String({ maxLength: 128 }), { maxItems: MAX_FOCUS_IDS })),
-    zoomPercent: Type.Optional(Type.Number({ minimum: 1, maximum: 10_000 })),
+    zoomPercent: Type.Optional(Type.Number({ minimum: 10, maximum: 1000, description: 'Zoom percentage from 10 to 1000.' })),
   }),
   run: async ({ action, ids, zoomPercent }, { host }) => {
     requireView(host);
@@ -74,7 +74,7 @@ export const setViewTool = defineTool({
     if (!host.setView(request)) throw new AgentToolError('view_unavailable', 'The view could not be changed right now.');
     await host.waitForRender();
     const view = describeView(host);
-    const clamped = request.kind === 'scale' && Math.abs(view.zoomPercent - Math.round(request.scale * 100)) > 1;
+    const clamped = request.kind === 'scale' && Math.abs(view.zoomPercent - request.scale * 100) >= 0.5;
     return { result: { zoomPercent: view.zoomPercent, visibleCount: view.visibleCount, ...(clamped ? { clamped: true } : {}) } };
   },
 });

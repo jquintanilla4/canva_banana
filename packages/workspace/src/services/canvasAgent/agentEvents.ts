@@ -74,14 +74,16 @@ export const applyAgentEvent = (state: AgentEventState, event: AgentEvent, creat
       return { ...state, entries: [...state.entries, entry] };
     }
     case 'tool_execution_end': {
-      if (isGroupLoadMiss(event.toolName, event.isError, resultText(event.result))) {
-        return { ...state, entries: state.entries.filter(entry => !(entry.kind === 'tool' && entry.id === event.toolCallId)) };
+      const text = resultText(event.result);
+      if (isGroupLoadMiss(event.toolName, event.isError, text)) {
+        return { ...state, entries: updateTool(state.entries, event.toolCallId, entry => ({ ...entry, status: 'error', result: text, retrying: true })) };
       }
       const details = resultDetails(event.result);
+      const entries = state.entries.filter(entry => !(entry.kind === 'tool' && entry.retrying && entry.name === event.toolName));
       const status: ToolEntry['status'] = details.denied ? 'denied' : event.isError ? 'error' : 'done';
       return {
         ...state,
-        entries: updateTool(state.entries, event.toolCallId, entry => ({
+        entries: updateTool(entries, event.toolCallId, entry => ({
           ...entry,
           status,
           result: resultText(event.result).slice(0, TRANSCRIPT_LIMITS.resultChars),
@@ -94,6 +96,13 @@ export const applyAgentEvent = (state: AgentEventState, event: AgentEvent, creat
   }
 };
 
-export const interruptRunningTools = (entries: ChatTranscriptEntry[]): ChatTranscriptEntry[] => entries.map(entry => (
-  entry.kind === 'tool' && entry.status === 'running' ? { ...entry, status: 'interrupted' } : entry
-));
+const revealUnretried = (entry: ToolEntry): ToolEntry => {
+  const { retrying: _retrying, ...rest } = entry;
+  return rest;
+};
+
+export const interruptRunningTools = (entries: ChatTranscriptEntry[]): ChatTranscriptEntry[] => entries.map(entry => {
+  if (entry.kind !== 'tool') return entry;
+  if (entry.retrying) return revealUnretried(entry);
+  return entry.status === 'running' ? { ...entry, status: 'interrupted' } : entry;
+});

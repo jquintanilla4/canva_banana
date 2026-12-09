@@ -89,6 +89,8 @@ export type CanvasAgentHost = {
   canUndoEdit: (editId: string) => boolean;
   undoEdit: (editId: string, source?: 'agent' | 'user') => boolean;
   redoEdit: () => AgentRedoOutcome;
+  historyMoveLanded: () => boolean;
+  forgetRedo: () => void;
   getLastEditId: () => string | null;
   subscribeCanvas: (listener: () => void) => () => void;
   getVideoPromptAreas: () => AgentPromptArea[];

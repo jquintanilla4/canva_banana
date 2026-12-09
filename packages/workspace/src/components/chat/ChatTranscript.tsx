@@ -18,6 +18,7 @@ export const groupTranscript = (entries: readonly ChatTranscriptEntry[]): Transc
   const blocks: TranscriptBlock[] = [];
   for (const entry of entries) {
     const last = blocks.at(-1);
+    if (entry.kind === 'tool' && entry.retrying) continue;
     if (entry.kind === 'tool') {
       if (last?.kind === 'tools' && !last.sealed) last.entries.push(entry);
       else blocks.push({ kind: 'tools', id: entry.id, entries: [entry], approvals: [], sealed: false });

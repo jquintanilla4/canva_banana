@@ -264,6 +264,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
   const leaveConversation = useCallback(() => {
     stop();
     setStreamingText('');
+    latest.current.host.forgetRedo();
   }, [stop]);
 
   const startNewChat = useCallback(() => {

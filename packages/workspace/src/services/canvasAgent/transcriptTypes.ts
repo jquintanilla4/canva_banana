@@ -46,6 +46,7 @@ export type ToolEntry = {
   status: AgentToolStatus;
   result?: string;
   card?: ResultCard;
+  retrying?: true;
 };
 export type ApprovalEntry = {
   kind: 'approval';

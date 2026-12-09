@@ -195,8 +195,10 @@ describe('useCanvasAgentHost', () => {
       const editId = await moveA(result, 50);
       act(() => { expect(result.current.host.undoEdit(editId, 'agent')).toBe(true); });
       expect(xOfA(result)).toBe(0);
+      expect(result.current.host.historyMoveLanded()).toBe(true);
       act(() => { expect(result.current.host.redoEdit()).toBe('redone'); });
       expect(xOfA(result)).toBe(50);
+      expect(result.current.host.historyMoveLanded()).toBe(true);
       expect(result.current.host.canUndoEdit(editId)).toBe(true);
     });
 

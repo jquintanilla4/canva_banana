@@ -89,11 +89,23 @@ describe('createCanvasAgent tool groups', () => {
     expect(declaredTools(script.calls[0])).toEqual(['inspect_canvas', 'load_tools', 'read_debug_log']);
   });
 
+  it('limits repeated loads and stops a run that keeps calling tools that do not exist', async () => {
+    const looping = setup();
+    looping.script.queue(...Array.from({ length: 8 }, () => loadGroups('csv')), reply('done'));
+    await looping.runtime.agent.prompt('go');
+    expect(toolResultText(looping.script.calls.at(-1), 'load_tools')?.at(-1)).toContain('tool_limit');
+
+    const lost = setup();
+    lost.script.queue(...Array.from({ length: 40 }, () => call('made_up_tool')));
+    await lost.runtime.agent.prompt('go');
+    expect(lost.script.calls.length).toBeLessThanOrEqual(27);
+  });
+
   it('does not count load_tools against the per-message tool budget', async () => {
     const { script, runtime } = setup();
-    const loads = Array.from({ length: 30 }, () => loadGroups('csv'));
-    script.queue(...loads, call('inspect_canvas'), reply('done'));
+    const loads = Array.from({ length: 6 }, () => loadGroups('csv'));
+    script.queue(...loads, ...Array.from({ length: 24 }, () => call('inspect_canvas')), reply('done'));
     await runtime.agent.prompt('go');
-    expect(executed).toEqual(['inspect_canvas']);
+    expect(executed).toHaveLength(24);
   });
 });

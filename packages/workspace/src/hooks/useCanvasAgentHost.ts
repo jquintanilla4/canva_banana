@@ -222,6 +222,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
   const [canvasEdits] = useState(() => createCanvasEditLog<AppState>());
   const [tokenOf] = useState(createIdentityTokens);
   const pendingRedo = useRef<{ editId: string; version: number; after: AppState; restored: AppState } | null>(null);
+  const expectedHistoryState = useRef<AppState | null>(null);
   useEffect(() => {
     jobTracker.notify();
   }, [input.falJobs, jobTracker]);
@@ -291,6 +292,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       if (!after || after !== document.state) return false;
       const restored = latest.current.getHistoryNeighbors?.().undo;
       pendingRedo.current = source === 'agent' && restored ? { editId, version: document.version, after, restored } : null;
+      expectedHistoryState.current = restored ?? null;
       latest.current.undoCanvas();
       return true;
     },
@@ -301,9 +303,18 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       const { redoCanvas, getHistoryNeighbors, getCanvasDocument } = latest.current;
       const document = getCanvasDocument();
       if (!redoCanvas || document.version !== record.version || document.state !== record.restored || getHistoryNeighbors?.().redo !== record.after) return 'canvas_changed';
+      expectedHistoryState.current = record.after;
       redoCanvas();
       return 'redone';
     },
+    historyMoveLanded: () => {
+      const expected = expectedHistoryState.current;
+      expectedHistoryState.current = null;
+      if (expected && latest.current.getCanvasDocument().state === expected) return true;
+      pendingRedo.current = null;
+      return false;
+    },
+    forgetRedo: () => { pendingRedo.current = null; },
     getLastEditId: () => canvasEdits.lastId(),
     subscribeCanvas: listener => canvasEdits.subscribe(listener),
     getVideoPromptAreas: () => latest.current.getCanvasDocument().state.videoPromptAreas.map(({ id, x, y, width, height, orderedMediaIds }) => ({ id, x, y, width, height, memberIds: orderedMediaIds })),

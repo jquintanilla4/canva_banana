@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { fauxAssistantMessage } from '@earendil-works/pi-ai';
 import { applyAgentEvent, interruptRunningTools, type AgentEventState } from '../agentEvents';
+import { groupTranscript } from '../../../components/chat/ChatTranscript';
 
 const ids = () => {
   let next = 0;
@@ -70,6 +71,19 @@ describe('applyAgentEvent', () => {
     ] as AgentEvent[]);
 
     expect(state.entries.map(entry => entry.kind === 'tool' ? [entry.id, entry.status] : null)).toEqual([['call-2', 'done'], ['call-3', 'error']]);
+  });
+
+  it('shows a hidden miss as an error when the run ends without a retry', () => {
+    const state = run([
+      { type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'get_view', args: {} },
+      { type: 'tool_execution_end', toolCallId: 'call-1', toolName: 'get_view', result: toolResult('Tool get_view not found'), isError: true },
+    ] as AgentEvent[]);
+    expect(state.entries[0]).toMatchObject({ status: 'error', retrying: true });
+    expect(groupTranscript(state.entries)).toEqual([]);
+    const settled = interruptRunningTools(state.entries);
+    expect(settled[0]).toMatchObject({ status: 'error' });
+    expect(settled[0]).not.toHaveProperty('retrying');
+    expect(groupTranscript(settled)).toHaveLength(1);
   });
 
   it('marks unfinished tools as interrupted', () => {

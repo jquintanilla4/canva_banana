@@ -7,6 +7,7 @@ import { createLoadToolsSpec } from './tools/loadTools';
 import { toAgentTool, type AgentToolContext } from './tools/defineTool';
 
 export const MAX_TOOL_CALLS_PER_MESSAGE = 24;
+export const MAX_TOOL_LOADS_PER_MESSAGE = 6;
 export const MAX_CONTEXT_MESSAGES = 60;
 export const MAX_CONTEXT_IMAGES = 4;
 export const MAX_CONTEXT_TEXT_CHARS = 15_000;
@@ -144,6 +145,7 @@ export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, load
   history?: AgentMessage[];
 }): CanvasAgentRuntime => {
   let calls = 0;
+  let loads = 0;
   const loaded = new Set(loadedGroups.filter(group => TOOL_GROUP_NAMES.includes(group)));
   const loadedInOrder = () => TOOL_GROUP_NAMES.filter(group => loaded.has(group));
   const loadGroups = (groups: readonly string[]) => {
@@ -166,6 +168,10 @@ export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, load
     streamFn,
     toolExecution: 'sequential',
     transformContext: async messages => prepareAgentContext(messages),
+    finishTurn: turn => {
+      calls += turn.toolResults.filter(result => result.isError && !turn.context.tools?.some(tool => tool.name === result.toolName)).length;
+      return calls > MAX_TOOL_CALLS_PER_MESSAGE + 1 ? { action: 'end' } : undefined;
+    },
     prepareNextTurnWithContext: turn => {
       loadGroups(calledToolNames(turn).flatMap(name => groupOfTool(name) ?? []));
       const tools = activeTools();
@@ -174,7 +180,11 @@ export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, load
       return { context: turn.context };
     },
     beforeToolCall: async ({ toolCall }) => {
-      if (toolCall.name === LOAD_TOOLS_NAME) return undefined;
+      if (toolCall.name === LOAD_TOOLS_NAME) {
+        loads += 1;
+        if (loads <= MAX_TOOL_LOADS_PER_MESSAGE) return undefined;
+        return { block: true, reason: 'tool_limit: stop loading tool groups; the groups you need are already loaded.' };
+      }
       calls += 1;
       if (calls <= MAX_TOOL_CALLS_PER_MESSAGE) return undefined;
       return {
@@ -184,5 +194,5 @@ export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, load
       };
     },
   });
-  return { agent, resetToolBudget: () => { calls = 0; }, getLoadedGroups: loadedInOrder };
+  return { agent, resetToolBudget: () => { calls = 0; loads = 0; }, getLoadedGroups: loadedInOrder };
 };
