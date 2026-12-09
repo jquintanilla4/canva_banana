@@ -112,7 +112,7 @@ const runReorder = async (host: CanvasAgentHost, ids: readonly string[], layer: 
   };
 };
 
-type PreparedEdit = { source: CanvasImage; image: CanvasImage; asCopy: boolean };
+export type PreparedEdit = { source: CanvasImage; image: CanvasImage; asCopy: boolean };
 type SkippedEdit = { id: string; reason: string; message?: string };
 
 const MAX_FILE_EDIT_IDS = 20;
@@ -134,7 +134,7 @@ const applyPrepared = (prepared: readonly PreparedEdit[]) => (images: readonly C
 
 const failure = (id: string, error: unknown): SkippedEdit => ({ id, reason: 'failed', message: (error instanceof Error ? error.message : String(error)).slice(0, 200) });
 
-const commitPrepared = async (host: CanvasAgentHost, prepared: PreparedEdit[], action: 'duplicate' | 'crop' | 'resize') => {
+export const commitPrepared = async (host: CanvasAgentHost, prepared: PreparedEdit[], action: 'duplicate' | 'crop' | 'resize' | 'removeBackground') => {
   if (prepared.length === 0) return { applied: [] as PreparedEdit[], changedMeanwhile: [] as string[], card: undefined as ResultCard | undefined };
   assertCanvasIdle(host);
   const editId = await host.applyCanvasEdit({ kind: 'images', update: applyPrepared(prepared) });

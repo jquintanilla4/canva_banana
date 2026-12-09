@@ -1,4 +1,4 @@
-import { type SvgDownloadFormat, cropCanvasImage } from '../services/imageOperations';
+import { type SvgDownloadFormat, cropCanvasImage, removeImageBackground } from '../services/imageOperations';
 import { isGifFile, isGifImage } from '../services/gifMedia';
 import { confirmRasterCopies, preservesOriginalImage } from '../services/stillImagePolicy';
 import { isSvgFile, isSvgImage, normalizeImageFile } from '../services/svgMedia';
@@ -14,7 +14,6 @@ import {
 } from '../types';
 import { getNaturalSize, loadMediaFromBlob, revokeVideoObjectUrl } from '../services/mediaService';
 import { loadAudioFromBlob, generateWaveformImage, revokeAudioObjectUrl } from '../services/audioService';
-import { removeBackground as removeFalBackground } from '../services/falService';
 import {
   CanvasMediaDownloadCancelledError,
   downloadCanvasMediaSelection,
@@ -393,19 +392,8 @@ export function useCanvasMediaActions({
     backgroundPendingRef.current = true;
     try {
       setIsRemovingBackground(true);
-      const { imageBase64 } = await removeFalBackground(targetImage.element);
-      const dataUrl = `data:image/png;base64,${imageBase64}`;
-      const blob = await (await fetch(dataUrl)).blob();
-      const element = await loadMediaFromBlob(blob, 'image');
-      const { naturalWidth, naturalHeight } = getNaturalSize(element);
-      const fileNameBase = targetImage.file?.name?.replace(/\.[^.]+$/, '') || 'image';
-      const updatedFile = new File([blob], `${fileNameBase}-nobg.png`, { type: blob.type || targetImage.file.type || 'image/png' });
-      const width = element.width || naturalWidth;
-      const height = element.height || naturalHeight;
-
+      const derived = await removeImageBackground(targetImage);
       if (lifetime.signal.aborted || !committedImagesRef.current.some(image => image.id === targetImage.id && image.file === targetImage.file)) return;
-      const derived = { ...targetImage, element, width, height, naturalWidth, naturalHeight, file: updatedFile,
-        metadata: { ...targetImage.metadata, source: 'derived' as const } };
       if (preservesOriginalImage(targetImage)) {
         const result = { ...derived, id: crypto.randomUUID(), x: targetImage.x + targetImage.width + 32, y: targetImage.y };
         setState(prev => prev.images.some(image => image.id === targetImage.id && image.file === targetImage.file)

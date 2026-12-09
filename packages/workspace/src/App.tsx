@@ -1378,6 +1378,21 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     selection: cameraSettings,
     set: setCameraSettings,
   }), [cameraSettings, isCameraSettingsEnabled]);
+  const agentLayerize = {
+    sourceId: layerizeSourceId,
+    modelIds: getAvailableModelOptions('image').map(option => option.value).filter(modelId => {
+      const provider = getSeedream55ModelProvider(modelId);
+      return Boolean(provider) && provider !== 'jimeng';
+    }),
+    run: (runObserver: GenerationRunObserver) => (layerizeSourceId && layerizeProvider ? handleGenerate({
+      kind: 'layerize',
+      prompt,
+      provider: layerizeProvider,
+      modelId: fal.falModelId,
+      modelMode: 'image',
+      primaryImageId: layerizeSourceId,
+    }, { runObserver }) : Promise.resolve()),
+  };
   const agentVideoBars = useMemo(() => ({
     canCreateAreas: canCreateVideoPromptAreas,
     modelOptions: embeddedVideoPromptBarModelOptions,
@@ -1421,6 +1436,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       || displayedVideoPromptAreas !== videoPromptAreas || displayedVideoPromptBars !== videoPromptBars,
     videoBars: agentVideoBars,
     runSavedGeneration: submitEmbeddedVideoRun,
+    layerize: agentLayerize,
     renderSeedanceDraft: renderSeedanceDraftForAgent,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,

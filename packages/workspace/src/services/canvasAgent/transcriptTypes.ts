@@ -29,7 +29,7 @@ export type BatchApprovalSummary = {
   resolution?: string;
 };
 
-export const CANVAS_EDIT_ACTIONS = ['arrange', 'delete', 'tidy', 'transform', 'reorder', 'duplicate', 'crop', 'resize', 'notes', 'clearStrokes', 'videoArea', 'videoBar'] as const;
+export const CANVAS_EDIT_ACTIONS = ['arrange', 'delete', 'tidy', 'transform', 'reorder', 'duplicate', 'crop', 'resize', 'notes', 'clearStrokes', 'videoArea', 'videoBar', 'removeBackground'] as const;
 
 export type CanvasEditAction = typeof CANVAS_EDIT_ACTIONS[number];
 

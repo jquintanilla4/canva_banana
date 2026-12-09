@@ -45,6 +45,7 @@ const EDIT_LABEL_KEYS: Record<CanvasEditCard['action'], { one: MessageKey; other
   clearStrokes: { one: 'agent.result.edit.clearStrokes.one', other: 'agent.result.edit.clearStrokes.other' },
   videoArea: { one: 'agent.result.edit.videoArea.one', other: 'agent.result.edit.videoArea.other' },
   videoBar: { one: 'agent.result.edit.videoBar.one', other: 'agent.result.edit.videoBar.other' },
+  removeBackground: { one: 'agent.result.edit.removeBackground.one', other: 'agent.result.edit.removeBackground.other' },
 };
 
 const JOB_STATUS_KEYS: Record<FalQueueJob['status'], MessageKey> = {

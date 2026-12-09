@@ -176,10 +176,13 @@ const toOutcome = (result: GenerationRunResult, prepared: PreparedPaidRun, host:
   }
 };
 
-export const runPaidTool = async (prepare: () => Promise<PreparedPaidRun>, { host, signal, requestApproval }: AgentToolContext): Promise<AgentToolOutcome> => {
-  const prepared = await prepare();
-  const fingerprint = prepared.fingerprint();
-  const decision = await requestApproval(prepared.summary);
+export const approvePaid = async (
+  summary: ApprovalSummary,
+  fingerprint: () => string,
+  { signal, requestApproval }: Pick<AgentToolContext, 'signal' | 'requestApproval'>,
+): Promise<AgentToolOutcome | null> => {
+  const before = fingerprint();
+  const decision = await requestApproval(summary);
   if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
   if (decision !== 'approved') {
     return {
@@ -187,9 +190,16 @@ export const runPaidTool = async (prepare: () => Promise<PreparedPaidRun>, { hos
       denied: true,
     };
   }
-  if (prepared.fingerprint() !== fingerprint) {
+  if (fingerprint() !== before) {
     throw new AgentToolError('inputs_changed', 'The prompt bar or selection changed while waiting for approval. Prepare the request again.');
   }
+  return null;
+};
+
+export const runPaidTool = async (prepare: () => Promise<PreparedPaidRun>, { host, signal, requestApproval }: AgentToolContext): Promise<AgentToolOutcome> => {
+  const prepared = await prepare();
+  const declined = await approvePaid(prepared.summary, prepared.fingerprint, { signal, requestApproval });
+  if (declined) return declined;
   const waitMs = prepared.waitFor === 'queued' ? QUEUE_WAIT_MS : PLACEMENT_WAIT_MS;
   return toOutcome(await startAndWait(prepared, waitMs, signal), prepared, host);
 };

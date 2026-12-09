@@ -4,6 +4,7 @@ import type { CanvasImage } from '../types';
 import { getNaturalSize, loadMediaFromBlob } from './mediaService';
 import { ensureRealSnapshotFile } from './snapshotService';
 import { decodeSvgBytes, isSvgImage, normalizeImageFile, parseSvg, readBlobBytes, SVG_MIME_TYPE } from './svgMedia';
+import { removeBackground as removeFalBackground } from './falService';
 
 export type RasterImageExportFormat = 'image/png' | 'image/jpeg' | 'image/webp';
 export type ImageExportFormat = RasterImageExportFormat | 'image/svg+xml';
@@ -196,5 +197,21 @@ export const resizeCanvasImage = async (img: CanvasImage, nextWidth: number, nex
     x: centerX - nextWidth / 2,
     y: centerY - nextHeight / 2,
     metadata: { ...img.metadata, source: img.metadata?.source ?? 'derived' },
+  };
+};
+
+export const removeImageBackground = async (image: CanvasImage): Promise<CanvasImage> => {
+  if (image.mediaType !== 'image' || !(image.element instanceof HTMLImageElement)) throw new Error('Background removal is only available for images.');
+  const { imageBase64 } = await removeFalBackground(image.element);
+  const blob = await (await fetch(`data:image/png;base64,${imageBase64}`)).blob();
+  const element = await loadMediaFromBlob(blob, 'image');
+  const { naturalWidth, naturalHeight } = getNaturalSize(element);
+  const fileNameBase = image.file?.name?.replace(/\.[^.]+$/, '') || 'image';
+  const file = new File([blob], `${fileNameBase}-nobg.png`, { type: blob.type || image.file.type || 'image/png' });
+  return {
+    ...image, element, file, naturalWidth, naturalHeight,
+    width: element.width || naturalWidth,
+    height: element.height || naturalHeight,
+    metadata: { ...image.metadata, source: 'derived' as const },
   };
 };

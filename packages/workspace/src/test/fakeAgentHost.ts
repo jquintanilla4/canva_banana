@@ -330,6 +330,9 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     prepareVideoBarRun: () => ({ ok: false, reason: 'no_bar' }),
     submitVideoBarRun: async () => {},
     rerunItem: async () => {},
+    prepareBackgroundRemoval: async () => { throw new Error('Not used by the fake host.'); },
+    getLayerizeState: () => ({ sourceId: null, modelIds: [] }),
+    layerize: async () => {},
     renderSeedanceDraft: async () => {},
     dismissJobs: jobIds => {
       state.dismissedJobs.push(...jobIds);

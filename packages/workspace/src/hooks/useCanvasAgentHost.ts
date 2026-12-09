@@ -31,7 +31,7 @@ import { getMediaDurationSeconds, type TranscribeItemResult } from './useItemTra
 import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../services/fal/transcribe';
 import { formatDuration } from '../services/audioService';
 import { HAPPY_WAN_SUBMIT_LABELS, type HappyWanSettings } from '../services/happyWanConfig';
-import { cropCanvasImage, resizeCanvasImage } from '../services/imageOperations';
+import { cropCanvasImage, removeImageBackground, resizeCanvasImage } from '../services/imageOperations';
 import { EMPTY_CAMERA_SELECTION, type CameraSettingsSelection } from '../utils/cameraSettings';
 import type { CanvasDownloadOutcome } from './useCanvasMediaActions';
 import { isGifImage } from '../services/gifMedia';
@@ -82,6 +82,7 @@ export type CanvasAgentHostInput = {
   blindTestMapping?: BlindTestMapping;
   videoBars?: AgentVideoBars;
   runSavedGeneration?: (inputs: GenerationInputs, observer: GenerationRunObserver) => Promise<unknown>;
+  layerize?: { sourceId: string | undefined; modelIds: readonly string[]; run: (observer: GenerationRunObserver) => Promise<unknown> };
   renderSeedanceDraft?: (id: string, resolution: SeedanceFinalResolution, observer: GenerationRunObserver) => Promise<unknown>;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
   downloadItems?: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
@@ -528,6 +529,20 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       const generation = latest.current.getCanvasDocument().state.images.find(item => item.id === id)?.metadata?.generation;
       if (!generation || !latest.current.runSavedGeneration) return;
       await latest.current.runSavedGeneration(generation, jobTracker.wrap(observer));
+    },
+    prepareBackgroundRemoval: async id => {
+      const image = findCommittedImage(id);
+      const result = await removeImageBackground(image);
+      if (!preservesOriginalImage(image)) return { image: result, asCopy: false };
+      return { image: { ...result, id: crypto.randomUUID(), x: image.x + image.width + CROP_COPY_GAP, y: image.y }, asCopy: true };
+    },
+    getLayerizeState: () => {
+      const { layerize } = latest.current;
+      const { exposeId } = modelNamesOf(latest.current);
+      return { sourceId: layerize?.sourceId ?? null, modelIds: (layerize?.modelIds ?? []).map(exposeId) };
+    },
+    layerize: async observer => {
+      await latest.current.layerize?.run(jobTracker.wrap(observer));
     },
     renderSeedanceDraft: async (id, resolution, observer) => {
       await latest.current.renderSeedanceDraft?.(id, resolution, jobTracker.wrap(observer));

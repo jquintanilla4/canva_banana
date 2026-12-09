@@ -27,6 +27,7 @@ export type ToolGroup = { name: string; summary: string; tools: readonly string[
 export const TOOL_GROUPS: readonly ToolGroup[] = [
   { name: 'jobs', summary: 'make variations, run a generated item again with its saved inputs, render a Seedance draft as a final video, list and retry generation jobs', tools: ['list_jobs', 'retry_job', 'create_variations', 'rerun_item', 'render_seedance_draft'] },
   { name: 'edit', summary: 'move, resize, rotate, duplicate or crop items, change their pixel size, change which items are drawn in front, clear drawn strokes', tools: ['transform_items', 'edit_items', 'clear_strokes'] },
+  { name: 'image_extras', summary: 'split an image into layers, remove an image background', tools: ['layerize_image', 'remove_background'] },
   { name: 'files', summary: 'download items to the computer, open the upload picker', tools: ['canvas_files'] },
   { name: 'camera', summary: 'read and change the camera, lens and focal length added to prompts', tools: ['camera_settings'] },
   { name: 'video_areas', summary: 'create, move and resize video prompt areas, add or remove their prompt bars, set member roles, read and change a bar\'s model, prompts and settings, submit a bar to generate a video', tools: ['video_areas', 'video_bar', 'submit_video_bar'] },
