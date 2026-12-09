@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID } from '../../services/happyWanConfig';
 import type { CanvasImage, CanvasVideoPromptArea } from '../../types';
 import { FAL_SEEDANCE_2_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID } from '../../services/modelConfig';
 import {
@@ -9,6 +10,7 @@ import {
   getAreaPromptBarRect,
   getEmbeddedVideoPromptBarRenderWidth,
   getEmbeddedVideoPromptBarSizeMode,
+  getMentionOptionsFromMembership,
   getVideoPromptAreaCapabilityProfile,
   getVideoPromptBarVisualScale,
   MINI_VIDEO_PROMPT_BAR_SIZE,
@@ -32,6 +34,38 @@ const buildCanvasMedia = (id: string, mediaType: CanvasImage['mediaType']): Canv
 });
 
 describe('video prompt area helpers', () => {
+  it.each([HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID])('keeps a lone still as a start frame without a reference mention for %s', modelId => {
+    const still = buildCanvasMedia('still', 'image');
+    const membership = buildVideoPromptAreaMembership({
+      id: 'area', sequence: 1, label: 'Area', x: 0, y: 0, width: 600, height: 400,
+      orderedMediaIds: [still.id], promptBarId: null,
+    }, [still], getVideoPromptAreaCapabilityProfile(modelId));
+    expect(membership.primaryImageId).toBe(still.id);
+    expect(getMentionOptionsFromMembership(membership)).toEqual([]);
+  });
+
+  it.each([HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID])('lets %s stage source clips and tagged video references', modelId => {
+    const media = [
+      buildCanvasMedia('still', 'image'), buildCanvasMedia('audio', 'audio'),
+      buildCanvasMedia('video-a', 'video'), buildCanvasMedia('video-b', 'video'),
+    ];
+    const area: CanvasVideoPromptArea = {
+      id: 'area', sequence: 1, label: 'Area', x: 0, y: 0, width: 600, height: 400,
+      orderedMediaIds: media.map(item => item.id), promptBarId: null,
+    };
+    const profile = getVideoPromptAreaCapabilityProfile(modelId);
+    expect(buildVideoPromptAreaMembership(area, media, profile)).toMatchObject({
+      primaryImageId: undefined, sourceVideoId: 'video-a', acceptedImageIds: ['still'], acceptedVideoIds: ['video-b'],
+      orderLabels: { still: '@Image1', audio: '@Audio1', 'video-a': '@Video1', 'video-b': '@Video2' },
+    });
+    expect(buildVideoPromptAreaMembership({
+      ...area, mediaRoles: { 'video-a': 'reference', 'video-b': 'reference' },
+    }, media, profile)).toMatchObject({
+      primaryImageId: undefined, sourceVideoId: undefined, acceptedImageIds: ['still'], acceptedVideoIds: ['video-a', 'video-b'],
+      orderLabels: { still: '@Image1', audio: '@Audio1', 'video-a': '@Video1', 'video-b': '@Video2' },
+    });
+  });
+
   it('uses Kling v4 reference roles and switches Edit to one source video with native mentions', () => {
     const media = [
       buildCanvasMedia('image-b', 'image'),

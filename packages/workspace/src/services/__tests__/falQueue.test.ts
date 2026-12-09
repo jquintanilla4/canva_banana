@@ -28,7 +28,7 @@ describe('Fal image subscription lifecycle', () => {
     const controller = new AbortController();
     expect(await subscribeFalImage('fal-ai/test', { prompt: 'image' }, {
       onQueueUpdate, onPhaseUpdate, abortSignal: controller.signal,
-    })).toEqual({ data: { images: [] }, requestId: 'accepted' });
+    })).toEqual({ data: { images: [] }, requestId: 'accepted', images: [] });
     expect(fal.subscribe).toHaveBeenCalledWith('fal-ai/test', expect.objectContaining({
       input: { prompt: 'image' }, logs: true, abortSignal: controller.signal,
     }));

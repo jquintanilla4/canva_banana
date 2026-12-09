@@ -1,3 +1,4 @@
+import type { MessageKey } from '../../../localization/index.mjs';
 import type { FalGptImage2QualityOption, FalImageSizeOption, GenerationFalOptions } from '../types';
 
 export const GPT_IMAGE_2_EDIT_MODEL_ID = 'openai/gpt-image-2/edit' as const;
@@ -10,19 +11,19 @@ export const GPT_IMAGE_2_DEFAULTS = {
   numImages: 1,
 } as const satisfies GenerationFalOptions;
 export const GPT_IMAGE_2_IMAGE_SIZE_OPTIONS = [
-  { value: 'auto', label: 'Auto (default)' },
-  { value: '2048x2048', label: '2K Square (2048x2048)' },
-  { value: '2560x1440', label: '2K Landscape (2560x1440)' },
-  { value: '1440x2560', label: '2K Portrait (1440x2560)' },
-  { value: '2048x1152', label: 'HD Landscape (2048x1152)' },
-  { value: '1152x2048', label: 'HD Portrait (1152x2048)' },
-  { value: 'landscape_4_3', label: 'Landscape 4:3 (1024x768)' },
-  { value: 'landscape_16_9', label: 'Landscape 16:9 (1024x576)' },
-  { value: 'portrait_4_3', label: 'Portrait 3:4 (768x1024)' },
-  { value: 'portrait_16_9', label: 'Portrait 9:16 (576x1024)' },
-  { value: 'square', label: 'Square (512x512)' },
-  { value: 'square_hd', label: 'Square HD (1024x1024)' },
-] as const satisfies ReadonlyArray<{ value: FalImageSizeOption; label: string }>;
+  { value: 'auto', label: 'Auto (default)', labelKey: 'picker.autoDefault' },
+  { value: 'square', label: 'Square (512x512)', labelKey: 'model.imageSize.square512' },
+  { value: 'portrait_16_9', label: 'Portrait 9:16 (576x1024)', labelKey: 'model.imageSize.portrait9x16' },
+  { value: 'portrait_4_3', label: 'Portrait 3:4 (768x1024)', labelKey: 'model.imageSize.portrait3x4' },
+  { value: 'landscape_4_3', label: 'Landscape 4:3 (1024x768)', labelKey: 'model.imageSize.landscape4x3' },
+  { value: 'landscape_16_9', label: 'Landscape 16:9 (1024x576)', labelKey: 'model.imageSize.landscape16x9' },
+  { value: 'square_hd', label: 'Square HD (1024x1024)', labelKey: 'model.imageSize.squareHd' },
+  { value: '1152x2048', label: 'HD Portrait (1152x2048)', labelKey: 'model.imageSize.portraitHd' },
+  { value: '2048x1152', label: 'HD Landscape 16:9 (2048x1152)', labelKey: 'model.imageSize.landscape16x9Hd' },
+  { value: '2048x2048', label: '2K Square (2048x2048)', labelKey: 'model.imageSize.square2k' },
+  { value: '1440x2560', label: '2K Portrait (1440x2560)', labelKey: 'model.imageSize.portrait2k' },
+  { value: '2560x1440', label: '2K Landscape 16:9 (2560x1440)', labelKey: 'model.imageSize.landscape16x9_2k' },
+] as const satisfies ReadonlyArray<{ value: FalImageSizeOption; label: string; labelKey: MessageKey }>;
 export type GptImage2ImageSize = (typeof GPT_IMAGE_2_IMAGE_SIZE_OPTIONS)[number]['value']
   | '2688x1152' | '2016x864' | '1344x576' | 'auto_1K' | 'auto_2K' | 'auto_3K' | 'auto_4K'; // Preserve legacy direct-call sizes outside the picker.
 export const isGptImage2ImageSize = (value: unknown): value is GptImage2ImageSize =>

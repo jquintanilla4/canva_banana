@@ -1,4 +1,4 @@
-import { addDebugLog } from '../debugLog'; // Central debug log sink.
+import { addDebugLog, type DebugLogGenerationResult, type DebugLogMediaFile } from '../debugLog';
 
 type FalLogDirection = 'outbound' | 'inbound' | 'info' | 'error'; // Allowed log directions.
 
@@ -39,5 +39,28 @@ export const logFalEvent = (
     title: endpointId,
     message,
     data: sanitizeBase64Urls(payload) as Record<string, unknown> | undefined,
+  });
+};
+
+export const logFalResult = ({ endpointId, modelLabel = endpointId, requestId, files, data }: {
+  endpointId: string;
+  modelLabel?: string;
+  requestId?: string;
+  files: DebugLogMediaFile[];
+  data: unknown;
+}) => {
+  const generationResult: DebugLogGenerationResult = {
+    endpointId,
+    modelLabel,
+    requestId,
+    files,
+  };
+  addDebugLog({
+    direction: 'inbound',
+    source: 'fal',
+    title: endpointId,
+    message: 'Result received',
+    data: { requestId, data: sanitizeBase64Urls(data ?? undefined) },
+    generationResult,
   });
 };

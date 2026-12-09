@@ -1,8 +1,10 @@
 import http from 'node:http';
+import { createQianwenHandlers, isQianwenPath } from './qianwen.mjs';
 import { timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import {
   TOKENHUB_IMAGE_EDITS_PATH,
@@ -39,6 +41,7 @@ export const SECURE_BACKEND_CAPABILITIES = {
   openrouterChat: true,
   canvasAgentStream: true,
   tokenhubImages: true,
+  qianwenHappywan: true,
 };
 export const SECURE_BACKEND_REQUIRED_CAPABILITIES = Object.keys(SECURE_BACKEND_CAPABILITIES); // Routes the desktop app needs from a reused backend.
 export const SECURE_BACKEND_REQUIRED_READINESS_KEYS = [
@@ -47,12 +50,14 @@ export const SECURE_BACKEND_REQUIRED_READINESS_KEYS = [
   'moonshotIntent',
   'openrouterChat',
   'tokenhubImages',
+  'qianwenHappywan',
 ]; // Key-backed routes must match current launch config.
 const SECURE_BACKEND_SECRET_CONFIG_ENV_KEYS = [
   'FAL_API_KEY',
   'MOONSHOT_API_KEY',
   'OPENROUTER_API_KEY',
   'TOKENHUB_API_KEY',
+  'QIANWEN_API_KEY',
 ]; // Secret values cannot be safely compared from shell env.
 export const SECURE_BACKEND_REUSE_CONFIG_ENV_KEYS = [
   ...SECURE_BACKEND_SECRET_CONFIG_ENV_KEYS,
@@ -143,6 +148,7 @@ const hasValidDevServiceHealthToken = (request, env) => {
 const shouldRequireDesktopAuth = (request, env) => hasConfiguredDesktopAuthToken(env) || isDesktopOrigin(getRequestOrigin(request)); // Tokened desktop backends gate every key route.
 
 const isKeyBearingPath = (requestUrl) => (
+  isQianwenPath(requestUrl.pathname) ||
   requestUrl.pathname === MOONSHOT_INTENT_PATH ||
   requestUrl.pathname === CANVAS_AGENT_MODELS_PATH ||
   requestUrl.pathname === CANVAS_AGENT_STREAM_PATH ||
@@ -243,6 +249,7 @@ export const buildSecureBackendReadiness = (env) => ({
   moonshotIntent: Boolean(env.MOONSHOT_API_KEY?.trim()),
   openrouterChat: Boolean(env.OPENROUTER_API_KEY?.trim()),
   tokenhubImages: Boolean(env.TOKENHUB_API_KEY?.trim()),
+  qianwenHappywan: Boolean(env.QIANWEN_API_KEY?.trim()),
 });
 
 const buildSecureBackendReuseConfig = (env) => {
@@ -251,6 +258,7 @@ const buildSecureBackendReuseConfig = (env) => {
     MOONSHOT_API_KEY: { present: Boolean(env.MOONSHOT_API_KEY?.trim()) },
     OPENROUTER_API_KEY: { present: Boolean(env.OPENROUTER_API_KEY?.trim()) },
     TOKENHUB_API_KEY: { present: Boolean(env.TOKENHUB_API_KEY?.trim()) },
+    QIANWEN_API_KEY: { present: Boolean(env.QIANWEN_API_KEY?.trim()) },
     TOKENHUB_BASE_URL: env.TOKENHUB_BASE_URL?.trim() || DEFAULT_TOKENHUB_BASE_URL,
     SECURE_BACKEND_ALLOWED_ORIGINS: parseAllowedOrigins(env),
     CANVA_BANANA_DESKTOP_AUTH_TOKEN: { present: Boolean(env.CANVA_BANANA_DESKTOP_AUTH_TOKEN?.trim()) },
@@ -386,7 +394,11 @@ const pipeFetchResponse = async (response, upstreamResponse, corsHeaders) => {
     response.end();
     return;
   }
-  Readable.fromWeb(upstreamResponse.body).pipe(response);
+  try {
+    await pipeline(Readable.fromWeb(upstreamResponse.body), response);
+  } catch {
+    response.destroy();
+  }
 };
 
 const extractJsonObject = (text) => {
@@ -625,6 +637,7 @@ const refreshOrKeep = (refresh, current, ...args) => {
 export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl = fetch, devConfigState = null, getDevConfigState, openAIClientFactory, fluxImageBatchDirectory, canvasAgentStream, canvasAgentModels } = {}) => {
   const canvasAgentModelCatalog = canvasAgentModels ?? createCanvasAgentModelCatalog({ fetchImpl });
   const tokenHubHandlers = createTokenHubImageHandlers({ clientFactory: openAIClientFactory, fetchImpl, sendJson });
+  const qianwenHandlers = createQianwenHandlers({ fetchImpl, sendJson, pipeFetchResponse });
   let currentEnv = env;
   let currentDevConfigState = devConfigState;
   const fluxImageBatchesEnabled = Boolean(fluxImageBatchDirectory && hasConfiguredDesktopAuthToken(env));
@@ -682,6 +695,9 @@ export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl
           configState: currentDevConfigState,
           reuseContract: currentDevConfigState.reuseContract,
         } : { status: 'ok' }, corsHeaders);
+        return;
+      }
+      if (await qianwenHandlers.handle(request, response, requestUrl, requestEnv, corsHeaders)) {
         return;
       }
       if (requestUrl.pathname === MOONSHOT_INTENT_PATH && request.method === 'POST') {

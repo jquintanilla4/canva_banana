@@ -57,6 +57,7 @@ import { NANO_BANANA_DEFAULTS } from '../services/nanoBananaConfig';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions } from '../services/nanoBananaRunSettings';
 import { GPT_IMAGE_2_DEFAULTS } from '../services/gptImage2Config';
 import { GPT_IMAGE_25_DEFAULTS } from '../services/gptImage25Config';
+import { getHappyWanAction, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, isKlingV4VideoModel, isKlingV4Duration, isKlingV4Variant } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings, serializeKlingV4GenerationOptions } from '../services/klingV4RunSettings';
 import { resolveGptImage2RunSettings, serializeGptImage2GenerationOptions } from '../services/gptImage2RunSettings';
@@ -285,6 +286,9 @@ export const resolveGenerationTransferOptions = (
       enableSafetyChecker: resolvedOptions.grokImageEnableSafetyChecker,
     }, 'restore')) };
   }
+  if (isHappyWanVideoModel(normalizedModelId)) {
+    return { ...resolvedOptions, happyWan: resolveHappyWanSettings(resolvedOptions.happyWan, generation.modelId, getHappyWanAction(generation.prompt, Boolean(generation.sourceVideoId))) };
+  }
   if (isKlingV4VideoModel(normalizedModelId)) {
     const settings = resolveKlingV4RunSettings({
       modelId: isKlingV4Variant(resolvedOptions.klingV4Variant) ? undefined : generation.modelId,
@@ -398,7 +402,7 @@ export const resolveGenerationTransferModelId = (generation: GenerationInputs): 
       : JIMENG_SEEDANCE_2_VIDEO_MODEL_ID
     : generation.provider === 'volcengine' && generation.modelId !== SEEDREAM_55_VOLCENGINE_MODEL_ID
       ? SEEDANCE_2_VIDEO_MODEL_ID
-      : generation.modelId; // Local providers use their selector model even in older metadata.
+      : migrateSavedHappyWanModelId(generation.modelId, generation.falOptions?.happyWan, generation.provider);
 
 export const applyGenerationTransferOptions = (
   options: GenerationTransferOptions,

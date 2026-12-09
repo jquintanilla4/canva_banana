@@ -26,6 +26,7 @@ const baseConfigState = {
     moonshotIntent: true,
     openrouterChat: true,
     tokenhubImages: true,
+    qianwenHappywan: true,
   },
   allowedOrigins: ['http://localhost:3000', 'http://127.0.0.1:3000', 'file://', 'null'],
   auth: { desktopTokenRequired: false },
@@ -41,6 +42,7 @@ const baseReuseContract = {
     openrouterChat: true,
     canvasAgentStream: true,
     tokenhubImages: true,
+    qianwenHappywan: true,
   },
   readiness: baseConfigState.readiness,
   config: {
@@ -48,6 +50,7 @@ const baseReuseContract = {
     MOONSHOT_API_KEY: { present: true },
     OPENROUTER_API_KEY: { present: true },
     TOKENHUB_API_KEY: { present: true },
+    QIANWEN_API_KEY: { present: true },
     TOKENHUB_BASE_URL: 'https://tokenhub.ctclouds.com/v1',
     SECURE_BACKEND_ALLOWED_ORIGINS: baseConfigState.allowedOrigins,
     CANVA_BANANA_DESKTOP_AUTH_TOKEN: { present: false },
@@ -77,6 +80,7 @@ const buildPayload = (overrides = {}) => ({
     openrouterChat: true,
     canvasAgentStream: true,
     tokenhubImages: true,
+    qianwenHappywan: true,
   },
   readiness: baseConfigState.readiness,
   auth: { desktopTokenRequired: false },
@@ -116,7 +120,7 @@ describe('dev service health validation', () => {
 
   it('rejects services missing any required route capability', () => {
     expect(validateReusableServiceHealth(buildPayload({
-      capabilities: { falProxy: true, moonshotIntent: true, openrouterChat: true, canvasAgentStream: true, tokenhubImages: true },
+      capabilities: { falProxy: true, moonshotIntent: true, openrouterChat: true, canvasAgentStream: true, tokenhubImages: true, qianwenHappywan: true },
     }), expectation)).toMatchObject({
       ok: false,
       reason: 'missing capabilities: falAssetFetch',
@@ -200,6 +204,7 @@ describe('dev service health validation', () => {
       moonshotIntent: false,
       openrouterChat: true,
       tokenhubImages: true,
+      qianwenHappywan: false,
     });
     expect(configState.allowedOrigins).toEqual(['http://localhost:3000', 'http://127.0.0.1:3000', 'file://', 'null']);
     expect(configState.reuseContract.config.SECURE_BACKEND_ALLOWED_ORIGINS).toEqual(configState.allowedOrigins);

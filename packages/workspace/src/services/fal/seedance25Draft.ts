@@ -1,8 +1,9 @@
 import { ApiError, fal } from '@fal-ai/client';
 import { ensureFalClientConfigured } from './client';
 import { describeFlaggedOutput, getFalApiErrorMessage, getFalContentPolicyViolation, type FalContentPolicyViolation } from './errors';
-import { logFalEvent } from './logging';
-import { FAL_SEEDANCE_25_DRAFT_COMPLETE_MODEL_ID } from './modelIds';
+import { logFalEvent, logFalResult } from './logging';
+import { FAL_SEEDANCE_25_DRAFT_COMPLETE_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID } from './modelIds';
+import { getFalModelLabel } from '../modelConfig';
 import { normalizeQueueLogs } from './queue';
 import {
   SeedanceDraftSubmissionRejected,
@@ -101,8 +102,14 @@ const awaitDraftCompletion = async (
       },
     });
     const result = await fal.queue.result(ENDPOINT, { requestId, ...(abortSignal ? { abortSignal } : {}) });
-    logFalEvent('inbound', ENDPOINT, 'Result received', { requestId, data: result.data as Record<string, unknown> });
     const videoUrl = readVideoUrl(result.data);
+    logFalResult({
+      endpointId: ENDPOINT,
+      modelLabel: getFalModelLabel(FAL_SEEDANCE_25_VIDEO_MODEL_ID),
+      requestId,
+      data: result.data,
+      files: videoUrl ? [{ kind: 'video', url: videoUrl }] : [],
+    });
     if (!videoUrl) throw new SeedanceRemoteJobFailed('fal did not return a final video.');
     return { videoUrl, requestId };
   } catch (error) {

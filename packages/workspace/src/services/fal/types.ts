@@ -1,3 +1,4 @@
+import type { HappyWanSettings } from '../happyWanConfig';
 import type { Seedream55RunSettings } from '../seedream55RunSettings';
 import type { Seedream55Background, Seedream55OutputFormat } from '../seedream55Config';
 import type { Flux3ImageRunSettings } from '../flux3ImageRunSettings';
@@ -86,6 +87,7 @@ export interface FalPhaseUpdate {
 }
 
 export interface FalPhaseOptions {
+  modelLabel?: string;
   abortSignal?: AbortSignal; // Retain the originating workspace during asynchronous uploads and polling.
   jobId?: string; // UI queue job id for debug correlation.
   onPhaseUpdate?: (update: FalPhaseUpdate) => void; // Hook for phase changes.
@@ -217,6 +219,7 @@ export interface UpscaleImageOptions extends FalPhaseOptions {
 } // Optional controls for upscaling.
 
 export interface GenerateVideoOptions extends FalPhaseOptions {
+  happyWan?: HappyWanSettings;
   onQueueUpdate?: (update: FalQueueUpdate) => void;
   onPhaseUpdate?: (update: FalPhaseUpdate) => void;
   jobId?: string;

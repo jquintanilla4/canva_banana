@@ -53,6 +53,7 @@ import type {
   Wan27VideoVariant,
 } from '../types';
 import { getFlux3ModePolicy } from '../utils/flux3';
+import { getHappyWanReferenceLimits, HAPPY_WAN_PLACEHOLDERS, isHappyWanVideoModel, type HappyWanSettings } from './happyWanConfig';
 import { isKlingV4VideoModel } from './klingV4Config';
 import { Tool } from '../types';
 import { getModelReferenceCapabilities } from './modelReferenceCapabilities';
@@ -88,6 +89,7 @@ import {
 export type ModelUiCapabilityContext = {
   klingVariant?: KlingVariant;
   klingO3Variant?: KlingO3Variant;
+  happyWanAction?: HappyWanSettings['action'];
   klingV4Variant?: 'generate' | 'edit';
   veo31Variant?: Veo31Variant;
   wan27VideoVariant?: Wan27VideoVariant;
@@ -104,6 +106,7 @@ export type ModelUiCapabilityContext = {
 export type ModelUiSelectionFlags = {
   klingO3VideoInputMode: boolean; // Kling O3 Edit takes a source video.
   klingO3ReferenceMode: boolean;
+  happyWanAction?: HappyWanSettings['action'];
   klingV4GenerateMode: boolean;
   klingV4EditMode: boolean;
   seedance15FflfMode: boolean;
@@ -280,6 +283,19 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
   {
     matches: [KLING_V3_VIDEO_MODEL_ID],
     base: { supportsTailFrame: true, showNegativePrompt: true },
+  },
+  {
+    matches: isHappyWanVideoModel,
+    base: { klingSuggestionsEnabled: true },
+    resolve: (ctx) => {
+      const action = ctx.happyWanAction ?? 'generate';
+      return {
+        supportsTailFrame: action === 'generate',
+        maxReferenceImages: getHappyWanReferenceLimits(action).images,
+        promptPlaceholder: { key: HAPPY_WAN_PLACEHOLDERS[action] },
+        selection: { happyWanAction: action },
+      };
+    },
   },
   {
     matches: isKlingV4VideoModel,
@@ -491,6 +507,7 @@ export const getModelUiCapabilities = (
   selection.multimodalReferenceMode = selection.seedance2ReferenceMode
     || selection.seedance25ReferenceMode
     || selection.miniMaxH3ReferenceMode
+    || selection.happyWanAction !== undefined
     || selection.klingV4GenerateMode
     || selection.flux3KeyframesMode;
   const merged = {

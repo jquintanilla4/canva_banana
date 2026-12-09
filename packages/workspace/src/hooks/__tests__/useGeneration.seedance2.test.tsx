@@ -28,6 +28,7 @@ import {
 import { Tool, type CanvasImage, type FalQueueJob, type GenerationFalOptions, type GenerationInputs } from '../../types';
 import { generateImage as generateFalImage, generateImageEdit as generateFalImageEdit, generateImageToVideo, uploadVideoToFal } from '../../services/falService';
 import { generateImage as generateGoogleImage, generateImageEdit as generateGoogleImageEdit } from '../../services/geminiService';
+import { clearDebugLogs, getDebugLogs } from '../../services/debugLog';
 import { loadMediaFromBlob, markVideoPlaybackUnavailable } from '../../services/mediaService';
 import { generateSeedanceVideo } from '../../services/volcengineService';
 import { runJimengCanvasGeneration } from '../../services/jimengCanvasGeneration';
@@ -39,7 +40,9 @@ import { useGeneration as useGenerationHook } from '../useGeneration';
 import { serializeIdeogram45GenerationOptions } from '../../services/ideogram45RunSettings';
 import { serializeGptImage2GenerationOptions } from '../../services/gptImage2RunSettings';
 import { serializeGptImage25GenerationOptions } from '../../services/gptImage25RunSettings';
+import { HAPPY_WAN_ENDPOINTS, HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHappyWanSettings } from '../../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
+import { filterDebugLogEntries, presentDebugLogEntries } from '../../utils/debugLogPresenter';
 
 vi.mock('../../services/falService', async () => {
   const actual = await vi.importActual<typeof import('../../services/falService')>('../../services/falService');
@@ -263,6 +266,289 @@ describe('useGeneration (seedance 2)', () => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  describe('HappyWan orchestration', () => {
+    afterEach(clearDebugLogs);
+
+    const mount = (
+      images: CanvasImage[], selection: Partial<SelectionStateResult>, prompt: string, provider: 'fal' | 'qianwen' = 'fal',
+      getCanvasDocument?: () => { version: number },
+    ) => {
+      const settings = resolveHappyWanSettings({ duration: 45, resolution: '480p', audio: false });
+      let jobs: FalQueueJob[] = [];
+      const setState = vi.fn();
+      const setError = vi.fn();
+      vi.mocked(generateImageToVideo).mockImplementation(() => new Promise(() => {}));
+      const hook = renderHook(() => useGeneration({
+        appMode: 'CANVAS', tool: Tool.FREE_SELECTION, prompt, apiProvider: 'fal',
+        fal: { ...createFalStub(), falVideoModelId: provider === 'qianwen' ? QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID : HAPPY_WAN_VIDEO_MODEL_ID, happyWan: settings },
+        selection: createSelectionStub(selection), images, paths: [], videoNegativePrompt: '',
+        setError, setState, getCanvasDocument, setFalJobs: value => {
+          jobs = typeof value === 'function' ? value(jobs) : value;
+        },
+        setIsLoading: vi.fn(), setToastMessage: vi.fn(), setTool: vi.fn(),
+      }));
+      return { ...hook, settings, getJobs: () => jobs, setState, setError };
+    };
+
+    it('keeps an end-only frame in the request and its retry inputs', async () => {
+      const end = buildCanvasMedia('end', 'image');
+      const { result, getJobs, settings } = mount([end], { videoLastFrameImageId: end.id }, 'Land on the branch');
+      await act(async () => { void result.current.handleGenerate(); });
+      await vi.waitFor(() => expect(generateImageToVideo).toHaveBeenCalledWith('Land on the branch', null,
+        expect.objectContaining({ modelId: HAPPY_WAN_VIDEO_MODEL_ID, happyWan: settings, tailImage: end.element })));
+      expect(getJobs()[0].retryInputs).toMatchObject({ videoLastFrameImageId: end.id, falOptions: { happyWan: settings } });
+    });
+
+    it('routes a selected image and tagged video and audio as ordered references', async () => {
+      const image = buildCanvasMedia('still', 'image');
+      const video = buildCanvasMedia('video', 'video');
+      const audio = buildCanvasMedia('audio', 'audio');
+      const prompt = 'Put @Image1 in @Video1 and use @Audio1';
+      const { result, getJobs } = mount([image, video, audio], {
+        selectedImageIds: [image.id], primaryImageId: image.id, referenceVideoIds: [video.id], referenceAudioIds: [audio.id],
+      }, prompt);
+      await act(async () => { void result.current.handleGenerate(); });
+      await vi.waitFor(() => expect(generateImageToVideo).toHaveBeenCalledWith(prompt, null,
+        expect.objectContaining({ referenceImages: [image.element], referenceVideos: [video.file], referenceAudios: [audio.file] })));
+      expect(getJobs()[0].retryInputs).toMatchObject({
+        referenceImageIds: [image.id], referenceVideoIds: [video.id], referenceAudioIds: [audio.id],
+      });
+      expect(getJobs()[0].retryInputs?.primaryImageId).toBeUndefined();
+    });
+
+    it.each([
+      ['Edit @Video1 to extend the fence', 'edit'],
+      ['Extend this video with a wider shot', 'extend'],
+      ['Continue @Video1 from the last frame', 'extend'],
+      ['续写这段视频，让相机继续向前移动', 'extend'],
+      ['動画の続きを描いてください', 'extend'],
+      ['이 영상을 연장해 주세요', 'extend'],
+    ])('chooses %s from a source and prompt in the same prompt bar', async (prompt, action) => {
+      const source = buildCanvasMedia('source', 'video');
+      source.metadata = { source: 'generated', generation: { kind: 'video', provider: 'fal', prompt: 'Original', url: 'https://example.com/source.mp4' } };
+      const { result, getJobs } = mount([source], {
+        sourceVideoId: source.id, primaryImageId: source.id, selectedImageIds: [source.id],
+      }, prompt);
+      await act(async () => { void result.current.handleGenerate(); });
+      await vi.waitFor(() => expect(generateImageToVideo).toHaveBeenCalledWith(prompt, null,
+        expect.objectContaining({
+          modelId: HAPPY_WAN_VIDEO_MODEL_ID, happyWan: expect.objectContaining({ action }),
+          sourceVideoUrl: 'https://example.com/source.mp4',
+        })));
+      expect(getJobs()[0].retryInputs).toMatchObject({ sourceVideoId: source.id, falOptions: { happyWan: { action } } });
+    });
+
+    it('restores a source-video action and keeps additional video reference ordinals', async () => {
+      const source = buildCanvasMedia('source', 'video');
+      const ref = buildCanvasMedia('ref', 'video');
+      source.metadata = { source: 'generated', generation: { kind: 'video', provider: 'fal', prompt: 'Original', url: 'https://example.com/source.mp4' } };
+      const { result, getJobs } = mount([source, ref], {}, '');
+      const prompt = 'Extend @Video1, using @Video2 for the motion';
+      await act(async () => { void result.current.handleGenerate({
+        kind: 'video', provider: 'fal', modelId: HAPPY_WAN_ENDPOINTS.extend, prompt, sourceVideoId: source.id, referenceVideoIds: [ref.id],
+      }); });
+      await vi.waitFor(() => expect(generateImageToVideo).toHaveBeenCalledWith(prompt, null,
+        expect.objectContaining({
+          modelId: HAPPY_WAN_VIDEO_MODEL_ID, happyWan: expect.objectContaining({ action: 'extend' }),
+          sourceVideoUrl: 'https://example.com/source.mp4', referenceVideos: [ref.file],
+        })));
+      expect(getJobs()[0].retryInputs).toMatchObject({
+        modelId: HAPPY_WAN_VIDEO_MODEL_ID,
+        sourceVideoId: source.id, referenceVideoIds: [ref.id], falOptions: { happyWan: { action: 'extend' } },
+      });
+    });
+
+    it('submits HappyWan edit references in canvas mention order', async () => {
+      const source = buildCanvasMedia('source', 'video');
+      source.metadata = { source: 'generated', generation: { kind: 'video', provider: 'fal', prompt: 'Original', url: 'https://example.com/source.mp4' } };
+      const first = buildCanvasMedia('first', 'audio');
+      const second = buildCanvasMedia('second', 'audio');
+      const prompt = 'Edit @Video1 to follow the cue in @Audio1';
+      const { result } = mount([source, first, second], {
+        sourceVideoId: source.id, primaryImageId: source.id, selectedImageIds: [source.id],
+        referenceAudioIds: [second.id, first.id], seedanceReferenceOrderIds: [first.id, second.id],
+      }, prompt);
+      await act(async () => { void result.current.handleGenerate(); });
+      await vi.waitFor(() => expect(generateImageToVideo).toHaveBeenCalledWith(prompt, null, expect.objectContaining({
+        sourceVideoUrl: 'https://example.com/source.mp4', referenceAudios: [first.file, second.file],
+      })));
+    });
+
+    it('uploads the canvas file when a Seedance source only has a local download URL', async () => {
+      const source = buildCanvasMedia('seedance', 'video');
+      source.metadata = {
+        source: 'generated', generation: { kind: 'video', provider: 'volcengine', prompt: 'Original', url: 'http://127.0.0.1:8000/api/video' },
+      };
+      vi.mocked(uploadVideoToFal).mockResolvedValueOnce('https://example.com/uploaded-source.mp4');
+      const { result } = mount([source], { sourceVideoId: source.id, primaryImageId: source.id }, 'Extend this video');
+      await act(async () => { void result.current.handleGenerate(); });
+      await vi.waitFor(() => expect(generateImageToVideo).toHaveBeenCalledWith('Extend this video', null, expect.objectContaining({
+        sourceVideoUrl: 'https://example.com/uploaded-source.mp4',
+      })));
+      expect(uploadVideoToFal).toHaveBeenCalledWith(source.file, expect.anything());
+    });
+
+    it('rejects overlong combined video references before accessing the provider', async () => {
+      const first = { ...buildCanvasMedia('first', 'video'), videoDuration: 30 };
+      const second = { ...buildCanvasMedia('second', 'video'), videoDuration: 30 };
+      const { result, setError } = mount([first, second], { referenceVideoIds: [first.id, second.id] }, 'Reference both clips');
+      await act(async () => result.current.handleGenerate());
+      expect(setError).toHaveBeenCalledWith({ key: 'model.happyWan.referenceVideoDuration' });
+      expect(generateImageToVideo).not.toHaveBeenCalled();
+    });
+
+    it.each(['selected', 'legacy-provider', 'legacy-settings'] as const)('uploads the canvas source to Qianwen with %s identity and replayable settings', async identity => {
+      const source = buildCanvasMedia('source', 'video');
+      const clip = document.createElement('video');
+      clip.play = vi.fn().mockResolvedValue(undefined);
+      clip.pause = vi.fn();
+      vi.mocked(loadMediaFromBlob).mockResolvedValueOnce(clip);
+      const requests: Array<[string, RequestInit]> = [];
+      vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+        const { pathname, search } = new URL(url);
+        requests.push([pathname + search, options]);
+        if (pathname.endsWith('/media')) return Response.json({ url: 'oss://dashscope-instant/source.mp4' });
+        if (pathname.endsWith('/tasks')) return Response.json({
+          request_id: 'qianwen-request',
+          output: { task_id: 'qianwen-task', task_status: 'SUCCEEDED', video_url: 'https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/video.mp4' },
+        });
+        if (pathname.endsWith('/qianwen-task/video')) return new Response('video', { headers: { 'Content-Type': 'application/octet-stream' } });
+        throw new Error('Unexpected network request');
+      }));
+      const { result, getJobs, setState } = mount([source], {
+        sourceVideoId: source.id, primaryImageId: source.id, selectedImageIds: [source.id],
+      }, 'Extend this video with a wider shot.', 'qianwen');
+      await act(async () => result.current.handleGenerate(identity === 'selected' ? undefined : {
+        kind: 'video', prompt: 'Extend this video with a wider shot.', modelId: HAPPY_WAN_VIDEO_MODEL_ID,
+        provider: identity === 'legacy-provider' ? 'qianwen' : 'fal', sourceVideoId: source.id,
+        falOptions: { happyWan: Object.assign(resolveHappyWanSettings({ action: 'extend', duration: 45 }),
+          identity === 'legacy-settings' ? { provider: 'qianwen' } : {}) },
+      }));
+      expect(requests.map(([path]) => path)).toEqual([
+        '/api/qianwen/happywan/media?extension=mp4', '/api/qianwen/happywan/tasks', '/api/qianwen/happywan/tasks/qianwen-task/video',
+      ]);
+      expect(requests[0][1].body).toBe(source.file);
+      expect(JSON.parse(String(requests[1][1].body))).toMatchObject({ parameters: { reference_task_type: 'extend', duration: 45 } });
+      expect(generateImageToVideo).not.toHaveBeenCalled();
+      expect(uploadVideoToFal).not.toHaveBeenCalled();
+      expect(loadMediaFromBlob).toHaveBeenCalledWith(expect.objectContaining({ type: 'video/mp4' }), 'video');
+      expect(clip.play).toHaveBeenCalled();
+      expect(getJobs()[0]).toMatchObject({
+        status: 'COMPLETED',
+        provider: 'qianwen',
+        providerJobId: 'qianwen-task',
+        requestId: 'qianwen-request',
+        retryInputs: { provider: 'qianwen', modelId: QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, sourceVideoId: source.id, falOptions: { happyWan: { action: 'extend' } } },
+      });
+      const nextCanvas = setState.mock.calls[0][0]({ images: [source] });
+      expect(nextCanvas.images[1].metadata.generation).toMatchObject({ provider: 'qianwen', modelId: QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID });
+    });
+    it('resumes an accepted Qianwen end-frame job after the end frame is deleted', async () => {
+      const fetchResult = vi.fn(async () => {
+        throw new Error('Stop after the task status request');
+      });
+      vi.stubGlobal('fetch', fetchResult);
+      const { result } = mount([], {}, '', 'qianwen');
+      await act(async () => result.current.handleGenerate({
+        kind: 'video', provider: 'qianwen', modelId: QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID,
+        prompt: 'A pan toward the final frame', videoLastFrameImageId: 'deleted-frame',
+      }, { retryJobId: 'local-job', resumeQianwenTaskId: 'existing-task' }));
+      expect(fetchResult).toHaveBeenCalledWith(
+        expect.stringMatching(/tasks\/existing-task$/),
+        expect.not.objectContaining({ method: 'POST' }),
+      );
+    });
+
+    it('does not retry a missing first frame as text-to-video', async () => {
+      const { result, setError } = mount([], {}, '');
+      await act(async () => result.current.handleGenerate({
+        kind: 'video', provider: 'fal', modelId: HAPPY_WAN_VIDEO_MODEL_ID,
+        prompt: 'Animate the still', primaryImageId: 'deleted-frame',
+      }, { retryJobId: 'failed-job' }));
+      expect(setError).toHaveBeenCalledWith({ key: 'generation.pickFirstFrame' });
+      expect(generateImageToVideo).not.toHaveBeenCalled();
+    });
+
+    it('shows the signed Qianwen result in Media Results before download and after it fails', async () => {
+      const videoUrl = 'https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/happywan.mp4?Signature=AbC%2B123&Expires=999';
+      let entriesAtDownload: ReturnType<typeof getDebugLogs> = [];
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        const pathname = new URL(url).pathname;
+        if (pathname.endsWith('/tasks')) return Response.json({
+          request_id: 'result-request',
+          output: { task_id: 'result-task', task_status: 'SUCCEEDED', video_url: videoUrl },
+        });
+        if (pathname.endsWith('/result-task/video')) {
+          entriesAtDownload = getDebugLogs();
+          return new Response(null, { status: 502 });
+        }
+        throw new Error('Unexpected request');
+      }));
+      const { result, setState, setError, getJobs } = mount([], {}, 'Animate this scene', 'qianwen');
+      await act(async () => result.current.handleGenerate());
+
+      expect(setState).not.toHaveBeenCalled();
+      expect(setError).toHaveBeenLastCalledWith({ key: 'model.happyWan.qianwenDownloadFailed' });
+      expect(getJobs()[0]).toMatchObject({ status: 'FAILED', providerJobId: 'result-task' });
+      for (const logs of [entriesAtDownload, getDebugLogs()]) {
+        const entries = filterDebugLogEntries({ entries: presentDebugLogEntries(logs), mediaOnly: true, search: 'result-task' });
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject({
+          entry: { source: 'qianwen' },
+          generationId: 'result-request',
+          files: [{ kind: 'video', url: videoUrl }],
+        });
+      }
+    });
+
+    it('does not append a Qianwen result to a canvas opened after submission', async () => {
+      let version = 1;
+      let finishSubmit!: (value: Response) => void;
+      const submission = new Promise<Response>(resolve => { finishSubmit = resolve; });
+      const clip = document.createElement('video');
+      clip.play = vi.fn().mockResolvedValue(undefined);
+      clip.pause = vi.fn();
+      vi.mocked(loadMediaFromBlob).mockResolvedValueOnce(clip);
+      const fetchResult = vi.fn((url: string) => {
+        if (url.endsWith('/tasks')) return submission;
+        if (url.endsWith('/video')) return Promise.resolve(new Response('video', { headers: { 'Content-Type': 'video/mp4' } }));
+        throw new Error('Unexpected request');
+      });
+      vi.stubGlobal('fetch', fetchResult);
+      const { result, setState, getJobs } = mount([], {}, 'A forest clearing', 'qianwen', () => ({ version }));
+      const run = result.current.handleGenerate();
+      await vi.waitFor(() => expect(fetchResult).toHaveBeenCalledTimes(1));
+      version = 2;
+      finishSubmit(Response.json({
+        request_id: 'original-request',
+        output: { task_id: 'existing-task', task_status: 'SUCCEEDED', video_url: 'https://example.com/video.mp4' },
+      }));
+      await act(async () => run);
+      expect(setState).not.toHaveBeenCalled();
+      expect(getJobs()[0]).toMatchObject({ status: 'FAILED', providerJobId: 'existing-task', retryInputs: { provider: 'qianwen' } });
+    });
+
+    it('does not post a second generation after an accepted Qianwen request loses its response', async () => {
+      const mockProviderTasks: string[] = [];
+      vi.stubGlobal('fetch', vi.fn((url: string, options: RequestInit) => {
+        if (!url.endsWith('/tasks') || options.method !== 'POST') throw new Error('Unexpected request');
+        mockProviderTasks.push('accepted');
+        return Promise.reject(new TypeError('Connection closed before the response arrived'));
+      }));
+      const { result, getJobs } = mount([], {}, 'A forest clearing', 'qianwen');
+      await act(async () => result.current.handleGenerate());
+      const failed = getJobs().find(job => job.status === 'FAILED');
+      expect(failed).toBeDefined();
+      if (failed?.retryInputs) {
+        await act(async () => result.current.handleGenerate(failed.retryInputs, {
+          retryJobId: failed.id, resumeQianwenTaskId: failed.providerJobId,
+        }));
+      }
+      expect(mockProviderTasks).toEqual(['accepted']);
+      expect(failed?.retryInputs).toBeUndefined();
+    });
   });
 
   describe('Kling 4 orchestration', () => {

@@ -58,14 +58,13 @@ describe('falService (GPT Image 2)', () => {
     expect(fal.subscribe).not.toHaveBeenCalled();
   });
 
-  it('exposes explicit 2K GPT Image 2 size choices with pixel labels', () => {
-    expect(GPT_IMAGE_2_IMAGE_SIZE_OPTIONS).toEqual(expect.arrayContaining([
-      { value: '2048x2048', label: '2K Square (2048x2048)' },
-      { value: '2048x1152', label: 'HD Landscape (2048x1152)' },
-      { value: '1152x2048', label: 'HD Portrait (1152x2048)' },
-      { value: '2560x1440', label: '2K Landscape (2560x1440)' },
-      { value: '1440x2560', label: '2K Portrait (1440x2560)' },
-    ]));
+  it('orders GPT Image 2 sizes by resolution group', () => {
+    expect(GPT_IMAGE_2_IMAGE_SIZE_OPTIONS.map(({ value }) => value)).toEqual([
+      'auto',
+      'square', 'portrait_16_9', 'portrait_4_3', 'landscape_4_3', 'landscape_16_9',
+      'square_hd', '1152x2048', '2048x1152',
+      '2048x2048', '1440x2560', '2560x1440',
+    ]);
   });
 
   it('routes text-to-image requests to the GPT Image 2 text endpoint', async () => {

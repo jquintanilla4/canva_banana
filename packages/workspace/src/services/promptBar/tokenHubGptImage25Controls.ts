@@ -30,8 +30,8 @@ export const buildTokenHubGptImage25Controls = (input: TokenHubGptImage25Control
     disabled: input.isLoading,
   }, {
     id: 'tokenhub-gpt-image-25-size-select',
-    prefixLabel: 'Size',
-    ariaLabel: 'Select GPT Image 2.5 (TokenHub) size',
+    prefixLabel: { key: 'model.label.size' },
+    ariaLabel: { key: 'model.access.selectGptSize', values: { model: 'GPT Image 2.5 (TokenHub)' } },
     options: TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS,
     value: settings.imageSizeSelection,
     onChange: input.onSizeChange,

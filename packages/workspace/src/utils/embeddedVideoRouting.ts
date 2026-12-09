@@ -1,3 +1,4 @@
+import { getHappyWanProvider, isHappyWanVideoModel, resolveEmbeddedHappyWanSettings } from '../services/happyWanConfig';
 import type { CanvasVideoPromptBar, GenerationInputs, GenerationProviderId, Seedance2VolcengineModel } from '../types';
 import {
   FAL_SEEDANCE_2_VIDEO_MODEL_ID,
@@ -90,15 +91,20 @@ export const getEmbeddedVideoProvider = (modelId: string): GenerationProviderId 
     ? 'volcengine'
     : isJimengEmbeddedVideoModel(modelId)
       ? 'jimeng'
-      : 'fal'
+      : getHappyWanProvider(modelId)
 ); // Embedded bars route backend-backed Seedance models outside Fal.
 
 export const buildEmbeddedVideoGenerationProviderInput = (
   bar: CanvasVideoPromptBar,
   modelId: string,
   hasFirstFrame = false,
+  sourceVideoId?: string,
 ): EmbeddedVideoGenerationProviderInput => {
   const provider = getEmbeddedVideoProvider(modelId);
+  if (isHappyWanVideoModel(modelId)) {
+    const happyWan = resolveEmbeddedHappyWanSettings(bar, Boolean(sourceVideoId));
+    return { provider, falOptions: { happyWan } };
+  }
   if (modelId === SEEDANCE_2_VIDEO_MODEL_ID) {
     const model = getEmbeddedSeedanceModel(bar);
     const safe = getVolcengineSafeSeedance2Settings(model, bar, hasFirstFrame);

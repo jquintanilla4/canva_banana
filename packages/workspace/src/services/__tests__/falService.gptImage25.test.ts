@@ -27,12 +27,12 @@ describe('GPT Image 2.5 Fal requests', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('registers one family picker entry and only valid size presets', () => {
+  it('registers one family picker entry and keeps custom sizes within fal limits', () => {
     expect(FAL_IMAGE_MODEL_OPTIONS.filter(option => option.value === GPT_IMAGE_25_MODEL_ID)).toEqual([
       { value: GPT_IMAGE_25_MODEL_ID, label: 'GPT Image 2.5' },
     ]);
     for (const option of GPT_IMAGE_25_IMAGE_SIZE_OPTIONS) {
-      if (option.value === 'auto') continue;
+      if (!/^\d+x\d+$/.test(option.value)) continue;
       const dimensions = option.label.match(/\((\d+)x(\d+)\)/);
       expect(dimensions).not.toBeNull();
       const [, width, height] = dimensions!.map(Number);
@@ -89,13 +89,25 @@ describe('GPT Image 2.5 Fal requests', () => {
     for (const [, request] of vi.mocked(fal.subscribe).mock.calls) expect(request.input).toHaveProperty('quality', quality);
   });
 
-  it('normalizes malformed options and rejects unsupported small sizes', async () => {
+  it('sends the standard landscape 16:9 preset for both variants and modes', async () => {
+    for (const gptImage25Variant of ['flare', 'sunburst'] as const) {
+      const options = { modelId: GPT_IMAGE_25_MODEL_ID, gptImage25Variant, imageSize: 'landscape_16_9' as const };
+      await generateImage('A landscape', options);
+      await generateImageEdit(editParams(), options);
+    }
+    expect(fal.subscribe).toHaveBeenCalledTimes(4);
+    for (const [, request] of vi.mocked(fal.subscribe).mock.calls) {
+      expect(request.input).toHaveProperty('image_size', 'landscape_16_9');
+    }
+  });
+
+  it('normalizes malformed options and rejects sizes outside the picker', async () => {
     await generateImage('A subject', { modelId: GPT_IMAGE_25_MODEL_ID, gptImage25Quality: 'bad' as GptImage25Quality, gptImage25Background: 'bad' as GptImage25Background, numImages: 0 });
     expect(fal.subscribe).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ input: expect.objectContaining({ quality: 'high', background: 'auto', num_images: 1 }) }));
     vi.mocked(fal.subscribe).mockClear();
     vi.mocked(fal.storage.upload).mockClear();
     await expect(generateImage('A subject', { modelId: GPT_IMAGE_25_MODEL_ID, imageSize: 'square' })).rejects.toThrow('supported GPT Image 2.5 image size');
-    await expect(generateImageEdit(editParams(), { modelId: GPT_IMAGE_25_MODEL_ID, imageSize: 'landscape_16_9' })).rejects.toThrow('supported GPT Image 2.5 image size');
+    await expect(generateImageEdit(editParams(), { modelId: GPT_IMAGE_25_MODEL_ID, imageSize: 'portrait_16_9' })).rejects.toThrow('supported GPT Image 2.5 image size');
     expect(fal.subscribe).not.toHaveBeenCalled();
     expect(fal.storage.upload).not.toHaveBeenCalled();
   });

@@ -56,6 +56,7 @@ import { ImageResizeToast } from './components/ImageResizeToast';
 import { GenerationCanvasNotifications } from './components/GenerationCanvasNotifications';
 import { SnapshotFileName } from './components/SnapshotFileName';
 import { useGeneration, type GenerationRunObserver } from './hooks/useGeneration';
+import { getHappyWanAction, getHappyWanInputConflict, HAPPY_WAN_SUBMIT_LABELS, isHappyWanVideoModel, usesHappyWanReferences } from './services/happyWanConfig';
 import { useCanvasReferenceLabels } from './hooks/useCanvasReferenceLabels';
 import { useCanvasHistory, type AppState } from './hooks/useCanvasHistory';
 import { useSelectionState } from './hooks/useSelectionState';
@@ -442,11 +443,35 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     replaceCanvasSelection,
   } = selection;
 
+  const resetMetadataEditContext = useCallback(() => {
+    setAppMode('CANVAS'); // Loaded edits use the normal canvas workflow.
+    setTool(Tool.SELECTION); // A neutral selection avoids reusing the current brush tool.
+  }, []); // Existing strokes belong to the user, so loading metadata never erases them.
+  const { handleMetadataToPromptBar, promptFocusRequestToken, restoredHappyWanAction, setRestoredHappyWan } = useGenerationPromptBarTransfer({
+    displayedImages,
+    providerAvailability,
+    applyGenerationSettings: fal.applyGenerationSettings,
+    selection,
+    setApiProvider,
+    setPrompt,
+    transferFluxImageLayout,
+    setCameraSettings,
+    setActiveEmbeddedPromptBarId,
+    setSelectedVideoPromptAreaId,
+    setVideoNegativePromptForModel,
+    setToastMessage,
+    resetEditContext: resetMetadataEditContext,
+    happyWanContext: { prompt, modelId: fal.falModelId, sourceVideoId },
+  });
+
   // Model-conditional UI behavior comes from the capability registry; the ctx carries
   // the variant state that refines it. Derived locals keep their historical names.
+  const inferredHappyWanAction = fal.isVideoMode && apiProvider === 'fal' && isHappyWanVideoModel(fal.falModelId)
+    ? getHappyWanAction(prompt, Boolean(sourceVideoId), restoredHappyWanAction) : undefined;
   const modelCapabilities = useMemo(() => getModelUiCapabilities(fal.falModelId, {
     klingVariant: fal.klingVariant,
     klingO3Variant: fal.klingO3Variant,
+    happyWanAction: inferredHappyWanAction,
     klingV4Variant: fal.klingV4Variant,
     veo31Variant: fal.veo31Variant,
     wan27VideoVariant: fal.wan27VideoVariant,
@@ -462,6 +487,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     fal.falModelId,
     fal.flux3Variant,
     fal.klingO3Variant,
+    inferredHappyWanAction,
     fal.klingV4Variant,
     fal.klingVariant,
     fal.miniMaxH3Variant,
@@ -479,25 +505,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const isVeo31ExtendMode = capabilitySelection.veo31ExtendMode;
   const supportsTailFrameSelection = modelCapabilities.supportsTailFrame; // End-frame capable modes.
 
-  const resetMetadataEditContext = useCallback(() => {
-    setAppMode('CANVAS'); // Loaded edits use the normal canvas workflow.
-    setTool(Tool.SELECTION); // A neutral selection avoids reusing the current brush tool.
-  }, []); // Existing strokes belong to the user, so loading metadata never erases them.
-  const { handleMetadataToPromptBar, promptFocusRequestToken } = useGenerationPromptBarTransfer({
-    displayedImages,
-    providerAvailability,
-    applyGenerationSettings: fal.applyGenerationSettings,
-    selection,
-    setApiProvider,
-    setPrompt,
-    transferFluxImageLayout,
-    setCameraSettings,
-    setActiveEmbeddedPromptBarId,
-    setSelectedVideoPromptAreaId,
-    setVideoNegativePromptForModel,
-    setToastMessage,
-    resetEditContext: resetMetadataEditContext,
-  }); // Transfer state and compatibility policy stay outside the root component.
   const getMetadataTransferBlockReason = useCallback((imageId: string): string | null => (
     getGenerationTransferBlockReason(displayedImages.find(image => image.id === imageId)?.metadata?.generation, providerAvailability)
   ), [displayedImages]); // The toolbar disables the action instead of letting it replace the prompt and fail.
@@ -564,6 +571,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     providerAvailability,
     availableProviders: AVAILABLE_PROVIDERS,
     autosaveEnabled,
+    happyWanAction: inferredHappyWanAction,
+    setRestoredHappyWan,
   });
   // Keep latest autosave function in a ref to avoid effect churn.
   const autosaveSnapshotRef = useRef(autosaveSnapshot);
@@ -964,6 +973,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     prompt,
     fluxImageBoundingBoxes: canUseBoundingBoxes && !isPresentationMode ? fluxImageBoundingBoxes : undefined,
     promptPrefix: cameraPromptPrefix,
+    happyWanAction: inferredHappyWanAction,
     apiProvider,
     tokenHubSeedanceEnabled: runtimeConfig.tokenHubSeedanceEnabled,
     fal,
@@ -1116,6 +1126,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           ? { originalJimengCanvasDocumentName: job.jimengCanvasDocumentName ?? null } : {}),
         ...(job.provider === 'volcengine' && job.providerJobId ? { resumeSeedanceJobId: job.providerJobId } : {}),
         ...(runObserver ? { runObserver } : {}),
+        ...(job.provider === 'qianwen' && job.providerJobId ? { resumeQianwenTaskId: job.providerJobId } : {}),
       });
       return true;
     } finally {
@@ -1137,6 +1148,11 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     }
   }, [appMode, handleModeChange, isAnnotateModeDisabled]);
 
+  const happyWanAction = capabilitySelection.happyWanAction;
+  const happyWanHasReferences = happyWanAction === 'generate' && usesHappyWanReferences(
+    selectedImageIds.length, Boolean(activePrimaryImage),
+    referenceImageIds.length + referenceVideoIds.length + referenceAudioIds.length,
+  );
   const isMultimodalReferenceMode = capabilitySelection.multimodalReferenceMode; // Modes that label the merged selected and tagged refs.
   const {
     referenceImageIds: effectiveSeedanceReferenceImageIds,
@@ -1145,12 +1161,12 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   } = useMemo(() => buildEffectiveSeedanceReferenceIds({
     enabled: isMultimodalReferenceMode,
     images,
-    selectedImageIds,
+    selectedImageIds: !happyWanAction || happyWanHasReferences ? selectedImageIds : [],
     referenceImageIds,
-    referenceVideoIds,
+    referenceVideoIds: happyWanAction && sourceVideoId ? referenceVideoIds.filter(id => id !== sourceVideoId) : referenceVideoIds,
     referenceAudioIds,
     orderedReferenceIds: seedanceReferenceOrderIds,
-  }), [images, isMultimodalReferenceMode, referenceAudioIds, referenceImageIds, referenceVideoIds, seedanceReferenceOrderIds, selectedImageIds]);
+  }), [happyWanAction, happyWanHasReferences, sourceVideoId, images, isMultimodalReferenceMode, referenceAudioIds, referenceImageIds, referenceVideoIds, seedanceReferenceOrderIds, selectedImageIds]);
   const {
     runPlan: flux3RunPlan,
     keyframeError: flux3KeyframeError,
@@ -1224,6 +1240,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       targetBar,
       targetModelId,
       Boolean(generationOverrides.primaryImageId),
+      generationOverrides.sourceVideoId,
     );
     const providerInput = targetModelId === FLUX_3_VIDEO_MODEL_ID && baseProviderInput.falOptions
       ? {
@@ -1280,7 +1297,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     shouldValidateFalOptions,
     isNumImagesInvalid,
     isTextToImage,
-  } = useGenerationGuards(buildGenerationGuardArgs({
+  } = useGenerationGuards({ ...buildGenerationGuardArgs({
     apiProvider,
     appMode,
     tool,
@@ -1299,7 +1316,15 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     hasSelectedStillImage,
     selectedMediaCount: selectedImageIds.length,
     selectedStillImageCount,
-  }), t);
+  }),
+    happyWanInputConflict: happyWanAction ? getHappyWanInputConflict(happyWanAction, {
+      hasSource: Boolean(sourceVideoId),
+      hasEndFrame: Boolean(videoLastFrameImageId),
+      imageCount: effectiveSeedanceReferenceImageIds.length,
+      videoCount: effectiveSeedanceReferenceVideoIds.length,
+      audioCount: effectiveSeedanceReferenceAudioIds.length,
+    }) : null,
+  }, t);
 
   // Derive UI controls for the prompt bar based on provider, model, and mode selections.
   const promptBarModelControls = buildPromptBarModelControls(buildFooterPromptBarControlsInput({
@@ -1312,6 +1337,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       onFlux3KeyframeTimingChange: handleFlux3KeyframeTimingChange,
     },
     hasFirstFrameImage: Boolean(activePrimaryImage),
+    happyWanAction,
     isLoading,
     shouldValidateFalOptions,
     isNumImagesInvalid,
@@ -1520,7 +1546,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           videoLastFrameImageId={videoLastFrameImageId}
           sourceVideoId={sourceVideoId}
           tailSelectionEnabled={supportsTailFrameSelection}
-          frameRoleLabelsEnabled={supportsTailFrameSelection && !hasKlingV4ReferenceInputs}
+          frameRoleLabelsEnabled={supportsTailFrameSelection && !hasKlingV4ReferenceInputs && !happyWanHasReferences}
           isKlingO3VideoInputMode={isKlingO3VideoInputMode}
           isKlingO3ReferenceMode={isKlingO3ReferenceMode}
           isSeedance15FflfMode={capabilitySelection.seedance15FflfMode}
@@ -1713,6 +1739,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         onLayerize={layerizeSourceId ? handleLayerize : undefined}
         isEmbeddedPromptBarActive={isEmbeddedPromptBarActive}
         disablePromptInput={disablePromptInput}
+        submitLabel={happyWanAction ? t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) : undefined}
         submitDisabled={submitDisabled || isJimengCanvasVideoCatalogPending}
         submitDisabledReason={isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : submitDisabledReason}
         modelOptions={promptBarModelOptions}

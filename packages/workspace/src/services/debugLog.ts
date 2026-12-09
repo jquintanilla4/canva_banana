@@ -1,5 +1,17 @@
 export type DebugLogDirection = 'outbound' | 'inbound' | 'info' | 'error';
 
+export interface DebugLogMediaFile {
+  kind: 'image' | 'video';
+  url: string;
+}
+
+export interface DebugLogGenerationResult {
+  endpointId: string;
+  modelLabel: string;
+  requestId?: string;
+  files: DebugLogMediaFile[];
+}
+
 export interface DebugLogEntry {
   id: string;
   timestamp: number;
@@ -8,6 +20,7 @@ export interface DebugLogEntry {
   title: string;
   message?: string;
   data?: Record<string, unknown>;
+  generationResult?: DebugLogGenerationResult;
 }
 
 export type DebugLogListener = (entries: DebugLogEntry[]) => void;
@@ -41,9 +54,22 @@ export interface DebugLogInput {
   title: string;
   message?: string;
   data?: Record<string, unknown>;
+  generationResult?: DebugLogGenerationResult;
 }
 
-export const addDebugLog = ({ direction, source, title, message, data }: DebugLogInput): DebugLogEntry => {
+const isSafeMediaUrl = (candidate: string): boolean => {
+  if (typeof candidate !== 'string' || !/^https?:\/\//i.test(candidate) || [...candidate].some(character => character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127)) {
+    return false;
+  }
+  try {
+    const url = new URL(candidate);
+    return Boolean(url.hostname && (url.protocol === 'https:' || url.protocol === 'http:'));
+  } catch {
+    return false;
+  }
+};
+
+export const addDebugLog = ({ direction, source, title, message, data, generationResult }: DebugLogInput): DebugLogEntry => {
   const entry: DebugLogEntry = {
     id: generateId(),
     timestamp: Date.now(),
@@ -52,6 +78,10 @@ export const addDebugLog = ({ direction, source, title, message, data }: DebugLo
     title,
     message,
     data,
+    generationResult: generationResult && {
+      ...generationResult,
+      files: generationResult.files.filter(file => isSafeMediaUrl(file.url)),
+    },
   };
 
   entries.push(entry);

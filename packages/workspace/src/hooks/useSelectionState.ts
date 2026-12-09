@@ -29,6 +29,8 @@ import {
   SEEDANCE25_REFERENCE_VIDEO_LIMIT,
 } from '../utils/seedance25References';
 import { getFlux3ModePolicy } from '../utils/flux3';
+import { useLocale } from '../localization/LocaleProvider';
+import { getHappyWanReferenceLimits, isHappyWanVideoModel } from '../services/happyWanConfig';
 import { isKlingV4VideoModel, KLING_V4_REFERENCE_IMAGE_LIMIT, KLING_V4_REFERENCE_VIDEO_LIMIT, KLING_V4_REFERENCE_TOTAL_LIMIT } from '../services/klingV4Config';
 
 type SelectionFalSettings = Pick<
@@ -142,6 +144,8 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     veo31Variant,
   } = fal;
   const isFalProvider = apiProvider === 'fal'; // Fal-only caps should not affect Google selection.
+  const { t } = useLocale();
+  const isHappyWan = isFalProvider && falModelMode === 'video' && isHappyWanVideoModel(falVideoModelId);
   const isKlingV4 = isFalProvider && falModelMode === 'video' && isKlingV4VideoModel(falVideoModelId);
   const isKlingV4GenerateMode = isKlingV4 && klingV4Variant === 'generate';
   const isKlingV4EditMode = isKlingV4 && klingV4Variant === 'edit';
@@ -196,7 +200,12 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     && falModelMode === 'video'
     && isMiniMaxH3VideoModel
     && miniMaxH3Variant === 'reference';
-  const isMultimodalReferenceMode = isKlingV4GenerateMode || isSeedance2ReferenceMode || isSeedance2EditMode || isSeedance2ExtendMode || isSeedance25ReferenceMode || isMiniMaxH3ReferenceMode || isFlux3KeyframesMode;
+  const [selectedImageIds, setSelectedImageIds] = useState<string[]>([]);
+  const happyWanSourceVideoId = isHappyWan && selectedImageIds.length === 1
+    && images.some(image => image.id === selectedImageIds[0] && image.mediaType === 'video') ? selectedImageIds[0] : null;
+  const happyWanUsesSource = happyWanSourceVideoId !== null;
+  const happyWanAction = isHappyWan ? happyWanUsesSource ? 'edit' : 'generate' : undefined;
+  const isMultimodalReferenceMode = isHappyWan || isKlingV4GenerateMode || isSeedance2ReferenceMode || isSeedance2EditMode || isSeedance2ExtendMode || isSeedance25ReferenceMode || isMiniMaxH3ReferenceMode || isFlux3KeyframesMode;
   const multimodalReferenceLabel = isKlingV4GenerateMode ? 'Kling v4' : isFlux3KeyframesMode ? 'Flux 3 Keyframes' : isMiniMaxH3ReferenceMode ? 'MiniMax H3' : isSeedance25ReferenceMode || (isVolcengineSeedance2Mode && getSeedance2VolcengineModelCapabilities(seedance2VolcengineModel).family === '2.5') ? 'Seedance 2.5' : 'Seedance 2';
   const volcengineReferenceLimits = useMemo(
     () => getSeedance2VolcengineReferenceLimits(isVolcengineSeedance2Mode ? seedance2VolcengineModel : undefined),
@@ -206,7 +215,8 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
   const extendReferenceError = extendReferenceLimits.images > 0
     ? 'Seedance 2.5 Extend supports video clips and reference images.'
     : 'Seedance 2 Extend supports video clips only.';
-  const multimodalReferenceLimits = useMemo(() => isKlingV4GenerateMode
+  const multimodalReferenceLimits = useMemo(() => happyWanAction ? getHappyWanReferenceLimits(happyWanAction)
+    : isKlingV4GenerateMode
     ? { images: KLING_V4_REFERENCE_IMAGE_LIMIT, videos: KLING_V4_REFERENCE_VIDEO_LIMIT, audios: 0 }
     : isFlux3KeyframesMode
     ? { images: flux3ModePolicy.maxImages, videos: 0, audios: 0 }
@@ -214,8 +224,10 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     ? { images: SEEDANCE25_REFERENCE_IMAGE_LIMIT, videos: SEEDANCE25_REFERENCE_VIDEO_LIMIT, audios: SEEDANCE25_REFERENCE_AUDIO_LIMIT }
     : isSeedance2ExtendMode
       ? extendReferenceLimits
-      : { images: volcengineReferenceLimits.images, videos: volcengineReferenceLimits.videos, audios: volcengineReferenceLimits.audios }, [extendReferenceLimits, flux3ModePolicy.maxImages, isKlingV4GenerateMode, isFlux3KeyframesMode, isSeedance25ReferenceMode, isSeedance2ExtendMode, volcengineReferenceLimits]);
-  const multimodalReferenceTotalLimit = isKlingV4GenerateMode ? KLING_V4_REFERENCE_TOTAL_LIMIT : isFlux3KeyframesMode ? flux3ModePolicy.maxImages : isSeedance25ReferenceMode
+      : { images: volcengineReferenceLimits.images, videos: volcengineReferenceLimits.videos, audios: volcengineReferenceLimits.audios }, [extendReferenceLimits, flux3ModePolicy.maxImages, happyWanAction, isKlingV4GenerateMode, isFlux3KeyframesMode, isSeedance25ReferenceMode, isSeedance2ExtendMode, volcengineReferenceLimits]);
+  const multimodalReferenceTotalLimit = happyWanAction
+    ? multimodalReferenceLimits.images + multimodalReferenceLimits.videos + multimodalReferenceLimits.audios
+    : isKlingV4GenerateMode ? KLING_V4_REFERENCE_TOTAL_LIMIT : isFlux3KeyframesMode ? flux3ModePolicy.maxImages : isSeedance25ReferenceMode
     ? SEEDANCE25_REFERENCE_TOTAL_FILE_LIMIT
     : isSeedance2ExtendMode
       ? extendReferenceLimits.total
@@ -248,14 +260,17 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
   const isVeo31TailCapable = isVeo31VideoModel && veo31Variant === 'i2v-fflf';
   const isFlux3TailCapable = isFlux3FflfMode;
 
-  const [selectedImageIds, setSelectedImageIds] = useState<string[]>([]);
   const [referenceImageIds, setReferenceImageIds] = useState<string[]>([]);
-  const [referenceVideoIds, setReferenceVideoIds] = useState<string[]>([]);
+  const [storedReferenceVideoIds, setReferenceVideoIds] = useState<string[]>([]);
+  const referenceVideoIds = useMemo(() => happyWanSourceVideoId
+    ? storedReferenceVideoIds.filter(id => id !== happyWanSourceVideoId)
+    : storedReferenceVideoIds, [happyWanSourceVideoId, storedReferenceVideoIds]);
   const [referenceAudioIds, setReferenceAudioIds] = useState<string[]>([]);
   const [seedanceReferenceOrderIds, setSeedanceReferenceOrderIds] = useState<string[]>([]);
   const [elementImageIds, setElementImageIds] = useState<string[]>([]);
   const [videoLastFrameImageId, setVideoLastFrameImageId] = useState<string | null>(null);
-  const [sourceVideoId, setSourceVideoId] = useState<string | null>(null);
+  const [storedSourceVideoId, setSourceVideoId] = useState<string | null>(null);
+  const sourceVideoId = isHappyWan ? happyWanSourceVideoId : storedSourceVideoId;
   const [sourceAudioId, setSourceAudioId] = useState<string | null>(null);
   const externalSelectionRevision = useRef(0);
   const keyframesSelectionRevision = useRef(0);
@@ -428,7 +443,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
   useEffect(() => {
     const effectiveSeedanceReferenceIds = isMultimodalReferenceMode
       ? Array.from(new Set([
-        ...selectedImageIds,
+        ...(happyWanUsesSource ? [] : selectedImageIds),
         ...referenceImageIds,
         ...referenceVideoIds,
         ...referenceAudioIds,
@@ -447,7 +462,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
       const isUnchanged = nextIds.length === prevIds.length && nextIds.every((id, index) => id === prevIds[index]); // Avoid extra state churn when nothing moved.
       return isUnchanged ? prevIds : nextIds;
     });
-  }, [isMultimodalReferenceMode, referenceAudioIds, referenceImageIds, referenceVideoIds, selectedImageIds]);
+  }, [happyWanUsesSource, isMultimodalReferenceMode, referenceAudioIds, referenceImageIds, referenceVideoIds, selectedImageIds]);
 
   useEffect(() => {
     if (!isMultimodalReferenceMode) {
@@ -455,7 +470,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     }
     const { acceptedReferenceIds, violation } = limitEffectiveSeedanceReferenceIds({
       images,
-      selectedImageIds,
+      selectedImageIds: happyWanUsesSource ? [] : selectedImageIds,
       referenceImageIds,
       referenceVideoIds,
       referenceAudioIds,
@@ -467,11 +482,12 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     }
     const acceptedReferenceIdSet = new Set(acceptedReferenceIds);
     const keepAcceptedIds = (ids: string[]) => ids.filter(id => acceptedReferenceIdSet.has(id));
-    setSelectedImageIds(keepAcceptedIds);
+    if (!happyWanUsesSource) setSelectedImageIds(keepAcceptedIds);
     setReferenceImageIds(keepAcceptedIds);
     setReferenceVideoIds(keepAcceptedIds);
     setReferenceAudioIds(keepAcceptedIds);
-    const rejectionMessage = isSeedance2ExtendMode && (violation === 'audios' || (violation === 'images' && !extendReferenceLimits.images))
+    const rejectionMessage = happyWanAction ? t('model.status.refsLimit', { model: 'HappyWan', ...multimodalReferenceLimits })
+      : isSeedance2ExtendMode && (violation === 'audios' || (violation === 'images' && !extendReferenceLimits.images))
       ? extendReferenceError
       : violation === 'total'
         ? `${multimodalReferenceLabel} reference supports up to ${multimodalReferenceTotalLimit} total files.`
@@ -480,6 +496,9 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
   }, [
     extendReferenceError,
     extendReferenceLimits.images,
+    happyWanAction,
+    happyWanUsesSource,
+    t,
     images,
     isMultimodalReferenceMode,
     isSeedance2ExtendMode,
@@ -496,16 +515,22 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
 
   // Clear sourceVideoId when leaving a video input mode (Kling O3 / Wan / Scail / Lip Sync / HeyGen).
   useEffect(() => {
-    if (!isVideoInputMode && sourceVideoId) {
+    if (!isVideoInputMode && storedSourceVideoId) {
       setSourceVideoId(null);
     }
-  }, [isVideoInputMode, sourceVideoId]);
+  }, [isVideoInputMode, storedSourceVideoId]);
 
   useEffect(() => {
     if (isKlingV4EditMode && primarySelectionMediaType === 'video') {
       setSourceVideoId(primaryImageId); // Uploads and model switches can select a video without the canvas click handler.
     }
   }, [isKlingV4EditMode, primaryImageId, primarySelectionMediaType]);
+
+  useEffect(() => {
+    if (happyWanSourceVideoId) {
+      setReferenceVideoIds(ids => ids.includes(happyWanSourceVideoId) ? ids.filter(id => id !== happyWanSourceVideoId) : ids);
+    }
+  }, [happyWanSourceVideoId]);
 
   // Clear sourceAudioId when leaving audio-input modes.
   useEffect(() => {
@@ -560,6 +585,8 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
       && falModelMode === 'video'
       && isKlingO3VideoModelId(falVideoModelId);
 
+    if (reference && happyWanUsesSource && imageId === sourceVideoId) return;
+
     if (reference && isKlingV4EditMode && imageId && targetImage?.mediaType !== 'image') {
       onError('Kling v4 Edit supports still image references only. Click a video to select it as the source.');
       return;
@@ -583,7 +610,8 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
         if (prevIds.length < multimodalReferenceLimits.videos) {
           return [...prevIds, imageId];
         }
-        onError(`${multimodalReferenceLabel} reference supports up to ${multimodalReferenceLimits.videos} videos.`);
+        onError(happyWanAction ? t('model.status.refsLimit', { model: 'HappyWan', ...multimodalReferenceLimits })
+          : `${multimodalReferenceLabel} reference supports up to ${multimodalReferenceLimits.videos} videos.`);
         return prevIds;
       });
       return;
@@ -634,7 +662,8 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
         if (prevIds.length < multimodalReferenceLimits.audios) {
           return [...prevIds, imageId];
         }
-        onError(`${multimodalReferenceLabel} reference supports up to ${multimodalReferenceLimits.audios} audio tracks.`);
+        onError(happyWanAction ? t('model.status.refsLimit', { model: 'HappyWan', ...multimodalReferenceLimits })
+          : `${multimodalReferenceLabel} reference supports up to ${multimodalReferenceLimits.audios} audio tracks.`);
         return prevIds;
       });
       return;
@@ -650,7 +679,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     }
 
     if (lastFrame) {
-      if (!isKlingV4GenerateMode && !isKlingProVideoSelection && !isKlingV3SmartMode && !isKlingO3ReferenceMode && !isWan27SmartMode && !isSeedance15FflfMode && !isSeedance2SmartMode && !isSeedance25SmartMode && !isMiniMaxH3StandardMode && !isVeo31TailCapable && !isFlux3TailCapable) {
+      if (happyWanAction !== 'generate' && !isKlingV4GenerateMode && !isKlingProVideoSelection && !isKlingV3SmartMode && !isKlingO3ReferenceMode && !isWan27SmartMode && !isSeedance15FflfMode && !isSeedance2SmartMode && !isSeedance25SmartMode && !isMiniMaxH3StandardMode && !isVeo31TailCapable && !isFlux3TailCapable) {
         return;
       }
       if (!imageId) {
@@ -727,7 +756,8 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
           if (prevIds.length < multimodalReferenceLimits.images) {
             return [...prevIds, imageId];
           }
-          onError(`${multimodalReferenceLabel} reference supports up to ${multimodalReferenceLimits.images} images.`);
+          onError(happyWanAction ? t('model.status.refsLimit', { model: 'HappyWan', ...multimodalReferenceLimits })
+            : `${multimodalReferenceLabel} reference supports up to ${multimodalReferenceLimits.images} images.`);
           return prevIds;
         });
         return;
@@ -850,8 +880,8 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     }
 
     // In video input modes, single-clicking a video sets it as the source video
-    if (isVideoInputMode && targetImage?.mediaType === 'video') {
-      setSourceVideoId(imageId);
+    if ((isVideoInputMode || isHappyWan) && targetImage?.mediaType === 'video') {
+      if (!isHappyWan) setSourceVideoId(imageId);
       setSelectedImageIds([imageId]);
       return;
     }
@@ -886,7 +916,11 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     falModelId,
     falModelMode,
     falVideoModelId,
+    happyWanAction,
+    happyWanUsesSource,
+    t,
     images,
+    isHappyWan,
     isKlingProVideoSelection,
     isKlingV4GenerateMode,
     isKlingV4EditMode,

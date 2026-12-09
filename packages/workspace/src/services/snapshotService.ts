@@ -14,6 +14,7 @@ import { normalizeStoryboardSnapshot } from './storyboardSnapshot';
 import { isKrea3Variant, isKrea3ReasoningLevel } from './krea3Config';
 import { isIdeogram45Quality, isIdeogram45EditPrecision } from './ideogram45Config';
 import { isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat } from './grokImageConfig';
+import { getHappyWanProvider, HAPPY_WAN_ENDPOINTS, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from './happyWanConfig';
 import { isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from './klingV4Config';
 import type {
   ApiProviderId,
@@ -92,6 +93,7 @@ import {
   isVeo31DurationSelectionValue,
   isVeo31ResolutionSelectionValue,
   isVeo31Variant,
+  normalizeFalModelId,
   normalizeKlingO3Variant,
   normalizeVeo31Variant,
   normalizeRecraftRgbColor,
@@ -129,10 +131,12 @@ const isVideoPromptAreaMediaRole = (value: unknown): value is CanvasVideoPromptA
   || value === 'sourceVideo'
   || value === 'sourceAudio'; // Snapshot role guard.
 
-const normalizeSnapshotPromptBarFalOptions = (value: unknown): GenerationInputs['falOptions'] | undefined => {
-  if (!value || typeof value !== 'object') return undefined;
-  const raw = value as Record<string, unknown>;
+const normalizeSnapshotPromptBarFalOptions = (value: unknown, modelId?: string): GenerationInputs['falOptions'] | undefined => {
+  const hasSavedAction = modelId === HAPPY_WAN_ENDPOINTS.edit || modelId === HAPPY_WAN_ENDPOINTS.extend;
+  if ((!value || typeof value !== 'object') && !hasSavedAction) return undefined;
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const normalized = { ...raw } as GenerationInputs['falOptions'];
+  if ('happyWan' in raw || hasSavedAction) normalized.happyWan = resolveHappyWanSettings(raw.happyWan, modelId);
   if ('klingV4Variant' in raw && !isKlingV4Variant(raw.klingV4Variant)) delete normalized.klingV4Variant;
   if ('klingV4Resolution' in raw && !isKlingV4Resolution(raw.klingV4Resolution)) delete normalized.klingV4Resolution;
   if ('klingV4AspectRatio' in raw && !isKlingV4AspectRatio(raw.klingV4AspectRatio)) delete normalized.klingV4AspectRatio;
@@ -445,6 +449,7 @@ export type SnapshotMetaState = {
   jimengMultiframeDuration?: string;
   jimengMultiframeResolution?: string;
   jimengSessionId?: number;
+  happyWan?: ReturnType<typeof resolveHappyWanSettings>;
   klingV4Variant?: string;
   klingV4Resolution?: string;
   klingV4AspectRatio?: string;
@@ -1659,12 +1664,14 @@ export const restoreSnapshotFromFile = async (
     };
   });
   const sanitizedVideoPromptBars: CanvasVideoPromptBar[] = snapshotVideoPromptBars.map(bar => {
-    const rawModelId = typeof bar?.modelId === 'string' ? bar.modelId : undefined;
+    const savedModelId = typeof bar?.modelId === 'string' ? bar.modelId : undefined;
+    const migratedModelId = migrateSavedHappyWanModelId(savedModelId, bar?.falOptions?.happyWan);
+    const rawModelId = isHappyWanVideoModel(migratedModelId) ? normalizeFalModelId(migratedModelId) : migratedModelId;
     const modelId = rawModelId && (isFalVideoModelId(rawModelId) || isRemovedHailuoModelId(rawModelId) || isRemovedOneToAllAnimateModelId(rawModelId) || isJimengMultiframeVideoModel(rawModelId))
       ? rawModelId
       : SEEDANCE_2_VIDEO_MODEL_ID; // Keep removed model ids so generation can block them safely.
     const isJimengBar = modelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID;
-    const falOptions = normalizeSnapshotPromptBarFalOptions(bar?.falOptions);
+    const falOptions = normalizeSnapshotPromptBarFalOptions(bar?.falOptions, savedModelId);
     const falJimengModelVersion: CanvasVideoPromptBar['seedance2JimengModelVersion'] | undefined = falOptions && isJimengSeedance2ModelVersion((falOptions as { seedance2JimengModelVersion?: unknown }).seedance2JimengModelVersion)
       ? (falOptions as { seedance2JimengModelVersion: CanvasVideoPromptBar['seedance2JimengModelVersion'] }).seedance2JimengModelVersion
       : undefined; // Older embedded bars kept the Jimeng channel inside falOptions.
@@ -1718,6 +1725,8 @@ export const restoreSnapshotFromFile = async (
         ...resolveFlux3ImageSettings(meta),
         fluxImageBoundingBoxes: normalizeFluxImageBoundingBoxes(meta.fluxImageBoundingBoxes),
         fluxImageLayoutAnchor: normalizeFluxImageLayoutAnchor(meta.fluxImageLayoutAnchor),
+        falModelId: migrateSavedHappyWanModelId(meta.falModelId, meta.happyWan),
+        happyWan: meta.happyWan !== undefined ? resolveHappyWanSettings(meta.happyWan, meta.falModelId) : undefined,
         klingV4Variant: isKlingV4Variant(meta.klingV4Variant) ? meta.klingV4Variant : undefined,
         klingV4Resolution: isKlingV4Resolution(meta.klingV4Resolution) ? meta.klingV4Resolution : undefined,
         klingV4AspectRatio: isKlingV4AspectRatio(meta.klingV4AspectRatio) ? meta.klingV4AspectRatio : undefined,
@@ -1753,7 +1762,9 @@ export const normalizeSnapshotImageMetadata = (
     }
 
     const prompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : '';
-    const modelId = typeof raw.modelId === 'string' ? raw.modelId : undefined;
+    const modelId = migrateSavedHappyWanModelId(
+      typeof raw.modelId === 'string' ? raw.modelId : undefined, raw.falOptions?.happyWan, provider,
+    );
     const modelLabel = typeof raw.modelLabel === 'string' ? raw.modelLabel.trim() : undefined;
     const modelMode = isFalModelMode(raw.modelMode) ? raw.modelMode : undefined;
     const primaryImageId = typeof raw.primaryImageId === 'string' ? raw.primaryImageId : undefined;
@@ -1803,6 +1814,7 @@ export const normalizeSnapshotImageMetadata = (
     if (falOptionsRaw && typeof falOptionsRaw === 'object') {
       const typed = falOptionsRaw as GenerationInputs['falOptions'];
       const normalizedOptions: GenerationInputs['falOptions'] = {};
+      if (typed.happyWan !== undefined) normalizedOptions.happyWan = resolveHappyWanSettings(typed.happyWan, raw.modelId);
       if (isKlingV4Variant(typed.klingV4Variant)) normalizedOptions.klingV4Variant = typed.klingV4Variant;
       if (isKlingV4Resolution(typed.klingV4Resolution)) normalizedOptions.klingV4Resolution = typed.klingV4Resolution;
       if (isKlingV4AspectRatio(typed.klingV4AspectRatio)) normalizedOptions.klingV4AspectRatio = typed.klingV4AspectRatio;
@@ -2396,7 +2408,7 @@ export const normalizeSnapshotImageMetadata = (
     return {
       kind,
       prompt,
-      provider,
+      provider: isHappyWanVideoModel(modelId) ? getHappyWanProvider(modelId) : provider,
       ...(modelId ? { modelId } : {}),
       ...(modelLabel ? { modelLabel } : {}),
       ...(modelMode ? { modelMode } : {}),

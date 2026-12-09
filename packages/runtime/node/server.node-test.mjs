@@ -24,6 +24,7 @@ const buildDevHealthConfigState = () => {
     moonshotIntent: false,
     openrouterChat: true,
     tokenhubImages: true,
+    qianwenHappywan: false,
   };
   const reuseContract = {
     version: 1,
@@ -34,6 +35,7 @@ const buildDevHealthConfigState = () => {
       moonshotIntent: true,
       openrouterChat: true,
       tokenhubImages: true,
+      qianwenHappywan: true,
     },
     readiness,
     config: {
@@ -41,6 +43,7 @@ const buildDevHealthConfigState = () => {
       MOONSHOT_API_KEY: { present: false },
       OPENROUTER_API_KEY: { present: true },
       TOKENHUB_API_KEY: { present: true },
+      QIANWEN_API_KEY: { present: false },
       TOKENHUB_BASE_URL: 'https://tokenhub.ctclouds.com/v1',
       SECURE_BACKEND_ALLOWED_ORIGINS: DEV_HEALTH_ALLOWED_ORIGINS,
       CANVA_BANANA_DESKTOP_AUTH_TOKEN: { present: false },
@@ -695,6 +698,7 @@ test('dev health probe advertises secure backend identity and capabilities', asy
       openrouterChat: true,
       canvasAgentStream: true,
       tokenhubImages: true,
+      qianwenHappywan: true,
     });
     assert.deepEqual(payload.readiness, {
       falProxy: true,
@@ -702,6 +706,7 @@ test('dev health probe advertises secure backend identity and capabilities', asy
       moonshotIntent: false,
       openrouterChat: true,
       tokenhubImages: true,
+      qianwenHappywan: false,
     });
     assert.deepEqual(payload.auth, { desktopTokenRequired: false });
     assert.deepEqual(payload.configState, {
@@ -718,6 +723,7 @@ test('dev health probe advertises secure backend identity and capabilities', asy
         moonshotIntent: false,
         openrouterChat: true,
         tokenhubImages: true,
+        qianwenHappywan: false,
       },
       allowedOrigins: DEV_HEALTH_ALLOWED_ORIGINS,
       auth: { desktopTokenRequired: false },
@@ -730,6 +736,7 @@ test('dev health probe advertises secure backend identity and capabilities', asy
           moonshotIntent: true,
           openrouterChat: true,
           tokenhubImages: true,
+          qianwenHappywan: true,
         },
         readiness: {
           falProxy: true,
@@ -737,12 +744,14 @@ test('dev health probe advertises secure backend identity and capabilities', asy
           moonshotIntent: false,
           openrouterChat: true,
           tokenhubImages: true,
+          qianwenHappywan: false,
         },
         config: {
           FAL_API_KEY: { present: true },
           MOONSHOT_API_KEY: { present: false },
           OPENROUTER_API_KEY: { present: true },
           TOKENHUB_API_KEY: { present: true },
+          QIANWEN_API_KEY: { present: false },
           TOKENHUB_BASE_URL: 'https://tokenhub.ctclouds.com/v1',
           SECURE_BACKEND_ALLOWED_ORIGINS: DEV_HEALTH_ALLOWED_ORIGINS,
           CANVA_BANANA_DESKTOP_AUTH_TOKEN: { present: false },

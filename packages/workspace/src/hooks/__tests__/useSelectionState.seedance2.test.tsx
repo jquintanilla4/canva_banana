@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useSelectionState } from '../useSelectionState';
+import { HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID } from '../../services/happyWanConfig';
 import { FAL_SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, JIMENG_SEEDANCE_2_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID } from '../../services/modelConfig';
 import type { CanvasImage } from '../../types';
 import type { UseFalSettingsResult } from '../useFalSettings';
@@ -67,6 +68,22 @@ const createFalStub = (): TestFalSettings => ({
   seedance2VolcengineModel: 'standard',
   isVeo31VideoModel: false,
   veo31Variant: 'i2v-fflf',
+});
+
+describe('HappyWan video references', () => {
+  it.each([HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID] as const)('keeps nine references when a tagged video becomes the source for %s', modelId => {
+    const images = Array.from({ length: 10 }, (_, index) => buildCanvasMedia(`clip-${index + 1}`, 'video'));
+    const onError = vi.fn();
+    const { result } = renderHook(() => useSelectionState({
+      images, apiProvider: 'fal', onError, onReferenceLimit: onError,
+      fal: { ...createFalStub(), falModelId: modelId, falVideoModelId: modelId, isSeedance2VideoModel: false },
+    }));
+    for (const image of images) act(() => result.current.handleImageSelection(image.id, { reference: true }));
+    act(() => result.current.handleImageSelection(images[0].id));
+    expect(result.current.sourceVideoId).toBe(images[0].id);
+    expect(result.current.referenceVideoIds).toEqual(images.slice(1).map(image => image.id));
+    expect(onError).not.toHaveBeenCalled();
+  });
 });
 
 describe('useSelectionState (seedance 2 reference)', () => {

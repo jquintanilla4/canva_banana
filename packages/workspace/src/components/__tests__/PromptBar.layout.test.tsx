@@ -919,6 +919,38 @@ describe('PromptBar layout', () => {
     expect(textarea.getAttribute('aria-expanded')).toBeNull();
   });
 
+  it('updates the accessible prompt description in place when the video model changes', () => {
+    const props = {
+      prompt: 'Animate the subject',
+      onPromptChange: vi.fn(),
+      onSubmit: vi.fn(),
+      isLoading: false,
+      inputDisabled: false,
+      submitDisabled: false,
+      modelOptions: [{ value: 'minimax', label: 'MiniMax H3' }, { value: 'happywan', label: 'HappyWan' }],
+      onModelChange: vi.fn(),
+      modelSelectDisabled: false,
+      modelMode: 'video',
+      onModelModeChange: vi.fn(),
+    } satisfies Omit<React.ComponentProps<typeof PromptBar>, 'selectedModel'>;
+    const minimaxHint = 'MiniMax H3 Reference: describe the scene';
+    const happyWanHint = 'Describe a video';
+    const { rerender } = render(<PromptBar {...props} selectedModel="minimax" promptPlaceholder={minimaxHint} />);
+    const textarea = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Prompt input' });
+    expect(textarea.getAttribute('aria-description')).toBe(minimaxHint);
+    textarea.focus();
+    textarea.setSelectionRange(4, 8);
+
+    rerender(<PromptBar {...props} selectedModel="happywan" promptPlaceholder={happyWanHint} />);
+
+    expect(screen.getByRole('textbox', { name: 'Prompt input' })).toBe(textarea);
+    expect(textarea.getAttribute('aria-description')).toBe(happyWanHint);
+    expect(textarea.placeholder).toBe(happyWanHint);
+    expect(textarea.value).toBe(props.prompt);
+    expect(document.activeElement).toBe(textarea);
+    expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([4, 8]);
+  });
+
   it('places mention suggestions below a caret near the viewport top', async () => {
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 600 });
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect() {
