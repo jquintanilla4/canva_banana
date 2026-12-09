@@ -5,6 +5,13 @@ import type { AgentItemPreview } from '../../services/canvasAgent/types';
 import { AgentMediaThumb } from './AgentMediaThumb';
 import { getApprovalDescription, getApprovalTitle, getConfirmLabel } from './agentToolLabels';
 
+
+const DRAFT_RENDER_KEYS = {
+  render: 'agent.approval.draft.render',
+  resume: 'agent.approval.draft.resume',
+  restore: 'agent.approval.draft.restore',
+} as const;
+
 export type ApprovalCardActions = {
   decide: (requestId: string, decision: 'approved' | 'denied') => boolean;
   getPreview: (id: string) => AgentItemPreview | null;
@@ -82,6 +89,11 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
         </dl>
       )}
       {summary.warning === 'may_be_charged_twice' && <p className="mt-2 text-xs text-amber-200">{t('batch.unknownWarning')}</p>}
+      {summary.draftRender && (
+        <p className={`mt-2 text-xs ${summary.draftRender.action === 'render' ? 'text-amber-200' : 'text-gray-300'}`}>
+          {t(DRAFT_RENDER_KEYS[summary.draftRender.action], { resolution: summary.draftRender.resolution.toUpperCase() })}
+        </p>
+      )}
       {summary.details.length > 0 && (
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
           {summary.details.map(detail => (

@@ -5,6 +5,7 @@ import { getVideoPromptAreaProfiles, syncVideoPromptAreas } from '../utils/video
 import { buildEmbeddedVideoRunInputs, describeEmbeddedVideoPromptBar, isEmbeddedVideoPromptBarSubmitBlocked, normalizeEmbeddedPromptBarForModel } from '../utils/embeddedVideoPromptBarView';
 import type { NewVideoPromptBarDefaults } from '../utils/videoPromptBarDefaults';
 import type { VolcengineAssetMention } from '../services/volcengineSettings';
+import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
 import type { BlindTestMapping } from '../services/blindTestService';
 import { blindModelNames, PLAIN_MODEL_NAMES, type ModelNames } from '../services/canvasAgent/modelNames';
 import type { AppState } from './useCanvasHistory';
@@ -80,6 +81,8 @@ export type CanvasAgentHostInput = {
   canvasBusy?: boolean;
   blindTestMapping?: BlindTestMapping;
   videoBars?: AgentVideoBars;
+  runSavedGeneration?: (inputs: GenerationInputs, observer: GenerationRunObserver) => Promise<unknown>;
+  renderSeedanceDraft?: (id: string, resolution: SeedanceFinalResolution, observer: GenerationRunObserver) => Promise<unknown>;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
   downloadItems?: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
   openUploadPicker?: () => 'opened' | 'needs_user_click';
@@ -520,6 +523,14 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
         submitError,
       });
       return { ok: true, inputs, inputIds, details: describeSettingsForDisplay(controls, input.t, input.locale), signature };
+    },
+    rerunItem: async (id, observer) => {
+      const generation = latest.current.getCanvasDocument().state.images.find(item => item.id === id)?.metadata?.generation;
+      if (!generation || !latest.current.runSavedGeneration) return;
+      await latest.current.runSavedGeneration(generation, jobTracker.wrap(observer));
+    },
+    renderSeedanceDraft: async (id, resolution, observer) => {
+      await latest.current.renderSeedanceDraft?.(id, resolution, jobTracker.wrap(observer));
     },
     submitVideoBarRun: (inputs, observer) => videoBarsOf(latest.current).submit(inputs, jobTracker.wrap(observer)),
     getVideoPromptAreas: () => latest.current.getCanvasDocument().state.videoPromptAreas.map(({ id, x, y, width, height, orderedMediaIds }) => ({ id, x, y, width, height, memberIds: orderedMediaIds })),

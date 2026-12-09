@@ -56,6 +56,8 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   video_areas: 'agent.tool.video_areas',
   video_bar: 'agent.tool.video_bar',
   submit_video_bar: 'agent.tool.submit_video_bar',
+  rerun_item: 'agent.tool.rerun_item',
+  render_seedance_draft: 'agent.tool.render_seedance_draft',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -72,6 +74,8 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   view_items: 'agent.tool.running.view_items',
   transcribe_item: 'agent.tool.running.transcribe_item',
   submit_video_bar: 'agent.tool.running.submit_video_bar',
+  rerun_item: 'agent.tool.running.rerun_item',
+  render_seedance_draft: 'agent.tool.running.render_seedance_draft',
 };
 
 const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
@@ -92,6 +96,8 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   clear_strokes: 'agent.approval.title.clear_strokes',
   remove_video_bar: 'agent.approval.title.remove_video_bar',
   submit_video_bar: 'agent.approval.title.submit_video_bar',
+  rerun_item: 'agent.approval.title.rerun_item',
+  render_seedance_draft: 'agent.approval.title.render_seedance_draft',
 };
 
 const CONFIRM_LABEL_KEYS: Record<string, TranslationKey> = {

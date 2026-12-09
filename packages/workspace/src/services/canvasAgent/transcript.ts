@@ -97,6 +97,13 @@ const normalizeDetails = (value: unknown): ApprovalDetail[] => Array.isArray(val
   }).slice(0, TRANSCRIPT_LIMITS.details)
   : [];
 
+const normalizeDraftRender = (value: unknown): ApprovalSummary['draftRender'] | null => {
+  if (!isRecord(value)) return null;
+  const resolution = value.resolution === '1080p' || value.resolution === '4k' ? value.resolution : null;
+  const action = value.action === 'render' || value.action === 'resume' || value.action === 'restore' ? value.action : null;
+  return resolution && action ? { resolution, action } : null;
+};
+
 const normalizeSummary = (value: unknown): ApprovalSummary | null => {
   if (!isRecord(value)) return null;
   const tool = clamp(value.tool, TRANSCRIPT_LIMITS.nameChars);
@@ -119,6 +126,8 @@ const normalizeSummary = (value: unknown): ApprovalSummary | null => {
   const batch = normalizeBatchSummary(value.batch);
   if (batch) summary.batch = batch;
   if (value.warning === 'may_be_charged_twice') summary.warning = value.warning;
+  const draftRender = normalizeDraftRender(value.draftRender);
+  if (draftRender) summary.draftRender = draftRender;
   return summary;
 };
 

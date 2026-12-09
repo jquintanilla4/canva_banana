@@ -329,6 +329,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     setVideoBarSetting: () => 'unknown_control',
     prepareVideoBarRun: () => ({ ok: false, reason: 'no_bar' }),
     submitVideoBarRun: async () => {},
+    rerunItem: async () => {},
+    renderSeedanceDraft: async () => {},
     dismissJobs: jobIds => {
       state.dismissedJobs.push(...jobIds);
       state.jobs = state.jobs.filter(job => !jobIds.includes(job.id));

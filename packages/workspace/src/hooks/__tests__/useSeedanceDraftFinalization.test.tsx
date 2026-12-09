@@ -106,6 +106,22 @@ describe('Seedance Draft finalization', () => {
     expect(render).toHaveBeenCalledTimes(3);
   });
 
+  it('reports the queued job, the placed final and failures to a run observer', async () => {
+    const { result } = renderDraft([draftVideo('original')]);
+    render.mockResolvedValue(completed);
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('final', { headers: { 'Content-Type': 'video/mp4' } })));
+    const observer = { onJobQueued: vi.fn(), onPlaced: vi.fn(), onError: vi.fn() };
+    await act(async () => result.current.finalize('original', '1080p', undefined, observer));
+    expect(observer.onJobQueued).toHaveBeenCalledTimes(1);
+    expect(observer.onPlaced).toHaveBeenCalledWith(expect.objectContaining({ mediaType: 'video', mediaIds: [result.current.images[1].id] }));
+    expect(observer.onError).not.toHaveBeenCalled();
+
+    render.mockRejectedValueOnce(new Error('Ark is down'));
+    const failing = { onJobQueued: vi.fn(), onError: vi.fn() };
+    await act(async () => result.current.finalize('original', '4k', undefined, failing));
+    expect(failing.onError).toHaveBeenCalledWith('Ark is down');
+  });
+
   it.each([
     [new VolcengineDraftSubmissionRejected('Rate limited'), 2],
     [new Error('Connection lost before receiving an ID'), 1],

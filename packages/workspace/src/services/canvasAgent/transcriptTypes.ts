@@ -18,6 +18,7 @@ export type ApprovalSummary = {
   batch?: BatchApprovalSummary;
   warning?: 'may_be_charged_twice';
   alwaysAsk?: true;
+  draftRender?: { resolution: '1080p' | '4k'; action: 'render' | 'resume' | 'restore' };
 };
 
 export type BatchApprovalSummary = {

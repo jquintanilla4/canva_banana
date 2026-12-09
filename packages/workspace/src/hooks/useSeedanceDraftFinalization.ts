@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { CanvasImage, FalQueueJob, GenerationPlacedPayload } from '../types';
 import type { AppState } from './useCanvasHistory';
+import type { GenerationRunObserver } from './useGeneration';
 import {
   getVideoDraft,
   isSeedanceTaskId,
@@ -123,7 +124,11 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
     if (!cleared && isOriginatingDocumentOpen()) setError('Wait for the current request before clearing the pending render.');
   }, [getCanvasDocument, setError, updateImagesMetadata]);
 
-  const renderDraft = useCallback(async (imageId: string, resolution: SeedanceFinalResolution, recoveryId?: string) => {
+  const renderDraft = useCallback(async (imageId: string, resolution: SeedanceFinalResolution, recoveryId?: string, runObserver?: GenerationRunObserver) => {
+    const fail = (message: string) => {
+      setError(message);
+      runObserver?.onError?.(message);
+    };
     const { version, images } = getCanvasDocument();
     const signal = getWorkspaceSignal();
     const isOriginatingDocumentOpen = () => !signal?.aborted && getCanvasDocument().version === version;
@@ -139,12 +144,12 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
       const currentImages = getCanvasDocument().images;
       if (!currentImages.some(image => image.id === imageId) || hasSeedanceFinalVideo(currentImages, draft.requestId, resolution)) return;
       if (!existing && Date.now() >= draft.expiresAt) {
-        setError('This Seedance Draft has expired. Generate a new Draft to render a final video.');
+        fail('This Seedance Draft has expired. Generate a new Draft to render a final video.');
         return;
       }
       if (existing?.kind === 'submitting' ? !isSeedanceTaskId(recoveryId) : recoveryId !== undefined) return;
       if (recoveryId && wasDraftFinalizationUnavailable(draft, resolution, recoveryId)) {
-        setError(`That ${finalizer.providerLabel} task is no longer available. Enter the task ID for the pending render.`);
+        fail(`That ${finalizer.providerLabel} task is no longer available. Enter the task ID for the pending render.`);
         return;
       }
       const jobId = crypto.randomUUID();
@@ -162,6 +167,7 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
         id: jobId, prompt: generation.prompt, modelId: generation.modelId ?? '', modelLabel,
         provider: draft.provider, status: 'IN_QUEUE', createdAt: Date.now(), updatedAt: Date.now(), logs: [],
       }]);
+      runObserver?.onJobQueued?.(jobId);
 
       try {
         const result = await finalizer.render(recoveryId
@@ -223,6 +229,7 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
           images: [...prev.images, placeBeside(prev.images, final, prev.images.find(image => image.id === source.id) ?? source)],
         }));
         onGenerationPlaced?.({ mediaIds: [final.id], mediaType: 'video', modelLabel });
+        runObserver?.onPlaced?.({ mediaIds: [final.id], mediaType: 'video', modelLabel, ...(generation.modelId ? { modelId: generation.modelId } : {}) });
         const frameUrl = result.lastFrameUrl;
         if (existing?.kind !== 'completed' && isOriginatingDocumentOpen() && returnsLastFrame && frameUrl) {
           await downloadLastFrame(final.id, requestId, version, () => frameUrl);
@@ -245,10 +252,11 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
         if (!remoteCompleted) setFalJobs(prev => prev.map(job => job.id === jobId ? {
           ...job, status: 'FAILED', error: message, updatedAt: Date.now(),
         } : job));
+        runObserver?.onError?.(message);
         if (isOriginatingDocumentOpen()) setError(message);
       }
     });
-    if (!locked && isOriginatingDocumentOpen()) setError('This draft render is already active.');
+    if (!locked && isOriginatingDocumentOpen()) fail('This draft render is already active.');
   }, [downloadLastFrame, getCanvasDocument, onGenerationPlaced, setError, setFalJobs, setState, updateImagesMetadata]);
 
   return { renderDraft, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames };

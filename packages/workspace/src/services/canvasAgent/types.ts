@@ -4,6 +4,7 @@ import type { ItemThumbnail } from './thumbnails';
 import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasNote, CanvasRect, CanvasTranscript, CanvasVideoPromptBar, FalQueueJob, GenerationInputs, VideoPromptAreaMembership } from '../../types';
 import type { VideoAreaState } from '../../utils/videoPromptAreaEdits';
 import type { NewVideoPromptBarDefaults } from '../../utils/videoPromptBarDefaults';
+import type { SeedanceFinalResolution } from '../seedanceDraft/draft';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
 import type { DebugLogEntry } from '../debugLog';
 import type { HappyWanSettings } from '../happyWanConfig';
@@ -119,6 +120,8 @@ export type CanvasAgentHost = {
   describeVideoBar: (bar: CanvasVideoPromptBar) => VideoBarDescription;
   setVideoBarSetting: (bar: CanvasVideoPromptBar, controlId: string, value: string) => VideoBarSettingOutcome;
   prepareVideoBarRun: (barId: string) => VideoBarRun;
+  rerunItem: (id: string, observer: GenerationRunObserver) => Promise<void>;
+  renderSeedanceDraft: (id: string, resolution: SeedanceFinalResolution, observer: GenerationRunObserver) => Promise<void>;
   submitVideoBarRun: (inputs: GenerationInputs, observer: GenerationRunObserver) => Promise<unknown>;
   dismissJobs: (jobIds: string[]) => void;
   getBatchCapabilities: () => { batches: boolean; pickCsv: boolean };

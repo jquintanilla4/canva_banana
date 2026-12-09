@@ -1,6 +1,7 @@
 import type { CanvasImage, CanvasMediaType, CanvasRect } from '../../types';
 import { radiansToDegrees } from './canvasEdits';
 import { formatAddedAt } from './itemRecency';
+import { describeDraft } from './seedanceDraftState';
 
 export type CanvasItemDescriptor = {
   id: string;
@@ -23,6 +24,7 @@ export type CanvasItemDescriptor = {
   region: CanvasRegion;
   onScreen?: true;
   areaId?: string;
+  draft?: ReturnType<typeof describeDraft>;
 };
 
 export type CanvasRegion = 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
@@ -90,7 +92,7 @@ export const describeCanvasItem = (
   order: number,
   existingIds: ReadonlySet<string>,
   selectedIds: ReadonlySet<string>,
-  layout: { bounds: CanvasRect | null; visible?: CanvasRect | null; areaByItem?: ReadonlyMap<string, string>; describeModel?: ModelDescriber } = { bounds: null },
+  layout: { bounds: CanvasRect | null; visible?: CanvasRect | null; areaByItem?: ReadonlyMap<string, string>; describeModel?: ModelDescriber; items?: readonly CanvasImage[] } = { bounds: null },
 ): CanvasItemDescriptor => {
   const prompt = getItemPrompt(item);
   const label = item.metadata?.generation?.modelLabel ?? item.metadata?.modelLabel;
@@ -98,6 +100,7 @@ export const describeCanvasItem = (
   const sourceItemId = getItemSourceId(item, existingIds);
   const transcript = item.metadata?.transcript?.text.trim();
   const hasSound = item.mediaType === 'audio' || (item.mediaType === 'video' && item.hasAudio === true);
+  const draft = describeDraft(layout.items ?? [item], item);
   return {
     id: item.id,
     type: item.mediaType,
@@ -119,6 +122,7 @@ export const describeCanvasItem = (
     region: regionOf(item, layout.bounds),
     ...(layout.visible && rectsOverlap(item, layout.visible) ? { onScreen: true as const } : {}),
     ...(layout.areaByItem?.has(item.id) ? { areaId: layout.areaByItem.get(item.id) } : {}),
+    ...(draft ? { draft } : {}),
   };
 };
 
@@ -127,7 +131,7 @@ export const describeCanvasItems = (items: readonly CanvasImage[], selectedIds: 
   const selected = new Set(selectedIds);
   const areaByItem = new Map<string, string>();
   context.areas?.forEach(area => area.memberIds?.forEach(id => { if (!areaByItem.has(id)) areaByItem.set(id, area.id); }));
-  const layout = { bounds: getContentBounds(items), visible: context.visible, areaByItem, describeModel: context.describeModel };
+  const layout = { bounds: getContentBounds(items), visible: context.visible, areaByItem, describeModel: context.describeModel, items };
   return items.map((item, order) => describeCanvasItem(item, order, existingIds, selected, layout));
 };
 

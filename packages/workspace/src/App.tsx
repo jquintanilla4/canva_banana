@@ -100,6 +100,7 @@ import { writeClipboardText } from './services/clipboardService';
 import type { FalModelMode } from './services/modelConfig';
 import { buildEffectiveSeedanceReferenceIds } from './utils/seedanceReferences';
 import { getEmbeddedVideoPromptBarModelId } from './utils/videoPromptAreas';
+import type { SeedanceFinalResolution } from './services/seedanceDraft/draft';
 import { isJimengEmbeddedVideoModel } from './utils/embeddedVideoRouting';
 import { buildEmbeddedVideoRunInputs } from './utils/embeddedVideoPromptBarView';
 import { markCanvasMediaStoppedByIds, stopCanvasMediaPlaybackByIds } from './utils/canvasMediaPlayback';
@@ -1251,6 +1252,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     if (!acceptsRepeatClick(`embedded-submit:${barId}`)) return;
     void handleGenerate(inputs);
   }, [acceptsRepeatClick, displayedVideoPromptBars, handleGenerate, videoPromptAreaMemberships]);
+  const renderSeedanceDraftForAgent = useCallback((id: string, resolution: SeedanceFinalResolution, runObserver: GenerationRunObserver) => (
+    handleRenderSeedanceDraft(id, resolution, undefined, runObserver)
+  ), [handleRenderSeedanceDraft]);
   const submitEmbeddedVideoRun = useCallback((inputs: GenerationInputs, runObserver: GenerationRunObserver) => (
     handleGenerate(inputs, { runObserver })
   ), [handleGenerate]);
@@ -1416,6 +1420,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     canvasBusy: cropMode !== null || transformMode !== null || isResizing || displayedImages !== images
       || displayedVideoPromptAreas !== videoPromptAreas || displayedVideoPromptBars !== videoPromptBars,
     videoBars: agentVideoBars,
+    runSavedGeneration: submitEmbeddedVideoRun,
+    renderSeedanceDraft: renderSeedanceDraftForAgent,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,
     batchCapabilities,

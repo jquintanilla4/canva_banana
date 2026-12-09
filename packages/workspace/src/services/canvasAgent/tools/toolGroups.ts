@@ -25,7 +25,7 @@ export const CORE_TOOL_NAMES: readonly string[] = [
 export type ToolGroup = { name: string; summary: string; tools: readonly string[] };
 
 export const TOOL_GROUPS: readonly ToolGroup[] = [
-  { name: 'jobs', summary: 'make variations, list and retry generation jobs', tools: ['list_jobs', 'retry_job', 'create_variations'] },
+  { name: 'jobs', summary: 'make variations, run a generated item again with its saved inputs, render a Seedance draft as a final video, list and retry generation jobs', tools: ['list_jobs', 'retry_job', 'create_variations', 'rerun_item', 'render_seedance_draft'] },
   { name: 'edit', summary: 'move, resize, rotate, duplicate or crop items, change their pixel size, change which items are drawn in front, clear drawn strokes', tools: ['transform_items', 'edit_items', 'clear_strokes'] },
   { name: 'files', summary: 'download items to the computer, open the upload picker', tools: ['canvas_files'] },
   { name: 'camera', summary: 'read and change the camera, lens and focal length added to prompts', tools: ['camera_settings'] },

@@ -5,6 +5,7 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { PromptChatPanel } from '../PromptChatPanel';
 import { agentScript, never, reply } from '../../test/scriptedAgentStream';
 import { createFakeAgentHost, fakeCanvasItem } from '../../test/fakeAgentHost';
+import type { CanvasImage } from '../../types';
 
 vi.mock('../../services/canvasAgent/defaultStream', async () => {
   const { agentScript: script } = await import('../../test/scriptedAgentStream');
@@ -128,6 +129,34 @@ describe('PromptChatPanel approvals', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
     expect(screen.getByRole('switch', { name: 'Auto-approve' }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('still asks before rendering a Seedance draft with auto-approve on', async () => {
+    agentScript.queue(
+      fauxAssistantMessage([fauxToolCall('load_tools', { groups: ['jobs'] }, { id: 'call-load' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxToolCall('render_seedance_draft', { id: 'draft', resolution: '4k' }, { id: 'call-render' })], { stopReason: 'toolUse' }),
+      reply('Rendering.'),
+    );
+    const fake = createFakeAgentHost({ items: [fakeCanvasItem('draft', {
+      mediaType: 'video',
+      metadata: { source: 'generated', generation: { kind: 'video', prompt: 'surf', provider: 'volcengine', modelId: 'volcengine/seedance-2', seedanceDraft: { provider: 'volcengine', requestId: 'cgt-panel', expiresAt: Date.now() + 86400000 } } },
+    } as Partial<CanvasImage>)] });
+    const rendered: string[] = [];
+    fake.host.renderSeedanceDraft = async (id, _resolution, observer) => {
+      rendered.push(id);
+      observer.onJobQueued?.('final-job');
+    };
+    renderPanel(fake);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto-approve' }));
+    sendMessage('Render the draft in 4K');
+
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    expect(screen.getByText('Starts a new 4K final render. This is charged.')).toBeTruthy();
+    expect(rendered).toEqual([]);
+    fireEvent.click(approve);
+    expect(await screen.findByText('Rendering.')).toBeTruthy();
+    expect(rendered).toEqual(['draft']);
   });
 
   it('keeps the auto-approve setting of a chat left mid-run', async () => {

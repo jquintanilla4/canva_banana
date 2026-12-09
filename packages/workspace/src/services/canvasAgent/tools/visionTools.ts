@@ -22,7 +22,7 @@ export const viewItemsTool = defineTool({
     const images: ImageContent[] = [];
     const items = unique.map(id => {
       const order = snapshot.items.findIndex(item => item.id === id);
-      const descriptor = describeCanvasItem(snapshot.items[order], order, existingIds, selected, { bounds: null, describeModel: host.describeModel });
+      const descriptor = describeCanvasItem(snapshot.items[order], order, existingIds, selected, { bounds: null, describeModel: host.describeModel, items: snapshot.items });
       if (descriptor.type === 'audio') return { ...descriptor, picture: 'not_visual' };
       const thumbnail = host.getItemThumbnail(id);
       if (!thumbnail) return { ...descriptor, picture: 'not_loaded' };
