@@ -30,8 +30,8 @@ export const buildGptImage25Controls = (input: GptImage25ControlsInput): Readonl
     disabled: input.isLoading,
   }, {
     id: 'fal-gpt-image-25-size-select',
-    prefixLabel: 'Size',
-    ariaLabel: 'Select GPT Image 2.5 size',
+    prefixLabel: { key: 'model.label.size' },
+    ariaLabel: { key: 'model.access.selectGptSize', values: { model: 'GPT Image 2.5' } },
     options: GPT_IMAGE_25_IMAGE_SIZE_OPTIONS,
     value: settings.imageSizeSelection,
     onChange: input.onSizeChange,

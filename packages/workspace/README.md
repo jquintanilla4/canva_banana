@@ -4,10 +4,10 @@
 
 ## Build and install
 
-From the Canva Banana repository, run `npm ci`, `npm run pack:workspace`, and `npm run pack:runtime`. The commands put versioned `.tgz` files in `/tmp`; nothing is published. Copy both `0.3.1` artifacts into the consuming project's artifact storage, then install them where they are used:
+From the Canva Banana repository, run `npm ci`, `npm run pack:workspace`, and `npm run pack:runtime`. The commands put versioned `.tgz` files in `/tmp`; nothing is published. Copy both `0.3.2` artifacts into the consuming project's artifact storage, then install them where they are used:
 
-- Renderer: `npm install --save-exact /path/to/canva-banana-workspace-0.3.1.tgz`
-- Trusted Node/Electron host: `npm install --save-exact /path/to/canva-banana-runtime-0.3.1.tgz` if the host runs the provider services
+- Renderer: `npm install --save-exact /path/to/canva-banana-workspace-0.3.2.tgz`
+- Trusted Node/Electron host: `npm install --save-exact /path/to/canva-banana-runtime-0.3.2.tgz` if the host runs the provider services
 
 Upgrade the two packages together when using the bundled services. Keep the lockfile and both artifacts for reproducible installs and rollback. If the host bundles the Python service as a native executable, rebuild it from the new runtime package before rebuilding the host app.
 

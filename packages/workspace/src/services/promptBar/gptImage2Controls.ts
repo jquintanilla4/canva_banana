@@ -17,8 +17,8 @@ export const buildGptImage2Controls = (input: GptImage2ControlsInput): ReadonlyA
   }, 'restore'); // Both operations share the same controls.
   return [{
     id: 'fal-gpt-image-2-size-select',
-    prefixLabel: 'Size',
-    ariaLabel: 'Select GPT Image 2 image size',
+    prefixLabel: { key: 'model.label.size' },
+    ariaLabel: { key: 'model.access.selectGptImageSize', values: { model: 'GPT Image 2' } },
     options: GPT_IMAGE_2_IMAGE_SIZE_OPTIONS,
     value: settings.imageSizeSelection,
     onChange: input.onSizeChange,
