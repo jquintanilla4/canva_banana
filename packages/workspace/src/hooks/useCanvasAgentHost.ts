@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ApiProviderId, CanvasImage, CanvasNote, FalQueueJob, VideoModelCapabilityProfile } from '../types';
-import { syncVideoPromptAreaMembership } from '../utils/videoPromptAreas';
+import type { ApiProviderId, CanvasImage, CanvasNote, CanvasVideoPromptBar, FalQueueJob, VideoPromptAreaMembership } from '../types';
+import { buildVideoPromptAreaMembership } from '../utils/videoPromptAreas';
+import { getVideoPromptAreaProfiles, syncVideoPromptAreas } from '../utils/videoPromptAreaEdits';
+import { describeEmbeddedVideoPromptBar, isEmbeddedVideoPromptBarSubmitBlocked, normalizeEmbeddedPromptBarForModel } from '../utils/embeddedVideoPromptBarView';
+import type { NewVideoPromptBarDefaults } from '../utils/videoPromptBarDefaults';
+import type { VolcengineAssetMention } from '../services/volcengineSettings';
 import type { BlindTestMapping } from '../services/blindTestService';
 import { blindModelNames, PLAIN_MODEL_NAMES, type ModelNames } from '../services/canvasAgent/modelNames';
 import type { AppState } from './useCanvasHistory';
@@ -35,6 +39,29 @@ import { createIdentityTokens, describeItemContent, type PathsDigest } from '../
 
 const RENDER_WAIT_MS = 150;
 
+type UpdateVideoBar = (barId: string, updater: (bar: CanvasVideoPromptBar) => CanvasVideoPromptBar) => void;
+
+export type AgentVideoBars = {
+  canCreateAreas: boolean;
+  modelOptions: ReadonlyArray<{ value: string; label: string; disabled?: boolean }>;
+  newBarDefaults: () => NewVideoPromptBarDefaults;
+  buildControls: (
+    bar: CanvasVideoPromptBar,
+    membership: VideoPromptAreaMembership | undefined,
+    arkAssetMentions: readonly VolcengineAssetMention[],
+    updateBar: UpdateVideoBar,
+  ) => ReadonlyArray<PromptBarControl>;
+  getSubmitError: (bar: CanvasVideoPromptBar, membership: VideoPromptAreaMembership | undefined) => string | null;
+};
+
+const NO_VIDEO_BARS: AgentVideoBars = {
+  canCreateAreas: false,
+  modelOptions: [],
+  newBarDefaults: () => { throw new Error('Video prompt bars are not available.'); },
+  buildControls: () => [],
+  getSubmitError: () => null,
+};
+
 type AgentFalSettings = ModelPickerTarget & Pick<ReturnType<typeof useFalSettings>, 'falImageModelId' | 'falVideoModelId' | 'isVideoMode'>;
 type AgentSelection = Pick<ReturnType<typeof useSelectionState>,
   'selectedImageIds' | 'primaryImageId' | 'referenceImageIds' | 'referenceVideoIds' | 'referenceAudioIds'
@@ -50,7 +77,7 @@ export type CanvasAgentHostInput = {
   redoCanvas?: () => void;
   canvasBusy?: boolean;
   blindTestMapping?: BlindTestMapping;
-  videoPromptAreaProfiles?: Record<string, VideoModelCapabilityProfile>;
+  videoBars?: AgentVideoBars;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
   downloadItems?: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
   openUploadPicker?: () => 'opened' | 'needs_user_click';
@@ -137,6 +164,26 @@ export const describeSettingsForDisplay = (controls: ReadonlyArray<PromptBarCont
           : locale === 'en' ? option.label : localizeModelOption(option.label, t);
       return { key: typeof labelSource === 'string' ? modelText(labelSource) : renderUiMessage(labelSource, t), value: optionLabel };
     });
+};
+
+const videoBarsOf = (input: Pick<CanvasAgentHostInput, 'videoBars'>) => input.videoBars ?? NO_VIDEO_BARS;
+
+const stripBarPrefix = (bar: CanvasVideoPromptBar, controlId: string) => (
+  controlId.startsWith(`${bar.id}-`) ? controlId.slice(bar.id.length + 1) : controlId
+);
+
+const videoBarContext = (input: CanvasAgentHostInput, bar: CanvasVideoPromptBar) => {
+  const { videoPromptAreas: areas, videoPromptBars: bars, images } = input.getCanvasDocument().state;
+  const area = areas.find(candidate => candidate.id === bar.assignedAreaId);
+  const withBar = bars.map(candidate => (candidate.id === bar.id ? bar : candidate));
+  const membership = area ? buildVideoPromptAreaMembership(area, images, getVideoPromptAreaProfiles(areas, withBar)[area.id]) : undefined;
+  return { images, membership };
+};
+
+const buildVideoBarControls = (input: CanvasAgentHostInput, bar: CanvasVideoPromptBar, updateBar: UpdateVideoBar) => {
+  const { images, membership } = videoBarContext(input, bar);
+  const { arkAssetMentions } = describeEmbeddedVideoPromptBar(bar, membership, images);
+  return videoBarsOf(input).buildControls(bar, membership, arkAssetMentions, updateBar);
 };
 
 const modelNamesOf = ({ blindTestMapping }: Pick<CanvasAgentHostInput, 'blindTestMapping'>): ModelNames => (
@@ -299,7 +346,10 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       latest.current.selection.replaceCanvasSelection(ids);
     },
     setMode: mode => latest.current.onModeChange(mode),
-    setModel: modelId => applyModelPickerChoice(latest.current.fal, modelNamesOf(latest.current).resolveId(modelId)),
+    setModel: modelId => {
+      const resolved = modelNamesOf(latest.current).resolveId(modelId);
+      if (resolved) applyModelPickerChoice(latest.current.fal, resolved);
+    },
     setControl: (controlId, value) => {
       const control = latest.current.modelControls.find(candidate => candidate.id === controlId);
       if (!control || !isSelectControl(control) || control.disabled) return false;
@@ -320,10 +370,14 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       pendingRedo.current = null;
       const before = latest.current.getCanvasDocument().state;
       if (edit.kind === 'move' || edit.kind === 'images') {
-        const profileByAreaId = latest.current.videoPromptAreaProfiles;
         latest.current.mutateCanvas(state => {
           const images = edit.kind === 'move' ? applyPositions(state.images, edit.positions) : edit.update(state.images);
-          return { ...state, images, videoPromptAreas: syncVideoPromptAreaMembership(state.videoPromptAreas, images, { profileByAreaId }) };
+          return { ...state, images, videoPromptAreas: syncVideoPromptAreas(state.videoPromptAreas, state.videoPromptBars, images) };
+        });
+      } else if (edit.kind === 'videoAreas') {
+        latest.current.mutateCanvas(state => {
+          const next = edit.update({ areas: state.videoPromptAreas, bars: state.videoPromptBars }, state.images);
+          return { ...state, videoPromptAreas: next.areas, videoPromptBars: next.bars };
         });
       } else if (edit.kind === 'notes') {
         const notes = latest.current.notes;
@@ -396,6 +450,51 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     getLastEditId: () => canvasEdits.lastId(),
     subscribeCanvas: listener => canvasEdits.subscribe(listener),
+    getVideoAreaState: () => {
+      const { videoPromptAreas: areas, videoPromptBars: bars, images } = latest.current.getCanvasDocument().state;
+      const profiles = getVideoPromptAreaProfiles(areas, bars);
+      const memberships = Object.fromEntries(areas.map(area => [area.id, buildVideoPromptAreaMembership(area, images, profiles[area.id])]));
+      return { areas, bars, memberships, canCreate: videoBarsOf(latest.current).canCreateAreas };
+    },
+    newVideoBarDefaults: () => videoBarsOf(latest.current).newBarDefaults(),
+    getVideoBarModelOptions: () => {
+      const names = modelNamesOf(latest.current);
+      return videoBarsOf(latest.current).modelOptions.filter(option => !option.disabled)
+        .map(option => ({ value: names.exposeId(option.value), label: names.hidden ? names.exposeId(option.value) : option.label }));
+    },
+    setVideoBarModel: (bar, agentModelId) => {
+      const pickerId = modelNamesOf(latest.current).resolveId(agentModelId);
+      const known = pickerId !== null && videoBarsOf(latest.current).modelOptions.some(option => option.value === pickerId && !option.disabled);
+      return known ? normalizeEmbeddedPromptBarForModel(bar, pickerId) : null;
+    },
+    describeVideoBar: bar => {
+      const context = videoBarContext(latest.current, bar);
+      const view = describeEmbeddedVideoPromptBar(bar, context.membership, context.images);
+      const names = modelNamesOf(latest.current);
+      const optionLabel = videoBarsOf(latest.current).modelOptions.find(option => option.value === view.selectedPickerId)?.label;
+      const submitError = videoBarsOf(latest.current).getSubmitError(bar, context.membership);
+      return {
+        model: {
+          id: names.exposeId(view.selectedPickerId),
+          label: names.hidden ? names.exposeId(view.selectedPickerId) : view.removedEmbeddedModelLabel ?? optionLabel ?? view.selectedPickerId,
+        },
+        controls: describeSettingsControls(buildVideoBarControls(latest.current, bar, () => {})).map(control => ({ ...control, id: stripBarPrefix(bar, control.id) })),
+        usesNegativePrompt: view.showEmbeddedNegativePrompt,
+        usesSecondShotPrompt: view.isKlingV3EmbeddedModel && Boolean(bar.klingV3MultiPromptEnabled),
+        submitError,
+        submitBlocked: isEmbeddedVideoPromptBarSubmitBlocked(bar, context.membership, context.images, submitError),
+      };
+    },
+    setVideoBarSetting: (bar, controlId, value) => {
+      let next = bar;
+      const controls = buildVideoBarControls(latest.current, bar, (barId, updater) => { if (barId === bar.id) next = updater(next); });
+      const control = controls.find(candidate => stripBarPrefix(bar, candidate.id) === controlId);
+      if (!control || !isSelectControl(control)) return 'unknown_control';
+      if (control.disabled) return 'control_disabled';
+      if (!control.options.some(option => option.value === value && !option.disabled)) return 'invalid_value';
+      control.onChange(value);
+      return next;
+    },
     getVideoPromptAreas: () => latest.current.getCanvasDocument().state.videoPromptAreas.map(({ id, x, y, width, height, orderedMediaIds }) => ({ id, x, y, width, height, memberIds: orderedMediaIds })),
     dismissJobs: jobIds => jobIds.forEach(jobId => latest.current.dismissJob(jobId)),
     getBatchCapabilities: () => latest.current.batchCapabilities,

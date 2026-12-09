@@ -9,31 +9,15 @@ import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../services/fal/transcribe'
 import { formatDuration } from '../services/audioService';
 import { SeedanceDraftActions } from './SeedanceDraftActions';
 import { hasVolcengineLastFrame } from '../services/volcengineMedia';
-import { HAPPY_WAN_SUBMIT_LABELS, isHappyWanVideoModel, resolveEmbeddedHappyWanSettings } from '../services/happyWanConfig';
+import { HAPPY_WAN_SUBMIT_LABELS } from '../services/happyWanConfig';
 import type { BlindTestMapping } from '../services/blindTestService';
-import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions, type VolcengineAssetMention } from '../services/volcengineSettings';
+import type { VolcengineAssetMention } from '../services/volcengineSettings';
 import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
 import { getVideoDraft } from '../services/seedanceDraft/draft';
-import { getSeedanceVideoPickerModelId, resolveSeedanceVideoPickerSelection, withSelectedSeedanceVideoPickerOption } from '../services/seedanceVideoPicker';
+import { withSelectedSeedanceVideoPickerOption } from '../services/seedanceVideoPicker';
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from 'react';
 import { Tool, Path, Point, CanvasImage, CanvasNote, AppMode, CanvasVideoPromptArea, CanvasVideoPromptBar, VideoPromptAreaMembership, VideoModelCapabilityProfile, type CanvasRect } from '../types';
 import { getNaturalSize, loadImageFromBlob, playVideoFromUserGesture } from '../services/mediaService';
-import {
-  FAL_SEEDANCE_2_VIDEO_MODEL_ID,
-  JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
-  JIMENG_SEEDANCE_25_VIDEO_MODEL_ID,
-  JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
-  FAL_SEEDANCE_25_VIDEO_MODEL_ID,
-  KLING_V3_VIDEO_MODEL_ID,
-  MINIMAX_H3_VIDEO_MODEL_ID,
-  SEEDANCE_2_VIDEO_MODEL_ID,
-  getProviderSafeSeedance2Variant,
-  isSeedance2DurationSelectionValue,
-  normalizeJimengSeedance25AspectRatio,
-  normalizeJimengSeedance25Duration,
-  isRemovedHailuoModelId,
-  isRemovedOneToAllAnimateModelId,
-} from '../services/modelConfig'; // Model ids and retired-model guard.
 import { LayerUpIcon, LayerDownIcon, CropIcon, CancelIcon, ConfirmIcon, CopyIcon, MetadataToPromptBarIcon, TransformIcon, RerunIcon, DuplicateIcon, PlayIcon, PauseIcon, SnapshotIcon, MinusIcon, StarIcon } from './Icons';
 import {
   DOT_BASE_SIZE,
@@ -52,8 +36,7 @@ import { getImageBounds } from './canvas/geometry';
 import { getCanvasWheelZoomMultiplier } from './canvas/wheelZoom';
 import { isAudioImage, isVideoImage } from './canvas/mediaGuards';
 import { createCanvasRenderCache, drawCanvas, drawDotGridLayer } from './canvas/render/drawCanvas';
-import { applyEmbeddedSeedanceModel, getEmbeddedSeedanceModel, getJimengSafeSeedance2Resolution, isEmbeddedSeedanceEditMode, isEmbeddedSeedanceReferenceMode } from '../utils/embeddedVideoRouting';
-import { getJimengMultiframeDisabledReason } from '../utils/jimengMultiframe';
+import { describeEmbeddedVideoPromptBar, isEmbeddedVideoPromptBarSubmitBlocked, normalizeEmbeddedPromptBarForModel } from '../utils/embeddedVideoPromptBarView';
 import { createImageLodCache, disposeImageLodCache, prewarmImageLodCache, pruneImageLodCache, type ImageLodCache } from './canvas/render/imageLodCache';
 import { drainCanvasPerfStats, isCanvasPerfHudEnabled, recordCanvasDraw } from './canvas/render/perfHud';
 import { DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR, VIDEO_PROMPT_AREA_BORDER_COLOR_OPTIONS } from '../utils/canvasColorOptions';
@@ -198,82 +181,6 @@ const VIEW_GESTURE_SETTLE_MS = 160;
 // handling cheap while container moves invisible to resize/scroll listeners self-heal.
 const WHEEL_RECT_TTL_MS = 300;
 
-const normalizeEmbeddedPromptBarForModel = (bar: CanvasVideoPromptBar, modelId: string): CanvasVideoPromptBar => {
-  const seedance = resolveSeedanceVideoPickerSelection(modelId, getEmbeddedSeedanceModel(bar));
-  if (seedance) return applyEmbeddedSeedanceModel({ ...bar, modelId: seedance.modelId }, seedance.model);
-  if (modelId === FAL_SEEDANCE_25_VIDEO_MODEL_ID) {
-    return {
-      ...bar,
-      modelId,
-      falOptions: {
-        ...(bar.falOptions ?? {}),
-        seedance25Variant: bar.falOptions?.seedance25Variant ?? 'reference',
-        seedance25AspectRatio: bar.falOptions?.seedance25AspectRatio ?? 'adaptive',
-        seedance25Resolution: bar.falOptions?.seedance25Resolution ?? '720p',
-        seedance25Duration: bar.falOptions?.seedance25Duration ?? 'auto',
-        seedance25GenerateAudio: bar.falOptions?.seedance25GenerateAudio ?? true,
-      },
-    };
-  }
-  if (modelId === JIMENG_SEEDANCE_25_VIDEO_MODEL_ID) {
-    return {
-      ...bar,
-      modelId,
-      falOptions: {
-        ...(bar.falOptions ?? {}),
-        seedance25Variant: bar.falOptions?.seedance25Variant ?? 'reference',
-        seedance25AspectRatio: normalizeJimengSeedance25AspectRatio(bar.falOptions?.seedance25AspectRatio ?? '16:9'),
-        seedance25Resolution: bar.falOptions?.seedance25Resolution ?? '720p',
-        seedance25Duration: normalizeJimengSeedance25Duration(bar.falOptions?.seedance25Duration ?? '5'),
-        seedance25GenerateAudio: false,
-      },
-    };
-  }
-  if (modelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID) {
-    return {
-      ...bar,
-      modelId,
-      falOptions: {
-        ...(bar.falOptions ?? {}),
-        multiframeDuration: bar.falOptions?.multiframeDuration ?? '3',
-        multiframeResolution: bar.falOptions?.multiframeResolution ?? '720p',
-      },
-    };
-  }
-  if (modelId !== FAL_SEEDANCE_2_VIDEO_MODEL_ID && modelId !== JIMENG_SEEDANCE_2_VIDEO_MODEL_ID) {
-    return { ...bar, modelId };
-  }
-  const seedance2Variant = getProviderSafeSeedance2Variant(modelId, bar.seedance2Variant); // Non-Volcengine providers cannot retain Edit or Extend.
-  const seedance2Duration = isSeedance2DurationSelectionValue(bar.seedance2Duration) ? bar.seedance2Duration : '5';
-  const falSeedance2Resolution = bar.seedance2Resolution === '4k'
-    ? '1080p'
-    : bar.seedance2Resolution; // Store the same resolution FAL will submit and persist.
-  if (modelId === FAL_SEEDANCE_2_VIDEO_MODEL_ID) {
-    return {
-      ...bar,
-      modelId,
-      seedance2Variant,
-      seedance2Resolution: falSeedance2Resolution,
-      seedance2Duration,
-      falOptions: bar.falOptions ? { ...bar.falOptions, seedance2Variant, seedance2Resolution: falSeedance2Resolution, seedance2Duration } : bar.falOptions,
-    };
-  }
-  const modelVersion = bar.seedance2JimengModelVersion ?? bar.falOptions?.seedance2JimengModelVersion ?? 'seedance2.0fast'; // Default JM CLI channel is 720p-only.
-  const seedance2AspectRatio = bar.seedance2AspectRatio === 'adaptive' ? '16:9' : bar.seedance2AspectRatio; // Jimeng rejects adaptive AR.
-  const seedance2Resolution = getJimengSafeSeedance2Resolution(bar.seedance2Resolution, modelVersion);
-  return {
-    ...bar,
-    modelId,
-    seedance2Variant,
-    seedance2JimengModelVersion: modelVersion,
-    seedance2AspectRatio,
-    seedance2Resolution,
-    seedance2Duration,
-    falOptions: bar.falOptions
-      ? { ...bar.falOptions, seedance2Variant, seedance2JimengModelVersion: modelVersion, seedance2AspectRatio, seedance2Resolution, seedance2Duration }
-      : bar.falOptions,
-  };
-};
 
 const SELECTION_TOOLBAR_GAP_PX = 14;
 const SELECTION_TOP_BADGE_CLEARANCE_PX = 52;
@@ -1774,17 +1681,10 @@ export const Canvas: React.FC<CanvasProps> = ({
             width: bar.width,
             height: bar.height,
           };
-        const selectedEmbeddedModelId = bar.modelId ?? SEEDANCE_2_VIDEO_MODEL_ID; // Legacy bars default to Volcengine Seedance 2.
-        const selectedSeedanceModel = getEmbeddedSeedanceModel(bar);
-        const selectedPickerId = getSeedanceVideoPickerModelId(selectedEmbeddedModelId, selectedSeedanceModel);
-        const removedEmbeddedModelLabel = isRemovedOneToAllAnimateModelId(selectedEmbeddedModelId)
-          ? '1-to-All Animate (Unavailable)'
-          : isRemovedHailuoModelId(selectedEmbeddedModelId)
-            ? 'Hailuo 2.3 (Unavailable)'
-            : selectedEmbeddedModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID
-              ? 'Jimeng Multi-frame (Unavailable)'
-              : null; // Restored retired bars must remain identifiable but cannot run.
-        const isRemovedEmbeddedModel = removedEmbeddedModelLabel !== null;
+        const {
+          selectedEmbeddedModelId, selectedPickerId, removedEmbeddedModelLabel, arkAssetMentions,
+          happyWanAction, isKlingV3EmbeddedModel, showEmbeddedNegativePrompt, jimengMultiframeDisabledReason,
+        } = describeEmbeddedVideoPromptBar(bar, barMembership, images);
         const removedEmbeddedModelOption = removedEmbeddedModelLabel
           ? { value: selectedEmbeddedModelId, label: removedEmbeddedModelLabel, disabled: true }
           : null; // Keep the retired choice visible while supported choices remain selectable.
@@ -1792,47 +1692,7 @@ export const Canvas: React.FC<CanvasProps> = ({
           ? [removedEmbeddedModelOption, ...embeddedVideoPromptBarModelOptions]
           : withSelectedSeedanceVideoPickerOption(embeddedVideoPromptBarModelOptions, selectedPickerId);
         const selectedEmbeddedModelLabel = embeddedModelOptionsForBar.find(option => option.value === selectedPickerId)?.label ?? 'Seedance 2';
-        const arkAssets = selectedEmbeddedModelId === SEEDANCE_2_VIDEO_MODEL_ID
-          ? getActiveVolcengineSettings(selectedSeedanceModel, bar.seedance2Variant, bar.seedanceArkSettings ?? bar.falOptions?.seedanceArkSettings).assets
-          : undefined;
-        const arkAssetCounts = getVolcengineAssetCounts(arkAssets);
-        const arkAssetMentions = getVolcengineAssetMentions(arkAssets, {
-          image: barMembership?.acceptedImageIds.length ?? 0,
-          video: barMembership?.acceptedVideoIds.length ?? 0,
-          audio: barMembership?.acceptedAudioIds.length ?? 0,
-        });
-        const usableEmbeddedMediaCount = barMembership
-          ? Number(Boolean(barMembership.primaryImageId))
-            + barMembership.acceptedImageIds.length
-            + barMembership.acceptedVideoIds.length
-            + barMembership.acceptedAudioIds.length
-            + (barMembership.elementImageIds?.length ?? 0)
-            + Number(Boolean(barMembership.tailImageId))
-            + Number(Boolean(barMembership.sourceVideoId))
-            + Number(Boolean(barMembership.sourceAudioId))
-          : 0; // Count only media roles accepted by the active model profile.
-        const happyWanAction = isHappyWanVideoModel(bar.modelId)
-          ? resolveEmbeddedHappyWanSettings(bar, Boolean(barMembership?.sourceVideoId)).action : undefined;
         const videoPromptBarSubmitError = getVideoPromptBarSubmitError?.(bar) ?? null;
-        const rawEmbeddedMedia = barMembership
-          ? barMembership.orderedMediaIds
-            .map(mediaId => images.find(image => image.id === mediaId))
-            .filter((media): media is CanvasImage => media !== undefined)
-          : [];
-        const rawEmbeddedMediaCount = rawEmbeddedMedia.length;
-        const rawEmbeddedStillImageCount = rawEmbeddedMedia.filter(media => media.mediaType === 'image').length; // Count overflow images before capability filtering.
-        const isKlingV3EmbeddedModel = selectedEmbeddedModelId === KLING_V3_VIDEO_MODEL_ID;
-        const showEmbeddedNegativePrompt = isKlingV3EmbeddedModel
-          || selectedEmbeddedModelId.includes('/wan/v2.7')
-          || selectedEmbeddedModelId.includes('/veo3.1')
-          || selectedEmbeddedModelId.includes('/kling-video/v2.5-turbo');
-        const jimengMultiframeDisabledReason = selectedEmbeddedModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID && barMembership
-          ? getJimengMultiframeDisabledReason(
-            bar.prompt,
-            rawEmbeddedMediaCount,
-            rawEmbeddedStillImageCount,
-          )
-          : null;
 
         if (!isAssigned) {
           return (
@@ -1908,19 +1768,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                   onSubmit={() => onVideoPromptBarSubmit(bar.id)}
                   isLoading={isLoading}
                   inputDisabled={false}
-                  submitDisabled={isRemovedEmbeddedModel || !barMembership || videoPromptBarSubmitError !== null || jimengMultiframeDisabledReason !== null || (
-                    isEmbeddedSeedanceEditMode(bar, selectedEmbeddedModelId)
-                      ? barMembership.acceptedVideoIds.length + arkAssetCounts.video === 0
-                      : isEmbeddedSeedanceReferenceMode(bar, selectedEmbeddedModelId) && usableEmbeddedMediaCount + arkAssetMentions.length === 0
-                  ) || (
-                    selectedEmbeddedModelId === MINIMAX_H3_VIDEO_MODEL_ID
-                      && (bar.falOptions?.miniMaxH3Variant ?? 'reference') === 'reference'
-                      && usableEmbeddedMediaCount === 0
-                  ) || (
-                    isKlingV3EmbeddedModel
-                      && Boolean(bar.klingV3MultiPromptEnabled)
-                      && (!bar.prompt.trim() || !bar.klingV3MultiPrompt?.trim())
-                  )}
+                  submitDisabled={isEmbeddedVideoPromptBarSubmitBlocked(bar, barMembership, images, videoPromptBarSubmitError)}
                   submitLabel={happyWanAction ? t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) : undefined}
                   submitDisabledReason={videoPromptBarSubmitError ?? jimengMultiframeDisabledReason}
                   modelOptions={embeddedModelOptionsForBar}

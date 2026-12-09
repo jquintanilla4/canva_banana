@@ -14,6 +14,7 @@ describe('model names', () => {
     expect(codename).not.toContain('flux');
     expect(names.exposeId('fal-ai/flux')).toBe(codename);
     expect(names.resolveId(codename)).toBe('fal-ai/flux');
+    expect(names.resolveId('fal-ai/flux')).toBeNull();
     expect(names.describe('fal-ai/flux', 'Flux')).toBe(codename);
   });
 

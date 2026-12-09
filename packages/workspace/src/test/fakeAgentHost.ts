@@ -8,6 +8,7 @@ import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
 import type { AgentToolContext } from '../services/canvasAgent/tools/defineTool';
 import { createCsvAttachmentStore } from '../services/canvasAgent/csvAttachment';
+import type { VideoAreaState } from '../utils/videoPromptAreaEdits';
 
 const FAKE_MIN_SCALE = 0.1;
 const FAKE_MAX_SCALE = 5;
@@ -26,6 +27,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   removed: string[];
   savedSettings: Record<string, FakeSavedSettings>;
   videoPromptAreas: Array<{ id: string; x: number; y: number; width: number; height: number; memberIds?: string[] }>;
+  videoAreaState: VideoAreaState;
   dismissedJobs: string[];
   batchCapabilities: { batches: boolean; pickCsv: boolean };
   placedBatchRows: Array<{ batchId: string; rowId: string; prompt: string }>;
@@ -108,6 +110,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     removed: [],
     savedSettings: {},
     videoPromptAreas: [],
+    videoAreaState: { areas: [], bars: [] },
     dismissedJobs: [],
     batchCapabilities: { batches: true, pickCsv: false },
     placedBatchRows: [],
@@ -241,8 +244,9 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     },
     applyCanvasEdit: async edit => {
       pendingRedo = null;
-      if (edit.kind === 'notes' || edit.kind === 'clearStrokes') {
+      if (edit.kind === 'notes' || edit.kind === 'clearStrokes' || edit.kind === 'videoAreas') {
         if (edit.kind === 'notes') state.notes = edit.update(state.notes);
+        else if (edit.kind === 'videoAreas') state.videoAreaState = edit.update(state.videoAreaState, state.items as CanvasImage[]);
         else state.strokeCount = 0;
         const editId = `edit-${edits.size + 1}`;
         edits.set(editId, { after: state.items, before: state.items });
@@ -317,6 +321,12 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return () => { canvasListeners.delete(listener); };
     },
     getVideoPromptAreas: () => state.videoPromptAreas,
+    getVideoAreaState: () => ({ ...state.videoAreaState, memberships: {}, canCreate: true }),
+    newVideoBarDefaults: () => { throw new Error('Not used by the fake host.'); },
+    getVideoBarModelOptions: () => [],
+    setVideoBarModel: () => null,
+    describeVideoBar: () => ({ model: { id: 'video-model-a', label: 'Video A' }, controls: [], usesNegativePrompt: false, usesSecondShotPrompt: false, submitError: null, submitBlocked: false }),
+    setVideoBarSetting: () => 'unknown_control',
     dismissJobs: jobIds => {
       state.dismissedJobs.push(...jobIds);
       state.jobs = state.jobs.filter(job => !jobIds.includes(job.id));

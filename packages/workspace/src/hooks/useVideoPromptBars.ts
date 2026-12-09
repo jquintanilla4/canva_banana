@@ -8,19 +8,17 @@ import type {
 import { FLUX_3_VIDEO_MODEL_ID } from '../services/modelConfig';
 import { useLocale } from '../localization/LocaleProvider';
 import { getHappyWanInputConflict, isHappyWanVideoModel, resolveEmbeddedHappyWanSettings } from '../services/happyWanConfig';
+import { createVideoPromptBarForArea, getVideoPromptAreaProfiles, resetHappyWanActionOnPromptChange } from '../utils/videoPromptAreaEdits';
 import { isKlingV4VideoModel } from '../services/klingV4Config';
 import { buildPromptBarModelControls, getPromptBarModelOptions } from '../services/promptBarConfig';
 import { buildEmbeddedPromptBarControlsInput } from '../services/promptBarSettingsView';
 import type { VolcengineAssetMention } from '../services/volcengineSettings';
 import {
   buildVideoPromptAreaMembership,
-  getAreaPromptBarRect,
   getEmbeddedVideoPromptBarModelId,
-  getVideoPromptAreaCapabilityProfile,
   isUsableVideoPromptAreaModel,
 } from '../utils/videoPromptAreas';
 import { buildEmbeddedFlux3PromptState } from '../utils/embeddedFlux3';
-import { getEmbeddedBarFalOptions } from '../utils/embeddedVideoRouting';
 import { getNewVideoPromptBarDefaults } from '../utils/videoPromptBarDefaults';
 import type { UseFalSettingsResult } from './useFalSettings';
 import type { AppState } from './useCanvasHistory';
@@ -78,12 +76,7 @@ export function useVideoPromptBars({
       setError('Each video prompt area already has a prompt bar.');
       return;
     }
-    const newBar: CanvasVideoPromptBar = {
-      id: crypto.randomUUID(),
-      assignedAreaId: targetArea.id,
-      ...getNewVideoPromptBarDefaults(fal),
-      ...getAreaPromptBarRect(targetArea),
-    };
+    const newBar = createVideoPromptBarForArea(targetArea, getNewVideoPromptBarDefaults(fal));
     setState(prevState => ({
       ...prevState,
       videoPromptAreas: prevState.videoPromptAreas.map(area => (
@@ -96,12 +89,7 @@ export function useVideoPromptBars({
   const handleEmbeddedPromptBarUpdate = useCallback((barId: string, updater: (bar: CanvasVideoPromptBar) => CanvasVideoPromptBar) => {
     setLiveVideoPromptBars(displayedVideoPromptBars.map(bar => {
       if (bar.id !== barId) return bar;
-      const updated = updater(bar);
-      const happyWan = updated.falOptions?.happyWan;
-      if (isHappyWanVideoModel(updated.modelId) && updated.prompt !== bar.prompt && happyWan && happyWan.action !== 'generate') {
-        return { ...updated, falOptions: { ...updated.falOptions, happyWan: { ...happyWan, action: 'generate' } } };
-      }
-      return updated;
+      return resetHappyWanActionOnPromptChange(bar, updater(bar));
     }));
   }, [displayedVideoPromptBars, setLiveVideoPromptBars]);
 
@@ -115,21 +103,9 @@ export function useVideoPromptBars({
     }
   }, [displayedVideoPromptAreas, selectedVideoPromptAreaId]);
 
-  const videoPromptAreaBarById = useMemo(() => (
-    displayedVideoPromptBars.reduce<Record<string, CanvasVideoPromptBar>>((acc, bar) => {
-      if (bar.assignedAreaId) {
-        acc[bar.assignedAreaId] = bar;
-      }
-      return acc;
-    }, {})
-  ), [displayedVideoPromptBars]);
   const videoPromptAreaProfiles = useMemo(() => (
-    displayedVideoPromptAreas.reduce<Record<string, ReturnType<typeof getVideoPromptAreaCapabilityProfile>>>((acc, area) => {
-      const bar = videoPromptAreaBarById[area.id];
-      acc[area.id] = getVideoPromptAreaCapabilityProfile(bar?.modelId, bar?.seedance2Variant, bar ? getEmbeddedBarFalOptions(bar) : undefined);
-      return acc;
-    }, {})
-  ), [displayedVideoPromptAreas, videoPromptAreaBarById]);
+    getVideoPromptAreaProfiles(displayedVideoPromptAreas, displayedVideoPromptBars)
+  ), [displayedVideoPromptAreas, displayedVideoPromptBars]);
   const videoPromptAreaMemberships = useMemo(() => (
     displayedVideoPromptAreas.reduce<Record<string, VideoPromptAreaMembership>>((acc, area) => {
       acc[area.id] = buildVideoPromptAreaMembership(area, displayedImages, videoPromptAreaProfiles[area.id]);
@@ -173,8 +149,10 @@ export function useVideoPromptBars({
       .map(option => ({ value: option.value, label: option.label }))
   ), [tokenHubSeedanceEnabled]);
 
-  const getEmbeddedVideoPromptBarSubmitError = useCallback((bar: CanvasVideoPromptBar): string | null => {
-    const membership = bar.assignedAreaId ? videoPromptAreaMemberships[bar.assignedAreaId] : undefined;
+  const getEmbeddedVideoPromptBarSubmitError = useCallback((
+    bar: CanvasVideoPromptBar,
+    membership: VideoPromptAreaMembership | undefined = bar.assignedAreaId ? videoPromptAreaMemberships[bar.assignedAreaId] : undefined,
+  ): string | null => {
     if (isHappyWanVideoModel(bar.modelId)) {
       const { action } = resolveEmbeddedHappyWanSettings(bar, Boolean(membership?.sourceVideoId));
       const conflict = getHappyWanInputConflict(action, {
@@ -195,16 +173,23 @@ export function useVideoPromptBars({
     return buildEmbeddedFlux3PromptState(bar, membership).runPlan.error;
   }, [t, videoPromptAreaMemberships]);
 
+  const buildEmbeddedVideoPromptBarControlsFor = useCallback((
+    bar: CanvasVideoPromptBar,
+    barMembership: VideoPromptAreaMembership | undefined,
+    arkAssetMentions: readonly VolcengineAssetMention[],
+    updateBar: (barId: string, updater: (bar: CanvasVideoPromptBar) => CanvasVideoPromptBar) => void,
+  ) => (
+    buildPromptBarModelControls(buildEmbeddedPromptBarControlsInput({ bar, barMembership, fal, updateBar, tokenHubSeedanceEnabled, isLoading }), arkAssetMentions) ?? []
+  ), [fal, isLoading, tokenHubSeedanceEnabled]);
+
   const buildEmbeddedVideoPromptBarControls = useCallback((bar: CanvasVideoPromptBar, arkAssetMentions: readonly VolcengineAssetMention[]) => (
-    buildPromptBarModelControls(buildEmbeddedPromptBarControlsInput({
+    buildEmbeddedVideoPromptBarControlsFor(
       bar,
-      barMembership: bar.assignedAreaId ? videoPromptAreaMemberships[bar.assignedAreaId] : undefined,
-      fal,
-      updateBar: handleEmbeddedPromptBarUpdate,
-      tokenHubSeedanceEnabled,
-      isLoading,
-    }), arkAssetMentions) ?? []
-  ), [fal, handleEmbeddedPromptBarUpdate, isLoading, tokenHubSeedanceEnabled, videoPromptAreaMemberships]);
+      bar.assignedAreaId ? videoPromptAreaMemberships[bar.assignedAreaId] : undefined,
+      arkAssetMentions,
+      handleEmbeddedPromptBarUpdate,
+    )
+  ), [buildEmbeddedVideoPromptBarControlsFor, handleEmbeddedPromptBarUpdate, videoPromptAreaMemberships]);
 
   const handleVideoPromptAreaBorderColorChange = useCallback((areaId: string, color: string) => {
     setState(prevState => {
@@ -237,5 +222,6 @@ export function useVideoPromptBars({
     embeddedVideoPromptBarModelOptions,
     getEmbeddedVideoPromptBarSubmitError,
     buildEmbeddedVideoPromptBarControls,
+    buildEmbeddedVideoPromptBarControlsFor,
   };
 }

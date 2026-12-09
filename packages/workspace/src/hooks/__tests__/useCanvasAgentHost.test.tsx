@@ -303,7 +303,7 @@ describe('useCanvasAgentHost', () => {
   });
 
   it('records a canvas edit only when the state changed, and guards undo by that state', async () => {
-    const document = { version: 1, images: [] as never[], state: { images: [], videoPromptAreas: [] } as unknown as AppState };
+    const document = { version: 1, images: [] as never[], state: { images: [], videoPromptAreas: [], videoPromptBars: [] } as unknown as AppState };
     const undoCanvas = vi.fn();
     const input = hostInput({
       getCanvasDocument: () => document,

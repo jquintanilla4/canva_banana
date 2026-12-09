@@ -3,7 +3,7 @@ import { getBlindTestModelLabel, type BlindTestMapping } from '../blindTestServi
 export type ModelNames = {
   hidden: boolean;
   exposeId: (modelId: string) => string;
-  resolveId: (agentModelId: string) => string;
+  resolveId: (agentModelId: string) => string | null;
   describe: (modelId: string | undefined, label: string | undefined) => string | undefined;
 };
 
@@ -17,6 +17,6 @@ export const PLAIN_MODEL_NAMES: ModelNames = {
 export const blindModelNames = (mapping: BlindTestMapping): ModelNames => ({
   hidden: true,
   exposeId: modelId => getBlindTestModelLabel(modelId, mapping),
-  resolveId: agentModelId => [...mapping].find(([, codename]) => codename === agentModelId)?.[0] ?? agentModelId,
+  resolveId: agentModelId => [...mapping].find(([, codename]) => codename === agentModelId)?.[0] ?? null,
   describe: modelId => (modelId ? getBlindTestModelLabel(modelId, mapping) : undefined),
 });

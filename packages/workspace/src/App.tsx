@@ -94,6 +94,7 @@ import { AppModals } from './components/app/AppModals';
 import { AppFooter } from './components/app/AppFooter';
 import { useDesktopIntegration } from './hooks/useDesktopIntegration';
 import { useZoomControls } from './hooks/useZoomControls';
+import { getNewVideoPromptBarDefaults } from './utils/videoPromptBarDefaults';
 import { useVideoPromptBars } from './hooks/useVideoPromptBars';
 import { writeClipboardText } from './services/clipboardService';
 import type { FalModelMode } from './services/modelConfig';
@@ -324,6 +325,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     embeddedVideoPromptBarModelOptions,
     getEmbeddedVideoPromptBarSubmitError,
     buildEmbeddedVideoPromptBarControls,
+    buildEmbeddedVideoPromptBarControlsFor,
   } = useVideoPromptBars({
     displayedImages,
     displayedVideoPromptAreas,
@@ -1409,6 +1411,13 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     selection: cameraSettings,
     set: setCameraSettings,
   }), [cameraSettings, isCameraSettingsEnabled]);
+  const agentVideoBars = useMemo(() => ({
+    canCreateAreas: canCreateVideoPromptAreas,
+    modelOptions: embeddedVideoPromptBarModelOptions,
+    newBarDefaults: () => getNewVideoPromptBarDefaults(fal),
+    buildControls: buildEmbeddedVideoPromptBarControlsFor,
+    getSubmitError: getEmbeddedVideoPromptBarSubmitError,
+  }), [buildEmbeddedVideoPromptBarControlsFor, canCreateVideoPromptAreas, embeddedVideoPromptBarModelOptions, fal, getEmbeddedVideoPromptBarSubmitError]);
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,
     selectedModelId: selectedPromptBarModel,
@@ -1442,7 +1451,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     openUploadPicker,
     canvasBusy: cropMode !== null || transformMode !== null || isResizing || displayedImages !== images
       || displayedVideoPromptAreas !== videoPromptAreas || displayedVideoPromptBars !== videoPromptBars,
-    videoPromptAreaProfiles,
+    videoBars: agentVideoBars,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,
     batchCapabilities,

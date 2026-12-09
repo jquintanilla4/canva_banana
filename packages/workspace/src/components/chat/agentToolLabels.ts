@@ -53,6 +53,8 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   camera_settings: 'agent.tool.camera_settings',
   canvas_files: 'agent.tool.canvas_files',
   clear_strokes: 'agent.tool.clear_strokes',
+  video_areas: 'agent.tool.video_areas',
+  video_bar: 'agent.tool.video_bar',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -86,11 +88,13 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   transcribe_item: 'agent.approval.title.transcribe_item',
   delete_note: 'agent.approval.title.delete_note',
   clear_strokes: 'agent.approval.title.clear_strokes',
+  remove_video_bar: 'agent.approval.title.remove_video_bar',
 };
 
 const CONFIRM_LABEL_KEYS: Record<string, TranslationKey> = {
   delete_items: 'agent.approval.confirmDelete',
   delete_note: 'agent.approval.confirmDelete',
+  remove_video_bar: 'agent.approval.confirmDelete',
   clear_strokes: 'agent.approval.confirm.clear_strokes',
   cancel_csv_batch: 'agent.approval.confirm.cancel_csv_batch',
   clear_failed_jobs: 'agent.approval.confirm.clear_failed_jobs',

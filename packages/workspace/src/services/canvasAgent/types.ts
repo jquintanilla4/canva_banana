@@ -1,7 +1,9 @@
 import type { ApprovalDetail } from './transcriptTypes';
 import type { FluxBatchResultRow } from '../fluxBatchService';
 import type { ItemThumbnail } from './thumbnails';
-import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasNote, CanvasRect, CanvasTranscript, FalQueueJob } from '../../types';
+import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasNote, CanvasRect, CanvasTranscript, CanvasVideoPromptBar, FalQueueJob, VideoPromptAreaMembership } from '../../types';
+import type { VideoAreaState } from '../../utils/videoPromptAreaEdits';
+import type { NewVideoPromptBarDefaults } from '../../utils/videoPromptBarDefaults';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
 import type { DebugLogEntry } from '../debugLog';
 import type { HappyWanSettings } from '../happyWanConfig';
@@ -110,6 +112,12 @@ export type CanvasAgentHost = {
   getLastEditId: () => string | null;
   subscribeCanvas: (listener: () => void) => () => void;
   getVideoPromptAreas: () => AgentPromptArea[];
+  getVideoAreaState: () => VideoAreaSnapshot;
+  newVideoBarDefaults: () => NewVideoPromptBarDefaults;
+  getVideoBarModelOptions: () => AgentOption[];
+  setVideoBarModel: (bar: CanvasVideoPromptBar, agentModelId: string) => CanvasVideoPromptBar | null;
+  describeVideoBar: (bar: CanvasVideoPromptBar) => VideoBarDescription;
+  setVideoBarSetting: (bar: CanvasVideoPromptBar, controlId: string, value: string) => VideoBarSettingOutcome;
   dismissJobs: (jobIds: string[]) => void;
   getBatchCapabilities: () => { batches: boolean; pickCsv: boolean };
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
@@ -133,4 +141,21 @@ export type CanvasEdit =
   | { kind: 'delete'; ids: string[] }
   | { kind: 'images'; update: (images: readonly CanvasImage[]) => CanvasImage[] }
   | { kind: 'notes'; update: (notes: readonly CanvasNote[]) => CanvasNote[] }
-  | { kind: 'clearStrokes' };
+  | { kind: 'clearStrokes' }
+  | { kind: 'videoAreas'; update: (state: VideoAreaState, images: CanvasImage[]) => VideoAreaState };
+
+export type VideoAreaSnapshot = VideoAreaState & {
+  memberships: Record<string, VideoPromptAreaMembership>;
+  canCreate: boolean;
+};
+
+export type VideoBarDescription = {
+  model: { id: string; label: string };
+  controls: AgentSettingsControl[];
+  usesNegativePrompt: boolean;
+  usesSecondShotPrompt: boolean;
+  submitError: string | null;
+  submitBlocked: boolean;
+};
+
+export type VideoBarSettingOutcome = CanvasVideoPromptBar | 'unknown_control' | 'control_disabled' | 'invalid_value';
