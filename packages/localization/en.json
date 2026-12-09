@@ -436,6 +436,7 @@
   "agent.tool.get_transcript": "Read a transcript",
   "agent.tool.transcribe_item": "Transcribed speech",
   "agent.tool.set_sound_captions": "Changed Sound Captions",
+  "agent.tool.load_tools": "Loaded more tools",
   "agent.tool.running.transcribe_item": "Transcribing speech",
   "agent.approval.title.transcribe_item": "Transcribe speech",
   "agent.approval.price": "Price",

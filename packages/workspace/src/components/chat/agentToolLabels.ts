@@ -41,6 +41,7 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   get_transcript: 'agent.tool.get_transcript',
   transcribe_item: 'agent.tool.transcribe_item',
   set_sound_captions: 'agent.tool.set_sound_captions',
+  load_tools: 'agent.tool.load_tools',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {

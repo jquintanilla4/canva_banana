@@ -436,6 +436,7 @@
   "agent.tool.get_transcript": "대본을 읽었습니다",
   "agent.tool.transcribe_item": "음성을 받아썼습니다",
   "agent.tool.set_sound_captions": "소리 자막을 변경했습니다",
+  "agent.tool.load_tools": "도구를 더 불러왔습니다",
   "agent.tool.running.transcribe_item": "음성 받아쓰는 중",
   "agent.approval.title.transcribe_item": "음성 받아쓰기",
   "agent.approval.price": "가격",

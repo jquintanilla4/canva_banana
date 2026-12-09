@@ -1,0 +1,68 @@
+import type { ChatTranscriptEntry } from '../transcriptTypes';
+
+export const LOAD_TOOLS_NAME = 'load_tools';
+
+export const CORE_TOOL_NAMES: readonly string[] = [
+  'inspect_canvas',
+  'list_items',
+  'list_models',
+  'view_items',
+  'select_items',
+  'set_prompt',
+  'get_generation_settings',
+  'set_generation_settings',
+  'generate_image',
+  'edit_image',
+  'generate_video',
+  'wait_for_jobs',
+];
+
+export type ToolGroup = { name: string; summary: string; tools: readonly string[] };
+
+export const TOOL_GROUPS: readonly ToolGroup[] = [
+  { name: 'jobs', summary: 'upscale images, make variations, list and retry generation jobs', tools: ['list_jobs', 'retry_job', 'upscale_image', 'create_variations'] },
+  { name: 'organize', summary: 'arrange, delete, and undo changes to canvas items; clear failed jobs', tools: ['arrange_items', 'undo_last_change', 'delete_items', 'clear_failed_jobs'] },
+  { name: 'csv', summary: 'batch image generation from a CSV file', tools: ['open_csv_file', 'inspect_csv', 'preview_csv_rows', 'start_csv_batch', 'list_csv_batches', 'inspect_csv_batch', 'cancel_csv_batch', 'retry_csv_row', 'show_csv_result'] },
+  { name: 'debug_log', summary: 'read, open, or clear the generation debug log (requests, errors, successful results)', tools: ['read_debug_log', 'get_debug_log_entry', 'open_debug_log', 'clear_debug_log'] },
+  { name: 'captions', summary: 'Sound Captions for deaf and hard of hearing users: turn it on or off, read or make transcripts of speech', tools: ['get_transcript', 'transcribe_item', 'set_sound_captions'] },
+];
+
+export const TOOL_GROUP_NAMES: readonly string[] = TOOL_GROUPS.map(group => group.name);
+
+const groupByTool = new Map(TOOL_GROUPS.flatMap(group => group.tools.map(tool => [tool, group.name] as const)));
+
+export const groupOfTool = (toolName: string): string | undefined => groupByTool.get(toolName);
+
+const parseLoadedGroups = (args: string): string[] => {
+  try {
+    const parsed: unknown = JSON.parse(args);
+    const groups = parsed && typeof parsed === 'object' ? (parsed as { groups?: unknown }).groups : undefined;
+    return Array.isArray(groups) ? groups.filter((group): group is string => typeof group === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+export const groupsFromEntries = (entries: readonly ChatTranscriptEntry[]): string[] => {
+  const groups = new Set<string>();
+  entries.forEach(entry => {
+    if (entry.kind !== 'tool') return;
+    const group = groupOfTool(entry.name);
+    if (group) groups.add(group);
+    if (entry.name === LOAD_TOOLS_NAME && entry.status === 'done') parseLoadedGroups(entry.args).forEach(name => groups.add(name));
+  });
+  return TOOL_GROUP_NAMES.filter(name => groups.has(name));
+};
+
+export const describeToolGroups = () => TOOL_GROUPS.map(group => `${group.name}: ${group.summary}`).join('\n');
+
+export const partitionTools = <T extends { name: string }>(tools: readonly T[]): { coreTools: T[]; groupTools: Record<string, T[]> } => {
+  const groupTools: Record<string, T[]> = Object.fromEntries(TOOL_GROUP_NAMES.map(name => [name, []]));
+  const coreTools: T[] = [];
+  tools.forEach(tool => {
+    const group = groupOfTool(tool.name);
+    if (group) groupTools[group].push(tool);
+    else coreTools.push(tool);
+  });
+  return { coreTools, groupTools };
+};

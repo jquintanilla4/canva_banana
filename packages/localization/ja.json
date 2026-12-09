@@ -436,6 +436,7 @@
   "agent.tool.get_transcript": "文字起こしを読みました",
   "agent.tool.transcribe_item": "音声を文字起こししました",
   "agent.tool.set_sound_captions": "サウンドキャプションを変更しました",
+  "agent.tool.load_tools": "ツールを追加で読み込みました",
   "agent.tool.running.transcribe_item": "音声を文字起こし中",
   "agent.approval.title.transcribe_item": "音声を文字起こし",
   "agent.approval.price": "料金",

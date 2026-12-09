@@ -2,6 +2,7 @@ import type { StreamFn } from '@earendil-works/pi-agent-core';
 import {
   createAssistantMessageEventStream,
   fauxAssistantMessage,
+  fauxToolCall,
   type AssistantMessage,
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
@@ -20,6 +21,8 @@ const abortable = (promise: Promise<AssistantMessage>, signal?: AbortSignal) => 
 export const never = () => new Promise<AssistantMessage>(() => {});
 
 export const reply = (text: string) => fauxAssistantMessage(text);
+
+export const loadGroups = (...groups: string[]) => fauxAssistantMessage([fauxToolCall('load_tools', { groups }, { id: `call-load-${groups.join('-')}` })], { stopReason: 'toolUse' });
 
 export const createScriptedAgentStream = () => {
   const replies: ScriptedReply[] = [];

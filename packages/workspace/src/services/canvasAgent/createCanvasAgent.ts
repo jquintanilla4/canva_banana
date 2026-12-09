@@ -1,7 +1,10 @@
-import { Agent, type AgentMessage, type AgentTool, type StreamFn } from '@earendil-works/pi-agent-core';
+import { Agent, type AgentMessage, type AgentTool, type PrepareNextTurnContext, type StreamFn } from '@earendil-works/pi-agent-core';
 import type { Api, AssistantMessage, Model, UserMessage } from '@earendil-works/pi-ai';
 import { CANVAS_AGENT_SYSTEM_PROMPT } from './systemPrompt';
 import type { ChatTextMessage } from './transcriptTypes';
+import { groupOfTool, LOAD_TOOLS_NAME, TOOL_GROUP_NAMES } from './tools/toolGroups';
+import { createLoadToolsSpec } from './tools/loadTools';
+import { toAgentTool, type AgentToolContext } from './tools/defineTool';
 
 export const MAX_TOOL_CALLS_PER_MESSAGE = 24;
 export const MAX_CONTEXT_MESSAGES = 60;
@@ -13,7 +16,16 @@ export const REMOVED_IMAGE_TEXT = '[An earlier picture was removed. Call view_it
 export type CanvasAgentRuntime = {
   agent: Agent;
   resetToolBudget: () => void;
+  getLoadedGroups: () => string[];
 };
+
+export type CanvasAgentToolLoadout = {
+  coreTools: AgentTool[];
+  groupTools: Readonly<Record<string, AgentTool[]>>;
+  loadedGroups?: readonly string[];
+};
+
+const calledToolNames = (turn: PrepareNextTurnContext): string[] => turn.message.content.flatMap(part => (part.type === 'toolCall' ? [part.name] : []));
 
 const ZERO_USAGE: AssistantMessage['usage'] = {
   input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
@@ -126,19 +138,43 @@ export const clampContextText = (messages: AgentMessage[], maxChars = MAX_CONTEX
 
 export const prepareAgentContext = (messages: AgentMessage[]) => clampContextText(limitContextImages(trimAgentContext(messages)));
 
-export const createCanvasAgent = ({ model, streamFn, tools, history = [] }: {
+export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, loadedGroups = [], history = [] }: CanvasAgentToolLoadout & {
   model: Model<Api>;
   streamFn: StreamFn;
-  tools: AgentTool[];
   history?: AgentMessage[];
 }): CanvasAgentRuntime => {
   let calls = 0;
+  const loaded = new Set(loadedGroups.filter(group => TOOL_GROUP_NAMES.includes(group)));
+  const loadedInOrder = () => TOOL_GROUP_NAMES.filter(group => loaded.has(group));
+  const loadGroups = (groups: readonly string[]) => {
+    const fresh = groups.filter(group => TOOL_GROUP_NAMES.includes(group) && !loaded.has(group));
+    fresh.forEach(group => loaded.add(group));
+    if (fresh.length > 0) agent.state.tools = activeTools();
+    return fresh;
+  };
+  const loadTool = toAgentTool(createLoadToolsSpec(groups => {
+    const fresh = loadGroups(groups);
+    return {
+      loaded: fresh,
+      alreadyLoaded: groups.filter(group => !fresh.includes(group)),
+      tools: groups.flatMap(group => (groupTools[group] ?? []).map(tool => tool.name)),
+    };
+  }), () => ({}) as AgentToolContext) as unknown as AgentTool;
+  const activeTools = (): AgentTool[] => [...coreTools, loadTool, ...loadedInOrder().flatMap(group => groupTools[group] ?? [])];
   const agent = new Agent({
-    initialState: { model, systemPrompt: CANVAS_AGENT_SYSTEM_PROMPT, tools, messages: history, thinkingLevel: 'off' },
+    initialState: { model, systemPrompt: CANVAS_AGENT_SYSTEM_PROMPT, tools: activeTools(), messages: history, thinkingLevel: 'off' },
     streamFn,
     toolExecution: 'sequential',
     transformContext: async messages => prepareAgentContext(messages),
-    beforeToolCall: async () => {
+    prepareNextTurnWithContext: turn => {
+      loadGroups(calledToolNames(turn).flatMap(name => groupOfTool(name) ?? []));
+      const tools = activeTools();
+      if (turn.context.tools?.length === tools.length) return undefined;
+      turn.context.tools = tools;
+      return { context: turn.context };
+    },
+    beforeToolCall: async ({ toolCall }) => {
+      if (toolCall.name === LOAD_TOOLS_NAME) return undefined;
       calls += 1;
       if (calls <= MAX_TOOL_CALLS_PER_MESSAGE) return undefined;
       return {
@@ -148,5 +184,5 @@ export const createCanvasAgent = ({ model, streamFn, tools, history = [] }: {
       };
     },
   });
-  return { agent, resetToolBudget: () => { calls = 0; } };
+  return { agent, resetToolBudget: () => { calls = 0; }, getLoadedGroups: loadedInOrder };
 };

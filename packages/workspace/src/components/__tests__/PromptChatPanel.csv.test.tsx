@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { PromptChatPanel } from '../PromptChatPanel';
-import { agentScript, reply } from '../../test/scriptedAgentStream';
+import { agentScript, loadGroups, reply } from '../../test/scriptedAgentStream';
 import { createFakeAgentHost } from '../../test/fakeAgentHost';
 
 vi.mock('../../services/canvasAgent/defaultStream', async () => {
@@ -55,6 +55,7 @@ describe('PromptChatPanel CSV batches', () => {
 
   it('attaches a CSV, approves a batch, and shows its progress', async () => {
     agentScript.queue(
+      loadGroups('csv'),
       fauxAssistantMessage([fauxToolCall('start_csv_batch', { column: 'prompt' }, { id: 'call-batch' })], { stopReason: 'toolUse' }),
       reply('The batch is running.'),
     );

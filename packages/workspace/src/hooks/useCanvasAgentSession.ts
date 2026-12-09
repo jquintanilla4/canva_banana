@@ -17,6 +17,7 @@ import {
 import type { ApprovalEntry, ApprovalSummary, ChatTranscriptEntry } from '../services/canvasAgent/transcriptTypes';
 import type { CanvasAgentHost } from '../services/canvasAgent/types';
 import { toAgentTool, type CanvasAgentToolSpec } from '../services/canvasAgent/tools/defineTool';
+import { groupsFromEntries, partitionTools } from '../services/canvasAgent/tools/toolGroups';
 import type { ChatHistory } from './useChatHistory';
 
 const MAX_CACHED_RUNTIMES = 8;
@@ -115,13 +116,13 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     return decision;
   }, []);
 
-  const buildTools = useCallback((): AgentTool[] => latest.current.toolSpecs.map(spec => toAgentTool(spec, (toolCallId, signal) => ({
+  const buildTools = useCallback(() => partitionTools(latest.current.toolSpecs.map(spec => toAgentTool(spec, (toolCallId, signal) => ({
     host: latest.current.host,
     toolCallId,
     signal,
     requestApproval: summary => requestApproval(toolCallId, summary, signal),
     csv,
-  })) as unknown as AgentTool), [csv, requestApproval]);
+  })) as unknown as AgentTool)), [csv, requestApproval]);
 
   const getRuntime = useCallback((conversationId: string, priorEntries: ChatTranscriptEntry[]) => {
     const cached = runtimesRef.current.get(conversationId);
@@ -134,7 +135,8 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     const runtime = createCanvasAgent({
       model: agentModel,
       streamFn: latest.current.createStreamFn(),
-      tools: buildTools(),
+      ...buildTools(),
+      loadedGroups: groupsFromEntries(priorEntries),
       history: replayMessages(entriesToReplayTurns(priorEntries), agentModel),
     });
     runtimesRef.current.set(conversationId, runtime);

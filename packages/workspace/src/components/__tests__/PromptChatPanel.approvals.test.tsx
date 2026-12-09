@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { PromptChatPanel } from '../PromptChatPanel';
-import { agentScript, never, reply } from '../../test/scriptedAgentStream';
+import { agentScript, loadGroups, never, reply } from '../../test/scriptedAgentStream';
 import { createFakeAgentHost, fakeCanvasItem } from '../../test/fakeAgentHost';
 
 vi.mock('../../services/canvasAgent/defaultStream', async () => {
@@ -174,6 +174,7 @@ describe('PromptChatPanel approvals', () => {
 
   it('asks before deleting even with auto-approve on, and disables Undo after an unrelated edit', async () => {
     agentScript.queue(
+      loadGroups('organize'),
       fauxAssistantMessage([fauxToolCall('delete_items', { ids: ['a', 'b'] }, { id: 'call-delete' })], { stopReason: 'toolUse' }),
       reply('Deleted them.'),
     );
@@ -200,6 +201,7 @@ describe('PromptChatPanel approvals', () => {
 
   it('undoes a deletion from the card', async () => {
     agentScript.queue(
+      loadGroups('organize'),
       fauxAssistantMessage([fauxToolCall('delete_items', { ids: ['a'] }, { id: 'call-delete' })], { stopReason: 'toolUse' }),
       reply('Deleted it.'),
     );

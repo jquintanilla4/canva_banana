@@ -436,6 +436,7 @@
   "agent.tool.get_transcript": "已读取转录文本",
   "agent.tool.transcribe_item": "已转录语音",
   "agent.tool.set_sound_captions": "已更改声音字幕",
+  "agent.tool.load_tools": "已加载更多工具",
   "agent.tool.running.transcribe_item": "正在转录语音",
   "agent.approval.title.transcribe_item": "转录语音",
   "agent.approval.price": "价格",
