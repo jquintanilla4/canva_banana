@@ -17,6 +17,7 @@ export type ItemGeometry = { x: number; y: number; width: number; height: number
 export type LayerMove = 'front' | 'back' | 'forward' | 'backward';
 
 const GEOMETRY_TOLERANCE = 0.01;
+const ROTATION_TOLERANCE = 0.0005;
 
 const clampSize = (value: number) => Math.min(MAX_ITEM_SIZE, Math.max(MIN_ITEM_SIZE, value));
 
@@ -45,14 +46,14 @@ export const resolveTransform = (item: CanvasImage, request: ItemTransformReques
   };
 };
 
-const differs = (a: number, b: number) => Math.abs(a - b) > GEOMETRY_TOLERANCE;
+const differs = (a: number, b: number, tolerance = GEOMETRY_TOLERANCE) => Math.abs(a - b) > tolerance;
 
 export const geometryChanged = (item: CanvasImage, geometry: ItemGeometry) => (
   differs(item.x, geometry.x)
   || differs(item.y, geometry.y)
   || differs(item.width, geometry.width)
   || differs(item.height, geometry.height)
-  || differs(item.rotation, geometry.rotation)
+  || differs(item.rotation, geometry.rotation, ROTATION_TOLERANCE)
 );
 
 export const applyGeometry = (images: readonly CanvasImage[], changes: ReadonlyMap<string, ItemGeometry>): CanvasImage[] => images.map(image => {

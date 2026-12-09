@@ -2,9 +2,10 @@ import { Type } from 'typebox';
 import type { CanvasNote } from '../../../types';
 import type { CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
+import { assertCanvasIdle } from './editTools';
 
-const NOTE_PREVIEW_CHARS = 300;
-const NOTES_PAGE_SIZE = 40;
+const NOTE_PREVIEW_CHARS = 200;
+const NOTES_PAGE_SIZE = 25;
 const MAX_NOTE_CHARS = 4000;
 const APPROVAL_PREVIEW_CHARS = 500;
 
@@ -72,6 +73,7 @@ export const notesTool = defineTool({
   }),
   run: async ({ action, noteId, text, anchor, anchorItemId, offset }, { host, signal, requestApproval }) => {
     if (action === 'list') return { result: listNotes(host, offset) };
+    if (action !== 'show') assertCanvasIdle(host);
     if (action === 'add') return addNote(host, requireText(text), resolveAnchor(host, anchor, anchorItemId));
     const note = findNote(host, noteId);
     if (action === 'edit') return editNote(host, note, requireText(text));
@@ -82,7 +84,10 @@ export const notesTool = defineTool({
     const decision = await requestApproval({ tool: 'delete_note', toolClass: 'destructive', inputIds: [], prompt: note.text.slice(0, APPROVAL_PREVIEW_CHARS), details: [] });
     if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
     if (decision !== 'approved') return { result: { denied: true, message: 'The user kept the note. Do not ask again unless they do.' }, denied: true };
-    if (!host.getNotes().some(candidate => candidate.id === note.id)) return { result: { deleted: 0, message: 'The note was already gone.' } };
+    const current = host.getNotes().find(candidate => candidate.id === note.id);
+    if (!current) return { result: { deleted: 0, message: 'The note was already gone.' } };
+    if (current.text !== note.text) throw new AgentToolError('note_changed', 'The note changed while the user was deciding, so it was kept. Ask again if it should still go.');
+    assertCanvasIdle(host);
     const editId = await host.applyCanvasEdit({ kind: 'notes', update: notes => notes.filter(candidate => candidate.id !== note.id) });
     return { result: { deleted: 1 }, ...notesCard(editId, 1) };
   },
@@ -94,6 +99,7 @@ export const clearStrokesTool = defineTool({
   description: 'Remove every brush and annotation stroke drawn on the canvas. The user always confirms first, even with auto-approve on. It can be undone in one step.',
   parameters: Type.Object({}),
   run: async (_params, { host, signal, requestApproval }) => {
+    assertCanvasIdle(host);
     const count = host.getStrokeCount();
     if (count === 0) return { result: { cleared: 0, message: 'There are no strokes to clear.' } };
     const decision = await requestApproval({ tool: 'clear_strokes', toolClass: 'destructive', inputIds: [], outputCount: count, details: [] });
@@ -101,6 +107,8 @@ export const clearStrokesTool = defineTool({
     if (decision !== 'approved') return { result: { denied: true, message: 'The user kept the strokes. Do not ask again unless they do.' }, denied: true };
     const cleared = host.getStrokeCount();
     if (cleared === 0) return { result: { cleared: 0, message: 'The strokes were already gone.' } };
+    if (cleared > count) throw new AgentToolError('strokes_changed', 'More strokes were drawn while the user was deciding, so nothing was cleared. Ask again if they should all go.');
+    assertCanvasIdle(host);
     const editId = await host.applyCanvasEdit({ kind: 'clearStrokes' });
     return { result: { cleared }, ...(editId ? { card: { kind: 'canvasEdit' as const, action: 'clearStrokes' as const, itemCount: cleared, editId } } : {}) };
   },

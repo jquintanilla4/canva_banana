@@ -73,6 +73,12 @@ describe('edit_items reorder', () => {
     expect(state.items.map(item => item.id)).toEqual(['a', 'b', 'c']);
   });
 
+  it('counts repeated ids once', async () => {
+    const { context } = setup();
+    const outcome = await editItemsTool.run({ action: 'reorder', ids: ['a', 'a'], layer: 'front' }, context);
+    expect(outcome.result).toMatchObject({ reordered: 1, orders: [{ id: 'a', order: 2 }] });
+  });
+
   it('does nothing when the items are already there, and needs a layer', async () => {
     const { context } = setup();
     const outcome = await editItemsTool.run({ action: 'reorder', ids: ['c'], layer: 'front' }, context);
@@ -135,6 +141,31 @@ describe('edit_items file edits', () => {
     expect(outcome.result).toMatchObject({ resized: [{ id: 'a', pixelWidth: 200, pixelHeight: 100 }], skipped: [{ id: 'svg', reason: 'keeps_original' }] });
     expect(state.items[0].file.name).toBe('a-resized.png');
     expect(outcome.card).toMatchObject({ action: 'resize', itemCount: 1 });
+  });
+
+  it('leaves an item alone if the user moved it while its crop was being prepared', async () => {
+    const { context, host, state, editCanvas } = fileSetup();
+    const prepare = host.prepareCrop;
+    host.prepareCrop = async (id, rect) => {
+      const prepared = await prepare(id, rect);
+      editCanvas(state.items.map(item => item.id === id ? { ...item, x: 999 } : item));
+      return prepared;
+    };
+    const outcome = await editItemsTool.run({ action: 'crop', ids: ['a'], crop: { left: 0, top: 0, width: 0.5, height: 0.5 } }, context);
+    expect(outcome.result).toMatchObject({ cropped: [], changedMeanwhile: ['a'] });
+    expect(state.items[0]).toMatchObject({ x: 999, width: 100 });
+  });
+
+  it('accepts a crop that reaches the far edge', async () => {
+    const { context, host } = fileSetup();
+    const rects: Array<{ x: number; width: number }> = [];
+    const prepare = host.prepareCrop;
+    host.prepareCrop = async (id, rect) => {
+      rects.push(rect);
+      return prepare(id, rect);
+    };
+    await editItemsTool.run({ action: 'crop', ids: ['a'], crop: { left: 0.5, top: 0, width: 0.50009, height: 1 } }, context);
+    expect(rects[0].x + rects[0].width).toBeLessThanOrEqual(100);
   });
 
   it('leaves an item alone if its file changed while the edit was being prepared', async () => {

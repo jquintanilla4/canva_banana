@@ -22,6 +22,7 @@ describe('resolveTransform', () => {
     const item = box('a', { x: 5 });
     expect(geometryChanged(item, resolveTransform(item, { id: 'a', x: 5 }))).toBe(false);
     expect(geometryChanged(item, resolveTransform(item, { id: 'a', x: 6 }))).toBe(true);
+    expect(geometryChanged(item, resolveTransform(item, { id: 'a', rotationDegrees: 0.2 }))).toBe(true);
   });
 
   it('applies geometry only to the named items', () => {

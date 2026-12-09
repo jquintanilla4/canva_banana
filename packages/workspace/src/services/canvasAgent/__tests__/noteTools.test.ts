@@ -30,18 +30,18 @@ describe('notes', () => {
       total: 2,
       notes: [
         { id: 'n1', text: pinned.text, pin: 1, x: 10, y: 21 },
-        { id: 'n2', text: 'x'.repeat(300), fullLength: 500 },
+        { id: 'n2', text: 'x'.repeat(200), fullLength: 500 },
       ],
     });
   });
 
   it('pages long note lists', async () => {
     const { context, state } = setup();
-    state.notes = Array.from({ length: 120 }, (_, index) => ({ id: `n${index}`, text: 'y'.repeat(300) }));
+    state.notes = Array.from({ length: 120 }, (_, index) => ({ id: `n${index}`, text: '"\n'.repeat(150) }));
     const first = await notesTool.run({ action: 'list' }, context);
-    expect(first.result).toMatchObject({ total: 120, nextOffset: 40 });
+    expect(first.result).toMatchObject({ total: 120, nextOffset: 25 });
     expect(JSON.stringify(first.result).length).toBeLessThan(15_000);
-    const last = await notesTool.run({ action: 'list', offset: 80 }, context);
+    const last = await notesTool.run({ action: 'list', offset: 100 }, context);
     expect(last.result).not.toHaveProperty('nextOffset');
   });
 
@@ -81,6 +81,37 @@ describe('notes', () => {
     const kept = await notesTool.run({ action: 'delete', noteId: 'n1' }, declined.context);
     expect(kept.denied).toBe(true);
     expect(declined.state.notes).toHaveLength(2);
+  });
+});
+
+describe('notes and strokes after approval', () => {
+  it('keeps a note whose text changed while the user decided', async () => {
+    const fake = createFakeAgentHost({ items: [] });
+    fake.state.notes = [pinned];
+    const { context } = createToolContext(fake.host, async () => {
+      fake.state.notes = [{ ...pinned, text: 'rewritten' }];
+      return 'approved';
+    });
+    expect(await errorCode(notesTool.run({ action: 'delete', noteId: 'n1' }, context))).toBe('note_changed');
+    expect(fake.state.notes).toHaveLength(1);
+  });
+
+  it('clears nothing if more strokes were drawn while the user decided', async () => {
+    const fake = createFakeAgentHost({ items: [] });
+    fake.state.strokeCount = 2;
+    const { context } = createToolContext(fake.host, async () => {
+      fake.state.strokeCount = 5;
+      return 'approved';
+    });
+    expect(await errorCode(clearStrokesTool.run({}, context))).toBe('strokes_changed');
+    expect(fake.state.strokeCount).toBe(5);
+  });
+
+  it('waits while the user is editing the canvas', async () => {
+    const { context, state } = setup();
+    state.canvasBusy = true;
+    expect(await errorCode(notesTool.run({ action: 'add', text: 'x' }, context))).toBe('canvas_busy');
+    expect((await notesTool.run({ action: 'list' }, context)).result).toMatchObject({ total: 2 });
   });
 });
 

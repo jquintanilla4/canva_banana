@@ -50,6 +50,7 @@ export const cameraSettingsTool = defineTool({
     };
     if (sameSelection(next, camera.selection)) return { result: { changed: false, ...describeCamera(host) } };
     host.setCameraSettings(next);
+    await host.waitForRender();
     return { result: { changed: true, ...describeCamera(host) } };
   },
 });

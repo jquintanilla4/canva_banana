@@ -1360,7 +1360,7 @@ export const Canvas: React.FC<CanvasProps> = ({
         },
       };
 
-      onImagesChange([...images, newImage]);
+      onCommit({ images: [...images, newImage] });
       onImageSelect(newImage.id);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to capture video frame.';
@@ -1368,7 +1368,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     } finally {
       setIsCapturingFrame(false);
     }
-  }, [images, onError, onImageSelect, onImagesChange]);
+  }, [images, onCommit, onError, onImageSelect]);
 
   const clampVideoPromptAreaRect = useCallback((rect: { x: number; y: number; width: number; height: number }) => ({
     x: rect.x,
