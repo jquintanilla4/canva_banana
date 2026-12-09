@@ -8,6 +8,50 @@ import type { SeedanceFinalResolution } from '../seedanceDraft/draft';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
 import type { DebugLogEntry } from '../debugLog';
 import type { HappyWanSettings } from '../happyWanConfig';
+
+export const AGENT_PANELS = ['notes', 'queue', 'backups', 'debug_log', 'manage_keys', 'app_icon', 'jimeng_setup'] as const;
+export type AgentPanel = typeof AGENT_PANELS[number];
+
+export const AGENT_DRAWING_TOOLS = ['SELECTION', 'FREE_SELECTION', 'PAN', 'NOTE', 'VIDEO_PROMPT_AREA', 'BOUNDING_BOXES', 'BRUSH', 'ERASE'] as const;
+export type AgentDrawingTool = typeof AGENT_DRAWING_TOOLS[number];
+export type AgentAppMode = 'CANVAS' | 'ANNOTATE';
+
+export type AgentDrawingState = {
+  appMode: AgentAppMode;
+  canAnnotate: boolean;
+  tool: string;
+  tools: string[];
+  brushSize: number;
+  eraserSize: number;
+  brushColor: string;
+};
+
+export type AgentDrawingChange = {
+  appMode?: AgentAppMode;
+  tool?: AgentDrawingTool;
+  brushSize?: number;
+  eraserSize?: number;
+  brushColor?: string;
+};
+
+export type AgentChromeState = {
+  panels: Record<AgentPanel, boolean>;
+  availablePanels: AgentPanel[];
+  blockingPanels: AgentPanel[];
+  presentation: boolean;
+  language: string;
+  languages: Array<{ id: string; name: string }>;
+  canSetLanguage: boolean;
+  drawing: AgentDrawingState;
+};
+
+export type AgentChrome = {
+  state: AgentChromeState;
+  setPanelOpen: (panel: AgentPanel, open: boolean) => void;
+  setPresentationMode: (enabled: boolean) => void;
+  setLanguage: (language: string) => Promise<boolean>;
+  setDrawing: (change: AgentDrawingChange) => void;
+};
 import type { CameraSettingsSelection } from '../../utils/cameraSettings';
 import type { CanvasDownloadOutcome } from '../../hooks/useCanvasMediaActions';
 
@@ -132,6 +176,11 @@ export type CanvasAgentHost = {
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
   getDebugLogEntries: () => readonly DebugLogEntry[];
   openDebugLog: (view: AgentDebugLogView) => void;
+  getChromeState: () => AgentChromeState;
+  setPanelOpen: (panel: AgentPanel, open: boolean) => 'ok' | 'unavailable';
+  setPresentationMode: (enabled: boolean) => void;
+  setLanguage: (language: string) => Promise<'ok' | 'unavailable' | 'failed'>;
+  setDrawing: (change: AgentDrawingChange) => void;
   clearDebugLog: () => void;
   getView: () => AgentView | null;
   setView: (request: AgentViewRequest) => boolean;

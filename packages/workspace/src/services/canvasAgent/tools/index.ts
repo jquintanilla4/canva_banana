@@ -19,6 +19,7 @@ import { viewTools } from './viewTools';
 import { videoAreaTools } from './videoAreaTools';
 import { rerunTools } from './rerunTools';
 import { imageExtraTools } from './imageExtraTools';
+import { chromeTools } from './chromeTools';
 
 export const canvasAgentToolSpecs: readonly CanvasAgentToolSpec[] = [
   ...inspectTools,
@@ -41,4 +42,5 @@ export const canvasAgentToolSpecs: readonly CanvasAgentToolSpec[] = [
   ...videoAreaTools,
   ...rerunTools,
   ...imageExtraTools,
+  ...chromeTools,
 ] as readonly CanvasAgentToolSpec[];

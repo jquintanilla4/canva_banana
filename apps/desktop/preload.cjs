@@ -230,6 +230,7 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
   onOpenManageKeys: callback => subscribeToMainChannel(openManageKeysChannel, callback),
   locale: {
     get: () => ipcRenderer.invoke('canva-banana:get-locale'),
+    set: locale => ipcRenderer.invoke('canva-banana:set-locale', String(locale)),
     onChange: callback => subscribeToMainChannel(localeChangeChannel, callback),
   },
   clipboard: {

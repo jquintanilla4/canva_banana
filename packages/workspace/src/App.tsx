@@ -10,7 +10,9 @@ import React, { useState, useRef, useCallback, useEffect, useMemo, useSyncExtern
 import { type ValueStore } from './utils/valueStore';
 import { Toolbar } from './components/Toolbar';
 import { Canvas, type CanvasViewApi } from './components/Canvas';
-import type { AgentViewOption } from './services/canvasAgent/types';
+import type { AgentChrome, AgentViewOption } from './services/canvasAgent/types';
+import { KEYBOARD_SHORTCUT_LABELS } from './utils/keyboardShortcutLabels';
+import { localeOptions, normalizeLocale } from '../../localization/index.mjs';
 import { MIN_STROKE_SIZE, MAX_STROKE_SIZE, KEYBOARD_STROKE_STEP } from './components/canvas/constants';
 import { RecordingOverlay } from './components/RecordingOverlay';
 import {
@@ -156,7 +158,7 @@ function ZoomLevelBadge({ store, trackpadMode }: { store: ValueStore<number>; tr
 
 // Root component wires up canvas state, generation controls, and provider-specific settings.
 export default function App({ editorRef, standalone = true, onStateChange }: { editorRef?: React.Ref<WorkspaceHandle>; standalone?: boolean; onStateChange?: WorkspaceProps['onStateChange'] } = {}) {
-  const { locale, t } = useLocale();
+  const { locale, t, setBrowserLocale } = useLocale();
   const displayMessage = (message: UiMessage) => (
     typeof message === 'string' && locale !== 'en' ? localizeModelStatus(message, t) : renderUiMessage(message, t)
   );
@@ -241,6 +243,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   // Notes side panel: open/close, focus requests, pan-to-pin requests, note CRUD.
   const {
     isNotesPanelOpen,
+    setIsNotesPanelOpen,
     notesPanelFocusRequest,
     panToAnchorRequest,
     noteLabelCounterRef,
@@ -271,6 +274,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     transcribeItem(imageId).catch((error: unknown) => setError(getFalApiErrorMessage(error)));
   }, [setError, transcribeItem]);
   const [isPresentationMode, setIsPresentationMode] = useState(false);
+  const [isQueueCollapsed, setIsQueueCollapsed] = useState(false);
+  const [showPresentationHint, setShowPresentationHint] = useState(false);
   const retryingFalJobIdsRef = useRef(new Set<string>());
 
   // State for transient toast message notifications
@@ -1403,6 +1408,89 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     getSubmitError: getEmbeddedVideoPromptBarSubmitError,
     submit: submitEmbeddedVideoRun,
   }), [buildEmbeddedVideoPromptBarControlsFor, canCreateVideoPromptAreas, embeddedVideoPromptBarModelOptions, fal, getEmbeddedVideoPromptBarSubmitError, submitEmbeddedVideoRun]);
+  const showPresentationExitHint = () => {
+    setShowPresentationHint(true);
+    setTimeout(() => setShowPresentationHint(false), 4000);
+  };
+  const desktopLocale = getDesktopBridge()?.locale;
+  const agentChrome: AgentChrome = {
+    state: {
+      panels: {
+        notes: isNotesPanelOpen,
+        queue: falJobs.length > 0 && !isQueueCollapsed,
+        backups: isBackupsOpen,
+        debug_log: isDebugLogOpen,
+        manage_keys: isDesktopSettingsOpen,
+        app_icon: isDesktopAppIconOpen,
+        jimeng_setup: isJimengCanvasSetupOpen,
+      },
+      availablePanels: [
+        'notes',
+        ...(falJobs.length > 0 ? ['queue' as const] : []),
+        'backups',
+        'debug_log',
+        ...(hasDesktopSettingsBridge ? ['manage_keys' as const] : []),
+        ...(hasDesktopAppIconBridge ? ['app_icon' as const] : []),
+        'jimeng_setup',
+      ],
+      blockingPanels: ['backups', 'debug_log', 'manage_keys', 'app_icon'],
+      presentation: isPresentationMode,
+      language: locale,
+      languages: localeOptions.map(option => ({ id: option.id, name: option.name })),
+      canSetLanguage: Boolean(setBrowserLocale || desktopLocale?.set),
+      drawing: {
+        appMode,
+        canAnnotate: !isAnnotateModeDisabled,
+        tool,
+        tools: [
+          Tool.SELECTION, Tool.FREE_SELECTION, Tool.PAN, Tool.NOTE,
+          ...(canCreateVideoPromptAreas ? [Tool.VIDEO_PROMPT_AREA] : []),
+          ...(canUseBoundingBoxes ? [Tool.BOUNDING_BOXES] : []),
+          ...(appMode === 'ANNOTATE' ? [Tool.BRUSH, Tool.ERASE] : []),
+        ],
+        brushSize,
+        eraserSize,
+        brushColor,
+      },
+    },
+    setPanelOpen: (panel, open) => {
+      if (panel === 'notes') setIsNotesPanelOpen(open);
+      else if (panel === 'queue') setIsQueueCollapsed(!open);
+      else if (panel === 'jimeng_setup') {
+        if (open) openJimengCanvasSetup();
+        else setIsJimengCanvasSetupOpen(false);
+      } else if (panel === 'debug_log') {
+        if (open) openDebugLogPanel();
+        else closeDebugLogPanel();
+      } else if (panel === 'backups') {
+        if (open) openBackupsModal();
+        else setIsBackupsOpen(false);
+      } else if (panel === 'manage_keys') {
+        if (open) openDesktopSettings();
+        else setIsDesktopSettingsOpen(false);
+      } else if (open) openDesktopAppIcon();
+      else setIsDesktopAppIconOpen(false);
+    },
+    setPresentationMode: enabled => {
+      setIsPresentationMode(enabled);
+      if (enabled && !isPresentationMode) showPresentationExitHint();
+    },
+    setLanguage: async language => {
+      if (!localeOptions.some(option => option.id === language)) return false;
+      if (setBrowserLocale) {
+        setBrowserLocale(normalizeLocale(language));
+        return true;
+      }
+      return desktopLocale?.set ? desktopLocale.set(language).then(Boolean, () => false) : false;
+    },
+    setDrawing: ({ appMode: nextMode, tool: nextTool, brushSize: nextBrush, eraserSize: nextEraser, brushColor: nextColor }) => {
+      if (nextMode) handleModeChange(nextMode);
+      if (nextTool) handleToolChange(nextTool as Tool);
+      if (nextBrush !== undefined) setBrushSize(clampStrokeSize(nextBrush));
+      if (nextEraser !== undefined) setEraserSize(clampStrokeSize(nextEraser));
+      if (nextColor) setBrushColor(nextColor);
+    },
+  };
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,
     selectedModelId: selectedPromptBarModel,
@@ -1448,6 +1536,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       fal: Object.fromEntries(Object.entries(fal).filter(([, value]) => typeof value !== 'function')),
     }),
     layerize: agentLayerize,
+    chrome: agentChrome,
     renderSeedanceDraft: renderSeedanceDraftForAgent,
     dismissJob: handleDismissFalJob,
     placeBatchImage: placeFluxBatchImage,
@@ -1727,6 +1816,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         agentHost={canvasAgentHost}
         blindTestKey={blindTestKeyOf(blindTestEnabled ? blindTestMapping : undefined)}
       />
+      {isPresentationMode && showPresentationHint && (
+        <StatusBanner message={t('agent.presentationExitHint', { shortcut: KEYBOARD_SHORTCUT_LABELS.presentationMode })} variant="success" />
+      )}
       {!isPresentationMode && (<>
         <NotesPanel
           isOpen={isNotesPanelOpen}
@@ -1798,6 +1890,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         blindTestEnabled={blindTestEnabled}
         openSourceAliasEnabled={openSourceAliasEnabled}
         blindTestMapping={blindTestMapping}
+        collapsed={isQueueCollapsed}
+        onCollapsedChange={setIsQueueCollapsed}
       />
 
       {(isJimengSeedanceModelSelected || isEmbeddedJimengSeedanceModelActive || isJimengCanvasImageSelected) && !isJimengCanvasSetupOpen && (

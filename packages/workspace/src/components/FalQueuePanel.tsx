@@ -1,6 +1,6 @@
 import { useLocale } from '../localization/LocaleProvider';
 import { localizeModelStatus } from '../localization/modelUiCopy';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { FalQueueJob } from '../types';
 import { isSuppressedFalLogMessage } from '../services/falConstants';
 import { getBlindTestModelLabel, getOpenSourceAliasLabel, type BlindTestMapping } from '../services/blindTestService';
@@ -18,6 +18,8 @@ interface FalQueuePanelProps {
   blindTestEnabled: boolean;
   openSourceAliasEnabled: boolean;
   blindTestMapping: BlindTestMapping;
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
 }
 
 const statusStyles: Record<FalQueueJob['status'], string> = {
@@ -64,10 +66,17 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
   blindTestEnabled,
   openSourceAliasEnabled,
   blindTestMapping,
+  collapsed,
+  onCollapsedChange,
 }) => {
   const { locale, t } = useLocale();
   const modelStatus = (source: string) => locale === 'en' ? source : localizeModelStatus(source, t);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [localCollapsed, setLocalCollapsed] = useState(false);
+  const isCollapsed = collapsed ?? localCollapsed;
+  const setIsCollapsed = useCallback((next: boolean) => {
+    setLocalCollapsed(next);
+    onCollapsedChange?.(next);
+  }, [onCollapsedChange]);
   const [retryingJobIds, setRetryingJobIds] = useState<ReadonlySet<string>>(() => new Set());
   const jobsRef = useRef(jobs); // Tracks latest rows during async retry cleanup.
   const hasActiveJob = jobs.some(job => job.status === 'IN_QUEUE' || job.status === 'IN_PROGRESS'); // Active jobs should keep progress visible.
@@ -91,7 +100,7 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
     if (jobs.length === 0 || hasActiveJob) {
       setIsCollapsed(false);
     }
-  }, [hasActiveJob, jobs.length]); // New or active queue sessions should reopen with visible progress.
+  }, [hasActiveJob, jobs.length, setIsCollapsed]); // New or active queue sessions should reopen with visible progress.
 
   useEffect(() => {
     setRetryingJobIds(prev => {

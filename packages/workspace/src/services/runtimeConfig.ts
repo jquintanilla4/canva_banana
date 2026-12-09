@@ -217,6 +217,7 @@ declare global {
       onOpenManageKeys?: (callback: () => void) => () => void;
       locale?: {
         get: () => Promise<string>;
+        set?: (locale: string) => Promise<boolean>;
         onChange: (callback: (locale: string) => void) => () => void;
       };
       clipboard?: {

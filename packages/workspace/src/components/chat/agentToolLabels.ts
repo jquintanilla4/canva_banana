@@ -60,6 +60,7 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   render_seedance_draft: 'agent.tool.render_seedance_draft',
   layerize_image: 'agent.tool.layerize_image',
   remove_background: 'agent.tool.remove_background',
+  app_chrome: 'agent.tool.app_chrome',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -80,6 +81,7 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   render_seedance_draft: 'agent.tool.running.render_seedance_draft',
   layerize_image: 'agent.tool.running.layerize_image',
   remove_background: 'agent.tool.running.remove_background',
+  app_chrome: 'agent.tool.running.app_chrome',
 };
 
 const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {

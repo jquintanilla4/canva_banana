@@ -36,6 +36,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   { name: 'csv', summary: 'batch image generation from a CSV file', tools: ['open_csv_file', 'inspect_csv', 'preview_csv_rows', 'start_csv_batch', 'list_csv_batches', 'inspect_csv_batch', 'cancel_csv_batch', 'retry_csv_row', 'show_csv_result'] },
   { name: 'debug_log', summary: 'read, open, or clear the generation debug log (requests, errors, successful results)', tools: ['read_debug_log', 'get_debug_log_entry', 'open_debug_log', 'clear_debug_log'] },
   { name: 'view', summary: 'move and zoom the user\'s view, focus items, read what is on screen, turn view options on or off', tools: ['get_view', 'set_view', 'set_view_options'] },
+  { name: 'app', summary: 'open or close panels and windows (notes, queue, backups, debug log, Manage Keys, app icon, Jimeng setup), presentation mode, app language, and the drawing tool, brush size and colour', tools: ['app_chrome'] },
   { name: 'captions', summary: 'Sound Captions for deaf and hard of hearing users: turn it on or off, read or make transcripts of speech', tools: ['get_transcript', 'transcribe_item', 'set_sound_captions'] },
 ];
 

@@ -1732,6 +1732,11 @@ ipcMain.on('canva-banana:get-runtime-config', event => {
 
 ipcMain.handle('canva-banana:get-service-status', () => getServiceStatusSnapshot());
 ipcMain.handle('canva-banana:get-locale', () => appLocale);
+ipcMain.handle('canva-banana:set-locale', async (_event, locale) => {
+  if (!localization.localeOptions.some(option => option.id === locale)) return false;
+  await changeAppLocale(locale);
+  return appLocale === locale;
+});
 
 const trackTitleBarMenuSelection = (source, markSelected) => {
   const menu = new Menu();

@@ -2,7 +2,7 @@ import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob } from '../
 import type { CameraSettingsSelection } from '../utils/cameraSettings';
 import type { CanvasDownloadOutcome } from '../hooks/useCanvasMediaActions';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
-import type { AgentDebugLogView, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentChromeState, AgentDebugLogView, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { DebugLogEntry } from '../services/debugLog';
 import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
@@ -29,6 +29,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   videoPromptAreas: Array<{ id: string; x: number; y: number; width: number; height: number; memberIds?: string[] }>;
   videoAreaState: VideoAreaState;
   savedRunFallbacks?: unknown;
+  chrome: AgentChromeState;
   dismissedJobs: string[];
   batchCapabilities: { batches: boolean; pickCsv: boolean };
   placedBatchRows: Array<{ batchId: string; rowId: string; prompt: string }>;
@@ -112,6 +113,16 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     savedSettings: {},
     videoPromptAreas: [],
     videoAreaState: { areas: [], bars: [] },
+    chrome: {
+      panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false },
+      availablePanels: ['notes', 'queue', 'backups', 'debug_log', 'jimeng_setup'],
+      blockingPanels: ['backups', 'debug_log', 'manage_keys', 'app_icon'],
+      presentation: false,
+      language: 'en',
+      languages: [{ id: 'en', name: 'English' }, { id: 'ja', name: '日本語' }],
+      canSetLanguage: true,
+      drawing: { appMode: 'CANVAS', canAnnotate: true, tool: 'PAN', tools: ['SELECTION', 'FREE_SELECTION', 'PAN', 'NOTE'], brushSize: 20, eraserSize: 20, brushColor: '#ff0000' },
+    },
     dismissedJobs: [],
     batchCapabilities: { batches: true, pickCsv: false },
     placedBatchRows: [],
@@ -332,6 +343,23 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     submitVideoBarRun: async () => {},
     rerunItem: async () => {},
     getSavedRunFallbackSignature: () => JSON.stringify(state.savedRunFallbacks ?? null),
+    getChromeState: () => state.chrome,
+    setPanelOpen: (panel, open) => {
+      if (!state.chrome.availablePanels.includes(panel)) return 'unavailable';
+      state.chrome = { ...state.chrome, panels: { ...state.chrome.panels, [panel]: open } };
+      return 'ok';
+    },
+    setPresentationMode: enabled => { state.chrome = { ...state.chrome, presentation: enabled }; },
+    setLanguage: async language => {
+      if (!state.chrome.canSetLanguage) return 'unavailable';
+      state.chrome = { ...state.chrome, language };
+      return 'ok';
+    },
+    setDrawing: change => {
+      const { appMode, tool, ...rest } = change;
+      const drawing = { ...state.chrome.drawing, ...rest, ...(appMode ? { appMode, tool: appMode === 'ANNOTATE' ? 'BRUSH' : 'PAN' } : {}), ...(tool ? { tool } : {}) };
+      state.chrome = { ...state.chrome, drawing };
+    },
     prepareBackgroundRemoval: async () => { throw new Error('Not used by the fake host.'); },
     getLayerizeState: () => ({ sourceId: null, modelIds: [] }),
     layerize: async () => {},

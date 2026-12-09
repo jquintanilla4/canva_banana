@@ -1,7 +1,9 @@
+import type React from 'react';
 import { useState, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+import type { CanvasAgentHost } from '../services/canvasAgent/types';
 import { WindowsTitleBar } from '../components/WindowsTitleBar';
 import { getJimengCanvasCatalog } from '../services/jimengCanvasService';
 import { SEEDREAM_55_MODEL_ID, SEEDREAM_55_VOLCENGINE_MODEL_ID } from '../services/seedream55Config';
@@ -314,6 +316,8 @@ const mockState = vi.hoisted(() => {
     lastPromptBarProps: null as Record<string, unknown> | null,
     lastToolbarProps: null as Record<string, unknown> | null,
     lastViewToolbarProps: null as Record<string, unknown> | null,
+    lastBannerMessage: null as string | null,
+    lastChatPanelProps: null as { agentHost: CanvasAgentHost; isSuppressed?: boolean } | null,
     lastProviderLabels: null as Record<string, string> | null,
     keyboardShortcuts: null as { onGenerate: () => void; onTogglePresentationMode?: () => void; isPresentationMode?: boolean } | null,
     cropMode: null as { imageId: string; rect: { x: number; y: number; width: number; height: number } } | null,
@@ -424,7 +428,21 @@ vi.mock('../components/ProviderSwitcher', () => ({
     );
   },
 }));
-vi.mock('../components/StatusBanner', () => ({ StatusBanner: () => null }));
+vi.mock('../components/StatusBanner', () => ({
+  StatusBanner: ({ message }: { message: string }) => {
+    mockState.lastBannerMessage = message;
+    return null;
+  },
+}));
+vi.mock('../components/PromptChatPanel', async importOriginal => {
+  const actual = await importOriginal<typeof import('../components/PromptChatPanel')>();
+  return {
+    PromptChatPanel: (props: React.ComponentProps<typeof actual.PromptChatPanel>) => {
+      mockState.lastChatPanelProps = props;
+      return <actual.PromptChatPanel {...props} />;
+    },
+  };
+});
 vi.mock('../components/ImageResizeToast', () => ({ ImageResizeToast: () => null }));
 
 vi.mock('../hooks/useCanvasHistory', () => ({
@@ -687,6 +705,8 @@ afterEach(() => {
   mockState.lastCanvasProps = null;
   mockState.lastPromptBarProps = null;
   mockState.lastToolbarProps = null;
+  mockState.lastBannerMessage = null;
+  mockState.lastChatPanelProps = null;
   mockState.keyboardShortcuts = null;
   mockState.cropMode = null;
   mockState.transformMode = null;
@@ -1244,6 +1264,27 @@ describe('App video prompt area gating', () => {
 
     expect(screen.queryByLabelText('Canvas zoom 100%, Trackpad mode on')).toBeNull();
     expect(screen.queryByText('Trackpad')).toBeNull();
+  });
+
+  it('lets the agent open panels, enter presentation mode and set up the drawing tool', async () => {
+    render(<App />);
+    const host = () => mockState.lastChatPanelProps!.agentHost;
+
+    expect(host().getChromeState().panels.notes).toBe(false);
+    act(() => { host().setPanelOpen('notes', true); });
+    expect(host().getChromeState().panels.notes).toBe(true);
+
+    act(() => { host().setDrawing({ tool: 'NOTE', brushSize: 250, brushColor: '#00ff00' }); });
+    expect(mockState.lastToolbarProps?.activeTool).toBe(Tool.NOTE);
+    expect(mockState.lastToolbarProps?.brushSize).toBe(100);
+    expect(host().getChromeState().drawing).toMatchObject({ tool: 'NOTE', brushSize: 100, brushColor: '#00ff00' });
+
+    act(() => { host().setPresentationMode(true); });
+    expect(mockState.lastCanvasProps?.isPresentationMode).toBe(true);
+    expect(mockState.lastChatPanelProps?.isSuppressed).toBe(true);
+    expect(mockState.lastBannerMessage).toBe('Presentation mode is on. Press Cmd/Ctrl+Shift+P to leave it.');
+    act(() => { host().setPresentationMode(false); });
+    expect(mockState.lastCanvasProps?.isPresentationMode).toBe(false);
   });
 
   it('toggles presentation mode from the shortcut handler and hides app chrome', () => {

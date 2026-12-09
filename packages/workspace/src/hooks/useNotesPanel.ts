@@ -67,6 +67,7 @@ export function useNotesPanel({ displayedNotes, setLiveNotes, handleCommit }: Us
 
   return {
     isNotesPanelOpen,
+    setIsNotesPanelOpen,
     notesPanelFocusRequest,
     panToAnchorRequest,
     noteLabelCounterRef,

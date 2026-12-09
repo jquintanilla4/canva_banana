@@ -12,7 +12,7 @@ import type { AppState } from './useCanvasHistory';
 import { getPromptBarControlSignature, type PromptBarControl, type PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
 import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seedanceVideoPicker';
-import type { AgentDebugLogView, AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentChrome, AgentChromeState, AgentDebugLogView, AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { CanvasViewApi } from '../components/Canvas';
 import type { GenerationRunObserver } from './useGeneration';
 import { createJobTracker } from '../services/canvasAgent/jobTracker';
@@ -83,6 +83,7 @@ export type CanvasAgentHostInput = {
   videoBars?: AgentVideoBars;
   runSavedGeneration?: (inputs: GenerationInputs, observer: GenerationRunObserver) => Promise<unknown>;
   getSavedRunFallbacks?: () => unknown;
+  chrome?: AgentChrome;
   layerize?: { sourceId: string | undefined; modelIds: readonly string[]; run: (observer: GenerationRunObserver) => Promise<unknown> };
   renderSeedanceDraft?: (id: string, resolution: SeedanceFinalResolution, observer: GenerationRunObserver) => Promise<unknown>;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
@@ -205,6 +206,17 @@ const resolveChoice = (names: ModelNames, control: SelectControl, value: string)
 const scrubDetails = (names: ModelNames, details: ApprovalDetail[]): ApprovalDetail[] => (
   names.hidden ? details.map(detail => ({ key: names.scrub(detail.key), value: names.scrub(detail.value) })) : details
 );
+
+const NO_CHROME_STATE: AgentChromeState = {
+  panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false },
+  availablePanels: [],
+  blockingPanels: [],
+  presentation: false,
+  language: 'en',
+  languages: [],
+  canSetLanguage: false,
+  drawing: { appMode: 'CANVAS', canAnnotate: false, tool: 'PAN', tools: [], brushSize: 20, eraserSize: 20, brushColor: '#ff0000' },
+};
 
 const videoBarsOf = (input: Pick<CanvasAgentHostInput, 'videoBars'>) => input.videoBars ?? NO_VIDEO_BARS;
 
@@ -569,6 +581,20 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       if (!generation || !latest.current.runSavedGeneration) return;
       await latest.current.runSavedGeneration(generation, jobTracker.wrap(observer));
     },
+    getChromeState: () => latest.current.chrome?.state ?? NO_CHROME_STATE,
+    setPanelOpen: (panel, open) => {
+      const chrome = latest.current.chrome;
+      if (!chrome || !chrome.state.availablePanels.includes(panel)) return 'unavailable';
+      chrome.setPanelOpen(panel, open);
+      return 'ok';
+    },
+    setPresentationMode: enabled => latest.current.chrome?.setPresentationMode(enabled),
+    setLanguage: async language => {
+      const chrome = latest.current.chrome;
+      if (!chrome?.state.canSetLanguage) return 'unavailable';
+      return await chrome.setLanguage(language) ? 'ok' : 'failed';
+    },
+    setDrawing: change => latest.current.chrome?.setDrawing(change),
     getSavedRunFallbackSignature: () => JSON.stringify(latest.current.getSavedRunFallbacks?.() ?? null),
     prepareBackgroundRemoval: async id => {
       const image = findCommittedImage(id);
