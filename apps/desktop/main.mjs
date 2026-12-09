@@ -152,6 +152,7 @@ let fileMenuState = {
   showZoomLevelBadge: true,
   showFileName: true,
   trackpadMode: false,
+  soundCaptions: false,
 };
 
 const normalizeBaseUrl = (value) => value.replace(/\/+$/, ''); // Renderer URL builders expect no trailing slash.
@@ -1458,6 +1459,7 @@ const updateFileMenuItems = () => {
   const zoomItem = menu?.getMenuItemById(APPLICATION_MENU_ITEM_IDS.ZOOM_LEVEL_BADGE);
   const fileNameItem = menu?.getMenuItemById(APPLICATION_MENU_ITEM_IDS.FILE_NAME);
   const trackpadModeItem = menu?.getMenuItemById(APPLICATION_MENU_ITEM_IDS.TRACKPAD_MODE);
+  const soundCaptionsItem = menu?.getMenuItemById(APPLICATION_MENU_ITEM_IDS.SOUND_CAPTIONS);
   if (autosaveItem) {
     autosaveItem.checked = fileMenuState.autosaveEnabled;
   }
@@ -1469,6 +1471,9 @@ const updateFileMenuItems = () => {
   }
   if (trackpadModeItem) {
     trackpadModeItem.checked = fileMenuState.trackpadMode;
+  }
+  if (soundCaptionsItem) {
+    soundCaptionsItem.checked = fileMenuState.soundCaptions;
   }
 };
 
@@ -1515,6 +1520,7 @@ const installApplicationMenu = () => {
       toggleZoomLevelBadge: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_ZOOM_LEVEL_BADGE),
       toggleFileName: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_FILE_NAME),
       toggleTrackpadMode: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_TRACKPAD_MODE),
+      toggleSoundCaptions: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_SOUND_CAPTIONS),
       openDebugLog: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_DEBUG_LOG),
       openManageKeys: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_MANAGE_KEYS),
       openChangeIcon: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_CHANGE_ICON),
@@ -1788,6 +1794,7 @@ ipcMain.handle('canva-banana:file-menu-set-state', (event, nextState) => {
     showZoomLevelBadge: typeof nextState?.showZoomLevelBadge === 'boolean' ? nextState.showZoomLevelBadge : fileMenuState.showZoomLevelBadge,
     showFileName: typeof nextState?.showFileName === 'boolean' ? nextState.showFileName : fileMenuState.showFileName,
     trackpadMode: typeof nextState?.trackpadMode === 'boolean' ? nextState.trackpadMode : fileMenuState.trackpadMode,
+    soundCaptions: typeof nextState?.soundCaptions === 'boolean' ? nextState.soundCaptions : fileMenuState.soundCaptions,
   };
   updateFileMenuItems();
   return true;

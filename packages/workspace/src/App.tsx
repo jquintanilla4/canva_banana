@@ -83,6 +83,7 @@ import { useGenerationCanvasNotifications, type GenerationCanvasNotification } f
 import { useGenerationPromptBarTransfer } from './hooks/useGenerationPromptBarTransfer';
 import { useFileNameVisibility } from './hooks/useFileNameVisibility';
 import { useTrackpadMode } from './hooks/useTrackpadMode';
+import { useSoundCaptions } from './hooks/useSoundCaptions';
 import { useCanvasStressHarness } from './hooks/useCanvasStressHarness';
 import { AppModals } from './components/app/AppModals';
 import { AppFooter } from './components/app/AppFooter';
@@ -259,6 +260,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
 
   const { showFileName, toggleFileName } = useFileNameVisibility(); // The user's View-menu choice survives desktop relaunches.
   const { trackpadMode, toggleTrackpadMode } = useTrackpadMode(); // Trackpad zoom remains an explicit persisted opt-in.
+  const { soundCaptions, setSoundCaptions, toggleSoundCaptions } = useSoundCaptions();
   const [isPresentationMode, setIsPresentationMode] = useState(false);
   const retryingFalJobIdsRef = useRef(new Set<string>());
 
@@ -924,6 +926,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       toggleZoomLevelBadge: handleToggleZoomLevelBadge,
       toggleFileName,
       toggleTrackpadMode,
+      toggleSoundCaptions,
       openDebugLog: openDebugLogPanel,
       openJimengCanvasSetup,
     },
@@ -932,6 +935,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       showZoomLevelBadge,
       showFileName,
       trackpadMode,
+      soundCaptions,
     },
   });
 
@@ -1457,6 +1461,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
                 onToggleZoomLevelBadge={handleToggleZoomLevelBadge}
                 trackpadMode={trackpadMode}
                 onToggleTrackpadMode={toggleTrackpadMode}
+                soundCaptions={soundCaptions}
+                onToggleSoundCaptions={toggleSoundCaptions}
                 onOpenDebugLog={openDebugLogPanel}
                 onOpenDesktopSettings={hasDesktopSettingsBridge ? openDesktopSettings : undefined}
                 onOpenJimengCanvasSetup={openJimengCanvasSetup}

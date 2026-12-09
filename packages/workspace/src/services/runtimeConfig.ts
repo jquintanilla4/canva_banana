@@ -87,6 +87,7 @@ export type DesktopFileMenuCommand =
   | 'toggleZoomLevelBadge'
   | 'toggleFileName'
   | 'toggleTrackpadMode'
+  | 'toggleSoundCaptions'
   | 'openDebugLog'
   | 'openManageKeys'
   | 'openChangeIcon'
@@ -111,6 +112,7 @@ export type DesktopFileMenuState = {
   showZoomLevelBadge: boolean;
   showFileName: boolean;
   trackpadMode: boolean;
+  soundCaptions: boolean;
 };
 
 export type DesktopOpenSnapshotResult =

@@ -22,6 +22,8 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={vi.fn()}
         trackpadMode={false}
         onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
       />
@@ -56,6 +58,8 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={vi.fn()}
         trackpadMode={false}
         onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
       />
@@ -84,6 +88,8 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={handleToggleZoomLevelBadge}
         trackpadMode={false}
         onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
       />
@@ -115,6 +121,8 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={vi.fn()}
         trackpadMode
         onToggleTrackpadMode={handleToggleTrackpadMode}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
       />
@@ -146,6 +154,8 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={vi.fn()}
         trackpadMode={false}
         onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={handleOpenJimengCanvasSetup}
       />
@@ -173,6 +183,8 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={vi.fn()}
         trackpadMode={false}
         onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenDesktopSettings={handleOpenDesktopSettings}
         onOpenJimengCanvasSetup={vi.fn()}
@@ -182,5 +194,35 @@ describe('FileMenu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /manage keys/i }));
 
     expect(handleOpenDesktopSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows and toggles Sound Captions in the browser menu', () => {
+    const handleToggleSoundCaptions = vi.fn();
+    render(
+      <FileMenu
+        isOpen
+        onToggle={vi.fn()}
+        onClose={vi.fn()}
+        onImportSnapshot={vi.fn()}
+        onExportSnapshot={vi.fn()}
+        onOpenBackups={vi.fn()}
+        autosaveEnabled
+        onToggleAutosave={vi.fn()}
+        showZoomLevelBadge
+        onToggleZoomLevelBadge={vi.fn()}
+        trackpadMode={false}
+        onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={handleToggleSoundCaptions}
+        onOpenDebugLog={vi.fn()}
+        onOpenJimengCanvasSetup={vi.fn()}
+      />
+    );
+
+    const toggle = screen.getByRole('menuitemcheckbox', { name: /sound captions/i });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(toggle.textContent).toContain('Off');
+    fireEvent.click(toggle);
+    expect(handleToggleSoundCaptions).toHaveBeenCalledTimes(1);
   });
 });

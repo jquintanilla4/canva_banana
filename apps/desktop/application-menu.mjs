@@ -8,6 +8,7 @@ export const FILE_MENU_COMMANDS = Object.freeze({
   TOGGLE_ZOOM_LEVEL_BADGE: 'toggleZoomLevelBadge',
   TOGGLE_FILE_NAME: 'toggleFileName',
   TOGGLE_TRACKPAD_MODE: 'toggleTrackpadMode',
+  TOGGLE_SOUND_CAPTIONS: 'toggleSoundCaptions',
   OPEN_DEBUG_LOG: 'openDebugLog',
   OPEN_MANAGE_KEYS: 'openManageKeys',
   OPEN_CHANGE_ICON: 'openChangeIcon',
@@ -19,6 +20,7 @@ export const APPLICATION_MENU_ITEM_IDS = Object.freeze({
   ZOOM_LEVEL_BADGE: 'canva-banana-file-zoom-level-badge',
   FILE_NAME: 'canva-banana-view-file-name',
   TRACKPAD_MODE: 'canva-banana-view-trackpad-mode',
+  SOUND_CAPTIONS: 'canva-banana-view-sound-captions',
 });
 
 const buildHistoryMenu = (handlers, t) => ({
@@ -83,6 +85,13 @@ const buildViewMenu = ({ fileMenuState, handlers, t, locale, localeOptions, incl
         type: 'checkbox',
         checked: fileMenuState.trackpadMode,
         click: handlers.toggleTrackpadMode,
+      },
+      {
+        id: APPLICATION_MENU_ITEM_IDS.SOUND_CAPTIONS,
+        label: t('menu.soundCaptions'),
+        type: 'checkbox',
+        checked: fileMenuState.soundCaptions,
+        click: handlers.toggleSoundCaptions,
       },
     ] : []),
     {

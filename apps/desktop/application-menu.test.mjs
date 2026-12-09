@@ -17,6 +17,7 @@ const buildHandlers = () => ({
   toggleZoomLevelBadge: vi.fn(),
   toggleFileName: vi.fn(),
   toggleTrackpadMode: vi.fn(),
+  toggleSoundCaptions: vi.fn(),
   openDebugLog: vi.fn(),
   openManageKeys: vi.fn(),
   openChangeIcon: vi.fn(),
@@ -142,6 +143,7 @@ describe('application menu template', () => {
         showZoomLevelBadge: true,
         showFileName: false,
         trackpadMode: true,
+        soundCaptions: true,
       },
       handlers: buildHandlers(),
     });
@@ -157,6 +159,8 @@ describe('application menu template', () => {
     expect(zoomItem.checked).toBe(true);
     expect(fileNameItem.checked).toBe(false);
     expect(trackpadModeItem.checked).toBe(true);
+    const soundCaptionsItem = viewMenu.submenu.find(item => item.id === APPLICATION_MENU_ITEM_IDS.SOUND_CAPTIONS);
+    expect(soundCaptionsItem).toMatchObject({ label: 'Sound Captions', type: 'checkbox', checked: true });
   });
 
   it('opens Jimeng Canvas setup from the File menu', () => {
