@@ -16,7 +16,7 @@ import {
 import { DEFAULT_VIDEO_PROMPT_BAR_SIZE } from '../../../utils/videoPromptAreas';
 import type { CanvasAgentHost, CanvasEdit, VideoAreaSnapshot } from '../types';
 import type { ResultCard } from '../transcriptTypes';
-import { assertKnownIds } from './paidRun';
+import { assertKnownIds, runFingerprint, runPaidTool } from './paidRun';
 import { AgentToolError, defineTool, type AgentToolContext, type AgentToolOutcome } from './defineTool';
 import { assertCanvasIdle } from './editTools';
 import { MAX_NEGATIVE_PROMPT_CHARS, MAX_PROMPT_CHARS } from './promptTools';
@@ -319,4 +319,45 @@ export const videoBarTool = defineTool({
   },
 });
 
-export const videoAreaTools = [videoAreasTool, videoBarTool];
+const MAX_APPROVAL_DETAILS = 12;
+
+const prepareBarRun = (host: CanvasAgentHost, barId: string) => {
+  const run = host.prepareVideoBarRun(barId);
+  if (!('signature' in run)) {
+    throw new AgentToolError('not_ready', run.message ?? 'The bar cannot submit with these inputs. Check its members and settings with video_areas and video_bar.');
+  }
+  return run;
+};
+
+export const submitVideoBarTool = defineTool({
+  name: 'submit_video_bar',
+  toolClass: 'paid',
+  description: 'Generate a video from a video prompt area: submit its embedded prompt bar with the bar\'s own model, prompt, settings and the area\'s members, as pressing the bar\'s submit button does. This costs money and asks the user first. Check the bar with video_bar first; it must be ready to submit. The result reports the queued job; use wait_for_jobs to follow it.',
+  parameters: Type.Object({ areaId: Type.String({ maxLength: 128 }) }),
+  run: ({ areaId }, context) => runPaidTool(async () => {
+    const { host } = context;
+    assertCanvasIdle(host);
+    const bar = findBar(host.getVideoAreaState(), areaId);
+    const run = prepareBarRun(host, bar.id);
+    const signature = () => {
+      const current = host.prepareVideoBarRun(bar.id);
+      return JSON.stringify(['signature' in current ? current.signature : current.reason, runFingerprint(host.getSnapshot(), host.getRunInputsSignature())]);
+    };
+    return {
+      summary: {
+        tool: 'submit_video_bar',
+        toolClass: 'paid',
+        modelLabel: host.describeVideoBar(bar).model.label,
+        mode: 'video',
+        prompt: bar.prompt,
+        inputIds: run.inputIds,
+        details: run.details.slice(0, MAX_APPROVAL_DETAILS),
+      },
+      fingerprint: signature,
+      waitFor: 'queued',
+      start: observer => host.submitVideoBarRun(prepareBarRun(host, bar.id).inputs, observer),
+    };
+  }, context),
+});
+
+export const videoAreaTools = [videoAreasTool, videoBarTool, submitVideoBarTool];

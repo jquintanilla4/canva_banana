@@ -5,7 +5,8 @@ import type { PromptBarControl } from '../../components/promptBarControls';
 import { KLING_V3_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID } from '../../services/modelConfig';
 import { getSeedanceVideoPickerModelId } from '../../services/seedanceVideoPicker';
 import { createToolContext } from '../../test/fakeAgentHost';
-import { videoAreasTool, videoBarTool } from '../../services/canvasAgent/tools/videoAreaTools';
+import { submitVideoBarTool, videoAreasTool, videoBarTool } from '../../services/canvasAgent/tools/videoAreaTools';
+import type { GenerationRunObserver } from '../useGeneration';
 import type { CanvasImage, CanvasVideoPromptArea, CanvasVideoPromptBar } from '../../types';
 import { getAllowedVideoPromptAreaRoles, getVideoPromptAreaProfiles } from '../../utils/videoPromptAreaEdits';
 import type { NewVideoPromptBarDefaults } from '../../utils/videoPromptBarDefaults';
@@ -47,6 +48,7 @@ const videoBars = (overrides: Partial<AgentVideoBars> = {}): AgentVideoBars => (
   newBarDefaults: () => barDefaults,
   buildControls: (bar, _membership, _mentions, updateBar) => [durationControl(bar, updateBar)],
   getSubmitError: () => null,
+  submit: async () => {},
   ...overrides,
 });
 
@@ -204,5 +206,46 @@ describe('video bar tool', () => {
     const result = outcome.result as { model: { id: string; label: string }; models: Array<{ value: string; label: string }> };
     expect(result.model).toEqual({ id: mapping.get(SEEDANCE_PICKER_ID), label: mapping.get(SEEDANCE_PICKER_ID) });
     expect(JSON.stringify(result)).not.toMatch(/Seedance|Kling|kling-video/);
+  });
+});
+
+describe('submit video bar tool', () => {
+  const withBar = (members: string[] = ['a']) => {
+    const bar: CanvasVideoPromptBar = { id: 'bar-1', assignedAreaId: 'area-1', x: 0, y: 0, width: 920, height: 190, ...barDefaults, prompt: 'waves roll in' };
+    return { videoPromptAreas: [area({ orderedMediaIds: members, promptBarId: 'bar-1' })], videoPromptBars: [bar] };
+  };
+  const queueingSubmit = () => vi.fn(async (_inputs: unknown, observer: GenerationRunObserver) => { observer.onJobQueued?.('job-1'); });
+
+  it('asks with the bar model, prompt and members, then submits the bar inputs', async () => {
+    const submit = queueingSubmit();
+    const { run, host } = setup(withBar(), { videoBars: videoBars({ submit }) });
+    const { context, approvals } = createToolContext(host());
+    const outcome = await run(() => submitVideoBarTool.run({ areaId: 'area-1' }, context));
+    expect(approvals[0]).toMatchObject({ tool: 'submit_video_bar', toolClass: 'paid', modelLabel: 'Seedance 2', mode: 'video', prompt: 'waves roll in', inputIds: ['a'] });
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'video', prompt: 'waves roll in', modelId: SEEDANCE_2_VIDEO_MODEL_ID }), expect.anything());
+    expect(outcome.result).toMatchObject({ status: 'submitted', jobId: 'job-1' });
+  });
+
+  it('spends nothing when declined or when the bar changes during approval', async () => {
+    const submit = queueingSubmit();
+    const { run, host, rendered } = setup(withBar(), { videoBars: videoBars({ submit }) });
+    const declined = await run(() => submitVideoBarTool.run({ areaId: 'area-1' }, createToolContext(host(), 'denied').context));
+    expect(declined.denied).toBe(true);
+    const edited = createToolContext(host(), async () => {
+      act(() => { rendered.result.current.history.setState(state => ({ ...state, videoPromptBars: state.videoPromptBars.map(bar => ({ ...bar, prompt: 'waves roll out' })) })); });
+      return 'approved';
+    });
+    await expect(submitVideoBarTool.run({ areaId: 'area-1' }, edited.context)).rejects.toMatchObject({ code: 'inputs_changed' });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a bar the canvas would not let the user submit', async () => {
+    const submit = queueingSubmit();
+    const { host } = setup(withBar([]), { videoBars: videoBars({ submit }) });
+    const { context, approvals } = createToolContext(host());
+    await expect(submitVideoBarTool.run({ areaId: 'area-1' }, context)).rejects.toMatchObject({ code: 'not_ready' });
+    expect(approvals).toHaveLength(0);
+    const blocked = setup(withBar(), { videoBars: videoBars({ submit, getSubmitError: () => 'Add a source video.' }) });
+    await expect(submitVideoBarTool.run({ areaId: 'area-1' }, createToolContext(blocked.host()).context)).rejects.toMatchObject({ code: 'not_ready', message: 'Add a source video.' });
   });
 });

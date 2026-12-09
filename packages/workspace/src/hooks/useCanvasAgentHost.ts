@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ApiProviderId, CanvasImage, CanvasNote, CanvasVideoPromptBar, FalQueueJob, VideoPromptAreaMembership } from '../types';
+import type { ApiProviderId, CanvasImage, CanvasNote, CanvasVideoPromptBar, FalQueueJob, GenerationInputs, VideoPromptAreaMembership } from '../types';
 import { buildVideoPromptAreaMembership } from '../utils/videoPromptAreas';
 import { getVideoPromptAreaProfiles, syncVideoPromptAreas } from '../utils/videoPromptAreaEdits';
-import { describeEmbeddedVideoPromptBar, isEmbeddedVideoPromptBarSubmitBlocked, normalizeEmbeddedPromptBarForModel } from '../utils/embeddedVideoPromptBarView';
+import { buildEmbeddedVideoRunInputs, describeEmbeddedVideoPromptBar, isEmbeddedVideoPromptBarSubmitBlocked, normalizeEmbeddedPromptBarForModel } from '../utils/embeddedVideoPromptBarView';
 import type { NewVideoPromptBarDefaults } from '../utils/videoPromptBarDefaults';
 import type { VolcengineAssetMention } from '../services/volcengineSettings';
 import type { BlindTestMapping } from '../services/blindTestService';
@@ -52,6 +52,7 @@ export type AgentVideoBars = {
     updateBar: UpdateVideoBar,
   ) => ReadonlyArray<PromptBarControl>;
   getSubmitError: (bar: CanvasVideoPromptBar, membership: VideoPromptAreaMembership | undefined) => string | null;
+  submit: (inputs: GenerationInputs, observer: GenerationRunObserver) => Promise<unknown>;
 };
 
 const NO_VIDEO_BARS: AgentVideoBars = {
@@ -60,6 +61,7 @@ const NO_VIDEO_BARS: AgentVideoBars = {
   newBarDefaults: () => { throw new Error('Video prompt bars are not available.'); },
   buildControls: () => [],
   getSubmitError: () => null,
+  submit: async () => {},
 };
 
 type AgentFalSettings = ModelPickerTarget & Pick<ReturnType<typeof useFalSettings>, 'falImageModelId' | 'falVideoModelId' | 'isVideoMode'>;
@@ -495,6 +497,31 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       control.onChange(value);
       return next;
     },
+    prepareVideoBarRun: barId => {
+      const input = latest.current;
+      const { videoPromptAreas: areas, videoPromptBars: bars } = input.getCanvasDocument().state;
+      const bar = bars.find(candidate => candidate.id === barId);
+      const area = areas.find(candidate => candidate.id === bar?.assignedAreaId);
+      if (!bar || !area) return { ok: false, reason: 'no_bar' };
+      const { images, membership } = videoBarContext(input, bar);
+      const submitError = videoBarsOf(input).getSubmitError(bar, membership);
+      const inputs = membership && !isEmbeddedVideoPromptBarSubmitBlocked(bar, membership, images, submitError) ? buildEmbeddedVideoRunInputs(bar, membership) : null;
+      if (!membership || !inputs) return { ok: false, reason: 'not_ready', ...(submitError ? { message: submitError } : {}) };
+      const controls = buildVideoBarControls(input, bar, () => {});
+      const inputIds = area.orderedMediaIds.filter(id => !membership.ignoredMediaIds.includes(id));
+      const { x: _x, y: _y, width: _width, height: _height, ...barSettings } = bar;
+      const signature = JSON.stringify({
+        inputs,
+        bar: barSettings,
+        area: { members: area.orderedMediaIds, roles: area.mediaRoles ?? {} },
+        membership,
+        controls: controls.map(getPromptBarControlSignature),
+        items: describeItemContent(images, area.orderedMediaIds, tokenOf),
+        submitError,
+      });
+      return { ok: true, inputs, inputIds, details: describeSettingsForDisplay(controls, input.t, input.locale), signature };
+    },
+    submitVideoBarRun: (inputs, observer) => videoBarsOf(latest.current).submit(inputs, jobTracker.wrap(observer)),
     getVideoPromptAreas: () => latest.current.getCanvasDocument().state.videoPromptAreas.map(({ id, x, y, width, height, orderedMediaIds }) => ({ id, x, y, width, height, memberIds: orderedMediaIds })),
     dismissJobs: jobIds => jobIds.forEach(jobId => latest.current.dismissJob(jobId)),
     getBatchCapabilities: () => latest.current.batchCapabilities,

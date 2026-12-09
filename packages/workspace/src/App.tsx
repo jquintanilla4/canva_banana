@@ -21,6 +21,7 @@ import {
   type CanvasNote,
   type CanvasRect,
   type CanvasVideoPromptBar,
+  type GenerationInputs,
   type GenerationPlacedPayload,
 } from './types';
 import { FalQueuePanel } from './components/FalQueuePanel';
@@ -33,7 +34,6 @@ import { findJimengCanvasAttempt } from './services/jimengCanvasGeneration';
 import { PromptChatPanel } from './components/PromptChatPanel';
 import { NotesPanel } from './components/NotesPanel';
 import {
-  FLUX_3_VIDEO_MODEL_ID,
   WAN_VISION_ENHANCER_MODEL_ID,
   JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
   SEEDANCE_2_VIDEO_MODEL_ID,
@@ -99,15 +99,9 @@ import { useVideoPromptBars } from './hooks/useVideoPromptBars';
 import { writeClipboardText } from './services/clipboardService';
 import type { FalModelMode } from './services/modelConfig';
 import { buildEffectiveSeedanceReferenceIds } from './utils/seedanceReferences';
-import {
-  buildEmbeddedVideoGenerationOverrides,
-  getEmbeddedVideoPromptBarModelId,
-} from './utils/videoPromptAreas';
-import { buildEmbeddedFlux3PromptState } from './utils/embeddedFlux3';
-import {
-  buildEmbeddedVideoGenerationProviderInput,
-  isJimengEmbeddedVideoModel,
-} from './utils/embeddedVideoRouting';
+import { getEmbeddedVideoPromptBarModelId } from './utils/videoPromptAreas';
+import { isJimengEmbeddedVideoModel } from './utils/embeddedVideoRouting';
+import { buildEmbeddedVideoRunInputs } from './utils/embeddedVideoPromptBarView';
 import { markCanvasMediaStoppedByIds, stopCanvasMediaPlaybackByIds } from './utils/canvasMediaPlayback';
 import { getCanvasImagePrompt } from './utils/canvasImagePrompt';
 import { applyGenerationPlacementSelection } from './utils/generationPlacementSelection';
@@ -1251,46 +1245,15 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
 
   const handleEmbeddedVideoPromptSubmit = useCallback(async (barId: string) => {
     const targetBar = displayedVideoPromptBars.find(bar => bar.id === barId);
-    if (!targetBar || !targetBar.assignedAreaId) {
-      return;
-    }
-    const membership = videoPromptAreaMemberships[targetBar.assignedAreaId];
-    if (!membership) {
-      return;
-    }
-    const targetModelId = getEmbeddedVideoPromptBarModelId(targetBar.modelId);
-    const embeddedFlux3State = buildEmbeddedFlux3PromptState(targetBar, membership);
-    if (targetModelId === FLUX_3_VIDEO_MODEL_ID && embeddedFlux3State.runPlan.error) {
-      return;
-    }
-    const generationOverrides = targetModelId === FLUX_3_VIDEO_MODEL_ID
-      ? embeddedFlux3State.generationOverrides
-      : buildEmbeddedVideoGenerationOverrides(membership);
-    const baseProviderInput = buildEmbeddedVideoGenerationProviderInput(
-      targetBar,
-      targetModelId,
-      Boolean(generationOverrides.primaryImageId),
-      generationOverrides.sourceVideoId,
-    );
-    const providerInput = targetModelId === FLUX_3_VIDEO_MODEL_ID && baseProviderInput.falOptions
-      ? {
-        ...baseProviderInput,
-        falOptions: {
-          ...baseProviderInput.falOptions,
-          flux3KeyframeTimings: embeddedFlux3State.runPlan.keyframeTimings,
-        },
-      }
-      : baseProviderInput;
+    const membership = targetBar?.assignedAreaId ? videoPromptAreaMemberships[targetBar.assignedAreaId] : undefined;
+    const inputs = targetBar && membership ? buildEmbeddedVideoRunInputs(targetBar, membership) : null;
+    if (!inputs) return;
     if (!acceptsRepeatClick(`embedded-submit:${barId}`)) return;
-    void handleGenerate({
-      kind: 'video',
-      prompt: targetBar.prompt,
-      ...providerInput,
-      modelId: targetModelId,
-      modelMode: 'video',
-      ...generationOverrides,
-    });
+    void handleGenerate(inputs);
   }, [acceptsRepeatClick, displayedVideoPromptBars, handleGenerate, videoPromptAreaMemberships]);
+  const submitEmbeddedVideoRun = useCallback((inputs: GenerationInputs, runObserver: GenerationRunObserver) => (
+    handleGenerate(inputs, { runObserver })
+  ), [handleGenerate]);
 
   const hasSourceVideoSelected = Boolean(sourceVideoId);
   const hasSourceAudioSelected = Boolean(sourceAudioId);
@@ -1417,7 +1380,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     newBarDefaults: () => getNewVideoPromptBarDefaults(fal),
     buildControls: buildEmbeddedVideoPromptBarControlsFor,
     getSubmitError: getEmbeddedVideoPromptBarSubmitError,
-  }), [buildEmbeddedVideoPromptBarControlsFor, canCreateVideoPromptAreas, embeddedVideoPromptBarModelOptions, fal, getEmbeddedVideoPromptBarSubmitError]);
+    submit: submitEmbeddedVideoRun,
+  }), [buildEmbeddedVideoPromptBarControlsFor, canCreateVideoPromptAreas, embeddedVideoPromptBarModelOptions, fal, getEmbeddedVideoPromptBarSubmitError, submitEmbeddedVideoRun]);
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,
     selectedModelId: selectedPromptBarModel,

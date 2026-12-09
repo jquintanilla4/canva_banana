@@ -1,6 +1,7 @@
-import type { CanvasImage, CanvasVideoPromptBar, VideoPromptAreaMembership } from '../types';
+import type { CanvasImage, CanvasVideoPromptBar, GenerationInputs, VideoPromptAreaMembership } from '../types';
 import {
   FAL_SEEDANCE_2_VIDEO_MODEL_ID,
+  FLUX_3_VIDEO_MODEL_ID,
   FAL_SEEDANCE_25_VIDEO_MODEL_ID,
   JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
@@ -18,8 +19,11 @@ import {
 import { isHappyWanVideoModel, resolveEmbeddedHappyWanSettings } from '../services/happyWanConfig';
 import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions } from '../services/volcengineSettings';
 import { getSeedanceVideoPickerModelId, resolveSeedanceVideoPickerSelection } from '../services/seedanceVideoPicker';
+import { buildEmbeddedFlux3PromptState } from './embeddedFlux3';
+import { buildEmbeddedVideoGenerationOverrides, getEmbeddedVideoPromptBarModelId } from './videoPromptAreas';
 import {
   applyEmbeddedSeedanceModel,
+  buildEmbeddedVideoGenerationProviderInput,
   getEmbeddedSeedanceModel,
   getJimengSafeSeedance2Resolution,
   isEmbeddedSeedanceEditMode,
@@ -199,4 +203,24 @@ export const isEmbeddedVideoPromptBarSubmitBlocked = (
       && Boolean(bar.klingV3MultiPromptEnabled)
       && (!bar.prompt.trim() || !bar.klingV3MultiPrompt?.trim())
   );
+};
+
+export const buildEmbeddedVideoRunInputs = (bar: CanvasVideoPromptBar, membership: VideoPromptAreaMembership): GenerationInputs | null => {
+  const targetModelId = getEmbeddedVideoPromptBarModelId(bar.modelId);
+  const isFlux3 = targetModelId === FLUX_3_VIDEO_MODEL_ID;
+  const flux3State = buildEmbeddedFlux3PromptState(bar, membership);
+  if (isFlux3 && flux3State.runPlan.error) return null;
+  const generationOverrides = isFlux3 ? flux3State.generationOverrides : buildEmbeddedVideoGenerationOverrides(membership);
+  const baseProviderInput = buildEmbeddedVideoGenerationProviderInput(bar, targetModelId, Boolean(generationOverrides.primaryImageId), generationOverrides.sourceVideoId);
+  const providerInput = isFlux3 && baseProviderInput.falOptions
+    ? { ...baseProviderInput, falOptions: { ...baseProviderInput.falOptions, flux3KeyframeTimings: flux3State.runPlan.keyframeTimings } }
+    : baseProviderInput;
+  return {
+    kind: 'video',
+    prompt: bar.prompt,
+    ...providerInput,
+    modelId: targetModelId,
+    modelMode: 'video',
+    ...generationOverrides,
+  };
 };

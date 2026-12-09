@@ -1,7 +1,7 @@
 import type { ApprovalDetail } from './transcriptTypes';
 import type { FluxBatchResultRow } from '../fluxBatchService';
 import type { ItemThumbnail } from './thumbnails';
-import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasNote, CanvasRect, CanvasTranscript, CanvasVideoPromptBar, FalQueueJob, VideoPromptAreaMembership } from '../../types';
+import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasNote, CanvasRect, CanvasTranscript, CanvasVideoPromptBar, FalQueueJob, GenerationInputs, VideoPromptAreaMembership } from '../../types';
 import type { VideoAreaState } from '../../utils/videoPromptAreaEdits';
 import type { NewVideoPromptBarDefaults } from '../../utils/videoPromptBarDefaults';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
@@ -118,6 +118,8 @@ export type CanvasAgentHost = {
   setVideoBarModel: (bar: CanvasVideoPromptBar, agentModelId: string) => CanvasVideoPromptBar | null;
   describeVideoBar: (bar: CanvasVideoPromptBar) => VideoBarDescription;
   setVideoBarSetting: (bar: CanvasVideoPromptBar, controlId: string, value: string) => VideoBarSettingOutcome;
+  prepareVideoBarRun: (barId: string) => VideoBarRun;
+  submitVideoBarRun: (inputs: GenerationInputs, observer: GenerationRunObserver) => Promise<unknown>;
   dismissJobs: (jobIds: string[]) => void;
   getBatchCapabilities: () => { batches: boolean; pickCsv: boolean };
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
@@ -157,5 +159,9 @@ export type VideoBarDescription = {
   submitError: string | null;
   submitBlocked: boolean;
 };
+
+export type VideoBarRun =
+  | { ok: true; inputs: GenerationInputs; inputIds: string[]; details: ApprovalDetail[]; signature: string }
+  | { ok: false; reason: 'no_bar' | 'not_ready'; message?: string };
 
 export type VideoBarSettingOutcome = CanvasVideoPromptBar | 'unknown_control' | 'control_disabled' | 'invalid_value';
