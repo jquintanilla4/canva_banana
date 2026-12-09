@@ -3,6 +3,10 @@ import { localizeModelStatus } from '../localization/modelUiCopy';
 import { BoundingBoxesGuide, type BoundingBoxesControls } from './canvas/BoundingBoxesGuide';
 import { getBoundingBoxLayoutViewport } from './canvas/boundingBoxGeometry';
 import { CanvasActionButton as ActionButton } from './canvas/CanvasActionButton';
+import { TranscriptPopover } from './canvas/TranscriptPopover';
+import { getMediaDurationSeconds } from '../hooks/useItemTranscription';
+import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../services/fal/transcribe';
+import { formatDuration } from '../services/audioService';
 import { SeedanceDraftActions } from './SeedanceDraftActions';
 import { hasVolcengineLastFrame } from '../services/volcengineMedia';
 import { HAPPY_WAN_SUBMIT_LABELS, isHappyWanVideoModel, resolveEmbeddedHappyWanSettings } from '../services/happyWanConfig';
@@ -155,6 +159,8 @@ interface CanvasProps {
   downloadingLastFrames?: ReadonlySet<string>;
   showMetadataOverlay: boolean;
   soundItemIds?: ReadonlySet<string> | null;
+  transcribingIds?: ReadonlySet<string>;
+  onTranscribeItem?: (imageId: string) => void;
   blindTestMapping?: BlindTestMapping;
   transformMode: { imageId: string; } | null;
   onStartTransform: (imageId: string) => void;
@@ -341,6 +347,8 @@ export const Canvas: React.FC<CanvasProps> = ({
   downloadingLastFrames,
   showMetadataOverlay,
   soundItemIds = null,
+  transcribingIds,
+  onTranscribeItem,
   blindTestMapping,
   transformMode,
   onStartTransform,
@@ -1254,6 +1262,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   const shouldRenderBrushPreview = !isPresentationMode && brushPreviewPosition && (currentTool === Tool.BRUSH || currentTool === Tool.ERASE) && brushPreviewDiameter > 0;
 
   const [isCapturingFrame, setIsCapturingFrame] = useState(false);
+  const [transcriptOpenId, setTranscriptOpenId] = useState<string | null>(null);
 
   const captureVideoFrame = useCallback(async (videoId: string) => {
     const target = images.find(img => img.id === videoId && isVideoImage(img));
@@ -2052,6 +2061,38 @@ export const Canvas: React.FC<CanvasProps> = ({
               {selectedMediaIsPlaying ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
             </ActionButton>
           )}
+          {soundItemIds && onTranscribeItem && (selectedImageIsVideo || selectedImageIsAudio) && (() => {
+            const transcript = selectedImage.metadata?.transcript;
+            if (transcript) {
+              return (
+                <div className="relative">
+                  <ActionButton
+                    onClick={() => setTranscriptOpenId(current => (current === selectedImage.id ? null : selectedImage.id))}
+                    title={t('canvas.showTranscript')}
+                  >
+                    <span className="whitespace-nowrap text-xs">{t('canvas.captionsBadge')}</span>
+                  </ActionButton>
+                  {transcriptOpenId === selectedImage.id && <TranscriptPopover transcript={transcript} onClose={() => setTranscriptOpenId(null)} />}
+                </div>
+              );
+            }
+            const isTranscribing = transcribingIds?.has(selectedImage.id) ?? false;
+            const duration = getMediaDurationSeconds(selectedImage);
+            const rate = `$${WIZPER_PRICE_PER_COMPUTE_SECOND_USD}`;
+            const costHint = duration === undefined
+              ? t('canvas.transcribeCost', { rate })
+              : t('canvas.transcribeCostWithLength', { rate, length: formatDuration(duration) });
+            return (
+              <ActionButton
+                onClick={() => onTranscribeItem(selectedImage.id)}
+                disabled={isTranscribing}
+                title={isTranscribing ? t('canvas.transcribing') : costHint}
+                ariaLabel={t('canvas.transcribe')}
+              >
+                <span className="whitespace-nowrap text-xs">{t(isTranscribing ? 'canvas.transcribing' : 'canvas.transcribe')}</span>
+              </ActionButton>
+            );
+          })()}
           {selectedImageIsVideo && (
             <ActionButton
               onClick={() => captureVideoFrame(selectedImage.id)}

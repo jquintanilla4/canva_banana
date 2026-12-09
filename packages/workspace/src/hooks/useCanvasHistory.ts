@@ -204,12 +204,12 @@ export const useCanvasHistory = (
     });
   }, []);
 
-  const updateImagesMetadata = useCallback((update: (metadata: CanvasImage['metadata']) => CanvasImage['metadata']) => {
+  const updateImagesMetadata = useCallback((update: (metadata: CanvasImage['metadata'], image: CanvasImage) => CanvasImage['metadata']) => {
     setHistoryState(current => ({
       ...current,
       history: current.history.map(state => {
         const images = state.images.map(image => {
-          const metadata = update(image.metadata);
+          const metadata = update(image.metadata, image);
           return metadata === image.metadata ? image : { ...image, metadata };
         });
         return images.some((image, index) => image !== state.images[index]) ? { ...state, images } : state;

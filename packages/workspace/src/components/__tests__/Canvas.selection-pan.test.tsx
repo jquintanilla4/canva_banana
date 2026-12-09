@@ -1080,4 +1080,24 @@ describe('Canvas selection temporary pan', () => {
 
     expect(onScaleChange).toHaveBeenLastCalledWith(expect.closeTo(Math.exp(-0.001), 6));
   });
+
+  it('offers Transcribe on sound items only with Sound Captions on, then shows the transcript', () => {
+    const onTranscribeItem = vi.fn();
+    const video = { ...buildVideo(), isPlaying: false, videoDuration: 12 };
+    const props = buildCanvasProps({ images: [video], selectedImageIds: ['video-1'], onTranscribeItem });
+    const { rerender } = render(<Canvas {...props} />);
+    expect(screen.queryByRole('button', { name: 'Transcribe' })).toBeNull();
+
+    rerender(<Canvas {...props} soundItemIds={new Set(['video-1'])} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
+    expect(onTranscribeItem).toHaveBeenCalledWith('video-1');
+
+    rerender(<Canvas {...props} soundItemIds={new Set(['video-1'])} transcribingIds={new Set(['video-1'])} />);
+    expect((screen.getByRole('button', { name: 'Transcribe' }) as HTMLButtonElement).disabled).toBe(true);
+
+    const transcript = { text: 'Hi there', segments: [{ start: 0, end: 1, text: 'Hi there' }], modelId: 'fal-ai/wizper', createdAt: 1 };
+    rerender(<Canvas {...props} images={[{ ...video, metadata: { source: 'generated', transcript } }]} soundItemIds={new Set(['video-1'])} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show transcript' }));
+    expect(within(screen.getByRole('dialog', { name: 'Transcript' })).getByText('Hi there')).toBeTruthy();
+  });
 });

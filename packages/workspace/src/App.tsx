@@ -85,6 +85,8 @@ import { useFileNameVisibility } from './hooks/useFileNameVisibility';
 import { useTrackpadMode } from './hooks/useTrackpadMode';
 import { useSoundCaptions } from './hooks/useSoundCaptions';
 import { useSoundItems } from './hooks/useSoundItems';
+import { useItemTranscription } from './hooks/useItemTranscription';
+import { getFalApiErrorMessage } from './services/fal/errors';
 import { useCanvasStressHarness } from './hooks/useCanvasStressHarness';
 import { AppModals } from './components/app/AppModals';
 import { AppFooter } from './components/app/AppFooter';
@@ -263,6 +265,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const { trackpadMode, toggleTrackpadMode } = useTrackpadMode(); // Trackpad zoom remains an explicit persisted opt-in.
   const { soundCaptions, setSoundCaptions, toggleSoundCaptions } = useSoundCaptions();
   const soundItemIds = useSoundItems(soundCaptions, displayedImages);
+  const { transcribeItem, transcribingIds } = useItemTranscription({ getCanvasDocument, updateImagesMetadata });
+  const handleTranscribeItem = useCallback((imageId: string) => {
+    transcribeItem(imageId).catch((error: unknown) => setError(getFalApiErrorMessage(error)));
+  }, [setError, transcribeItem]);
   const [isPresentationMode, setIsPresentationMode] = useState(false);
   const retryingFalJobIdsRef = useRef(new Set<string>());
 
@@ -1611,6 +1617,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           downloadingLastFrames={downloadingLastFrames}
           showMetadataOverlay={showMetadataOverlay}
           soundItemIds={soundItemIds}
+          transcribingIds={transcribingIds}
+          onTranscribeItem={handleTranscribeItem}
           blindTestMapping={blindTestEnabled ? blindTestMapping : undefined}
           transformMode={transformMode}
           onStartTransform={handleStartTransform}

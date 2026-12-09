@@ -12,6 +12,7 @@ import { isGifImage } from '../../../services/gifMedia';
 import type { GifPlayback } from './gifPlayback';
 import { beginLodFrame, endLodFrame, getLodDrawSource, type ImageLodCache } from './imageLodCache';
 import { fitTextWithinBox } from './text';
+import { findActiveSegment } from '../../../services/transcript';
 import { englishMessage } from '../../../localization/uiMessage';
 import type { Translate } from '../../../../../localization/index.mjs';
 
@@ -411,6 +412,39 @@ const drawCanvasBadge = (
   ctx.fillText(label, x + badgePaddingX, y + badgeHeight / 2);
 };
 
+const CAPTION_BAND_RATIO = 0.22;
+const CAPTION_MIN_FONT_SCREEN_PX = 9;
+
+const getCaptionTime = (image: CanvasImage, audioPlaybackTime: number | undefined): number | undefined => {
+  if (!image.isPlaying) return undefined;
+  if (image.mediaType === 'audio') return audioPlaybackTime;
+  return image.mediaType === 'video' && image.element instanceof HTMLVideoElement ? image.element.currentTime : undefined;
+};
+
+const drawCaption = (ctx: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, height: number, scale: number): void => {
+  const bandHeight = height * CAPTION_BAND_RATIO;
+  const padding = Math.max(4 / scale, bandHeight * 0.1);
+  const innerWidth = width - padding * 2;
+  const innerHeight = bandHeight - padding * 2;
+  if (innerWidth <= 0 || innerHeight <= 0) return;
+  const fit = fitTextWithinBox(ctx, text, innerWidth, innerHeight, Math.max(14, bandHeight * 0.4));
+  if (fit.fontSize * scale < CAPTION_MIN_FONT_SCREEN_PX) return;
+  const bandY = y + height - bandHeight;
+  const maxLines = Math.max(1, Math.floor(innerHeight / fit.lineHeight));
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+  ctx.fillRect(x, bandY, width, bandHeight);
+  ctx.beginPath();
+  ctx.rect(x + padding, bandY + padding, innerWidth, innerHeight);
+  ctx.clip();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `${fit.fontSize}px sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  fit.lines.slice(-maxLines).forEach((line, index) => ctx.fillText(line, x + padding, bandY + padding + fit.fontSize + index * fit.lineHeight));
+  ctx.restore();
+};
+
 const drawFavoriteStar = (
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -662,7 +696,7 @@ export function drawCanvas({
 
     if (showItemChrome && isGifImage(image)) drawCanvasBadge(ctx, 'GIF', baseX + 8 / scale, baseY + 8 / scale, scale, { fill: 'rgba(17, 24, 39, 0.85)', stroke: '#6b7280', text: '#fff' });
     if (showItemChrome && soundItemIds?.has(image.id)) {
-      drawCanvasBadge(ctx, translate('canvas.soundBadge'), baseX + 8 / scale, baseY + 8 / scale, scale, { fill: 'rgba(17, 24, 39, 0.85)', stroke: '#38bdf8', text: '#e0f2fe' });
+      drawCanvasBadge(ctx, translate(image.metadata?.transcript ? 'canvas.captionsBadge' : 'canvas.soundBadge'), baseX + 8 / scale, baseY + 8 / scale, scale, { fill: 'rgba(17, 24, 39, 0.85)', stroke: '#38bdf8', text: '#e0f2fe' });
     }
 
     const metadata = image.metadata;
@@ -727,6 +761,10 @@ export function drawCanvas({
         }
       }
     }
+
+    const captionTime = soundItemIds ? getCaptionTime(image, audioPlaybackTime) : undefined;
+    const captionSegment = captionTime === undefined ? null : findActiveSegment(image.metadata?.transcript, captionTime);
+    if (captionSegment) drawCaption(ctx, captionSegment.text, baseX, baseY, image.width, image.height, scale);
 
     ctx.globalAlpha = 1;
 
