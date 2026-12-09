@@ -111,7 +111,7 @@ export const createVariationsTool = defineTool({
 export const generateVideoTool = defineTool({
   name: 'generate_video',
   toolClass: 'paid',
-  description: 'Generate a video. firstFrameId becomes the primary selection (the start frame or main input), referenceIds follow it, and lastFrameId sets the end frame on models that take one. Choose a video model from list_models and settings from get_generation_settings after switching. The user approves the cost first. Returns once the job is queued; use wait_for_jobs to wait for the result.',
+  description: 'Generate a video. firstFrameId becomes the primary selection (the start frame or main input), referenceIds follow it, and lastFrameId sets the end frame on models that take one. Choose a video model from list_models and settings from get_generation_settings after switching. The user approves the cost first. Returns once the job is queued; use wait_for_jobs to wait for the result. HappyWan animates a still image passed as firstFrameId. With a video as firstFrameId it edits that video, or extends it when the prompt opens by asking to extend, continue, or lengthen the video, clip, shot, or scene (for example "Extend the video"). Do not open a still-image prompt with that wording. The approval, the result, and get_generation_settings report the chosen happyWanAction.',
   parameters: Type.Object({
     prompt: promptParameter,
     modelId: modelParameter,

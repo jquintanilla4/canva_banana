@@ -20,6 +20,7 @@ export const describeSettings = (host: CanvasAgentHost) => {
     provider: snapshot.provider,
     mode: snapshot.mode,
     model: { id: snapshot.selectedModelId, label },
+    ...(snapshot.generation.happyWanAction ? { happyWanAction: snapshot.generation.happyWanAction } : {}),
     controls: snapshot.settings.map(describeControl),
   };
 };

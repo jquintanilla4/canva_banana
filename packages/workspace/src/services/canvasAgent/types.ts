@@ -3,6 +3,8 @@ import type { FluxBatchResultRow } from '../fluxBatchService';
 import type { ItemThumbnail } from './thumbnails';
 import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasRect, FalQueueJob } from '../../types';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
+import type { DebugLogEntry } from '../debugLog';
+import type { HappyWanSettings } from '../happyWanConfig';
 
 export type AgentMode = 'image' | 'video';
 
@@ -38,8 +40,10 @@ export type CanvasAgentSnapshot = {
   settings: AgentSettingsControl[];
   selection: AgentSelectionRoles;
   jobs: readonly FalQueueJob[];
-  generation: { ready: boolean; blockedReason?: string };
+  generation: { ready: boolean; blockedReason?: string; happyWanAction?: HappyWanSettings['action'] };
 };
+
+export type AgentDebugLogView = { search: string; mediaOnly: boolean };
 
 export type AgentItemPreview = { mediaType: CanvasMediaType; src: string };
 
@@ -73,6 +77,9 @@ export type CanvasAgentHost = {
   dismissJobs: (jobIds: string[]) => void;
   getBatchCapabilities: () => { batches: boolean; pickCsv: boolean };
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
+  getDebugLogEntries: () => readonly DebugLogEntry[];
+  openDebugLog: (view: AgentDebugLogView) => void;
+  clearDebugLog: () => void;
 };
 
 export type CanvasEdit =

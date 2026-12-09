@@ -9,6 +9,7 @@ import { clearDebugLogs, type getDebugLogs } from '../../services/debugLog';
 import { useBackupsManager } from '../../hooks/useBackupsManager';
 import type { SnapshotByteSource } from '../../services/snapshotService';
 import type { DesktopSettingsStatus } from '../../services/runtimeConfig';
+import type { DebugLogView } from '../../hooks/useDebugLogState';
 
 type AppModalsProps = {
   isImageExportOpen: boolean;
@@ -27,6 +28,7 @@ type AppModalsProps = {
   setIsDesktopAppIconOpen: (open: boolean) => void;
   isDebugLogOpen: boolean;
   debugLogEntries: ReturnType<typeof getDebugLogs>;
+  debugLogView: DebugLogView;
   closeDebugLogPanel: () => void;
   copyLastEntry: () => void;
 };
@@ -49,6 +51,7 @@ export function AppModals({
   setIsDesktopAppIconOpen,
   isDebugLogOpen,
   debugLogEntries,
+  debugLogView,
   closeDebugLogPanel,
   copyLastEntry,
 }: AppModalsProps) {
@@ -89,7 +92,10 @@ export function AppModals({
       )}
       {isDebugLogOpen && (
         <DebugLogPanel
+          key={debugLogView.revision}
           entries={debugLogEntries}
+          initialSearch={debugLogView.search}
+          initialMediaOnly={debugLogView.mediaOnly}
           onClose={closeDebugLogPanel}
           onClear={clearDebugLogs}
           onCopy={copyLastEntry}

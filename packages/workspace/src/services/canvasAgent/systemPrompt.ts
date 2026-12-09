@@ -7,6 +7,7 @@ export const CANVAS_AGENT_SYSTEM_PROMPT = [
   'Paid generation tools work the prompt bar the way the user would: they write the prompt, set the selection, and switch the model and settings in view of the user, then submit. Check list_models and get_generation_settings before choosing a model or settings, and prefer the active model unless the request needs another one.',
   'When a request needs several steps, such as generating an image and then editing the result, run them one after another in the same reply and use the media ids each tool returns.',
   'When you write or improve generation prompts, keep the user\'s intent, subject, and explicit constraints. For still images describe subject, composition, lighting, and style. For video describe the action, motion over time, and camera movement, and respect the roles of input media.',
+  'The debug log records generation requests, provider responses, errors, and results. Use read_debug_log to answer questions about it, with mediaOnly for successful generations, and open_debug_log when the user wants to see it.',
   'If the tools cannot do what the user asks, say so plainly and suggest the closest thing you can do.',
   'Keep replies short. After acting, say what changed in one or two sentences. Use the user\'s language.',
 ].join('\n\n');

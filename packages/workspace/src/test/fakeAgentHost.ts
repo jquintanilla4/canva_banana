@@ -1,6 +1,7 @@
 import type { CanvasImage, FalQueueJob } from '../types';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
-import type { AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentDebugLogView, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { DebugLogEntry } from '../services/debugLog';
 import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
 import type { AgentToolContext } from '../services/canvasAgent/tools/defineTool';
@@ -26,6 +27,8 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   runInputs: Record<string, unknown>;
   supportsLastFrame: boolean;
   placements: Record<string, string[]>;
+  debugLog: DebugLogEntry[];
+  openedDebugLogViews: AgentDebugLogView[];
 };
 
 export const fakeCanvasItem = (id: string, extra: Partial<CanvasImage> & { prompt?: string } = {}): CanvasImage => {
@@ -87,6 +90,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     runInputs: {},
     supportsLastFrame: true,
     placements: {},
+    debugLog: [],
+    openedDebugLogViews: [],
     settingsByModel: {
       'image-model-a': [aspectRatioControl()],
       'image-model-b': [aspectRatioControl()],
@@ -251,6 +256,9 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       const item = state.items.find(candidate => candidate.id === id);
       return item ? { mediaType: item.mediaType, src: `blob:${id}` } : null;
     },
+    getDebugLogEntries: () => state.debugLog,
+    openDebugLog: view => { state.openedDebugLogViews.push(view); },
+    clearDebugLog: () => { state.debugLog = []; },
   };
   const finishJob = (jobId: string, mediaIds: string[]) => {
     state.placements[jobId] = mediaIds;

@@ -361,7 +361,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     hasBlockingOverlay,
     isDebugLogOpen,
     debugLogEntries,
+    debugLogView,
     openDebugLogPanel,
+    showDebugLog,
     closeDebugLogPanel,
     copyLastEntry,
     isImageExportOpen, requestSvgExportFormat, resolveSvgExportFormat, cancelSvgExportFormat,
@@ -1357,6 +1359,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     onModeChange: handleModelModeChange,
     generationReady: !submitDisabled && !isJimengCanvasVideoCatalogPending,
     generationBlockedReason: isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : submitDisabledReason,
+    happyWanAction: inferredHappyWanAction,
+    openDebugLog: showDebugLog,
     submitPromptBar,
     deleteItems: deleteCanvasItems,
     ensureSelectionTool,
@@ -1670,6 +1674,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         setIsDesktopAppIconOpen={setIsDesktopAppIconOpen}
         isDebugLogOpen={isDebugLogOpen}
         debugLogEntries={debugLogEntries}
+        debugLogView={debugLogView}
         closeDebugLogPanel={closeDebugLogPanel}
         copyLastEntry={copyLastEntry}
       />

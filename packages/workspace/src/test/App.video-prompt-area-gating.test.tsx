@@ -630,6 +630,7 @@ vi.mock('../services/audioService', () => ({
 
 vi.mock('../services/debugLog', () => ({
   clearDebugLogs: vi.fn(),
+  getDebugLogs: vi.fn(() => []),
 }));
 
 vi.mock('../services/jimengCanvasService', () => ({

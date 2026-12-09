@@ -34,6 +34,10 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   retry_csv_row: 'agent.tool.retry_csv_row',
   show_csv_result: 'agent.tool.show_csv_result',
   view_items: 'agent.tool.view_items',
+  read_debug_log: 'agent.tool.read_debug_log',
+  get_debug_log_entry: 'agent.tool.get_debug_log_entry',
+  open_debug_log: 'agent.tool.open_debug_log',
+  clear_debug_log: 'agent.tool.clear_debug_log',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -62,17 +66,20 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   cancel_csv_batch: 'agent.approval.title.cancel_csv_batch',
   retry_csv_row: 'agent.approval.title.retry_csv_row',
   clear_failed_jobs: 'agent.approval.title.clear_failed_jobs',
+  clear_debug_log: 'agent.approval.title.clear_debug_log',
 };
 
 const CONFIRM_LABEL_KEYS: Record<string, TranslationKey> = {
   delete_items: 'agent.approval.confirmDelete',
   cancel_csv_batch: 'agent.approval.confirm.cancel_csv_batch',
   clear_failed_jobs: 'agent.approval.confirm.clear_failed_jobs',
+  clear_debug_log: 'agent.approval.confirm.clear_debug_log',
 };
 
 const DESCRIPTION_KEYS: Record<string, TranslationKey> = {
   cancel_csv_batch: 'agent.approval.description.cancel_csv_batch',
   clear_failed_jobs: 'agent.approval.description.clear_failed_jobs',
+  clear_debug_log: 'agent.approval.description.clear_debug_log',
 };
 
 export const getConfirmLabel = (name: string, t: Translate): string => {

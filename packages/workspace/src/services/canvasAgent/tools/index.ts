@@ -9,6 +9,7 @@ import { arrangeTools } from './arrangeTools';
 import { tidyTools } from './tidyTools';
 import { csvBatchTools } from './csvBatchTools';
 import { visionTools } from './visionTools';
+import { debugLogTools } from './debugLogTools';
 
 export const canvasAgentToolSpecs: readonly CanvasAgentToolSpec[] = [
   ...inspectTools,
@@ -21,4 +22,5 @@ export const canvasAgentToolSpecs: readonly CanvasAgentToolSpec[] = [
   ...tidyTools,
   ...csvBatchTools,
   ...visionTools,
+  ...debugLogTools,
 ] as readonly CanvasAgentToolSpec[];

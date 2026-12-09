@@ -10,6 +10,8 @@ interface DebugLogPanelProps {
   onClose: () => void;
   onClear: () => void;
   onCopy: () => void;
+  initialSearch?: string;
+  initialMediaOnly?: boolean;
 }
 
 const directionColors: Record<DebugLogEntry['direction'], string> = {
@@ -26,11 +28,13 @@ export const DebugLogPanel: React.FC<DebugLogPanelProps> = ({
   onClose,
   onClear,
   onCopy,
+  initialSearch = '',
+  initialMediaOnly = false,
 }) => {
   const { t } = useLocale();
   const [copyFeedback, setCopyFeedback] = useState(false);
-  const [search, setSearch] = useState('');
-  const [mediaOnly, setMediaOnly] = useState(false);
+  const [search, setSearch] = useState(initialSearch);
+  const [mediaOnly, setMediaOnly] = useState(initialMediaOnly);
   const contentRef = useRef<HTMLDivElement>(null);
   const presentedEntries = useMemo(() => presentDebugLogEntries(entries), [entries]);
   const visibleEntries = useMemo(() => filterDebugLogEntries({ entries: presentedEntries, search, mediaOnly }), [presentedEntries, search, mediaOnly]);

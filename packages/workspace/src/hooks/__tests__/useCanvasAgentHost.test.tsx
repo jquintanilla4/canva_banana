@@ -51,6 +51,22 @@ describe('useCanvasAgentHost', () => {
     expect(input.selection.replaceCanvasSelection).toHaveBeenLastCalledWith(['a', 'b']);
   });
 
+  it('shows the HappyWan action first in the approval details', () => {
+    const { result } = renderHook(() => useCanvasAgentHost(hostInput({ happyWanAction: 'extend' })));
+    expect(result.current.getSettingsDisplay()).toEqual([
+      { key: 'Action', value: 'Extend video' },
+      { key: 'Select aspect ratio', value: '16:9' },
+    ]);
+    expect(result.current.getSnapshot().generation).toEqual({ ready: true, happyWanAction: 'extend' });
+  });
+
+  it('opens the debug log through the app with the requested view', () => {
+    const openDebugLog = vi.fn();
+    const { result } = renderHook(() => useCanvasAgentHost(hostInput({ openDebugLog })));
+    result.current.openDebugLog({ search: 'kling', mediaOnly: true });
+    expect(openDebugLog).toHaveBeenCalledWith({ search: 'kling', mediaOnly: true });
+  });
+
   it('describes enabled settings with the labels the prompt bar shows', () => {
     const display = describeSettingsForDisplay([
       control(),

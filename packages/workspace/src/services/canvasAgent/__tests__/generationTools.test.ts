@@ -119,6 +119,19 @@ describe('generate_video', () => {
     expect(await errorCode(generateVideoTool.run({ prompt: 'x', firstFrameId: 'src', lastFrameId: 'ref' }, context))).toBe('last_frame_unsupported');
     expect(approvals).toEqual([]);
   });
+
+  it('reports the HappyWan action and refuses to run when it changes during approval', async () => {
+    const reported = setup({ nextGeneration: 'hang', generation: { ready: true, happyWanAction: 'extend' } });
+    const outcome = await generateVideoTool.run({ prompt: 'Extend the video', firstFrameId: 'src' }, reported.context);
+    expect(outcome.result).toMatchObject({ status: 'submitted', happyWanAction: 'extend' });
+
+    const changed = setup({ generation: { ready: true, happyWanAction: 'extend' } }, async () => {
+      changed.state.generation = { ready: true, happyWanAction: 'edit' };
+      return 'approved';
+    });
+    expect(await errorCode(generateVideoTool.run({ prompt: 'Extend the video', firstFrameId: 'src' }, changed.context))).toBe('inputs_changed');
+    expect(changed.state.runs).toEqual([]);
+  });
 });
 
 describe('wait_for_jobs', () => {
@@ -216,4 +229,5 @@ describe('retry_job', () => {
     expect(state.runs[1].retryOf).toBe('job-1');
     expect(await errorCode(retryJobTool.run({ jobId: 'job-1' }, context))).toBe('not_retryable');
   });
+
 });

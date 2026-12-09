@@ -37,6 +37,7 @@ export const runFingerprint = (snapshot: CanvasAgentSnapshot, runInputs = '') =>
   model: snapshot.selectedModelId,
   settings: snapshot.settings.map(control => [control.id, control.value]),
   selection: snapshot.selection,
+  happyWanAction: snapshot.generation.happyWanAction,
   runInputs,
 });
 
@@ -110,7 +111,10 @@ export const preparePromptBarRun = (host: CanvasAgentHost, toolName: string, wai
     fingerprint: () => runFingerprint(host.getSnapshot(), host.getRunInputsSignature()),
     waitFor,
     start: observer => host.runGeneration(observer),
-    extras: settingExtras(outcome),
+    extras: {
+      ...settingExtras(outcome),
+      ...(snapshot.generation.happyWanAction ? { happyWanAction: snapshot.generation.happyWanAction } : {}),
+    },
   };
 };
 

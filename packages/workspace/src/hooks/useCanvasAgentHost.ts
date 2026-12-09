@@ -4,7 +4,7 @@ import type { AppState } from './useCanvasHistory';
 import type { PromptBarControl, PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
 import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seedanceVideoPicker';
-import type { AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentDebugLogView, AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { GenerationRunObserver } from './useGeneration';
 import { createJobTracker } from '../services/canvasAgent/jobTracker';
 import type { FluxBatchResultRow } from '../services/fluxBatchService';
@@ -17,6 +17,8 @@ import type { Translate } from '../../../localization/index.mjs';
 import type { ApprovalDetail } from '../services/canvasAgent/transcriptTypes';
 import type { useFalSettings } from './useFalSettings';
 import type { useSelectionState } from './useSelectionState';
+import { clearDebugLogs, getDebugLogs } from '../services/debugLog';
+import { HAPPY_WAN_SUBMIT_LABELS, type HappyWanSettings } from '../services/happyWanConfig';
 
 const RENDER_WAIT_MS = 150;
 
@@ -46,6 +48,8 @@ export type CanvasAgentHostInput = {
   onModeChange: (mode: AgentMode) => void;
   generationReady: boolean;
   generationBlockedReason?: UiMessage | null;
+  happyWanAction?: HappyWanSettings['action'];
+  openDebugLog: (view: AgentDebugLogView) => void;
   submitPromptBar: (runObserver: GenerationRunObserver) => Promise<void>;
   deleteItems: (ids: readonly string[]) => void;
   ensureSelectionTool: () => void;
@@ -116,6 +120,7 @@ export const buildCanvasAgentSnapshot = (input: CanvasAgentHostInput): CanvasAge
     generation: {
       ready: input.generationReady,
       ...(!input.generationReady && input.generationBlockedReason ? { blockedReason: renderUiMessage(input.generationBlockedReason, englishMessage) } : {}),
+      ...(input.happyWanAction ? { happyWanAction: input.happyWanAction } : {}),
     },
   };
 };
@@ -219,7 +224,14 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       const item = latest.current.getCanvasDocument().images.find(candidate => candidate.id === id);
       return item ? createItemThumbnail(item) : null;
     },
-    getSettingsDisplay: () => describeSettingsForDisplay(latest.current.modelControls, latest.current.t, latest.current.locale),
+    getSettingsDisplay: () => {
+      const { happyWanAction, modelControls, t, locale } = latest.current;
+      const settings = describeSettingsForDisplay(modelControls, t, locale);
+      return happyWanAction ? [{ key: t('agent.approval.videoAction'), value: t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) }, ...settings] : settings;
+    },
+    getDebugLogEntries: getDebugLogs,
+    openDebugLog: view => latest.current.openDebugLog(view),
+    clearDebugLog: clearDebugLogs,
     waitForRender,
     };
   }, [canvasEdits, jobTracker]);
