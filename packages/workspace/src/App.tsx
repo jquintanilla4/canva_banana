@@ -68,6 +68,7 @@ import { useCanvasMediaActions } from './hooks/useCanvasMediaActions';
 import { useFluxBatchCanvasPlacement } from './hooks/useFluxBatchCanvasPlacement';
 import { useCanvasAgentHost } from './hooks/useCanvasAgentHost';
 import { digestPaths } from './services/canvasAgent/runInputsDigest';
+import { blindTestKeyOf } from './services/canvasAgent/modelNames';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useAudioRecordingToCanvas } from './hooks/useAudioRecordingToCanvas';
 import { useNotesPanel } from './hooks/useNotesPanel';
@@ -1710,6 +1711,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           isSuppressed={hasBlockingOverlay}
           onToggle={() => setIsPromptChatOpen(prev => !prev)}
           agentHost={canvasAgentHost}
+          blindTestKey={blindTestKeyOf(blindTestEnabled ? blindTestMapping : undefined)}
         />
         <NotesPanel
           isOpen={isNotesPanelOpen}

@@ -563,4 +563,73 @@ describe('PromptChatPanel history management', () => {
     expect(nextSave).not.toHaveBeenCalled();
     expect(screen.queryByText('late A reply')).toBeNull();
   });
+
+  describe('blind test', () => {
+    const renderWithKey = (blindTestKey: string | null) => {
+      const view = render(<PromptChatPanel isOpen isSuppressed={false} onToggle={() => {}} agentHost={agentHost} blindTestKey={blindTestKey} />);
+      return (next: string | null) => view.rerender(<PromptChatPanel isOpen isSuppressed={false} onToggle={() => {}} agentHost={agentHost} blindTestKey={next} />);
+    };
+
+    it('starts a fresh chat when blind test turns on and keeps the earlier one', async () => {
+      agentScript.queue(reply('Model A is Kling'), reply('codename answer'));
+      const setKey = renderWithKey(null);
+      sendMessage('which model?');
+      expect(await screen.findByText('Model A is Kling')).toBeTruthy();
+
+      act(() => setKey('blind-1'));
+      expect(screen.queryByText('Model A is Kling')).toBeNull();
+      expect(screen.getByText(INTRO)).toBeTruthy();
+      sendMessage('try again');
+      expect(await screen.findByText('codename answer')).toBeTruthy();
+      expect(JSON.stringify(agentScript.calls[1].messages)).not.toContain('Kling');
+
+      await waitFor(() => expect(getStored().conversations).toHaveLength(2));
+      const [blind, earlier] = getStored().conversations;
+      expect(blind.blindTestKey).toBe('blind-1');
+      expect(earlier.blindTestKey).toBeUndefined();
+      expect(earlier.messages.map((message: { content: string }) => message.content)).toContain('which model?');
+    });
+
+    it('hides and locks chats from outside the current blind test', async () => {
+      seedHistory([
+        seedConversation('plain', 'Compare Kling and Veo'),
+        seedConversation('same', 'Blind chat', { blindTestKey: 'blind-1' }),
+        seedConversation('other', 'Older blind chat', { blindTestKey: 'blind-0' }),
+      ]);
+      const setKey = renderWithKey('blind-1');
+      openHistory();
+      await screen.findByText('Blind chat');
+      expect(screen.queryByText('Compare Kling and Veo')).toBeNull();
+      expect(screen.queryByText('Older blind chat')).toBeNull();
+      const hidden = screen.getAllByText('Hidden during blind test');
+      expect(hidden).toHaveLength(2);
+      const lockedRow = hidden[0].closest('li') as HTMLElement;
+      expect((within(lockedRow).getAllByRole('button')[0] as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(within(lockedRow).getByRole('button', { name: 'Conversation actions' }));
+      expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull();
+
+      fireEvent.click(screen.getByText('Blind chat'));
+      expect(screen.getByText('seed-same')).toBeTruthy();
+
+      act(() => setKey(null));
+      openHistory();
+      fireEvent.click(await screen.findByText('Compare Kling and Veo'));
+      expect(screen.getByText('seed-plain')).toBeTruthy();
+    });
+
+    it('stops marking a blind chat once blind test is off', async () => {
+      agentScript.queue(reply('first'), reply('second'));
+      const setKey = renderWithKey('blind-1');
+      sendMessage('blind question');
+      expect(await screen.findByText('first')).toBeTruthy();
+      await waitFor(() => expect(getStored().conversations[0].blindTestKey).toBe('blind-1'));
+
+      act(() => setKey(null));
+      expect(screen.getByText('first')).toBeTruthy();
+      sendMessage('plain question');
+      expect(await screen.findByText('second')).toBeTruthy();
+      await waitFor(() => expect(getStored().conversations[0].messages.map((message: { content: string }) => message.content)).toContain('plain question'));
+      expect(getStored().conversations[0].blindTestKey).toBeUndefined();
+    });
+  });
 });

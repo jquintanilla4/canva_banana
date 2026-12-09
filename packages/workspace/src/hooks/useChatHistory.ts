@@ -17,6 +17,7 @@ export type ConversationUpdate = {
   model: CanvasAgentModelId;
   entries?: ChatTranscriptEntry[];
   autoApprove?: boolean;
+  blindTestKey: string | null;
 };
 
 export type ChatHistoryGroups = {
@@ -67,10 +68,11 @@ const applyConversationUpdate = (
       updatedAt: now,
       ...entries,
       ...(update.autoApprove ? { autoApprove: true } : {}),
+      ...(update.blindTestKey ? { blindTestKey: update.blindTestKey } : {}),
     }, ...previous];
   }
   const prev = previous[existingIndex];
-  const { entries: _staleEntries, autoApprove: previousAutoApprove, ...rest } = prev;
+  const { entries: _staleEntries, autoApprove: previousAutoApprove, blindTestKey: _previousBlindTestKey, ...rest } = prev;
   const autoApprove = update.autoApprove ?? previousAutoApprove;
   const updated: ChatConversation = {
     ...rest,
@@ -80,6 +82,7 @@ const applyConversationUpdate = (
     updatedAt: now,
     ...entries,
     ...(autoApprove ? { autoApprove: true } : {}),
+    ...(update.blindTestKey ? { blindTestKey: update.blindTestKey } : {}),
   };
   return [updated, ...previous.filter((_, index) => index !== existingIndex)];
 };

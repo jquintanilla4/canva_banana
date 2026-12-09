@@ -6,6 +6,7 @@ import type { ChatConversation } from '../../services/chatHistoryService';
 import type { ChatHistory } from '../../hooks/useChatHistory';
 import { InlineRenameInput } from './InlineRenameInput';
 import { ChatRowMenu, FolderHeaderMenu } from './ConversationMenus';
+import { isHiddenByBlindTest } from '../../hooks/useCanvasAgentSession';
 
 const RENAME_INPUT_CLASS = 'rounded border border-cyan-300/40 bg-black/40 px-1.5 py-0.5 text-sm font-semibold text-gray-100 outline-none focus:border-cyan-300/70';
 
@@ -25,12 +26,13 @@ type ChatHistoryListProps = {
   activeConversationId: string | null;
   onSelect: (conversation: ChatConversation) => void;
   onDelete: (conversationId: string) => void;
+  blindTestKey?: string | null;
   style?: React.CSSProperties;
 };
 
 type EditingTarget = { type: 'chat' | 'folder'; id: string } | null;
 
-export const ChatHistoryList: React.FC<ChatHistoryListProps> = ({ history, activeConversationId, onSelect, onDelete, style }) => {
+export const ChatHistoryList: React.FC<ChatHistoryListProps> = ({ history, activeConversationId, onSelect, onDelete, blindTestKey = null, style }) => {
   const { locale, t } = useLocale();
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<EditingTarget>(null);
@@ -51,7 +53,8 @@ export const ChatHistoryList: React.FC<ChatHistoryListProps> = ({ history, activ
   };
 
   const renderConversationRow = (conversation: ChatConversation) => {
-    const isEditingChat = editing?.type === 'chat' && editing.id === conversation.id;
+    const hidden = isHiddenByBlindTest(conversation, blindTestKey);
+    const isEditingChat = !hidden && editing?.type === 'chat' && editing.id === conversation.id;
     const time = <span className="text-xs text-gray-400">{formatRelativeTime(conversation.updatedAt, locale, t)}</span>;
     return (
       <li key={conversation.id}>
@@ -68,10 +71,16 @@ export const ChatHistoryList: React.FC<ChatHistoryListProps> = ({ history, activ
               {time}
             </div>
           ) : (
-            <button type="button" onClick={() => onSelect(conversation)} className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left">
+            <button
+              type="button"
+              onClick={() => onSelect(conversation)}
+              disabled={hidden}
+              title={hidden ? t('chat.blindTestLocked') : undefined}
+              className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left disabled:cursor-not-allowed"
+            >
               <span className="flex w-full min-w-0 items-center gap-1.5">
                 {conversation.pinned && <PinIcon className="h-3 w-3 shrink-0 text-cyan-200/80" aria-hidden="true" />}
-                <span className="truncate text-sm font-semibold text-gray-100">{conversation.title}</span>
+                <span className={`truncate text-sm font-semibold ${hidden ? 'italic text-gray-500' : 'text-gray-100'}`}>{hidden ? t('chat.blindTestHiddenTitle') : conversation.title}</span>
               </span>
               {time}
             </button>
@@ -79,7 +88,7 @@ export const ChatHistoryList: React.FC<ChatHistoryListProps> = ({ history, activ
           <ChatRowMenu
             conversation={conversation}
             folders={folders}
-            onStartRename={() => setEditing({ type: 'chat', id: conversation.id })}
+            onStartRename={hidden ? undefined : () => setEditing({ type: 'chat', id: conversation.id })}
             onTogglePin={() => history.togglePin(conversation.id)}
             onMove={folderId => history.moveToFolder(conversation.id, folderId)}
             onCreateFolderAndMove={name => history.createFolder(name, conversation.id)}

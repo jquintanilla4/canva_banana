@@ -293,6 +293,8 @@
   "chat.copyPrompt": "プロンプトをコピー",
   "chat.copyReply": "返信をコピー",
   "chat.noConversations": "保存された会話はまだありません。プロンプトチャットはここに自動保存されます。",
+  "chat.blindTestHiddenTitle": "ブラインドテスト中は非表示",
+  "chat.blindTestLocked": "このチャットは現在のブラインドテスト以外で作成されたため、実際のモデル名が含まれている可能性があります。開くにはブラインドテストをオフにしてください。",
   "chat.createFolder": "フォルダを作成",
   "chat.newFolder": "新しいフォルダ",
   "chat.pinned": "ピン留め",

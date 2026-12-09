@@ -7,7 +7,7 @@ import { DANGER_MENU_ITEM_CLASS, KebabMenu, MENU_ITEM_CLASS } from './KebabMenu'
 type ConversationMenuProps = {
   conversation: ChatConversation;
   folders: ChatFolder[];
-  onStartRename: () => void;
+  onStartRename?: () => void;
   onTogglePin: () => void;
   onMove: (folderId: string | null) => void;
   onCreateFolderAndMove: (name: string) => void;
@@ -36,9 +36,11 @@ const ConversationMenuItems: React.FC<ConversationMenuProps & { close: () => voi
   if (view === 'main') {
     return (
       <>
-        <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onStartRename(); close(); }}>
-          <RenameIcon className="h-3 w-3 text-gray-400" /> {t('common.rename')}
-        </button>
+        {onStartRename && (
+          <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onStartRename(); close(); }}>
+            <RenameIcon className="h-3 w-3 text-gray-400" /> {t('common.rename')}
+          </button>
+        )}
         <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => { onTogglePin(); close(); }}>
           <PinIcon className="h-3 w-3 text-gray-400" /> {conversation.pinned ? t('chat.unpin') : t('chat.pinToTop')}
         </button>

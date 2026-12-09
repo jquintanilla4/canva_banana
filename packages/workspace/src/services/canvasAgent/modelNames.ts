@@ -1,5 +1,16 @@
 import { getBlindTestModelLabel, type BlindTestMapping } from '../blindTestService';
 
+const blindTestKeys = new WeakMap<BlindTestMapping, string>();
+
+export const blindTestKeyOf = (mapping: BlindTestMapping | undefined): string | null => {
+  if (!mapping) return null;
+  const existing = blindTestKeys.get(mapping);
+  if (existing) return existing;
+  const key = crypto.randomUUID();
+  blindTestKeys.set(mapping, key);
+  return key;
+};
+
 export type ModelNames = {
   hidden: boolean;
   exposeId: (modelId: string) => string;

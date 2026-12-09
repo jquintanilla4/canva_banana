@@ -30,6 +30,7 @@ type PromptChatPanelProps = {
   isSuppressed?: boolean;
   onToggle: () => void;
   agentHost: CanvasAgentHost;
+  blindTestKey?: string | null;
 };
 
 const HEADER_BUTTON_CLASS = 'flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition-colors';
@@ -57,7 +58,7 @@ const AutoApproveSwitch: React.FC<{ checked: boolean; onChange: (value: boolean)
   );
 };
 
-export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSuppressed = false, onToggle, agentHost }) => {
+export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSuppressed = false, onToggle, agentHost, blindTestKey = null }) => {
   const { t } = useLocale();
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -83,6 +84,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
     toolSpecs: canvasAgentToolSpecs,
     createStreamFn: createDefaultCanvasAgentStreamFn,
     messages,
+    blindTestKey,
   });
   const models = useCanvasAgentModels(isOpen);
   const availableDefault = models.list?.defaultModelId ?? null;
@@ -212,6 +214,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
               <ChatHistoryList
                 history={history}
                 activeConversationId={session.activeConversationId}
+                blindTestKey={blindTestKey}
                 onSelect={handleSelectConversation}
                 onDelete={session.deleteConversation}
                 style={{ paddingTop: '0.75rem' }}

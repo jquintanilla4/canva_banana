@@ -34,6 +34,7 @@ type SessionArgs = {
   toolSpecs: readonly CanvasAgentToolSpec[];
   createStreamFn: () => StreamFn;
   messages: CanvasAgentSessionMessages;
+  blindTestKey: string | null;
 };
 
 type EntriesUpdate = (entries: ChatTranscriptEntry[]) => ChatTranscriptEntry[];
@@ -47,7 +48,11 @@ type ActiveRun = {
   stopped: boolean;
 };
 
-type ConversationSettings = { model: CanvasAgentModelId; autoApprove: boolean };
+type ConversationSettings = { model: CanvasAgentModelId; autoApprove: boolean; blindTestKey: string | null };
+
+export const isHiddenByBlindTest = (conversation: ChatConversation, blindTestKey: string | null) => (
+  blindTestKey !== null && conversation.blindTestKey !== blindTestKey
+);
 
 const lastAssistant = (runtime: CanvasAgentRuntime): AssistantMessage | undefined => {
   const message = [...runtime.agent.state.messages].reverse().find(candidate => candidate.role === 'assistant');
@@ -62,7 +67,7 @@ const expirePendingApprovals: EntriesUpdate = entries => entries.map(entry => (
   entry.kind === 'approval' && entry.status === 'pending' ? { ...entry, status: 'expired' } : entry
 ));
 
-export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn, messages }: SessionArgs) => {
+export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn, messages, blindTestKey }: SessionArgs) => {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [entries, setEntries] = useState<ChatTranscriptEntry[]>([]);
   const [streamingText, setStreamingText] = useState('');
@@ -75,7 +80,8 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
   const autoApproveRef = useRef(autoApprove);
   const runtimesRef = useRef(new Map<string, CanvasAgentRuntime>());
   const runRef = useRef<ActiveRun | null>(null);
-  const runSettingsRef = useRef<ConversationSettings>({ model: DEFAULT_MODEL, autoApprove: false });
+  const runSettingsRef = useRef<ConversationSettings>({ model: DEFAULT_MODEL, autoApprove: false, blindTestKey: null });
+  const blindTestKeyRef = useRef(blindTestKey);
   const startingRef = useRef(false);
   const mountedRef = useRef(true);
   const latest = useRef({ host, history, toolSpecs, createStreamFn, messages });
@@ -97,6 +103,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       model: settings.model,
       entries: capped,
       autoApprove: settings.autoApprove,
+      blindTestKey: settings.blindTestKey,
     });
   }, []);
 
@@ -174,7 +181,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     }
     const conversationId = activeIdRef.current ?? createConversationId();
     const clearGeneration = latest.current.history.getClearGeneration();
-    runSettingsRef.current = { model: modelRef.current, autoApprove: autoApproveRef.current };
+    runSettingsRef.current = { model: modelRef.current, autoApprove: autoApproveRef.current, blindTestKey: blindTestKeyRef.current };
     const persistRun = (nextEntries: ChatTranscriptEntry[]) => {
       if (mountedRef.current && latest.current.history.getClearGeneration() === clearGeneration) persist(conversationId, nextEntries, runSettingsRef.current);
     };
@@ -247,7 +254,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     setAutoApproveState(value);
     const conversationId = activeIdRef.current;
     if (runRef.current && runRef.current.conversationId === conversationId) runSettingsRef.current = { ...runSettingsRef.current, autoApprove: value };
-    if (conversationId && entriesRef.current.length > 0) persist(conversationId, entriesRef.current, { model: modelRef.current, autoApprove: value });
+    if (conversationId && entriesRef.current.length > 0) persist(conversationId, entriesRef.current, { model: modelRef.current, autoApprove: value, blindTestKey: blindTestKeyRef.current });
   }, [persist]);
 
   const chooseModel = useCallback((value: CanvasAgentModelId) => {
@@ -277,7 +284,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
   }, [applyConversationAutoApprove, csv, leaveConversation, showEntries]);
 
   const openConversation = useCallback((conversation: ChatConversation) => {
-    if (conversation.id === activeIdRef.current) return;
+    if (conversation.id === activeIdRef.current || isHiddenByBlindTest(conversation, blindTestKeyRef.current)) return;
     leaveConversation();
     csv.set(null);
     latest.current.history.restoreDeleted(conversation.id);
@@ -287,6 +294,17 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     applyConversationAutoApprove(conversation.autoApprove === true);
     showEntries(conversation.entries ?? entriesFromLegacyMessages(conversation.messages, createConversationId));
   }, [applyConversationAutoApprove, csv, leaveConversation, showEntries]);
+
+  useLayoutEffect(() => {
+    const previous = blindTestKeyRef.current;
+    blindTestKeyRef.current = blindTestKey;
+    if (blindTestKey === previous) return;
+    if (blindTestKey !== null) {
+      startNewChat();
+      return;
+    }
+    runSettingsRef.current = { ...runSettingsRef.current, blindTestKey: null };
+  }, [blindTestKey, startNewChat]);
 
   const deleteConversation = useCallback((conversationId: string) => {
     latest.current.history.deleteConversation(conversationId);

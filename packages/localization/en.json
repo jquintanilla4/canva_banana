@@ -293,6 +293,8 @@
   "chat.copyPrompt": "Copy prompt",
   "chat.copyReply": "Copy reply",
   "chat.noConversations": "No saved conversations yet. Your prompt chats are saved here automatically.",
+  "chat.blindTestHiddenTitle": "Hidden during blind test",
+  "chat.blindTestLocked": "This chat was made outside the current blind test, so it may name real models. Turn off blind test to open it.",
   "chat.createFolder": "Create a folder",
   "chat.newFolder": "New folder",
   "chat.pinned": "Pinned",

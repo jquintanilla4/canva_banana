@@ -293,6 +293,8 @@
   "chat.copyPrompt": "复制提示词",
   "chat.copyReply": "复制回复",
   "chat.noConversations": "暂无已保存的会话。提示词聊天会自动保存在这里。",
+  "chat.blindTestHiddenTitle": "盲测期间已隐藏",
+  "chat.blindTestLocked": "此对话是在当前盲测之外创建的，可能包含真实模型名称。请关闭盲测后再打开。",
   "chat.createFolder": "创建文件夹",
   "chat.newFolder": "新建文件夹",
   "chat.pinned": "已置顶",
