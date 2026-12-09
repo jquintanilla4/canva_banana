@@ -20,7 +20,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   runs: FakeGenerationRun[];
   removed: string[];
   savedSettings: Record<string, FakeSavedSettings>;
-  videoPromptAreas: Array<{ id: string; x: number; y: number; width: number; height: number }>;
+  videoPromptAreas: Array<{ id: string; x: number; y: number; width: number; height: number; memberIds?: string[] }>;
   dismissedJobs: string[];
   batchCapabilities: { batches: boolean; pickCsv: boolean };
   placedBatchRows: Array<{ batchId: string; rowId: string; prompt: string }>;

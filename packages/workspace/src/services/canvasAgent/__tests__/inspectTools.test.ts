@@ -110,3 +110,25 @@ describe('trimAgentContext', () => {
     expect(trimAgentContext(messages, 10)).toBe(messages);
   });
 });
+
+describe('list_items size budget', () => {
+  it('cuts a page of long descriptors to fit the message cap and continues from nextOffset', async () => {
+    const long = 'p'.repeat(400);
+    const many = Array.from({ length: 30 }, (_, index) => fakeCanvasItem(`item-${index}`, {
+      prompt: long, metadata: { source: 'generated', prompt: long, modelLabel: 'Model '.repeat(10), transcript: { text: long, segments: [], modelId: 'fal-ai/wizper', createdAt: 1 } },
+    } as Partial<CanvasImage>));
+    const toolContext = createToolContext(createFakeAgentHost({ items: many }).host).context;
+    const first = (await listItemsTool.run({ limit: 30 }, toolContext)).result as { items: unknown[]; nextOffset: number; cutForSize?: true; total: number };
+    expect(JSON.stringify(first).length).toBeLessThanOrEqual(15_000);
+    expect(first.cutForSize).toBe(true);
+    expect(first.nextOffset).toBe(first.items.length);
+    const second = (await listItemsTool.run({ limit: 30, offset: first.nextOffset }, toolContext)).result as { items: unknown[] };
+    expect(second.items.length).toBeGreaterThan(0);
+  });
+
+  it('includes prompt area membership in listed items', async () => {
+    const toolContext = context({ videoPromptAreas: [{ id: 'area-1', x: 0, y: 0, width: 10, height: 10, memberIds: ['b'] }] });
+    const { result } = await listItemsTool.run({ areaId: 'area-1' }, toolContext);
+    expect(result).toMatchObject({ total: 1, items: [{ id: 'b', areaId: 'area-1' }] });
+  });
+});

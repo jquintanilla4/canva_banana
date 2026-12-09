@@ -43,6 +43,8 @@ export type CanvasAgentSnapshot = {
   generation: { ready: boolean; blockedReason?: string; happyWanAction?: HappyWanSettings['action'] };
 };
 
+export type AgentPromptArea = CanvasRect & { id: string; memberIds?: readonly string[] };
+
 export type AgentDebugLogView = { search: string; mediaOnly: boolean };
 
 export type AgentItemPreview = { mediaType: CanvasMediaType; src: string };
@@ -74,7 +76,7 @@ export type CanvasAgentHost = {
   undoEdit: (editId: string) => boolean;
   getLastEditId: () => string | null;
   subscribeCanvas: (listener: () => void) => () => void;
-  getVideoPromptAreas: () => Array<CanvasRect & { id: string }>;
+  getVideoPromptAreas: () => AgentPromptArea[];
   dismissJobs: (jobIds: string[]) => void;
   getBatchCapabilities: () => { batches: boolean; pickCsv: boolean };
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;

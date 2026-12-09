@@ -259,7 +259,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     getLastEditId: () => canvasEdits.lastId(),
     subscribeCanvas: listener => canvasEdits.subscribe(listener),
-    getVideoPromptAreas: () => latest.current.getCanvasDocument().state.videoPromptAreas.map(({ id, x, y, width, height }) => ({ id, x, y, width, height })),
+    getVideoPromptAreas: () => latest.current.getCanvasDocument().state.videoPromptAreas.map(({ id, x, y, width, height, orderedMediaIds }) => ({ id, x, y, width, height, memberIds: orderedMediaIds })),
     dismissJobs: jobIds => jobIds.forEach(jobId => latest.current.dismissJob(jobId)),
     getBatchCapabilities: () => latest.current.batchCapabilities,
     placeBatchImage: (batchId, row) => latest.current.placeBatchImage(batchId, row),

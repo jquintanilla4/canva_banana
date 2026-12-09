@@ -1,4 +1,4 @@
-import type { CanvasImage, CanvasMediaType } from '../../types';
+import type { CanvasImage, CanvasMediaType, CanvasRect } from '../../types';
 
 export type CanvasItemDescriptor = {
   id: string;
@@ -16,7 +16,44 @@ export type CanvasItemDescriptor = {
   favorite?: true;
   hasSound?: true;
   transcriptPreview?: string;
+  region: CanvasRegion;
+  onScreen?: true;
+  areaId?: string;
 };
+
+export type CanvasRegion = 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
+
+export type CanvasItemContext = {
+  visible?: CanvasRect | null;
+  areas?: ReadonlyArray<{ id: string; memberIds?: readonly string[] }>;
+};
+
+const REGION_GRID: readonly CanvasRegion[][] = [
+  ['top-left', 'top', 'top-right'],
+  ['left', 'center', 'right'],
+  ['bottom-left', 'bottom', 'bottom-right'],
+];
+
+export const getContentBounds = (items: readonly CanvasRect[]): CanvasRect | null => {
+  if (items.length === 0) return null;
+  const minX = Math.min(...items.map(item => item.x));
+  const minY = Math.min(...items.map(item => item.y));
+  const maxX = Math.max(...items.map(item => item.x + item.width));
+  const maxY = Math.max(...items.map(item => item.y + item.height));
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+};
+
+const gridIndex = (center: number, start: number, size: number) => (size <= 0 ? 1 : Math.min(2, Math.max(0, Math.floor(((center - start) / size) * 3))));
+
+export const regionOf = (item: CanvasRect, bounds: CanvasRect | null): CanvasRegion => {
+  if (!bounds) return 'center';
+  const column = gridIndex(item.x + item.width / 2, bounds.x, bounds.width);
+  const row = gridIndex(item.y + item.height / 2, bounds.y, bounds.height);
+  return REGION_GRID[row][column];
+};
+
+export const rectsOverlap = (a: CanvasRect, b: CanvasRect) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
 
 export type CanvasItemFilter = {
   mediaType?: CanvasMediaType;
@@ -24,6 +61,8 @@ export type CanvasItemFilter = {
   promptContains?: string;
   sourceItemId?: string;
   selectedOnly?: boolean;
+  onScreenOnly?: boolean;
+  areaId?: string;
 };
 
 const PROMPT_PREVIEW_CHARS = 200;
@@ -43,6 +82,7 @@ export const describeCanvasItem = (
   order: number,
   existingIds: ReadonlySet<string>,
   selectedIds: ReadonlySet<string>,
+  layout: { bounds: CanvasRect | null; visible?: CanvasRect | null; areaByItem?: ReadonlyMap<string, string> } = { bounds: null },
 ): CanvasItemDescriptor => {
   const prompt = getItemPrompt(item);
   const model = item.metadata?.generation?.modelLabel ?? item.metadata?.modelLabel;
@@ -65,13 +105,19 @@ export const describeCanvasItem = (
     ...(item.isFavorite ? { favorite: true as const } : {}),
     ...(hasSound ? { hasSound: true as const } : {}),
     ...(transcript ? { transcriptPreview: transcript.slice(0, PROMPT_PREVIEW_CHARS) } : {}),
+    region: regionOf(item, layout.bounds),
+    ...(layout.visible && rectsOverlap(item, layout.visible) ? { onScreen: true as const } : {}),
+    ...(layout.areaByItem?.has(item.id) ? { areaId: layout.areaByItem.get(item.id) } : {}),
   };
 };
 
-export const describeCanvasItems = (items: readonly CanvasImage[], selectedIds: readonly string[]): CanvasItemDescriptor[] => {
+export const describeCanvasItems = (items: readonly CanvasImage[], selectedIds: readonly string[], context: CanvasItemContext = {}): CanvasItemDescriptor[] => {
   const existingIds = new Set(items.map(item => item.id));
   const selected = new Set(selectedIds);
-  return items.map((item, order) => describeCanvasItem(item, order, existingIds, selected));
+  const areaByItem = new Map<string, string>();
+  context.areas?.forEach(area => area.memberIds?.forEach(id => { if (!areaByItem.has(id)) areaByItem.set(id, area.id); }));
+  const layout = { bounds: getContentBounds(items), visible: context.visible, areaByItem };
+  return items.map((item, order) => describeCanvasItem(item, order, existingIds, selected, layout));
 };
 
 export const filterCanvasItems = (items: readonly CanvasItemDescriptor[], filter: CanvasItemFilter = {}): CanvasItemDescriptor[] => {
@@ -82,6 +128,8 @@ export const filterCanvasItems = (items: readonly CanvasItemDescriptor[], filter
     && (!needle || (item.prompt ?? '').toLowerCase().includes(needle))
     && (!filter.sourceItemId || item.sourceItemId === filter.sourceItemId)
     && (!filter.selectedOnly || item.selected === true)
+    && (!filter.onScreenOnly || item.onScreen === true)
+    && (!filter.areaId || item.areaId === filter.areaId)
   ));
 };
 
