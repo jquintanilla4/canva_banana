@@ -14,6 +14,8 @@ export type CanvasItemDescriptor = {
   sourceItemId?: string;
   selected?: true;
   favorite?: true;
+  hasSound?: true;
+  transcriptPreview?: string;
 };
 
 export type CanvasItemFilter = {
@@ -45,6 +47,8 @@ export const describeCanvasItem = (
   const prompt = getItemPrompt(item);
   const model = item.metadata?.generation?.modelLabel ?? item.metadata?.modelLabel;
   const sourceItemId = getItemSourceId(item, existingIds);
+  const transcript = item.metadata?.transcript?.text.trim();
+  const hasSound = item.mediaType === 'audio' || (item.mediaType === 'video' && item.hasAudio === true);
   return {
     id: item.id,
     type: item.mediaType,
@@ -59,6 +63,8 @@ export const describeCanvasItem = (
     ...(sourceItemId ? { sourceItemId } : {}),
     ...(selectedIds.has(item.id) ? { selected: true as const } : {}),
     ...(item.isFavorite ? { favorite: true as const } : {}),
+    ...(hasSound ? { hasSound: true as const } : {}),
+    ...(transcript ? { transcriptPreview: transcript.slice(0, PROMPT_PREVIEW_CHARS) } : {}),
   };
 };
 

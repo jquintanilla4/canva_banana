@@ -1,7 +1,7 @@
 import type { ApprovalDetail } from './transcriptTypes';
 import type { FluxBatchResultRow } from '../fluxBatchService';
 import type { ItemThumbnail } from './thumbnails';
-import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasRect, FalQueueJob } from '../../types';
+import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasRect, CanvasTranscript, FalQueueJob } from '../../types';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
 import type { DebugLogEntry } from '../debugLog';
 import type { HappyWanSettings } from '../happyWanConfig';
@@ -81,6 +81,10 @@ export type CanvasAgentHost = {
   getDebugLogEntries: () => readonly DebugLogEntry[];
   openDebugLog: (view: AgentDebugLogView) => void;
   clearDebugLog: () => void;
+  getSoundCaptionsEnabled: () => boolean;
+  setSoundCaptionsEnabled: (enabled: boolean) => void;
+  describeTranscription: (id: string, language: string | null) => ApprovalDetail[];
+  transcribeItem: (id: string, options: { language: string | null }) => Promise<{ transcript: CanvasTranscript; charged: boolean }>;
 };
 
 export type CanvasEdit =

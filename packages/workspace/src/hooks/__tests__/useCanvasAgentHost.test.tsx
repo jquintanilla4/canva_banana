@@ -106,6 +106,28 @@ describe('useCanvasAgentHost', () => {
     expect(openDebugLog).toHaveBeenCalledWith({ search: 'kling', mediaOnly: true });
   });
 
+  it('passes Sound Captions and transcription through to the app with a priced approval', async () => {
+    const setSoundCaptions = vi.fn();
+    const transcript = { text: 'hi', segments: [], modelId: 'fal-ai/wizper', createdAt: 1 };
+    const transcribeItem = vi.fn(async () => ({ transcript, charged: true }));
+    const images = [{ id: 'clip', mediaType: 'video', videoDuration: 75 }];
+    const { result } = renderHook(() => useCanvasAgentHost(hostInput({
+      soundCaptions: true, setSoundCaptions, transcribeItem,
+      getCanvasDocument: () => ({ version: 1, images, state: {} }),
+    } as unknown as Partial<CanvasAgentHostInput>)));
+    expect(result.current.getSoundCaptionsEnabled()).toBe(true);
+    result.current.setSoundCaptionsEnabled(false);
+    expect(setSoundCaptions).toHaveBeenCalledWith(false);
+    await expect(result.current.transcribeItem('clip', { language: 'ko' })).resolves.toEqual({ transcript, charged: true });
+    expect(transcribeItem).toHaveBeenCalledWith('clip', { language: 'ko' });
+    expect(result.current.describeTranscription('clip', null)).toEqual([
+      { key: 'Price', value: '$0.00111 per compute second' },
+      { key: 'Clip length', value: '01:15' },
+      { key: 'Language', value: 'Detect automatically' },
+    ]);
+    expect(result.current.describeTranscription('ghost', 'ja').map(row => row.key)).toEqual(['Price', 'Language']);
+  });
+
   it('describes enabled settings with the labels the prompt bar shows', () => {
     const display = describeSettingsForDisplay([
       control(),

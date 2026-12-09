@@ -1,4 +1,4 @@
-import type { CanvasImage, FalQueueJob } from '../types';
+import type { CanvasImage, CanvasTranscript, FalQueueJob } from '../types';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
 import type { AgentDebugLogView, AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { DebugLogEntry } from '../services/debugLog';
@@ -30,6 +30,9 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   debugLog: DebugLogEntry[];
   openedDebugLogViews: AgentDebugLogView[];
   itemRevisions: Record<string, number>;
+  soundCaptions: boolean;
+  transcribeCalls: Array<{ id: string; language: string | null }>;
+  transcribeError: string | null;
 };
 
 export const fakeCanvasItem = (id: string, extra: Partial<CanvasImage> & { prompt?: string } = {}): CanvasImage => {
@@ -94,6 +97,9 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     debugLog: [],
     openedDebugLogViews: [],
     itemRevisions: {},
+    soundCaptions: false,
+    transcribeCalls: [],
+    transcribeError: null,
     settingsByModel: {
       'image-model-a': [aspectRatioControl()],
       'image-model-b': [aspectRatioControl()],
@@ -262,6 +268,16 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     getDebugLogEntries: () => state.debugLog,
     openDebugLog: view => { state.openedDebugLogViews.push(view); },
     clearDebugLog: () => { state.debugLog = []; },
+    getSoundCaptionsEnabled: () => state.soundCaptions,
+    setSoundCaptionsEnabled: enabled => { state.soundCaptions = enabled; },
+    describeTranscription: (id, language) => [{ key: 'Language', value: language ?? 'auto' }, { key: 'Item', value: id }],
+    transcribeItem: async (id, { language }) => {
+      state.transcribeCalls.push({ id, language });
+      if (state.transcribeError) throw new Error(state.transcribeError);
+      const transcript: CanvasTranscript = { text: `Speech in ${id}`, language: language ?? 'en', segments: [{ start: 0, end: 1, text: `Speech in ${id}` }], modelId: 'fal-ai/wizper', createdAt: 1 };
+      state.items = state.items.map(item => (item.id === id ? { ...item, metadata: { source: 'generated', ...item.metadata, transcript } } : item));
+      return { transcript, charged: true };
+    },
   };
   const finishJob = (jobId: string, mediaIds: string[]) => {
     state.placements[jobId] = mediaIds;

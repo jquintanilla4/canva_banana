@@ -18,6 +18,9 @@ import type { ApprovalDetail } from '../services/canvasAgent/transcriptTypes';
 import type { useFalSettings } from './useFalSettings';
 import type { useSelectionState } from './useSelectionState';
 import { clearDebugLogs, getDebugLogs } from '../services/debugLog';
+import { getMediaDurationSeconds, type TranscribeItemResult } from './useItemTranscription';
+import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../services/fal/transcribe';
+import { formatDuration } from '../services/audioService';
 import { HAPPY_WAN_SUBMIT_LABELS, type HappyWanSettings } from '../services/happyWanConfig';
 import { createIdentityTokens, describeItemContent, type PathsDigest } from '../services/canvasAgent/runInputsDigest';
 
@@ -51,6 +54,9 @@ export type CanvasAgentHostInput = {
   generationBlockedReason?: UiMessage | null;
   happyWanAction?: HappyWanSettings['action'];
   openDebugLog: (view: AgentDebugLogView) => void;
+  soundCaptions: boolean;
+  setSoundCaptions: (enabled: boolean) => void;
+  transcribeItem: (id: string, options: { language: string | null }) => Promise<TranscribeItemResult>;
   submitPromptBar: (runObserver: GenerationRunObserver) => Promise<void>;
   deleteItems: (ids: readonly string[]) => void;
   ensureSelectionTool: () => void;
@@ -151,6 +157,16 @@ export const buildRunInputsSignature = (input: CanvasAgentHostInput, tokenOf: Id
     items: describeItemContent(document.images, [...selectionRoleIds(snapshot), ...input.runInputs.referenceOrder], tokenOf),
     controls: input.modelControls.map(getPromptBarControlSignature),
   });
+};
+
+export const describeTranscription = (images: readonly CanvasImage[], id: string, language: string | null, t: Translate): ApprovalDetail[] => {
+  const item = images.find(candidate => candidate.id === id);
+  const duration = item ? getMediaDurationSeconds(item) : undefined;
+  return [
+    { key: t('agent.approval.price'), value: t('agent.approval.pricePerComputeSecond', { rate: `$${WIZPER_PRICE_PER_COMPUTE_SECOND_USD}` }) },
+    ...(duration === undefined ? [] : [{ key: t('agent.approval.clipLength'), value: formatDuration(duration) }]),
+    { key: t('agent.approval.language'), value: language ?? t('agent.approval.languageAuto') },
+  ];
 };
 
 export const describeRunInputs = ({ runInputs, happyWanAction, t }: CanvasAgentHostInput): ApprovalDetail[] => [
@@ -269,6 +285,10 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     getDebugLogEntries: getDebugLogs,
     openDebugLog: view => latest.current.openDebugLog(view),
     clearDebugLog: clearDebugLogs,
+    getSoundCaptionsEnabled: () => latest.current.soundCaptions,
+    setSoundCaptionsEnabled: enabled => latest.current.setSoundCaptions(enabled),
+    describeTranscription: (id, language) => describeTranscription(latest.current.getCanvasDocument().images, id, language, latest.current.t),
+    transcribeItem: (id, options) => latest.current.transcribeItem(id, options),
     waitForRender,
     };
   }, [canvasEdits, jobTracker, tokenOf]);

@@ -38,6 +38,9 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   get_debug_log_entry: 'agent.tool.get_debug_log_entry',
   open_debug_log: 'agent.tool.open_debug_log',
   clear_debug_log: 'agent.tool.clear_debug_log',
+  get_transcript: 'agent.tool.get_transcript',
+  transcribe_item: 'agent.tool.transcribe_item',
+  set_sound_captions: 'agent.tool.set_sound_captions',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -52,6 +55,7 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   start_csv_batch: 'agent.tool.running.start_csv_batch',
   open_csv_file: 'agent.tool.running.open_csv_file',
   view_items: 'agent.tool.running.view_items',
+  transcribe_item: 'agent.tool.running.transcribe_item',
 };
 
 const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
@@ -67,6 +71,7 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   retry_csv_row: 'agent.approval.title.retry_csv_row',
   clear_failed_jobs: 'agent.approval.title.clear_failed_jobs',
   clear_debug_log: 'agent.approval.title.clear_debug_log',
+  transcribe_item: 'agent.approval.title.transcribe_item',
 };
 
 const CONFIRM_LABEL_KEYS: Record<string, TranslationKey> = {
