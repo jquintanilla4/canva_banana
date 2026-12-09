@@ -28,7 +28,7 @@ describe('transcripts', () => {
 
   it('survives a snapshot round trip through metadata normalization', () => {
     expect(normalizeSnapshotImageMetadata({ source: 'generated', transcript })?.transcript?.segments).toHaveLength(2);
-    expect(normalizeSnapshotImageMetadata({ source: 'generated', transcript: { text: 'x' } })?.transcript).toBeUndefined();
+    expect(normalizeSnapshotImageMetadata({ source: 'generated', transcript: { text: 'x' } as never })?.transcript).toBeUndefined();
   });
 
   it('finds the caption line playing at a given time', () => {

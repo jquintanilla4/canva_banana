@@ -43,3 +43,11 @@ export const inferTranscriptLanguage = (text: string | undefined): TranscriptLan
   if (/[一-鿿]/u.test(text)) return 'zh';
   return null;
 };
+
+export const TRANSCRIPT_LANGUAGE_PATTERN = /^[a-z]{2,3}$/;
+
+export const resolveTranscriptLanguage = (explicit: string | null | undefined, prompt: string | undefined): string | null => {
+  const chosen = explicit?.trim().toLowerCase();
+  if (chosen && TRANSCRIPT_LANGUAGE_PATTERN.test(chosen)) return chosen;
+  return inferTranscriptLanguage(prompt);
+};
