@@ -386,4 +386,4 @@ export const pruneBackupSessions = (limit: number): Promise<void> =>
   pruneBackupKind(limit, session => session.kind !== 'safety', []);
 
 export const pruneSafetyBackups = (limit: number, keepIds: readonly string[] = []): Promise<void> =>
-  pruneBackupKind(limit, session => session.kind === 'safety', keepIds); // Keep only recent backups, deleting from the same project that supplied the list.
+  pruneBackupKind(limit, session => session.kind === 'safety', keepIds);

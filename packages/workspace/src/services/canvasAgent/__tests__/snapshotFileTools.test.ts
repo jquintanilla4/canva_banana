@@ -25,6 +25,21 @@ describe('snapshot_file', () => {
     await expect(run(fake, { action: 'export' })).rejects.toMatchObject({ code: 'export_failed', message: 'Disk full' });
   });
 
+  it('says when the file saved but its backup did not, and waits for an opening file', async () => {
+    const fake = createFakeAgentHost();
+    fake.host.saveSnapshotNow = async () => ({ status: 'saved', savedTo: 'file_only' });
+    expect((await run(fake, { action: 'save' })).result).toMatchObject({ saved: true, savedTo: 'file_only', message: expect.stringContaining('Backups') });
+    fake.state.fileBusy = true;
+    await expect(run(fake, { action: 'export' })).rejects.toMatchObject({ code: 'file_busy' });
+    await expect(run(fake, { action: 'save' })).rejects.toMatchObject({ code: 'file_busy' });
+  });
+
+  it('keeps saving to the open file after a downloaded copy', async () => {
+    const fake = createFakeAgentHost();
+    fake.host.exportSnapshot = async () => ({ status: 'exported', fileName: 'copy.bcsnap', via: 'download', savesToFile: true });
+    expect((await run(fake, { action: 'export' })).result).toMatchObject({ savesToFile: true, message: 'The browser downloaded a copy. Saves still go to the open file.' });
+  });
+
   it('turns autosave off and on', async () => {
     const fake = createFakeAgentHost();
     expect((await run(fake, { action: 'set_autosave', enabled: false })).result).toEqual({ autosave: false, changed: true });
@@ -34,11 +49,13 @@ describe('snapshot_file', () => {
 
   it('lists at most ten backups with short names', async () => {
     const fake = createFakeAgentHost();
-    fake.state.backups = Array.from({ length: 12 }, (_, index) => ({ id: `b${index}`, fileName: `${'x'.repeat(200)}${index}`, updatedAt: Date.UTC(2026, 0, 1 + index), size: 10 }));
+    fake.state.backups = Array.from({ length: 12 }, (_, index) => ({ id: `b${index}`, fileName: `${'x'.repeat(200)}${index}`, updatedAt: Date.UTC(2026, 0, 1 + index), size: 10, ...(index === 1 ? { kind: 'safety' as const } : {}) }));
     const { result } = await run(fake, { action: 'list_backups' }) as { result: { total: number; backups: Array<{ id: string; fileName: string; savedAt: string }> } };
     expect(result.total).toBe(12);
     expect(result.backups).toHaveLength(10);
     expect(result.backups[0]).toMatchObject({ id: 'b0', savedAt: '2026-01-01T00:00:00.000Z' });
     expect(result.backups[0].fileName).toHaveLength(120);
+    expect(result.backups[0]).not.toHaveProperty('safetyCopy');
+    expect(result.backups[1]).toMatchObject({ safetyCopy: true });
   });
 });

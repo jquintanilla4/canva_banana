@@ -105,6 +105,7 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
               })
               : t('agent.approval.replace.file')}
           </p>
+          {summary.replaceCanvas.safetyCopy && <p className="text-xs text-amber-200">{t('backups.safetyCopy')}</p>}
           <p className="text-xs text-red-200">{t('agent.approval.replace.safety')}</p>
         </div>
       )}

@@ -21,15 +21,28 @@ const describeStatus = (host: CanvasAgentHost) => {
   };
 };
 
+const assertNoFileOpening = (host: CanvasAgentHost) => {
+  if (host.isFileOperationBusy()) throw new AgentToolError('file_busy', 'A canvas file is still opening. Try again when it finishes.');
+};
+
 const saveNow = async (host: CanvasAgentHost) => {
+  assertNoFileOpening(host);
   const outcome = await host.saveSnapshotNow();
-  if (outcome === 'no_target') throw new AgentToolError('no_file', 'This canvas is not saved to a file yet. Use export first.');
-  if (outcome === 'failed') throw new AgentToolError('save_failed', 'The save did not finish. The app shows the reason.');
-  const { fileName, savesToFile } = host.getFileState();
-  return { saved: true, fileName, savedTo: savesToFile ? 'file_and_backups' : 'backups_only' };
+  if (outcome.status !== 'saved') {
+    throw outcome.status === 'no_target'
+      ? new AgentToolError('no_file', 'This canvas is not saved to a file yet. Use export first.')
+      : new AgentToolError('save_failed', 'The save did not finish. The app shows the reason.');
+  }
+  return {
+    saved: true,
+    fileName: host.getFileState().fileName,
+    savedTo: outcome.savedTo,
+    ...(outcome.savedTo === 'file_only' ? { message: 'The file was saved, but its copy in Backups could not be stored.' } : {}),
+  };
 };
 
 const exportCanvas = async (host: CanvasAgentHost) => {
+  assertNoFileOpening(host);
   const outcome = await host.exportSnapshot();
   if (outcome.status === 'cancelled') return { exported: false, cancelled: true, message: 'The user closed the save dialog.' };
   if (outcome.status === 'failed') throw new AgentToolError('export_failed', outcome.message ?? 'The export did not finish.');
@@ -38,7 +51,11 @@ const exportCanvas = async (host: CanvasAgentHost) => {
     fileName: outcome.fileName,
     via: outcome.via,
     savesToFile: outcome.savesToFile,
-    ...(outcome.via === 'download' ? { message: 'The browser downloaded the file. Later saves go to Backups only.' } : {}),
+    ...(outcome.via === 'download' ? {
+      message: outcome.savesToFile
+        ? 'The browser downloaded a copy. Saves still go to the open file.'
+        : 'The browser downloaded the file. Later saves go to Backups only.',
+    } : {}),
   };
 };
 
@@ -58,6 +75,7 @@ const listBackups = async (host: CanvasAgentHost) => {
       fileName: backup.fileName.slice(0, MAX_FILE_NAME_CHARS),
       savedAt: new Date(backup.updatedAt).toISOString(),
       sizeBytes: backup.size,
+      ...(backup.kind === 'safety' ? { safetyCopy: true } : {}),
     })),
   };
 };
@@ -65,7 +83,7 @@ const listBackups = async (host: CanvasAgentHost) => {
 export const snapshotFileTool = defineTool({
   name: 'snapshot_file',
   toolClass: 'free',
-  description: `Save and back up the canvas file. "status" shows the open file name, whether saves reach that file, and whether autosave is on. "save" saves the canvas now to its file and to Backups. "export" saves the canvas as a new .bcsnap file: the desktop app shows a save dialog to the user, the browser downloads the file. "set_autosave" turns autosave on or off. "list_backups" lists the ${MAX_BACKUPS_LISTED} newest backups, newest first. ${AUTOSAVE_NOTE}`,
+  description: `Save and back up the canvas file. "status" shows the open file name, whether saves reach that file, and whether autosave is on. "save" saves the canvas now to its file and to Backups. "export" saves the canvas as a new .bcsnap file: the desktop app shows a save dialog to the user, the browser downloads the file. "set_autosave" turns autosave on or off. "list_backups" lists the ${MAX_BACKUPS_LISTED} newest backups, newest first; safetyCopy marks a copy saved before replace_canvas replaced the canvas. ${AUTOSAVE_NOTE}`,
   parameters: Type.Object({
     action: Type.Union([Type.Literal('status'), Type.Literal('save'), Type.Literal('export'), Type.Literal('set_autosave'), Type.Literal('list_backups')]),
     enabled: Type.Optional(Type.Boolean()),

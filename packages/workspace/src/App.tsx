@@ -159,6 +159,8 @@ function ZoomLevelBadge({ store, trackpadMode }: { store: ValueStore<number>; tr
 }
 
 // Root component wires up canvas state, generation controls, and provider-specific settings.
+const PRESENTATION_HINT_MS = 6000;
+
 export default function App({ editorRef, standalone = true, onStateChange }: { editorRef?: React.Ref<WorkspaceHandle>; standalone?: boolean; onStateChange?: WorkspaceProps['onStateChange'] } = {}) {
   const { locale, t, setBrowserLocale } = useLocale();
   const displayMessage = (message: UiMessage) => (
@@ -278,6 +280,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const [isPresentationMode, setIsPresentationMode] = useState(false);
   const [isQueueCollapsed, setIsQueueCollapsed] = useState(false);
   const [showPresentationHint, setShowPresentationHint] = useState(false);
+  const presentationHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryingFalJobIdsRef = useRef(new Set<string>());
 
   // State for transient toast message notifications
@@ -564,6 +567,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     autosaveSnapshot,
     saveSnapshotNow,
     saveSafetyBackup,
+    isSnapshotImporting,
     hasSnapshotFileTarget,
   } = useSnapshotIO({
     ui: {
@@ -1415,8 +1419,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     submit: submitEmbeddedVideoRun,
   }), [buildEmbeddedVideoPromptBarControlsFor, canCreateVideoPromptAreas, embeddedVideoPromptBarModelOptions, fal, getEmbeddedVideoPromptBarSubmitError, submitEmbeddedVideoRun]);
   const showPresentationExitHint = () => {
+    if (presentationHintTimerRef.current) clearTimeout(presentationHintTimerRef.current);
     setShowPresentationHint(true);
-    setTimeout(() => setShowPresentationHint(false), 4000);
+    presentationHintTimerRef.current = setTimeout(() => setShowPresentationHint(false), PRESENTATION_HINT_MS);
   };
   const desktopLocale = getDesktopBridge()?.locale;
   const agentChrome: AgentChrome = {
@@ -1504,18 +1509,25 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setAutosave: setAutosaveEnabled,
     listBackups: async () => (await listBackupSessions()).map(({ id, fileName, updatedAt, size, kind }) => ({ id, fileName, updatedAt, size, ...(kind ? { kind } : {}) })),
     saveSafetyBackup,
+    isImporting: isSnapshotImporting,
     replaceCanvas: async (request, beforeReplace) => {
       if (request.source === 'file') {
         const outcome = await importSnapshotWithPicker(() => {}, { beforeImport: beforeReplace });
         if (outcome.status === 'imported') return { status: 'replaced', fileName: outcome.fileName };
-        if (outcome.status === 'fallback' || outcome.status === 'failed') return { status: 'unavailable' };
+        if (outcome.status === 'failed') throw new Error('Another file operation took over, so this file was not opened.');
+        if (outcome.status === 'fallback') return { status: 'unavailable' };
         return { status: outcome.status };
       }
       const backup = (await listBackupSessions()).find(session => session.id === request.backupId);
       if (!backup) return { status: 'not_found' };
-      await beforeReplace(backup.fileName);
       const source = await openBackupSource(backup.id);
       if (!source) return { status: 'not_found' };
+      try {
+        await beforeReplace(backup.fileName);
+      } catch (error) {
+        if ('close' in source && typeof source.close === 'function') await source.close().catch(() => {});
+        throw error;
+      }
       await handleImportSnapshotFromFile(source, { throwOnError: true });
       return { status: 'replaced', fileName: backup.fileName };
     },
@@ -1837,8 +1849,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         )}
       </main>
 
-      {/* App chrome: every overlay below hides in presentation mode. RecordingOverlay (above)
-          deliberately stays visible so presentations can be recorded. */}
       <PromptChatPanel
         isOpen={isPromptChatOpen}
         isSuppressed={hasBlockingOverlay || isPresentationMode}
@@ -1849,6 +1859,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       {isPresentationMode && showPresentationHint && (
         <StatusBanner message={t('agent.presentationExitHint', { shortcut: KEYBOARD_SHORTCUT_LABELS.presentationMode })} variant="success" />
       )}
+      {/* App chrome: every overlay below hides in presentation mode. RecordingOverlay (above)
+          deliberately stays visible so presentations can be recorded. */}
       {!isPresentationMode && (<>
         <NotesPanel
           isOpen={isNotesPanelOpen}

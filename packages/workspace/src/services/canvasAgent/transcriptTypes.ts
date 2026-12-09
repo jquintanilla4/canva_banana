@@ -22,7 +22,7 @@ export type ApprovalSummary = {
   replaceCanvas?: ReplaceCanvasSummary;
 };
 
-export type ReplaceCanvasSummary = { source: 'backup' | 'file'; fileName?: string; savedAt?: number };
+export type ReplaceCanvasSummary = { source: 'backup' | 'file'; fileName?: string; savedAt?: number; safetyCopy?: true };
 
 export type BatchApprovalSummary = {
   fileName: string;

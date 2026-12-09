@@ -34,6 +34,8 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   saveCount: number;
   backups: AgentBackupSummary[];
   safetyBackups: number;
+  fileBusy: boolean;
+  onSafetyBackup?: () => void;
   safetyBackupError?: Error;
   pickedFile?: string;
   dismissedJobs: string[];
@@ -123,6 +125,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     saveCount: 0,
     backups: [],
     safetyBackups: 0,
+    fileBusy: false,
     chrome: {
       panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false },
       availablePanels: ['notes', 'queue', 'backups', 'debug_log', 'jimeng_setup'],
@@ -367,10 +370,12 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     },
     getFileState: () => state.files,
     saveSnapshotNow: async () => {
-      if (!state.files.fileName) return 'no_target';
+      if (!state.files.fileName) return { status: 'no_target' };
       state.saveCount += 1;
-      return 'saved';
+      return { status: 'saved', savedTo: state.files.savesToFile ? 'file_and_backups' : 'backups_only' };
     },
+    isFileOperationBusy: () => state.fileBusy,
+    getCanvasStateToken: () => state.items,
     exportSnapshot: async () => {
       const fileName = 'banana-canvas-snapshot.bcsnap';
       state.files = { ...state.files, fileName, savesToFile: false };
@@ -382,6 +387,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       if (state.safetyBackupError) throw state.safetyBackupError;
       if (state.items.length === 0) return 'skipped_empty';
       state.safetyBackups += 1;
+      state.onSafetyBackup?.();
       return 'saved';
     },
     replaceCanvas: async (request, beforeReplace) => {

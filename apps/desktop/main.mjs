@@ -73,14 +73,16 @@ import { createRendererResourceEpochs } from './renderer-resource-epochs.mjs';
 import { createMediaArchiveWriteController, sanitizeMediaArchiveFileName } from './media-archive-write-controller.mjs';
 import snapshotOperationBudget from './snapshot-operation-budget.cjs';
 import {
-  MAX_SNAPSHOT_BACKUP_COUNT,
+  MAX_SNAPSHOT_SAFETY_BACKUP_COUNT,
   MAX_SNAPSHOT_CHUNK_BYTES,
   MAX_SNAPSHOT_WRITE_BYTES,
   assertSnapshotBackupSizeCanBeWritten,
   assertSnapshotDataCanBeWritten,
   assertSnapshotFileCanBeOpened,
   getAttachmentContentDisposition,
+  getSnapshotBackupKindLimits,
   getSnapshotBackupTransactionBaseBytes,
+  selectSnapshotBackupsToPrune,
   isAutosaveEligibleSnapshotFileName,
   sanitizeSnapshotFileName,
 } from './file-menu-utils.mjs';
@@ -436,12 +438,12 @@ const deleteSnapshotBackupFiles = async (id) => {
 
 const deleteSnapshotBackup = id => snapshotBackupCoordinator.runExclusive(() => deleteSnapshotBackupFiles(id)); // A requested delete runs after any active streamed backup commits or aborts.
 
-const pruneSnapshotBackupsUnlocked = async (limit = MAX_SNAPSHOT_BACKUP_COUNT) => {
+const pruneSnapshotBackupsUnlocked = async (limits) => {
   const summaries = await listSnapshotBackupSummariesUnlocked();
-  await Promise.all(summaries.slice(limit).map(summary => deleteSnapshotBackupFiles(summary.id)));
+  await Promise.all(selectSnapshotBackupsToPrune(summaries, limits).map(summary => deleteSnapshotBackupFiles(summary.id)));
 };
 
-const pruneSnapshotBackups = limit => snapshotBackupCoordinator.runExclusive(() => pruneSnapshotBackupsUnlocked(limit)); // Retention reads and deletes one stable committed backup state.
+const pruneSnapshotBackups = limits => snapshotBackupCoordinator.runExclusive(() => pruneSnapshotBackupsUnlocked(limits)); // Retention reads and deletes one stable committed backup state.
 
 const stageSnapshotBackupMeta = async (summary, writeId, replacesExisting) => {
   await mkdir(getSnapshotBackupDir(), { recursive: true });
@@ -465,7 +467,7 @@ const reserveSnapshotBackupBytes = async (summary) => {
   const summaries = await listSnapshotBackupSummariesUnlocked();
   const currentBytes = getSnapshotBackupTransactionBaseBytes({ summaries, summary });
   const replacingExisting = summaries.some(item => item.id === summary.id);
-  assertSnapshotBackupSizeCanBeWritten({ size: summary.size, currentBytes, reservedBytes: reservedSnapshotBackupBytes });
+  assertSnapshotBackupSizeCanBeWritten({ size: summary.size, currentBytes, reservedBytes: reservedSnapshotBackupBytes, maxStoreBytes: getSnapshotBackupKindLimits(summary).maxStoreBytes });
   reservedSnapshotBackupBytes += summary.size;
   return { replacingExisting };
 };
@@ -641,7 +643,7 @@ const finishSnapshotWriteSession = (writeId, owner) => {
       if (session.backupSummary) {
         await replaceFile(pendingMetaPath, getSnapshotBackupMetaPath(session.backupSummary.id));
         pendingMetaPath = null;
-        await pruneSnapshotBackupsUnlocked(MAX_SNAPSHOT_BACKUP_COUNT).catch(error => console.error('Snapshot backup pruning failed.', error));
+        await pruneSnapshotBackupsUnlocked().catch(error => console.error('Snapshot backup pruning failed.', error));
       }
       if (rollbackPath) {
         await rm(rollbackPath, { force: true }).catch(() => {});
@@ -1680,7 +1682,7 @@ const startDesktopApp = async () => {
   if (!await desktopTrialGate.initialize()) return;
   await loadDesktopEnv();
   await reconcileSnapshotBackupDirectory(getSnapshotBackupDir()).catch(error => console.error('Snapshot backup recovery failed.', error));
-  await pruneSnapshotBackups(MAX_SNAPSHOT_BACKUP_COUNT).catch(error => console.error('Snapshot backup pruning failed.', error));
+  await pruneSnapshotBackups({ safetyLimit: MAX_SNAPSHOT_SAFETY_BACKUP_COUNT }).catch(error => console.error('Snapshot backup pruning failed.', error));
   session.defaultSession.protocol.handle(SNAPSHOT_MEDIA_PROTOCOL, handleSnapshotMediaProtocolRequest);
   session.defaultSession.on('will-download', (_event, item, webContents) => {
     snapshotDownloadCoordinator.claim({

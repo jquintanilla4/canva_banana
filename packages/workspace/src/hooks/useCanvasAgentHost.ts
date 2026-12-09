@@ -597,7 +597,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     setDrawing: change => latest.current.chrome?.setDrawing(change),
     getFileState: () => latest.current.files?.state ?? { fileName: null, savesToFile: false, autosave: false },
-    saveSnapshotNow: async () => latest.current.files ? latest.current.files.saveNow() : 'no_target',
+    saveSnapshotNow: async () => latest.current.files ? latest.current.files.saveNow() : { status: 'no_target' },
     exportSnapshot: async () => latest.current.files ? latest.current.files.exportSnapshot() : { status: 'failed' },
     setAutosave: enabled => latest.current.files?.setAutosave(enabled),
     listBackups: async () => latest.current.files ? latest.current.files.listBackups() : [],
@@ -606,6 +606,8 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       return latest.current.files.saveSafetyBackup(keepIds);
     },
     replaceCanvas: async (request, beforeReplace) => latest.current.files ? latest.current.files.replaceCanvas(request, beforeReplace) : { status: 'unavailable' },
+    isFileOperationBusy: () => latest.current.files?.isImporting() ?? false,
+    getCanvasStateToken: () => latest.current.getCanvasDocument().state,
     getSavedRunFallbackSignature: () => JSON.stringify(latest.current.getSavedRunFallbacks?.() ?? null),
     prepareBackgroundRemoval: async id => {
       const image = findCommittedImage(id);

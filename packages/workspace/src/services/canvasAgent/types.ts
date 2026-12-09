@@ -64,7 +64,7 @@ export type AgentExportOutcome =
   | { status: 'cancelled' }
   | { status: 'failed'; message?: string };
 
-export type AgentSaveOutcome = 'saved' | 'no_target' | 'failed';
+export type AgentSaveOutcome = { status: 'saved'; savedTo: 'file_and_backups' | 'file_only' | 'backups_only' } | { status: 'no_target' | 'failed' };
 
 export type AgentReplaceRequest = { source: 'backup'; backupId: string } | { source: 'file' };
 
@@ -82,6 +82,7 @@ export type AgentFiles = {
   listBackups: () => Promise<AgentBackupSummary[]>;
   saveSafetyBackup: (keepIds: readonly string[]) => Promise<'saved' | 'skipped_empty'>;
   replaceCanvas: (request: AgentReplaceRequest, beforeReplace: AgentBeforeReplace) => Promise<AgentReplaceOutcome>;
+  isImporting: () => boolean;
 };
 
 export type AgentChrome = {
@@ -227,6 +228,8 @@ export type CanvasAgentHost = {
   listBackups: () => Promise<AgentBackupSummary[]>;
   saveSafetyBackup: (keepIds: readonly string[]) => Promise<'saved' | 'skipped_empty'>;
   replaceCanvas: (request: AgentReplaceRequest, beforeReplace: AgentBeforeReplace) => Promise<AgentReplaceOutcome>;
+  isFileOperationBusy: () => boolean;
+  getCanvasStateToken: () => unknown;
   clearDebugLog: () => void;
   getView: () => AgentView | null;
   setView: (request: AgentViewRequest) => boolean;

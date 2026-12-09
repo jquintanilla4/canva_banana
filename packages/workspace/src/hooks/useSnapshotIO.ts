@@ -143,11 +143,16 @@ type SnapshotIOResult = {
   importSnapshotWithPicker: (onFallback: () => void, options?: SnapshotPickerOptions) => Promise<SnapshotPickerOutcome>;
   saveSafetyBackup: (keepIds?: readonly string[]) => Promise<'saved' | 'skipped_empty'>;
   autosaveSnapshot: (stateOverride?: AppState) => void;
-  saveSnapshotNow: () => Promise<'saved' | 'no_target' | 'failed'>;
+  saveSnapshotNow: () => Promise<SnapshotSaveNowOutcome>;
+  isSnapshotImporting: () => boolean;
   hasSnapshotFileTarget: () => boolean;
 };
 
 export type SnapshotExportOptions = { allowPicker?: boolean };
+
+export type SnapshotSaveTarget = 'file_and_backups' | 'file_only' | 'backups_only';
+
+export type SnapshotSaveNowOutcome = { status: 'saved'; savedTo: SnapshotSaveTarget } | { status: 'no_target' | 'failed' };
 
 export type SnapshotPickerOptions = { beforeImport?: (fileName: string) => Promise<void> };
 
@@ -328,6 +333,7 @@ export function useSnapshotIO({
   const retainedSnapshotSourceClosersRef = useRef<Array<() => Promise<void>>>([]);
   const latestSnapshotOperationIdRef = useRef(0); // Ignore stale import and export completions.
   const [activeSnapshotFileName, setActiveSnapshotFileName] = useState<string | null>(null);
+  const activeImportCountRef = useRef(0);
   const autosaveQueueRef = useRef<Promise<void>>(Promise.resolve()); // Serialize rapid autosave writes.
   const reserveSnapshotOperation = useCallback((): SnapshotOperationId => {
     const operationId = latestSnapshotOperationIdRef.current + 1;
@@ -841,7 +847,7 @@ export function useSnapshotIO({
   }, [writeSnapshotToHandle]);
 
   // Best-effort autosave; no-op unless autosave is enabled and a session is active.
-  const queueSnapshotSave = useCallback((stateOverride?: AppState): Promise<void> | null => {
+  const queueSnapshotSave = useCallback((stateOverride?: AppState): { attempt: Promise<void>; report: { savedTo: SnapshotSaveTarget | null } } | null => {
     const session = autosaveSessionRef.current;
     if (!session) {
       return null;
@@ -855,6 +861,7 @@ export function useSnapshotIO({
     });
 
     const queuedMedia = snapshotState.images.map(image => image.file); // Keep lazy media on disk while this captured state waits its turn.
+    const report: { savedTo: SnapshotSaveTarget | null } = { savedTo: null };
     const attempt = enqueueSnapshotAutosave(autosaveQueueRef.current, queuedMedia, async () => {
       if (!isWorkspaceOpen()) return; // Queued saves cannot start in a replacement workspace.
       const persistence = await persistAutosaveSnapshot({
@@ -871,6 +878,7 @@ export function useSnapshotIO({
         }, snapshotBinary); },
         pruneBackups: () => { assertWorkspaceOpen(); return pruneBackupSessions(3); },
       });
+      report.savedTo = session.primaryTarget ? (persistence.backup.status === 'failed' ? 'file_only' : 'file_and_backups') : 'backups_only';
       if (autosaveSessionRef.current?.id !== session.id) return; // Do not publish feedback for a detached document.
       const { fallbackCount } = persistence.writeResult;
       const backupUnavailable = persistence.backup.status === 'failed';
@@ -895,7 +903,7 @@ export function useSnapshotIO({
       const message: UiMessage = err instanceof Error ? err.message : { key: 'snapshot.autosaveFailed' };
       setError(message);
     });
-    return attempt;
+    return { attempt, report };
   }, [
     buildSnapshotBinary,
     displayedImages,
@@ -913,15 +921,15 @@ export function useSnapshotIO({
     if (autosaveEnabled) queueSnapshotSave(stateOverride);
   }, [autosaveEnabled, queueSnapshotSave]);
 
-  const saveSnapshotNow = useCallback(async (): Promise<'saved' | 'no_target' | 'failed'> => {
-    const attempt = queueSnapshotSave();
-    if (!attempt) return 'no_target';
+  const saveSnapshotNow = useCallback(async (): Promise<SnapshotSaveNowOutcome> => {
+    const queued = queueSnapshotSave();
+    if (!queued) return { status: 'no_target' };
     try {
-      await attempt;
-      return 'saved';
+      await queued.attempt;
     } catch {
-      return 'failed';
+      return { status: 'failed' };
     }
+    return queued.report.savedTo ? { status: 'saved', savedTo: queued.report.savedTo } : { status: 'failed' };
   }, [queueSnapshotSave]);
 
   const rememberExportedSnapshot = useCallback(async (
@@ -1048,8 +1056,11 @@ export function useSnapshotIO({
           );
           fallbackCount = writeResult.fallbackCount;
 
-          shouldClearError = await rememberExportedSnapshot(suggestedName, writeResult.snapshotBinary, null, operationId, writeResult.snapshotBlob);
-          outcome = { status: 'exported', fileName: suggestedName, via: 'download', savesToFile: false };
+          const keepsWritableTarget = options?.allowPicker === false && Boolean(autosaveSessionRef.current?.primaryTarget);
+          if (!keepsWritableTarget) {
+            shouldClearError = await rememberExportedSnapshot(suggestedName, writeResult.snapshotBinary, null, operationId, writeResult.snapshotBlob);
+          }
+          outcome = { status: 'exported', fileName: suggestedName, via: 'download', savesToFile: keepsWritableTarget };
         }
       }
 
@@ -1102,6 +1113,7 @@ export function useSnapshotIO({
     operationId: SnapshotOperationId,
     options?: SnapshotImportOptions,
   ) => {
+    activeImportCountRef.current += 1;
     let retainedSourceCloser: (() => Promise<void>) | null = null;
     let sourceActivated = false;
     let sourceClosed = false;
@@ -1492,6 +1504,7 @@ export function useSnapshotIO({
       }
       if (options?.throwOnError) throw err;
     } finally {
+      activeImportCountRef.current -= 1;
       if (isSnapshotOperationCurrent(operationId)) {
         setIsFileMenuOpen(false);
       }
@@ -1619,7 +1632,7 @@ export function useSnapshotIO({
         if (result.canceled === true) {
           return { status: 'cancelled' };
         }
-        reserveForUser(); // Selection commits a user import before source preparation begins.
+        reserveForUser();
         const source = createDesktopSnapshotSource(result, snapshotFileMenu);
         await runBeforeImport(source);
         const autosaveTarget = typeof result.autosaveId === 'string'
@@ -1659,7 +1672,7 @@ export function useSnapshotIO({
         if (!isFileSystemFileHandle(pickerResult)) {
           throw new Error('Selected snapshot file handle is unavailable.');
         }
-        reserveForUser(); // Reserve a user import before permission, file reads, and OPFS staging can yield.
+        reserveForUser();
         const fileHandle = pickerResult;
         const approvedAutosaveTarget = isCurrentSnapshotFileName(fileHandle.name)
           ? await getAutosaveApprovedFileHandle(fileHandle)
@@ -1717,7 +1730,7 @@ export function useSnapshotIO({
     const id = crypto.randomUUID();
     const savedAt = Date.now();
     const fileName = autosaveSessionRef.current?.fileName ?? `banana-canvas-snapshot-${new Date(savedAt).toISOString().replace(/[:.]/g, '-')}.bcsnap`;
-    await writeSnapshotWithMediaFallbacks(snapshotState, async snapshotBinary => {
+    const { fallbackCount } = await writeSnapshotWithMediaFallbacks(snapshotState, async snapshotBinary => {
       await saveBackupSessionBinary({
         id,
         createdAt: savedAt,
@@ -1728,6 +1741,9 @@ export function useSnapshotIO({
       }, snapshotBinary);
     });
     await pruneSafetyBackups(SAFETY_BACKUP_LIMIT, [id, ...keepIds]).catch(error => console.warn('Old safety backups could not be pruned.', error));
+    if (fallbackCount > 0) {
+      throw new Error(`${fallbackCount} media file${fallbackCount === 1 ? '' : 's'} could not be read, so the safety copy is incomplete.`);
+    }
     return 'saved';
   }, [
     assertWorkspaceOpen,
@@ -1757,6 +1773,7 @@ export function useSnapshotIO({
     importSnapshotWithPicker,
     autosaveSnapshot,
     saveSnapshotNow,
+    isSnapshotImporting: () => activeImportCountRef.current > 0,
     saveSafetyBackup,
     hasSnapshotFileTarget: () => Boolean(autosaveSessionRef.current?.primaryTarget),
   };

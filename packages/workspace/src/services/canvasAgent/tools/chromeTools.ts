@@ -44,12 +44,14 @@ const setPanel = (host: CanvasAgentHost, panel: AgentPanel | undefined, open: bo
   const before = host.getChromeState().panels[target];
   if (host.setPanelOpen(target, open) === 'unavailable') throw new AgentToolError('panel_unavailable', 'That panel is not available here.');
   const hidesChat = open && host.getChromeState().blockingPanels.includes(target);
+  const waitsForPresentation = open && host.getChromeState().presentation;
   return {
     panel: target,
     open,
     changed: before !== open,
     about: PANEL_NOTES[target],
     ...(hidesChat ? { hidesChat: true, message: 'This window covers the chat until the user closes it. Any approval you ask for waits until then.' } : {}),
+    ...(waitsForPresentation ? { hiddenUntilPresentationEnds: true } : {}),
   };
 };
 

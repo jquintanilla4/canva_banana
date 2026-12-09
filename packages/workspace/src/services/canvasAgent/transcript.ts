@@ -108,7 +108,7 @@ const normalizeReplaceCanvas = (value: unknown): ApprovalSummary['replaceCanvas'
   if (!isRecord(value) || (value.source !== 'backup' && value.source !== 'file')) return null;
   const fileName = clamp(value.fileName, TRANSCRIPT_LIMITS.nameChars);
   const savedAt = count(value.savedAt);
-  return { source: value.source, ...(fileName ? { fileName } : {}), ...(savedAt !== null ? { savedAt } : {}) };
+  return { source: value.source, ...(fileName ? { fileName } : {}), ...(savedAt !== null ? { savedAt } : {}), ...(value.safetyCopy === true ? { safetyCopy: true as const } : {}) };
 };
 
 const normalizeSummary = (value: unknown): ApprovalSummary | null => {

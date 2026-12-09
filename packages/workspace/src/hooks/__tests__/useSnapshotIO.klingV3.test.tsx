@@ -456,6 +456,59 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(pruneSafetyBackups).toHaveBeenCalledWith(5, [savedId, 'restored-backup']);
   });
 
+  it('refuses a safety copy that had to replace unreadable media with previews', async () => {
+    vi.mocked(saveBackupSessionBinary).mockClear();
+    const unreadable = new File(['missing'], 'missing.png', { type: 'image/png' });
+    Object.defineProperty(unreadable, 'slice', {
+      configurable: true,
+      value: vi.fn(() => ({ size: 1, arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotFoundError')) })),
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback: BlobCallback): void => {
+      callback(new Blob(['fallback-preview'], { type: 'image/png' }));
+    });
+    const { result } = renderEmptySnapshotIO(false, { snapshot: { displayedImages: [buildImage({ file: unreadable })] } });
+    await act(async () => {
+      await expect(result.current.saveSafetyBackup()).rejects.toThrow('1 media file could not be read, so the safety copy is incomplete.');
+    });
+    expect(saveBackupSessionBinary).toHaveBeenCalledWith(expect.objectContaining({ kind: 'safety' }), expect.anything());
+  });
+
+  it('keeps the open file as the save target when the agent downloads a copy', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const writable = { write: vi.fn(async () => {}), close: vi.fn(async () => {}), abort: vi.fn(async () => {}) };
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: vi.fn(async () => ({ name: 'scene.bcsnap', getFile: vi.fn(), createWritable: vi.fn(async () => writable) })),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:agent-copy') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    try {
+      const { result } = renderEmptySnapshotIO(false);
+      await act(async () => { await result.current.exportSnapshot(); });
+      expect(result.current.hasSnapshotFileTarget()).toBe(true);
+      expect(result.current.activeSnapshotFileName).toBe('scene.bcsnap');
+
+      let outcome: unknown;
+      await act(async () => { outcome = await result.current.exportSnapshot({ allowPicker: false }); });
+      expect(outcome).toMatchObject({ status: 'exported', via: 'download', savesToFile: true });
+      expect(result.current.hasSnapshotFileTarget()).toBe(true);
+      expect(result.current.activeSnapshotFileName).toBe('scene.bcsnap');
+
+      vi.mocked(saveBackupSessionBinary).mockRejectedValueOnce(new Error('quota'));
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      let saved: unknown;
+      await act(async () => { saved = await result.current.saveSnapshotNow(); });
+      expect(saved).toEqual({ status: 'saved', savedTo: 'file_only' });
+    } finally {
+      if (originalCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreateObjectURL });
+      else Reflect.deleteProperty(URL, 'createObjectURL');
+      if (originalRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevokeObjectURL });
+      else Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
+  });
+
   it('runs the agent check after a file is picked and imports nothing when it fails', async () => {
     const pickedFile = new File([buildEmptyBinarySnapshotFileBytes()], 'picked.bcsnap');
     const showOpenFilePicker = vi.fn(async () => [{ kind: 'file', name: 'picked.bcsnap', getFile: async () => pickedFile, createWritable: vi.fn(), queryPermission: async () => 'denied', requestPermission: async () => 'denied' }]);
@@ -1157,7 +1210,7 @@ describe('useSnapshotIO (Kling v3)', () => {
         autosaveEnabled: false,
       }));
 
-      expect(await result.current.saveSnapshotNow()).toBe('no_target');
+      expect(await result.current.saveSnapshotNow()).toEqual({ status: 'no_target' });
 
       let outcome: Awaited<ReturnType<typeof result.current.exportSnapshot>> | undefined;
       await act(async () => {
@@ -1171,11 +1224,11 @@ describe('useSnapshotIO (Kling v3)', () => {
       result.current.autosaveSnapshot();
       expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
 
-      let saved: string | undefined;
+      let saved: unknown;
       await act(async () => {
         saved = await result.current.saveSnapshotNow();
       });
-      expect(saved).toBe('saved');
+      expect(saved).toEqual({ status: 'saved', savedTo: 'backups_only' });
       expect(saveBackupSessionBinary).toHaveBeenCalledTimes(2);
     } finally {
       Reflect.deleteProperty(window, 'showSaveFilePicker');

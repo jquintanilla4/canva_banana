@@ -76,6 +76,29 @@ describe('replace_canvas', () => {
     expect((await replaceCanvasTool.run({ action: 'open_file' }, context)).result).toMatchObject({ replaced: true, fileName: 'other.bcsnap', safetyCopy: 'saved_to_backups' });
   });
 
+  it('replaces nothing when the canvas is edited while the safety copy is saved', async () => {
+    const { context, state } = setup();
+    state.onSafetyBackup = () => { state.items = [...state.items, fakeCanvasItem('late')]; };
+    const error = await errorOf(replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context));
+    expect(error.code).toBe('canvas_changed');
+    expect(state.safetyBackups).toBe(1);
+    expect(state.items.map(item => item.id)).toEqual(['a', 'late']);
+  });
+
+  it('waits while a canvas file is opening', async () => {
+    const { context, approvals, state } = setup();
+    state.fileBusy = true;
+    expect((await errorOf(replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context))).code).toBe('file_busy');
+    expect(approvals).toHaveLength(0);
+  });
+
+  it('tells the user when the backup being restored is itself a safety copy', async () => {
+    const { context, approvals, state } = setup('denied');
+    state.backups = [{ ...BACKUP, kind: 'safety' }];
+    await replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context);
+    expect(approvals[0].replaceCanvas).toMatchObject({ source: 'backup', safetyCopy: true });
+  });
+
   it('skips the safety copy for an empty canvas', async () => {
     const { context, state } = setup();
     state.items = [];

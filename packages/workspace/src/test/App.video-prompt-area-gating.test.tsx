@@ -530,7 +530,8 @@ vi.mock('../hooks/useSnapshotIO', () => ({
     importSnapshotWithPicker: mockState.importSnapshotWithPicker,
     saveSafetyBackup: vi.fn(async () => 'saved'),
     autosaveSnapshot: vi.fn(),
-    saveSnapshotNow: vi.fn(async () => 'no_target'),
+    saveSnapshotNow: vi.fn(async () => ({ status: 'no_target' })),
+    isSnapshotImporting: () => false,
     hasSnapshotFileTarget: () => false,
   }),
 }));
@@ -1294,7 +1295,7 @@ describe('App video prompt area gating', () => {
     expect(mockState.lastCanvasProps?.isPresentationMode).toBe(false);
   });
 
-  it('runs the agent check before restoring a backup and imports nothing when it fails', async () => {
+  it('runs the agent check right before restoring a backup and imports nothing when it fails', async () => {
     vi.mocked(listBackupSessions).mockResolvedValue([{ id: 'backup-1', createdAt: 1, updatedAt: 2, fileName: 'scene.bcsnap', size: 3 }]);
     vi.mocked(getBackupSession).mockResolvedValue({ id: 'backup-1', createdAt: 1, updatedAt: 2, fileName: 'scene.bcsnap', size: 3, blob: new Blob(['x']) });
     render(<App />);
@@ -1302,7 +1303,6 @@ describe('App video prompt area gating', () => {
 
     const refused = new Error('safety copy failed');
     await expect(host.replaceCanvas({ source: 'backup', backupId: 'backup-1' }, async () => { throw refused; })).rejects.toBe(refused);
-    expect(getBackupSession).not.toHaveBeenCalled();
     expect(mockState.importSnapshotFromFile).not.toHaveBeenCalled();
 
     const beforeReplace = vi.fn(async () => {});

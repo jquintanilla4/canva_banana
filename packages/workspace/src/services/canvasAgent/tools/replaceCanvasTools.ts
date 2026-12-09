@@ -12,6 +12,12 @@ const findBackup = async (host: CanvasAgentHost, backupId: string | undefined): 
   return backup;
 };
 
+const assertNoFileOpening = (host: CanvasAgentHost) => {
+  if (host.isFileOperationBusy()) throw new AgentToolError('file_busy', 'A canvas file is still opening. Try again when it finishes.');
+};
+
+const CHANGED_DURING_COPY = 'The canvas changed while its safety copy was being saved, so nothing was replaced. The safety copy is in Backups. Ask again if the user still wants it.';
+
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, MAX_REASON_CHARS);
 
 export const replaceCanvasTool = defineTool({
@@ -24,6 +30,7 @@ export const replaceCanvasTool = defineTool({
   }),
   run: async ({ action, backupId }, { host, signal, requestApproval }) => {
     assertCanvasIdle(host);
+    assertNoFileOpening(host);
     const backup = action === 'restore_backup' ? await findBackup(host, backupId) : null;
     const request: AgentReplaceRequest = backup ? { source: 'backup', backupId: backup.id } : { source: 'file' };
     const versionAtRequest = host.getSnapshot().documentVersion;
@@ -32,7 +39,9 @@ export const replaceCanvasTool = defineTool({
       toolClass: 'destructive',
       inputIds: [],
       details: [],
-      replaceCanvas: backup ? { source: 'backup', fileName: backup.fileName, savedAt: backup.updatedAt } : { source: 'file' },
+      replaceCanvas: backup
+        ? { source: 'backup', fileName: backup.fileName, savedAt: backup.updatedAt, ...(backup.kind === 'safety' ? { safetyCopy: true as const } : {}) }
+        : { source: 'file' },
     });
     if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
     if (decision !== 'approved') {
@@ -46,11 +55,18 @@ export const replaceCanvasTool = defineTool({
       if (host.getSnapshot().documentVersion !== versionAtRequest) {
         throw new AgentToolError('canvas_changed', 'The canvas changed after the user was asked, so nothing was replaced. Ask again if they still want it.');
       }
+      assertNoFileOpening(host);
+      const stateBeforeCopy = host.getCanvasStateToken();
       try {
         safetyCopy = await host.saveSafetyBackup(backup ? [backup.id] : []);
       } catch (error) {
         throw new AgentToolError('safety_backup_failed', 'The safety copy of the current canvas could not be saved, so nothing was replaced.', { reason: reasonOf(error) });
       }
+      if (host.getCanvasStateToken() !== stateBeforeCopy || host.getSnapshot().documentVersion !== versionAtRequest) {
+        throw new AgentToolError('canvas_changed', CHANGED_DURING_COPY);
+      }
+      assertCanvasIdle(host);
+      assertNoFileOpening(host);
     };
 
     let outcome;
