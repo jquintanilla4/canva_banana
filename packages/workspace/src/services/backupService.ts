@@ -4,7 +4,7 @@ import type { DesktopSnapshotReadSource } from './runtimeConfig';
 import {
   readSnapshotBlobPartAsArrayBuffer,
   isSnapshotMediaBlob,
-  writeSnapshotBinary,
+  materializeSnapshotBinary,
   writeSnapshotBinaryStreaming,
   type SnapshotBinary,
   type SnapshotMediaBlob,
@@ -130,24 +130,6 @@ const writeDesktopBackupBinary = async (record: BackupSessionRecord, binary: Sna
     await fileMenu.abortSnapshotWrite({ writeId: session.writeId }).catch(() => undefined);
     throw error;
   }
-};
-
-const materializeSnapshotBinaryBlob = async (binary: SnapshotBinary): Promise<Blob> => {
-  const parts: BlobPart[] = [];
-  await writeSnapshotBinary(binary, {
-    write: async data => {
-      if (typeof data === 'string') {
-        parts.push(data);
-        return;
-      }
-      if (data instanceof Blob) {
-        parts.push(data); // Real Blobs compose zero-copy; writeSnapshotBinary rejects lazy media on this path.
-        return;
-      }
-      parts.push(data.slice());
-    },
-  });
-  return new Blob(parts, { type: 'application/octet-stream' });
 };
 
 // Open (or create) the local backup database used for autosave sessions.
@@ -327,7 +309,7 @@ export const saveBackupSessionBinary = async (record: BackupSessionRecord, binar
     await writeDesktopBackupBinary(record, binary, storage.fileMenu);
     return;
   }
-  const blob = record.blob ?? await materializeSnapshotBinaryBlob(binary);
+  const blob = record.blob ?? await materializeSnapshotBinary(binary);
   await saveBackupSessionInStorage({ ...record, size: blob.size, blob }, storage);
 };
 

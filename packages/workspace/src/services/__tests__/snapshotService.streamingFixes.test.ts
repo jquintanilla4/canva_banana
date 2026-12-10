@@ -3,6 +3,7 @@ import {
   SnapshotMediaReadError,
   ensureRealSnapshotFile,
   getUnreadableSnapshotMediaIds,
+  materializeSnapshotBinary,
   parseBinarySnapshotFile,
   restoreSnapshotFromFile,
   snapshotBinaryToBlob,
@@ -49,6 +50,36 @@ const buildLazySnapshotFile = (payload: Uint8Array, options: { failReads?: { cur
     slice,
   } as unknown as LazySnapshotFile;
 };
+
+const buildMixedBinary = (lazy: LazySnapshotFile): SnapshotBinary => {
+  const manifest = (id: string, size: number) => ({
+    id, x: 0, y: 0, width: 1, height: 1, fileName: `${id}.mp4`, fileType: 'video/mp4', fileSize: size, mediaType: 'video' as const,
+  });
+  const real = new Blob(['real-bytes'], { type: 'video/mp4' });
+  const images = [{ manifest: manifest('real', real.size), blob: real }, { manifest: manifest('lazy', lazy.size), blob: lazy }];
+  return {
+    manifest: { version: 2, createdAt: '2026-12-10T00:00:00.000Z', state: { images: images.map(image => image.manifest), notes: [], paths: [] } },
+    images,
+  } as unknown as SnapshotBinary;
+};
+
+describe('materializeSnapshotBinary', () => {
+  it('writes media that came from an opened file alongside real Blobs', async () => {
+    const payload = new TextEncoder().encode('opened-file-bytes');
+    const binary = buildMixedBinary(buildLazySnapshotFile(payload));
+    const realBinary = { ...binary, images: [binary.images[0], { ...binary.images[1], blob: new Blob([payload]) }] };
+
+    const written = await materializeSnapshotBinary(binary);
+
+    expect(await readFileBytes(new File([written], 'a'))).toEqual(await readFileBytes(new File([snapshotBinaryToBlob(realBinary)], 'b')));
+  });
+
+  it('names the media item that could not be read', async () => {
+    const binary = buildMixedBinary(buildLazySnapshotFile(new TextEncoder().encode('gone'), { failReads: { current: true } }));
+
+    await expect(materializeSnapshotBinary(binary)).rejects.toMatchObject({ name: 'SnapshotMediaReadError', mediaId: 'lazy' });
+  });
+});
 
 describe('ensureRealSnapshotFile', () => {
   it('returns real Files unchanged', async () => {

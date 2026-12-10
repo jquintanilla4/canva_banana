@@ -1220,11 +1220,9 @@ const isMissingSourceFileError = (error: unknown): boolean => {
     || /snapshot read source is no longer available/i.test(message);
 };
 
-export type SnapshotWritableData = Blob | Uint8Array | string;
 export type SnapshotStreamingWritableData = SnapshotMediaBlob | Uint8Array | string;
-type SnapshotWritable = { write: (data: SnapshotWritableData, manifest?: SnapshotImageManifest) => Promise<void> };
 export type SnapshotStreamingWritable = { write: (data: SnapshotStreamingWritableData, manifest?: SnapshotImageManifest) => Promise<void> };
-export const isSnapshotMediaBlob = (data: SnapshotStreamingWritableData | SnapshotWritableData): data is SnapshotMediaBlob => (
+export const isSnapshotMediaBlob = (data: SnapshotStreamingWritableData): data is SnapshotMediaBlob => (
   typeof data !== 'string' && 'size' in data && typeof data.slice === 'function'
 );
 const writeSnapshotBinaryWithMedia = async (binary: SnapshotBinary, writable: SnapshotStreamingWritable) => {
@@ -1257,19 +1255,33 @@ export const writeSnapshotBinaryStreaming = async (binary: SnapshotBinary, writa
   await writeSnapshotBinaryWithMedia(binary, writable); // Allows callers to stream lazy range-backed media.
 };
 
-export const writeSnapshotBinary = async (binary: SnapshotBinary, writable: SnapshotWritable) => {
-  await writeSnapshotBinaryWithMedia(binary, {
+const readLazySnapshotMediaParts = async (blob: SnapshotMediaBlob): Promise<BlobPart[]> => {
+  const parts: BlobPart[] = [];
+  for (let cursor = 0; cursor < blob.size; cursor += SNAPSHOT_MEDIA_READ_CHUNK_BYTES) {
+    const end = Math.min(cursor + SNAPSHOT_MEDIA_READ_CHUNK_BYTES, blob.size);
+    parts.push(new Blob([await blob.slice(cursor, end).arrayBuffer()]));
+  }
+  return parts;
+};
+
+export const materializeSnapshotBinary = async (binary: SnapshotBinary): Promise<Blob> => {
+  const parts: BlobPart[] = [];
+  await writeSnapshotBinaryStreaming(binary, {
     write: async (data, manifest) => {
-      if (isSnapshotMediaBlob(data)) {
-        if (typeof Blob === 'undefined' || !(data instanceof Blob)) {
-          throw new Error('Snapshot media must be streamed for this export path.');
+      if (typeof data === 'string' || data instanceof Blob) {
+        parts.push(data);
+      } else if (!isSnapshotMediaBlob(data)) {
+        parts.push(data.slice());
+      } else {
+        try {
+          parts.push(...await readLazySnapshotMediaParts(data));
+        } catch (error) {
+          throw manifest ? new SnapshotMediaReadError(manifest, error) : error;
         }
-        await writable.write(data, manifest);
-        return;
       }
-      await writable.write(data, manifest);
     },
   });
+  return new Blob(parts, { type: 'application/octet-stream' });
 };
 
 export const buildSnapshotBinaryFromState = async (params: {

@@ -21,7 +21,7 @@ import {
   getSnapshotBinaryByteLength,
   isSnapshotMediaBlob,
   readSnapshotBlobPartAsArrayBuffer,
-  snapshotBinaryToBlob,
+  materializeSnapshotBinary,
   writeSnapshotBinaryStreaming,
   isSnapshotMediaReadError,
   SnapshotMediaReadError,
@@ -748,7 +748,7 @@ export function useSnapshotIO({
 
   const writeSnapshotWithMediaFallbacks = useCallback(async (
     snapshotState: AppState,
-    writeAttempt: (snapshotBinary: SnapshotBinary, getSnapshotBlob: () => Blob) => Promise<void>,
+    writeAttempt: (snapshotBinary: SnapshotBinary, getSnapshotBlob: () => Promise<Blob>) => Promise<void>,
     afterMediaFallback?: () => Promise<void>,
   ): Promise<SnapshotFallbackWriteResult> => {
     const fallbackMediaIds = new Set<string>();
@@ -772,8 +772,8 @@ export function useSnapshotIO({
         }
       }
       let snapshotBlob: Blob | undefined;
-      const getSnapshotBlob = () => {
-        snapshotBlob ??= snapshotBinaryToBlob(snapshotBinary);
+      const getSnapshotBlob = async () => {
+        snapshotBlob ??= await materializeSnapshotBinary(snapshotBinary);
         return snapshotBlob;
       };
       if (shouldResetDestination) {
@@ -1043,7 +1043,7 @@ export function useSnapshotIO({
             snapshotState,
             async (nextSnapshotBinary, getSnapshotBlob) => {
               await assertSnapshotBinaryMediaReadable(nextSnapshotBinary);
-              const nextSnapshotBlob = getSnapshotBlob();
+              const nextSnapshotBlob = await getSnapshotBlob();
               const url = URL.createObjectURL(nextSnapshotBlob);
               const link = document.createElement('a');
               link.href = url;
