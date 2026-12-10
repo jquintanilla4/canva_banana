@@ -2,6 +2,7 @@ import { Type } from '@earendil-works/pi-ai';
 import { describeCanvasItems, filterCanvasItems } from '../canvasItems';
 import { newerFirst } from '../itemRecency';
 import { defineTool } from './defineTool';
+import { describeModelNote } from '../modelNotes';
 import { describeActiveModel, findNewestModelIds } from '../newestModels';
 
 const MAX_LIST_LIMIT = 30;
@@ -102,6 +103,7 @@ export const listModelsTool = defineTool({
           label: option.label,
           ...(option.value === activeId ? { active: true } : {}),
           ...(newestIds.has(option.value) ? { newest: true } : {}),
+          ...describeModelNote(host, option.value),
         })),
       },
     };

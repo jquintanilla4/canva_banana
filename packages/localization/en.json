@@ -438,6 +438,8 @@
   "agent.approval.secondShot": "Second shot prompt",
   "agent.approval.annotations": "Annotation strokes",
   "agent.approval.camera": "Camera",
+  "agent.setting.keyframeTime": "Keyframe {number} time",
+  "agent.setting.preferredColors": "Preferred colors",
   "agent.tool.get_transcript": "Read a transcript",
   "agent.tool.transcribe_item": "Transcribed speech",
   "agent.tool.set_sound_captions": "Changed Sound Captions",

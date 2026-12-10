@@ -438,6 +438,8 @@
   "agent.approval.secondShot": "第二镜头提示词",
   "agent.approval.annotations": "标注笔画",
   "agent.approval.camera": "镜头",
+  "agent.setting.keyframeTime": "关键帧 {number} 的时间",
+  "agent.setting.preferredColors": "首选颜色",
   "agent.tool.get_transcript": "已读取转录文本",
   "agent.tool.transcribe_item": "已转录语音",
   "agent.tool.set_sound_captions": "已更改声音字幕",

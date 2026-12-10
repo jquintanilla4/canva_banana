@@ -1,17 +1,25 @@
 import { Type } from '@earendil-works/pi-ai';
-import type { AgentMode, AgentSettingsControl, CanvasAgentHost } from '../types';
+import type { AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
 import { findUnknownIds } from '../canvasItems';
 import { describeActiveModel } from '../newestModels';
 
 export type SettingChange = { control: string; value: string };
+const MAX_SETTING_CHANGES = 20;
+
 type Unsupported = { control: string; value: string; reason: string; allowed?: string[] };
+
+const listOption = ({ value, label }: AgentOption) => (label === value ? value : `${value} (${label})`);
 
 const describeControl = (control: AgentSettingsControl) => ({
   id: control.id,
   label: control.label,
   value: control.value,
-  options: control.options.filter(option => !option.disabled).map(option => (option.label === option.value ? option.value : `${option.value} (${option.label})`)),
+  ...(control.accepts ? { accepts: control.accepts } : {
+    options: control.options.filter(option => !option.disabled).map(listOption),
+  }),
+  ...(control.itemId ? { itemId: control.itemId } : {}),
+  ...(control.problem ? { problem: control.problem } : {}),
   ...(control.disabled ? { disabled: true } : {}),
 });
 
@@ -30,7 +38,23 @@ export const describeSettings = (host: CanvasAgentHost) => {
 
 const findOption = (control: AgentSettingsControl, value: string) => {
   const wanted = value.trim().toLowerCase();
-  return control.options.find(option => !option.disabled && (option.value.toLowerCase() === wanted || option.label.toLowerCase() === wanted));
+  return control.options.find(option => !option.disabled && [option.value, option.label, listOption(option)].some(text => text.toLowerCase() === wanted));
+};
+
+const findControl = (host: CanvasAgentHost, controlId: string) => host.getSnapshot().settings.find(candidate => candidate.id === controlId);
+
+const findControlOnceSettled = async (host: CanvasAgentHost, controlId: string) => {
+  const control = findControl(host, controlId);
+  if (control) return control;
+  await host.waitForRender();
+  return findControl(host, controlId);
+};
+
+const applyFreeValue = async (host: CanvasAgentHost, control: AgentSettingsControl, change: SettingChange): Promise<SettingChange | Unsupported> => {
+  if (control.disabled) return { ...change, reason: 'control_disabled' };
+  if (!host.setControl(control.id, change.value)) return { ...change, reason: 'value_not_allowed', allowed: [control.accepts ?? ''] };
+  await host.waitForRender();
+  return { control: control.id, value: findControl(host, control.id)?.value ?? change.value };
 };
 
 const modeOfModel = (host: CanvasAgentHost, modelId: string): AgentMode | null => {
@@ -55,26 +79,33 @@ export const applyModelAndMode = async (host: CanvasAgentHost, { mode, modelId }
   }
 };
 
+const applyOption = async (host: CanvasAgentHost, control: AgentSettingsControl, change: SettingChange): Promise<SettingChange | Unsupported> => {
+  const option = findOption(control, change.value);
+  if (!option) {
+    return { ...change, reason: 'value_not_allowed', allowed: control.options.filter(candidate => !candidate.disabled).map(candidate => candidate.value) };
+  }
+  if (control.disabled || !host.setControl(control.id, option.value)) return { ...change, reason: 'control_disabled' };
+  await host.waitForRender();
+  return { control: control.id, value: option.value };
+};
+
 export const applySettingChanges = async (host: CanvasAgentHost, settings: readonly SettingChange[]) => {
   const applied: SettingChange[] = [];
   const unsupported: Unsupported[] = [];
+  const deferred: SettingChange[] = [];
+  const report = (outcome: SettingChange | Unsupported) => {
+    if ('reason' in outcome) unsupported.push(outcome);
+    else applied.push(outcome);
+  };
   for (const change of settings) {
-    const control = host.getSnapshot().settings.find(candidate => candidate.id === change.control);
-    if (!control) {
-      unsupported.push({ ...change, reason: 'not_available_for_model' });
-      continue;
-    }
-    const option = findOption(control, change.value);
-    if (!option) {
-      unsupported.push({ ...change, reason: 'value_not_allowed', allowed: control.options.filter(candidate => !candidate.disabled).map(candidate => candidate.value) });
-      continue;
-    }
-    if (control.disabled || !host.setControl(control.id, option.value)) {
-      unsupported.push({ ...change, reason: 'control_disabled' });
-      continue;
-    }
-    applied.push({ control: control.id, value: option.value });
-    await host.waitForRender();
+    const control = findControl(host, change.control);
+    if (control && !control.accepts) report(await applyOption(host, control, change));
+    else deferred.push(change);
+  }
+  for (const change of deferred) {
+    const control = await findControlOnceSettled(host, change.control);
+    if (!control) report({ ...change, reason: 'not_available_for_model' });
+    else report(await (control.accepts ? applyFreeValue : applyOption)(host, control, change));
   }
   return { applied, unsupported };
 };
@@ -82,12 +113,12 @@ export const applySettingChanges = async (host: CanvasAgentHost, settings: reado
 export const settingChangesParameter = Type.Optional(Type.Array(Type.Object({
   control: Type.String({ maxLength: 120 }),
   value: Type.String({ maxLength: 120 }),
-}), { maxItems: 12 }));
+}), { maxItems: MAX_SETTING_CHANGES }));
 
 export const getGenerationSettingsTool = defineTool({
   name: 'get_generation_settings',
   toolClass: 'read',
-  description: 'Read the prompt bar generation settings for the active model: mode, model, and each setting control with its id, current value, and allowed values.',
+  description: 'Read the prompt bar generation settings for the active model: mode, model, and each control with its id, value, and allowed options, or accepts for free values.',
   parameters: Type.Object({}),
   run: (_params, { host }) => ({ result: describeSettings(host) }),
 });
@@ -103,7 +134,7 @@ const loadSavedSettings = async (host: CanvasAgentHost, itemId: string) => {
 export const setGenerationSettingsTool = defineTool({
   name: 'set_generation_settings',
   toolClass: 'free',
-  description: 'Change the prompt bar generation settings. Switch mode, switch the model to an id from list_models, and set controls by the ids from get_generation_settings. fromItemId first loads the saved settings, inputs and prompt of an item, like the reuse-settings button. Then mode and model apply, then each setting in order. The result lists what applied and what is unsupported, with allowed values.',
+  description: 'Change the prompt bar generation settings. Switch mode, switch the model to an id from list_models, and set controls by the ids from get_generation_settings. fromItemId first loads the saved settings, inputs and prompt of an item, like the reuse-settings button. Then mode and model apply, then each setting in order. The result lists what applied and what is unsupported.',
   parameters: Type.Object({
     mode: Type.Optional(Type.Union([Type.Literal('image'), Type.Literal('video')])),
     modelId: Type.Optional(Type.String({ maxLength: 160 })),

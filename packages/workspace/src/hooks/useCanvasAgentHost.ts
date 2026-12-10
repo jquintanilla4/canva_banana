@@ -36,6 +36,7 @@ import { EMPTY_CAMERA_SELECTION, type CameraSettingsSelection } from '../utils/c
 import type { CanvasDownloadOutcome } from './useCanvasMediaActions';
 import { isGifImage } from '../services/gifMedia';
 import { preservesOriginalImage } from '../services/stillImagePolicy';
+import { expandSettingControls, formatSeconds, type SettingControl } from '../services/canvasAgent/settingControls';
 import { createIdentityTokens, describeItemContent, type PathsDigest } from '../services/canvasAgent/runInputsDigest';
 
 const RENDER_WAIT_MS = 150;
@@ -65,11 +66,11 @@ const NO_VIDEO_BARS: AgentVideoBars = {
   submit: async () => {},
 };
 
-type AgentFalSettings = ModelPickerTarget & Pick<ReturnType<typeof useFalSettings>, 'falImageModelId' | 'falVideoModelId' | 'isVideoMode'>;
+type AgentFalSettings = ModelPickerTarget & Pick<ReturnType<typeof useFalSettings>, 'falImageModelId' | 'falVideoModelId' | 'isVideoMode' | 'setFlux3KeyframeTimings'>;
 type AgentSelection = Pick<ReturnType<typeof useSelectionState>,
   'selectedImageIds' | 'primaryImageId' | 'referenceImageIds' | 'referenceVideoIds' | 'referenceAudioIds'
   | 'videoLastFrameImageId' | 'elementImageIds' | 'sourceVideoId' | 'sourceAudioId' | 'replaceCanvasSelection'
-  | 'setVideoLastFrameImageId' | 'handleImageSelection'>;
+  | 'setVideoLastFrameImageId' | 'setSeedanceReferenceOrderIds' | 'handleImageSelection'>;
 
 const CROP_COPY_GAP = 32;
 
@@ -140,39 +141,44 @@ export type AgentRunInputs = {
   edit: { appMode: string; strokes: PathsDigest | null } | null;
 };
 
-type SelectControl = Extract<PromptBarControl, { options: unknown }>;
-
-const isSelectControl = (control: PromptBarControl): control is SelectControl => control.kind === undefined || control.kind === 'select';
-
 export const toAgentOption = (option: PromptBarControlOption): AgentOption => ({
   value: option.value,
   label: option.labelKey ? englishMessage(option.labelKey) : option.label,
   ...(option.disabled ? { disabled: true as const } : {}),
 });
 
-export const describeSettingsControls = (controls: ReadonlyArray<PromptBarControl>): AgentSettingsControl[] => controls
-  .filter(isSelectControl)
-  .map(control => ({
-    id: control.id,
-    label: renderUiMessage(control.prefixLabel ?? control.ariaLabel, englishMessage),
-    value: control.value,
-    options: control.options.map(toAgentOption),
-    disabled: control.disabled,
+export const describeSettingsControls = (controls: ReadonlyArray<PromptBarControl>): AgentSettingsControl[] => expandSettingControls(controls)
+  .map(({ id, label, value, options, disabled, accepts, itemId, problem }) => ({
+    id,
+    label: renderUiMessage(label, englishMessage),
+    value,
+    options: options.map(toAgentOption),
+    disabled,
+    ...(accepts ? { accepts } : {}),
+    ...(itemId ? { itemId } : {}),
+    ...(problem ? { problem } : {}),
   }));
 
 export const describeSettingsForDisplay = (controls: ReadonlyArray<PromptBarControl>, t: Translate, locale: string): ApprovalDetail[] => {
   const modelText = (source: string) => (locale === 'en' ? source : localizeModelText(source, t));
-  return controls
-    .filter(isSelectControl)
-    .filter(control => !control.disabled)
-    .map(control => {
-      const labelSource = control.prefixLabel ?? control.ariaLabel;
-      const option = control.options.find(candidate => candidate.value === control.value);
-      const optionLabel = !option ? control.value
-        : option.labelKey ? t(option.labelKey)
-          : locale === 'en' ? option.label : localizeModelOption(option.label, t);
-      return { key: typeof labelSource === 'string' ? modelText(labelSource) : renderUiMessage(labelSource, t), value: optionLabel };
-    });
+  const optionText = (source: string) => (locale === 'en' ? source : localizeModelOption(source, t));
+  const describe = (control: SettingControl): ApprovalDetail => {
+    const option = control.options.find(candidate => candidate.value === control.value);
+    const value = !option ? control.value : option.labelKey ? t(option.labelKey) : optionText(option.label);
+    return { key: typeof control.label === 'string' ? modelText(control.label) : renderUiMessage(control.label, t), value };
+  };
+  const keyframes = controls.flatMap(control => (control.kind === 'keyframes' && !control.disabled && control.entries.length > 0 ? [{
+    key: t('flux.timing'),
+    value: control.entries.map(entry => optionText(`${formatSeconds(entry.timestampSeconds)}s`)).join(', '),
+  }] : []));
+  const advanced = controls.filter(control => control.kind === 'volcengine-settings');
+  const standard = controls.filter(control => control.kind !== 'keyframes' && control.kind !== 'volcengine-settings');
+  const visible = (control: SettingControl) => !control.disabled;
+  return [
+    ...expandSettingControls(standard).filter(visible).map(describe),
+    ...keyframes,
+    ...expandSettingControls(advanced).filter(control => visible(control) && control.value === 'true').map(describe),
+  ];
 };
 
 const BLIND_SETTING_ID = /^setting-(\d+)$/;
@@ -191,18 +197,20 @@ const exposeSettingsControls = (names: ModelNames, controls: AgentSettingsContro
       id: `setting-${index + 1}`,
       label: names.scrub(control.label),
       value: choiceIndex < 0 ? names.scrub(control.value) : `choice-${choiceIndex + 1}`,
+      ...(control.problem ? { problem: names.scrub(control.problem) } : {}),
       options: control.options.map((option, optionIndex) => ({ ...option, value: `choice-${optionIndex + 1}`, label: names.scrub(option.label) })),
     };
   }));
 
-const findSelectControl = (names: ModelNames, controls: ReadonlyArray<PromptBarControl>, agentId: string, idOf: (control: SelectControl) => string) => {
-  const selects = controls.filter(isSelectControl);
-  return names.hidden ? selects[blindIndex(BLIND_SETTING_ID, agentId)] : selects.find(control => idOf(control) === agentId);
+const findSettingControl = (names: ModelNames, controls: ReadonlyArray<PromptBarControl>, agentId: string, idOf: (control: SettingControl) => string) => {
+  const settings = expandSettingControls(controls);
+  return names.hidden ? settings[blindIndex(BLIND_SETTING_ID, agentId)] : settings.find(control => idOf(control) === agentId);
 };
 
-const resolveChoice = (names: ModelNames, control: SelectControl, value: string) => (
-  names.hidden ? control.options[blindIndex(BLIND_CHOICE, value)]?.value : value
-);
+const resolveSettingValue = (names: ModelNames, control: SettingControl, value: string) => {
+  const actual = names.hidden && control.options.length > 0 ? control.options[blindIndex(BLIND_CHOICE, value)]?.value : value;
+  return actual === undefined ? null : control.parse(actual);
+};
 
 const scrubDetails = (names: ModelNames, details: ApprovalDetail[]): ApprovalDetail[] => (
   names.hidden ? details.map(detail => ({ key: names.scrub(detail.key), value: names.scrub(detail.value) })) : details
@@ -359,6 +367,8 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
   }, [canvasState, canvasEdits]);
   useLayoutEffect(() => {
     latest.current = input;
+  });
+  useEffect(() => {
     const waiters = renderWaiters.current;
     renderWaiters.current = [];
     waiters.forEach(resolve => resolve());
@@ -396,7 +406,12 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     setPrompt: text => latest.current.setPrompt(text),
     select: ids => {
       if (ids.length > 0) latest.current.ensureSelectionTool();
-      latest.current.selection.replaceCanvasSelection(ids);
+      const { selection, fal, runInputs } = latest.current;
+      const keepsOrder = ids.length === runInputs.referenceOrder.length && ids.every((id, index) => id === runInputs.referenceOrder[index]);
+      selection.replaceCanvasSelection(ids);
+      if (keepsOrder) return;
+      selection.setSeedanceReferenceOrderIds([...ids]);
+      fal.setFlux3KeyframeTimings([]);
     },
     setMode: mode => latest.current.onModeChange(mode),
     setModel: modelId => {
@@ -405,10 +420,10 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     setControl: (controlId, value) => {
       const names = modelNamesOf(latest.current);
-      const control = findSelectControl(names, latest.current.modelControls, controlId, candidate => candidate.id);
-      const resolved = control && resolveChoice(names, control, value);
-      if (!control || control.disabled || resolved === undefined) return false;
-      control.onChange(resolved);
+      const control = findSettingControl(names, latest.current.modelControls, controlId, candidate => candidate.id);
+      const resolved = control ? resolveSettingValue(names, control, value) : null;
+      if (!control || control.disabled || resolved === null) return false;
+      control.apply(resolved);
       return true;
     },
     runGeneration: observer => latest.current.submitPromptBar(jobTracker.wrap(observer)),
@@ -545,12 +560,12 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       let next = bar;
       const controls = buildVideoBarControls(latest.current, bar, (barId, updater) => { if (barId === bar.id) next = updater(next); });
       const names = modelNamesOf(latest.current);
-      const control = findSelectControl(names, controls, controlId, candidate => stripBarPrefix(bar, candidate.id));
+      const control = findSettingControl(names, controls, controlId, candidate => stripBarPrefix(bar, candidate.id));
       if (!control) return 'unknown_control';
       if (control.disabled) return 'control_disabled';
-      const resolved = resolveChoice(names, control, value);
-      if (resolved === undefined || !control.options.some(option => option.value === resolved && !option.disabled)) return 'invalid_value';
-      control.onChange(resolved);
+      const resolved = resolveSettingValue(names, control, value);
+      if (resolved === null) return 'invalid_value';
+      control.apply(resolved);
       return next;
     },
     prepareVideoBarRun: barId => {

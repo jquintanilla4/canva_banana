@@ -33,6 +33,14 @@ export interface PromptBarSelectControl {
   draftModeActive?: boolean;
 }
 
+export interface PromptBarColorList {
+  id: string;
+  label: UiMessage;
+  values: ReadonlyArray<string>;
+  max: number;
+  onChange: (values: string[]) => void;
+}
+
 export interface PromptBarColorControl {
   kind: 'color';
   id: string;
@@ -42,6 +50,7 @@ export interface PromptBarColorControl {
   onChange: (value: string) => void;
   disabled: boolean;
   errorMessage?: string;
+  colorList?: PromptBarColorList;
 }
 
 export interface PromptBarActionControl {
@@ -52,6 +61,7 @@ export interface PromptBarActionControl {
   onClick: () => void;
   disabled: boolean;
   errorMessage?: string;
+  colorList: PromptBarColorList;
 }
 
 export interface PromptBarKeyframesControl {

@@ -37,15 +37,16 @@ Everything a person can do in the app should also work through the canvas assist
 ### Every new model
 
 - Use a label with the family name first, then the version, then any variant, then the provider in brackets: `Seedream 5.5`, `Seedream 5 Lite`, `Seedream 5.5 (VE)`. fal models need no brackets, or use `(FAL)`. The assistant finds the newest version from this label.
-- Use select controls with clear labels for settings. The assistant sees only select controls, so any other kind of setting needs its own tool.
+- Give every setting a clear label. Select controls reach the assistant without extra work. For a new control kind, map it in `services/canvasAgent/settingControls.ts`, which feeds the assistant, the approval card, and the canvas prompt bars; a kind without a mapping does not compile.
 - Write sizes in option labels as pixels (`2048x1152`), tiers (`2K`), ratios (`16:9`), or `Auto`. The assistant reads them to keep edits close to the size of the source picture.
-- For video models that take either a start frame or references, use the option values `smart` or `standard` for the start frame and `reference` for references. The assistant switches between them from the inputs it is given.
+- For video models that take either a start frame or references, use the option values `smart` or `standard` for the start frame and `reference` or `keyframes` for references. The assistant switches between them from the inputs it is given.
+- When a model has a setting the assistant would not think to look for, such as colours or keyframe times, add a short note with the control ids to `services/canvasAgent/modelNotes.ts`.
 - Behave the same on every provider of a model.
 - Hide the model's name everywhere during a blind test. Add a new provider or a brand that is not the first word of a label to `PROVIDER_WORDS` in `services/canvasAgent/modelNames.ts`.
 
 ### Test it
 
-- Unit-test assistant rules against the real model controls, as in `agentVideoInputMode.test.tsx`, `agentEditOutputSize.test.tsx`, and `newestModels.test.ts`. Add the new model to those tables.
+- Unit-test assistant rules against the real model controls, as in `agentVideoInputMode.test.tsx`, `agentEditOutputSize.test.tsx`, `agentSettingControls.test.tsx`, and `newestModels.test.ts`. Add the new model to those tables.
 - Ask the assistant for the feature in the running app, in plain words. Include Japanese, Chinese, and Korean when you change the system prompt or how it answers.
 - The default assistant model is small and its answers vary. Repeat a request several times before trusting a wording change, starting from a different active model. Declining the approval card keeps these tries free of generation costs.
 - Never run paid generations without the user's approval.

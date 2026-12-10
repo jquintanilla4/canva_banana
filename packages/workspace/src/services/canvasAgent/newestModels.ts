@@ -1,3 +1,4 @@
+import { describeModelNote } from './modelNotes';
 import type { AgentMode, AgentOption, CanvasAgentHost } from './types';
 
 const PROVIDER = /\s*\(([^)]*)\)\s*$/;
@@ -46,6 +47,7 @@ export const describeActiveModel = (host: CanvasAgentHost, mode: AgentMode, id: 
   return {
     id,
     label: options.find(option => option.value === id)?.label ?? id,
+    ...describeModelNote(host, id),
     ...(newer ? { newerVersion: { id: newer.value, label: newer.label } } : {}),
   };
 };

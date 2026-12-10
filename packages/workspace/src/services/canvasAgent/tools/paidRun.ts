@@ -11,7 +11,7 @@ import { applyModelAndMode, applySettingChanges, type SettingChange } from './se
 
 export const PLACEMENT_WAIT_MS = 180_000;
 export const QUEUE_WAIT_MS = 60_000;
-const MAX_DETAILS = 12;
+export const MAX_DETAILS = 20;
 
 export type WaitFor = 'placed' | 'queued';
 
@@ -90,13 +90,14 @@ export type PromptBarSetup = {
   matchSizeOf?: string;
 };
 
-const matchInputModeToInputs = async (host: CanvasAgentHost, { videoInputs, settings = [] }: PromptBarSetup) => {
-  if (!videoInputs) return [];
+const applyInputMode = async (host: CanvasAgentHost, { videoInputs, settings = [] }: PromptBarSetup) => {
   const snapshot = host.getSnapshot();
-  const modeControl = findInputModeControl(snapshot.settings);
-  if (settings.some(change => change.control === modeControl?.id)) return [];
-  const change = getInputModeChange(snapshot.settings, videoInputs, snapshot.items);
-  return change ? (await applySettingChanges(host, [change])).applied : [];
+  const modeControl = videoInputs && findInputModeControl(snapshot.settings);
+  const requested = settings.filter(change => change.control === modeControl?.id);
+  const change = videoInputs ? getInputModeChange(snapshot.settings, videoInputs, snapshot.items) : null;
+  const changes = requested.length > 0 ? requested : change ? [change] : [];
+  const outcome = await applySettingChanges(host, changes);
+  return { ...outcome, remaining: settings.filter(candidate => !requested.includes(candidate)) };
 };
 
 const matchOutputSizeToSource = async (host: CanvasAgentHost, { matchSizeOf, settings = [] }: PromptBarSetup) => {
@@ -108,11 +109,25 @@ const matchOutputSizeToSource = async (host: CanvasAgentHost, { matchSizeOf, set
   return (await applySettingChanges(host, changes)).applied;
 };
 
+const MAX_SETTLE_RENDERS = 6;
+
+const waitUntilSettled = async (host: CanvasAgentHost) => {
+  const read = () => runFingerprint(host.getSnapshot(), host.getRunInputsSignature());
+  let before = read();
+  for (let render = 0; render < MAX_SETTLE_RENDERS; render += 1) {
+    await host.waitForRender();
+    const after = read();
+    if (after === before) return;
+    before = after;
+  }
+};
+
 export const setUpPromptBar = async (host: CanvasAgentHost, setup: PromptBarSetup) => {
   assertKnownIds(host, [...setup.selectIds, ...(setup.lastFrameId ? [setup.lastFrameId] : [])]);
   assertFal(host);
   await applyModelAndMode(host, { mode: setup.mode, modelId: setup.modelId });
-  const inputModeChanges = await matchInputModeToInputs(host, setup);
+  const inputMode = await applyInputMode(host, setup);
+  await waitUntilSettled(host);
   host.select(setup.selectIds);
   await host.waitForRender();
   if (setup.lastFrameId) {
@@ -125,8 +140,9 @@ export const setUpPromptBar = async (host: CanvasAgentHost, setup: PromptBarSetu
   if (setup.prompt !== undefined) host.setPrompt(setup.prompt);
   await host.waitForRender();
   const sizeChanges = await matchOutputSizeToSource(host, setup);
-  const { applied, unsupported } = await applySettingChanges(host, setup.settings ?? []);
-  return { applied: [...inputModeChanges, ...sizeChanges, ...applied], unsupported };
+  const { applied, unsupported } = await applySettingChanges(host, inputMode.remaining);
+  await waitUntilSettled(host);
+  return { applied: [...inputMode.applied, ...sizeChanges, ...applied], unsupported: [...inputMode.unsupported, ...unsupported] };
 };
 
 export const preparePromptBarRun = (host: CanvasAgentHost, toolName: string, waitFor: WaitFor, outcome: SettingOutcome, options: { includePrompt?: boolean } = {}): PreparedPaidRun => {

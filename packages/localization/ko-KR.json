@@ -438,6 +438,8 @@
   "agent.approval.secondShot": "두 번째 샷 프롬프트",
   "agent.approval.annotations": "주석 획",
   "agent.approval.camera": "카메라",
+  "agent.setting.keyframeTime": "키프레임 {number} 시간",
+  "agent.setting.preferredColors": "선호 색상",
   "agent.tool.get_transcript": "대본을 읽었습니다",
   "agent.tool.transcribe_item": "음성을 받아썼습니다",
   "agent.tool.set_sound_captions": "소리 자막을 변경했습니다",

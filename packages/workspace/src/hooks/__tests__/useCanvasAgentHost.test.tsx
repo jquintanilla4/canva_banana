@@ -25,8 +25,8 @@ const hostInput = (overrides: Partial<CanvasAgentHostInput> = {}) => ({
   prompt: '',
   setPrompt: () => {},
   apiProvider: 'fal',
-  fal: {},
-  selection: { replaceCanvasSelection: vi.fn(), selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [], elementImageIds: [], primaryImageId: null, videoLastFrameImageId: null, sourceVideoId: null, sourceAudioId: null },
+  fal: { setFlux3KeyframeTimings: vi.fn() },
+  selection: { replaceCanvasSelection: vi.fn(), setSeedanceReferenceOrderIds: vi.fn(), selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [], elementImageIds: [], primaryImageId: null, videoLastFrameImageId: null, sourceVideoId: null, sourceAudioId: null },
   falJobs: [],
   selectedModelId: 'model',
   modelControls: [control()],
@@ -83,7 +83,7 @@ describe('useCanvasAgentHost', () => {
     const file = new File(['a'], 'a.png');
     const item = (overrides: Partial<CanvasImage> = {}) => ({ id: 'a', mediaType: 'image', x: 0, y: 0, rotation: 0, naturalWidth: 10, naturalHeight: 10, file, ...overrides }) as CanvasImage;
     const other = { id: 'b', mediaType: 'image', x: 0, y: 0, rotation: 0, naturalWidth: 10, naturalHeight: 10, file: new File(['b'], 'b.png') } as CanvasImage;
-    const selection = { replaceCanvasSelection: vi.fn(), selectedImageIds: ['a'], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [], elementImageIds: [], primaryImageId: 'a', videoLastFrameImageId: null, sourceVideoId: null, sourceAudioId: null };
+    const selection = { replaceCanvasSelection: vi.fn(), setSeedanceReferenceOrderIds: vi.fn(), selectedImageIds: ['a'], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [], elementImageIds: [], primaryImageId: 'a', videoLastFrameImageId: null, sourceVideoId: null, sourceAudioId: null };
     const keyframes = (timestampSeconds: number) => ({ kind: 'keyframes', id: 'flux-keyframes', label: 'Keyframes', entries: [{ imageId: 'a', timestampSeconds }], disabled: false }) as unknown as PromptBarControl;
     const tokenOf = createIdentityTokens();
     const signature = (images: CanvasImage[], overrides: Partial<CanvasAgentHostInput> = {}, version = 1) => buildRunInputsSignature(

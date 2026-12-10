@@ -120,6 +120,9 @@ export type AgentSettingsControl = {
   value: string;
   options: AgentOption[];
   disabled: boolean;
+  accepts?: string;
+  itemId?: string;
+  problem?: string;
 };
 
 export type CanvasAgentSnapshot = {

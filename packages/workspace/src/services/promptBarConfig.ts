@@ -1052,6 +1052,7 @@ export type PromptBarControlsInput = {
   onRecraftColorChange: (index: number, value: string) => void;
   onRecraftAddColor: () => void;
   onRecraftRemoveColor: () => void;
+  onRecraftColorsChange: (values: string[]) => void;
   onNanoBananaWebSearchChange?: (value: string) => void;
   onNanoBananaThinkingLevelChange?: (value: string) => void;
   onGptImage2QualityChange?: (value: string) => void;
@@ -1334,6 +1335,7 @@ export const buildPromptBarModelControls = (
     onRecraftColorChange,
     onRecraftAddColor,
     onRecraftRemoveColor,
+    onRecraftColorsChange,
     onGptImage2QualityChange = () => undefined,
     onSeedream55BackgroundChange = () => undefined,
     onSeedream55OutputFormatChange = () => undefined,
@@ -2101,6 +2103,7 @@ export const buildPromptBarModelControls = (
       isLoading, imageSize: recraftImageSize, backgroundColor: recraftBackgroundColor, colors: recraftColors,
       onImageSizeChange: onRecraftImageSizeChange, onBackgroundColorChange: onRecraftBackgroundColorChange,
       onColorChange: onRecraftColorChange, onAddColor: onRecraftAddColor, onRemoveColor: onRecraftRemoveColor,
+      onColorsChange: onRecraftColorsChange,
     }));
   }
 

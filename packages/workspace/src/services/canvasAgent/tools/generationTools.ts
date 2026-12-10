@@ -5,7 +5,7 @@ import { applySettingChanges, settingChangesParameter } from './settingsTools';
 import { MAX_PROMPT_CHARS } from './promptTools';
 import { assertFal, assertKnownIds, preparePromptBarRun, runPaidTool, setUpPromptBar } from './paidRun';
 
-const MAX_REFERENCES = 8;
+const MAX_REFERENCES = 10;
 const MAX_VARIATIONS = 4;
 const IMAGE_COUNT_CONTROL = 'fal-num-images-select';
 const UPSCALE_MODEL_IDS: readonly string[] = [CRYSTAL_UPSCALER_MODEL_ID, SEEDVR_UPSCALER_MODEL_ID];
@@ -111,7 +111,7 @@ export const createVariationsTool = defineTool({
 export const generateVideoTool = defineTool({
   name: 'generate_video',
   toolClass: 'paid',
-  description: 'Generate a video. firstFrameId becomes the primary selection (the start frame or main input), referenceIds follow it, and lastFrameId sets the end frame on models that take one. To animate a picture, pass it as firstFrameId. Models with a Reference variant (Seedance, MiniMax H3, Wan 2.7) pick the variant from these inputs; set it yourself only to edit or extend a clip, or if the user asks. With referenceIds they use firstFrameId as a reference too, not as the start. Get models from list_models and settings from get_generation_settings after switching. The user approves the cost first. Returns once the job is queued; use wait_for_jobs to wait for the result. HappyWan animates a still image passed as firstFrameId. With a video as firstFrameId it edits that video, or extends it when the prompt opens by asking to extend, continue, or lengthen the video, clip, shot, or scene (for example "Extend the video"). Do not open a still-image prompt with that wording. The approval, the result, and get_generation_settings report the chosen happyWanAction.',
+  description: 'Generate a video. firstFrameId becomes the primary selection (the start frame or main input), referenceIds follow it, and lastFrameId sets the end frame on models that take one. To animate a picture, pass it as firstFrameId. Models with a Reference variant (Seedance, MiniMax H3, Wan 2.7) pick the variant from these inputs; set it only to edit or extend a clip, or if asked. With referenceIds they use firstFrameId as a reference too, not as the start. FLUX 3 uses referenceIds in order as keyframes, each with a time setting. Get models from list_models and settings from get_generation_settings after switching. The user approves the cost first. Returns once the job is queued; use wait_for_jobs to wait for the result. HappyWan animates a still image passed as firstFrameId. With a video as firstFrameId it edits that video, or extends it when the prompt opens by asking to extend, continue, or lengthen the video, clip, shot, or scene (for example "Extend the video"). Do not open a still-image prompt with that wording. The result reports the chosen happyWanAction.',
   parameters: Type.Object({
     prompt: promptParameter,
     modelId: modelParameter,

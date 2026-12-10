@@ -438,6 +438,8 @@
   "agent.approval.secondShot": "2番目のショットのプロンプト",
   "agent.approval.annotations": "注釈のストローク",
   "agent.approval.camera": "カメラ",
+  "agent.setting.keyframeTime": "キーフレーム {number} の時間",
+  "agent.setting.preferredColors": "優先色",
   "agent.tool.get_transcript": "文字起こしを読みました",
   "agent.tool.transcribe_item": "音声を文字起こししました",
   "agent.tool.set_sound_captions": "サウンドキャプションを変更しました",

@@ -3,24 +3,31 @@ import type { AgentSettingsControl } from './types';
 
 export type VideoInputs = { firstFrameId?: string; lastFrameId?: string; referenceIds: readonly string[] };
 
-const REFERENCE_VALUE = 'reference';
-const FRAME_VALUES = ['smart', 'standard'];
+const FRAME_NAMES = ['smart', 'smart mode', 'standard'];
+const REFERENCE_NAMES = ['reference'];
+const KEYFRAME_NAMES = ['keyframes'];
+const LAST_FRAME_NAMES = ['first-last-frame', 'first & last frame'];
+const EXTEND_NAMES = ['extend'];
 
 const isStillImage = (item: CanvasImage | undefined) => (item?.mediaType ?? 'image') === 'image';
 
-const hasValue = (control: AgentSettingsControl, value: string) => control.options.some(option => option.value === value && !option.disabled);
-
-const findFrameValue = (control: AgentSettingsControl) => FRAME_VALUES.find(value => hasValue(control, value));
+const findValue = (control: AgentSettingsControl, names: readonly string[]) => control.options.find(option => (
+  !option.disabled && (names.includes(option.value) || names.includes(option.label.toLowerCase()))
+))?.value;
 
 export const findInputModeControl = (controls: readonly AgentSettingsControl[]) => (
-  controls.find(control => hasValue(control, REFERENCE_VALUE) && findFrameValue(control) !== undefined)
+  controls.find(control => findValue(control, FRAME_NAMES) !== undefined && findValue(control, [...REFERENCE_NAMES, ...KEYFRAME_NAMES]) !== undefined)
 );
 
 const chooseInputMode = (control: AgentSettingsControl, inputs: VideoInputs, items: readonly CanvasImage[]) => {
-  const frameValue = findFrameValue(control);
+  const frameValue = findValue(control, FRAME_NAMES);
+  const referenceValue = findValue(control, REFERENCE_NAMES);
   const startsFromClip = Boolean(inputs.firstFrameId) && !isStillImage(items.find(item => item.id === inputs.firstFrameId));
-  if (inputs.referenceIds.length === 0 && !startsFromClip) return frameValue ?? control.value;
-  return control.value === frameValue ? REFERENCE_VALUE : control.value;
+  if (inputs.referenceIds.length === 0 && !startsFromClip) {
+    return (inputs.lastFrameId ? findValue(control, LAST_FRAME_NAMES) : undefined) ?? frameValue ?? control.value;
+  }
+  if (referenceValue !== undefined) return control.value === frameValue ? referenceValue : control.value;
+  return findValue(control, startsFromClip ? EXTEND_NAMES : KEYFRAME_NAMES) ?? control.value;
 };
 
 export const getInputModeChange = (controls: readonly AgentSettingsControl[], inputs: VideoInputs, items: readonly CanvasImage[]) => {

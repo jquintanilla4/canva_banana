@@ -16,7 +16,7 @@ import {
 import { DEFAULT_VIDEO_PROMPT_BAR_SIZE } from '../../../utils/videoPromptAreas';
 import type { CanvasAgentHost, CanvasEdit, VideoAreaSnapshot } from '../types';
 import type { ResultCard } from '../transcriptTypes';
-import { assertKnownIds, runFingerprint, runPaidTool } from './paidRun';
+import { assertKnownIds, MAX_DETAILS, runFingerprint, runPaidTool } from './paidRun';
 import { AgentToolError, defineTool, type AgentToolContext, type AgentToolOutcome } from './defineTool';
 import { assertCanvasIdle } from './editTools';
 import { MAX_NEGATIVE_PROMPT_CHARS, MAX_PROMPT_CHARS } from './promptTools';
@@ -282,11 +282,18 @@ const planBarChanges = (host: CanvasAgentHost, bar: CanvasVideoPromptBar, change
     if (!switched) throw new AgentToolError('unknown_model', 'That model is not offered in video prompt bars. Call video_bar with action "get" for the list.', { models: host.getVideoBarModelOptions() });
     next = switched;
   }
-  changes.settings?.forEach(({ control, value }) => {
+  const deferred: Array<{ control: string; value: string }> = [];
+  const applyChange = ({ control, value }: { control: string; value: string }) => {
     const outcome = host.setVideoBarSetting(next, control, value);
     if (typeof outcome === 'string') skipped.push({ field: control, reason: outcome });
     else next = outcome;
+  };
+  changes.settings?.forEach(change => {
+    const known = host.describeVideoBar(next).controls.find(candidate => candidate.id === change.control);
+    if (known && !known.accepts) applyChange(change);
+    else deferred.push(change);
   });
+  deferred.forEach(applyChange);
   const description = host.describeVideoBar(next);
   if (changes.prompt !== undefined) next = resetHappyWanActionOnPromptChange(next, { ...next, prompt: changes.prompt });
   if (changes.negativePrompt !== undefined) {
@@ -329,8 +336,6 @@ export const videoBarTool = defineTool({
   },
 });
 
-const MAX_APPROVAL_DETAILS = 12;
-
 const prepareBarRun = (host: CanvasAgentHost, barId: string) => {
   const run = host.prepareVideoBarRun(barId);
   if (!('signature' in run)) {
@@ -361,7 +366,7 @@ export const submitVideoBarTool = defineTool({
         mode: 'video',
         prompt: bar.prompt,
         inputIds: run.inputIds,
-        details: run.details.slice(0, MAX_APPROVAL_DETAILS),
+        details: run.details.slice(0, MAX_DETAILS),
       },
       fingerprint: signature,
       waitFor: 'queued',
