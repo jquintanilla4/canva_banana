@@ -35,7 +35,7 @@ export const generateImageTool = defineTool({
 export const editImageTool = defineTool({
   name: 'edit_image',
   toolClass: 'paid',
-  description: 'Edit an image on the canvas with a text instruction, optionally guided by reference images. The source becomes the primary selection and references follow it. Pick a model that edits images (for example NanoBanana Pro). The user approves the cost first. Returns the placed media ids.',
+  description: 'Edit an image on the canvas with a text instruction, optionally guided by reference images. The source becomes the primary selection and references follow it. The app keeps the source size and shape; set them only if the user asks. The user approves the cost first. Returns the placed media ids.',
   parameters: Type.Object({
     sourceId: idParameter,
     prompt: promptParameter,
@@ -45,7 +45,7 @@ export const editImageTool = defineTool({
   }),
   run: ({ sourceId, prompt, referenceIds = [], modelId, settings }, context) => runPaidTool(async () => {
     const selectIds = [sourceId, ...withoutId(referenceIds, sourceId)];
-    const outcome = await setUpPromptBar(context.host, { mode: 'image', modelId, selectIds, prompt, settings });
+    const outcome = await setUpPromptBar(context.host, { mode: 'image', modelId, selectIds, prompt, settings, matchSizeOf: sourceId });
     return preparePromptBarRun(context.host, 'edit_image', 'placed', outcome);
   }, context),
 });
@@ -102,7 +102,7 @@ export const createVariationsTool = defineTool({
     if (prompt === undefined) {
       throw new AgentToolError('no_saved_settings', 'This item has no saved generation settings. Pass a prompt to make variations as an edit.');
     }
-    const outcome = await setUpPromptBar(host, { mode: 'image', selectIds: [sourceId], prompt, settings: countSetting });
+    const outcome = await setUpPromptBar(host, { mode: 'image', selectIds: [sourceId], prompt, settings: countSetting, matchSizeOf: sourceId });
     const prepared = preparePromptBarRun(host, 'create_variations', 'placed', outcome);
     return { ...prepared, extras: { ...prepared.extras, loadedSavedSettings: false } };
   }, context),

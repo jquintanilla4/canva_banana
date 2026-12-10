@@ -2,7 +2,7 @@ import { Type } from '@earendil-works/pi-ai';
 import { describeCanvasItems, filterCanvasItems } from '../canvasItems';
 import { newerFirst } from '../itemRecency';
 import { defineTool } from './defineTool';
-import type { AgentMode, CanvasAgentHost } from '../types';
+import { describeActiveModel, findNewestModelIds } from '../newestModels';
 
 const MAX_LIST_LIMIT = 30;
 const DEFAULT_LIST_LIMIT = 20;
@@ -22,11 +22,6 @@ const takeWithinBudget = <T,>(items: readonly T[]): T[] => {
 const MAX_JOBS = 20;
 const ACTIVE_JOB_STATUSES = new Set<string>(['IN_QUEUE', 'IN_PROGRESS']);
 
-const modelSummary = (host: CanvasAgentHost, mode: AgentMode, id: string) => ({
-  id,
-  label: host.getModelOptions(mode).find(option => option.value === id)?.label ?? id,
-});
-
 const mediaType = Type.Union([Type.Literal('image'), Type.Literal('video'), Type.Literal('audio')]);
 
 export const inspectCanvasTool = defineTool({
@@ -43,8 +38,8 @@ export const inspectCanvasTool = defineTool({
         promptBar: snapshot.prompt.slice(0, 4000),
         provider: snapshot.provider,
         mode: snapshot.mode,
-        imageModel: modelSummary(host, 'image', snapshot.imageModelId),
-        videoModel: modelSummary(host, 'video', snapshot.videoModelId),
+        imageModel: describeActiveModel(host, 'image', snapshot.imageModelId),
+        videoModel: describeActiveModel(host, 'video', snapshot.videoModelId),
         selection: snapshot.selection,
         itemCounts: counts,
         activeJobs: snapshot.jobs.filter(job => ACTIVE_JOB_STATUSES.has(job.status)).length,
@@ -97,13 +92,16 @@ export const listModelsTool = defineTool({
   run: ({ mode }, { host }) => {
     const snapshot = host.getSnapshot();
     const activeId = snapshot.mode === mode ? snapshot.selectedModelId : mode === 'image' ? snapshot.imageModelId : snapshot.videoModelId;
+    const models = host.getModelOptions(mode).filter(option => !option.disabled);
+    const newestIds = host.modelNamesHidden() ? new Set<string>() : findNewestModelIds(models);
     return {
       result: {
         mode,
-        models: host.getModelOptions(mode).filter(option => !option.disabled).map(option => ({
+        models: models.map(option => ({
           id: option.value,
           label: option.label,
           ...(option.value === activeId ? { active: true } : {}),
+          ...(newestIds.has(option.value) ? { newest: true } : {}),
         })),
       },
     };

@@ -5,6 +5,7 @@ import { findUnknownIds } from '../canvasItems';
 import type { ApprovalSummary, ResultCard } from '../transcriptTypes';
 import type { AgentMode, CanvasAgentHost, CanvasAgentSnapshot } from '../types';
 import { AgentToolError, type AgentToolContext, type AgentToolOutcome } from './defineTool';
+import { getEditSizeChanges } from '../editOutputSize';
 import { findInputModeControl, getInputModeChange, type VideoInputs } from '../videoInputMode';
 import { applyModelAndMode, applySettingChanges, type SettingChange } from './settingsTools';
 
@@ -86,6 +87,7 @@ export type PromptBarSetup = {
   prompt?: string;
   settings?: SettingChange[];
   videoInputs?: VideoInputs;
+  matchSizeOf?: string;
 };
 
 const matchInputModeToInputs = async (host: CanvasAgentHost, { videoInputs, settings = [] }: PromptBarSetup) => {
@@ -95,6 +97,15 @@ const matchInputModeToInputs = async (host: CanvasAgentHost, { videoInputs, sett
   if (settings.some(change => change.control === modeControl?.id)) return [];
   const change = getInputModeChange(snapshot.settings, videoInputs, snapshot.items);
   return change ? (await applySettingChanges(host, [change])).applied : [];
+};
+
+const matchOutputSizeToSource = async (host: CanvasAgentHost, { matchSizeOf, settings = [] }: PromptBarSetup) => {
+  const snapshot = host.getSnapshot();
+  const source = snapshot.items.find(item => item.id === matchSizeOf);
+  if (!source) return [];
+  const size = { width: source.naturalWidth, height: source.naturalHeight };
+  const changes = getEditSizeChanges(snapshot.settings, size).filter(({ control }) => !settings.some(change => change.control === control));
+  return (await applySettingChanges(host, changes)).applied;
 };
 
 export const setUpPromptBar = async (host: CanvasAgentHost, setup: PromptBarSetup) => {
@@ -113,8 +124,9 @@ export const setUpPromptBar = async (host: CanvasAgentHost, setup: PromptBarSetu
   }
   if (setup.prompt !== undefined) host.setPrompt(setup.prompt);
   await host.waitForRender();
+  const sizeChanges = await matchOutputSizeToSource(host, setup);
   const { applied, unsupported } = await applySettingChanges(host, setup.settings ?? []);
-  return { applied: [...inputModeChanges, ...applied], unsupported };
+  return { applied: [...inputModeChanges, ...sizeChanges, ...applied], unsupported };
 };
 
 export const preparePromptBarRun = (host: CanvasAgentHost, toolName: string, waitFor: WaitFor, outcome: SettingOutcome, options: { includePrompt?: boolean } = {}): PreparedPaidRun => {

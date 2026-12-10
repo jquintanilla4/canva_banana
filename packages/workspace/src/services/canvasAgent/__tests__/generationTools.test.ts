@@ -93,6 +93,19 @@ describe('edit_image', () => {
     expect(state.items.at(-1)?.metadata?.generation).toMatchObject({ primaryImageId: 'src' });
   });
 
+  it('matches the output size to the source unless a size was asked for', async () => {
+    const { context, state } = setup({ items: [fakeCanvasItem('src', { naturalWidth: 3072, naturalHeight: 1728 })] });
+    const modelId = state.imageModelId;
+    state.settingsByModel[modelId] = [...state.settingsByModel[modelId], {
+      id: 'size', label: 'Size', value: 'small', disabled: false,
+      options: [{ value: 'small', label: 'Landscape (1024x576)' }, { value: 'large', label: 'Landscape (2560x1440)' }],
+    }];
+    const matched = await editImageTool.run({ sourceId: 'src', prompt: 'make it night' }, context);
+    expect(matched.result).toMatchObject({ appliedSettings: [{ control: 'size', value: 'large' }] });
+    await editImageTool.run({ sourceId: 'src', prompt: 'make it small', settings: [{ control: 'size', value: 'small' }] }, context);
+    expect(state.runs.map(run => run.settings.size)).toEqual(['large', 'small']);
+  });
+
   it('rejects unknown ids before touching the prompt bar', async () => {
     const { context, state, approvals } = setup({ prompt: 'keep me' });
 

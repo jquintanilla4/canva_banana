@@ -2,6 +2,7 @@ import { Type } from '@earendil-works/pi-ai';
 import type { AgentMode, AgentSettingsControl, CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
 import { findUnknownIds } from '../canvasItems';
+import { describeActiveModel } from '../newestModels';
 
 export type SettingChange = { control: string; value: string };
 type Unsupported = { control: string; value: string; reason: string; allowed?: string[] };
@@ -16,12 +17,11 @@ const describeControl = (control: AgentSettingsControl) => ({
 
 export const describeSettings = (host: CanvasAgentHost) => {
   const snapshot = host.getSnapshot();
-  const label = host.getModelOptions(snapshot.mode).find(option => option.value === snapshot.selectedModelId)?.label ?? snapshot.selectedModelId;
   const negative = host.getNegativePrompt();
   return {
     provider: snapshot.provider,
     mode: snapshot.mode,
-    model: { id: snapshot.selectedModelId, label },
+    model: describeActiveModel(host, snapshot.mode, snapshot.selectedModelId),
     ...(snapshot.generation.happyWanAction ? { happyWanAction: snapshot.generation.happyWanAction } : {}),
     ...(negative.available ? { negativePrompt: negative.value } : {}),
     controls: snapshot.settings.map(describeControl),

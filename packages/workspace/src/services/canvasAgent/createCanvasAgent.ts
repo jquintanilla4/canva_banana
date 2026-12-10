@@ -1,5 +1,6 @@
 import { Agent, type AgentMessage, type AgentTool, type PrepareNextTurnContext, type StreamFn } from '@earendil-works/pi-agent-core';
 import type { Api, AssistantMessage, Model, UserMessage } from '@earendil-works/pi-ai';
+import { addReplyLanguage } from './replyLanguage';
 import { CANVAS_AGENT_SYSTEM_PROMPT } from './systemPrompt';
 import type { ChatTextMessage } from './transcriptTypes';
 import { groupOfTool, LOAD_TOOLS_NAME, TOOL_GROUP_NAMES } from './tools/toolGroups';
@@ -137,7 +138,7 @@ export const clampContextText = (messages: AgentMessage[], maxChars = MAX_CONTEX
   return clamped.every((message, index) => message === messages[index]) ? messages : clamped;
 };
 
-export const prepareAgentContext = (messages: AgentMessage[]) => clampContextText(limitContextImages(trimAgentContext(messages)));
+export const prepareAgentContext = (messages: AgentMessage[]) => addReplyLanguage(clampContextText(limitContextImages(trimAgentContext(messages))));
 
 export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, loadedGroups = [], history = [] }: CanvasAgentToolLoadout & {
   model: Model<Api>;
