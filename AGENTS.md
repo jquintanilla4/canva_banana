@@ -19,6 +19,39 @@ This document defines the guardrails for Typescript. Use it whenever you add a n
 
 ---
 
+## Build for people and the assistant
+
+Everything a person can do in the app should also work through the canvas assistant (the chat side panel). Some users rely on it for access. Treat assistant support as part of every new feature or model, in the same change, not as a follow-up.
+
+### Every new feature
+
+- Put the action in a hook or service that both the UI and the assistant call. Do not write a second version for the assistant.
+- Expose it through `CanvasAgentHost` (`services/canvasAgent/types.ts`, wired in `hooks/useCanvasAgentHost.ts`, faked in `test/fakeAgentHost.ts`), then add a tool in `services/canvasAgent/tools/`. These paths are under `packages/workspace/src/`.
+- Prefer a new action on an existing tool over a new tool. Place new tools in a group in `toolGroups.ts`; only very common requests belong in the core set, which is sent with every message and has a size limit.
+- Set the right `toolClass`. Anything that costs money is `paid`. Anything that deletes or replaces the user's work is `destructive`. Ask only when there is something to lose or pay for, so never ask to replace an empty canvas.
+- Anything that changes what a generation sends must be part of the approval fingerprint, so that an approved request cannot change before it runs.
+- Return results the assistant can act on: ids, what was applied, what was not, and why. A small model follows facts in a tool result more reliably than rules in the system prompt.
+- Add the tool's label, running label, and approval text to `components/chat/agentToolLabels.ts` with keys in every locale.
+- If the assistant must not do something, say so in the system prompt and the tool description. It never reads or sets API keys, toggles the blind test, or starts the microphone.
+
+### Every new model
+
+- Use a label with the family name first, then the version, then any variant, then the provider in brackets: `Seedream 5.5`, `Seedream 5 Lite`, `Seedream 5.5 (VE)`. fal models need no brackets, or use `(FAL)`. The assistant finds the newest version from this label.
+- Use select controls with clear labels for settings. The assistant sees only select controls, so any other kind of setting needs its own tool.
+- Write sizes in option labels as pixels (`2048x1152`), tiers (`2K`), ratios (`16:9`), or `Auto`. The assistant reads them to keep edits close to the size of the source picture.
+- For video models that take either a start frame or references, use the option values `smart` or `standard` for the start frame and `reference` for references. The assistant switches between them from the inputs it is given.
+- Behave the same on every provider of a model.
+- Hide the model's name everywhere during a blind test. Add a new provider or a brand that is not the first word of a label to `PROVIDER_WORDS` in `services/canvasAgent/modelNames.ts`.
+
+### Test it
+
+- Unit-test assistant rules against the real model controls, as in `agentVideoInputMode.test.tsx`, `agentEditOutputSize.test.tsx`, and `newestModels.test.ts`. Add the new model to those tables.
+- Ask the assistant for the feature in the running app, in plain words. Include Japanese, Chinese, and Korean when you change the system prompt or how it answers.
+- The default assistant model is small and its answers vary. Repeat a request several times before trusting a wording change, starting from a different active model. Declining the approval card keeps these tries free of generation costs.
+- Never run paid generations without the user's approval.
+
+---
+
 ## TypeScript Agents
 
 ### Philosophy
