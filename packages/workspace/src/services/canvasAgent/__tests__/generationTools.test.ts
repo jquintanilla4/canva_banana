@@ -219,6 +219,29 @@ describe('wait_for_jobs', () => {
     expect(outcome.result).toEqual({ finished: true, jobs: [{ jobId: 'job-1', status: 'COMPLETED', placedMediaIds: ['gen-1'] }] });
   });
 
+  it('waits for a finished job to reach the canvas, but not forever', async () => {
+    vi.useFakeTimers();
+    try {
+      const { context, state } = setup({ nextGeneration: 'hang' });
+      await generateVideoTool.run({ prompt: 'x' }, context);
+      state.jobs = state.jobs.map(job => ({ ...job, status: 'COMPLETED' as const, updatedAt: Date.now() }));
+      state.awaitingPlacement = ['job-1'];
+      const waiting = waitForJobsTool.run({ jobIds: ['job-1'], timeoutSeconds: 60 }, context);
+      await vi.advanceTimersByTimeAsync(3000);
+      state.awaitingPlacement = [];
+      state.placements = { 'job-1': ['late'] };
+      await vi.advanceTimersByTimeAsync(1100);
+      expect((await waiting).result).toEqual({ finished: true, jobs: [{ jobId: 'job-1', status: 'COMPLETED', model: 'Video A', placedMediaIds: ['late'] }] });
+      state.awaitingPlacement = ['job-1'];
+      state.placements = {};
+      const stuck = waitForJobsTool.run({ jobIds: ['job-1'], timeoutSeconds: 60 }, context);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect((await stuck).result).toMatchObject({ finished: true, jobs: [{ note: expect.stringContaining('not on the canvas yet') }] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('gives up at the timeout and reports the job as still running', async () => {
     vi.useFakeTimers();
     try {

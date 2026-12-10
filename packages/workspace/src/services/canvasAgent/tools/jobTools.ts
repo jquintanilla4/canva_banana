@@ -9,9 +9,14 @@ const MAX_WAIT_JOBS = 4;
 const MAX_WAIT_SECONDS = 120;
 const DEFAULT_WAIT_SECONDS = 60;
 const POLL_MS = 1000;
+const PLACING_MS = 30_000;
 const STILL_RUNNING = 'running' as const;
 
 const isFinished = (job: FalQueueJob | undefined) => !job || job.status === 'COMPLETED' || job.status === 'FAILED';
+
+const isPlacing = (host: CanvasAgentHost, jobId: string) => (
+  host.getJob(jobId)?.status === 'COMPLETED' && host.isAwaitingPlacement(jobId)
+);
 
 export const describeJob = (host: CanvasAgentHost, jobId: string) => {
   const job = host.getJob(jobId);
@@ -22,6 +27,7 @@ export const describeJob = (host: CanvasAgentHost, jobId: string) => {
     status: job.status,
     model: host.describeModel(job.modelId, job.modelLabel),
     ...(placedMediaIds.length ? { placedMediaIds } : {}),
+    ...(isPlacing(host, jobId) ? { note: 'The job finished, but its result is not on the canvas yet. It may still be downloading: call wait_for_jobs once more before telling the user.' } : {}),
     ...(job.error ? { error: job.error.slice(0, 200) } : {}),
   };
 };
@@ -46,7 +52,8 @@ export const waitForJobsTool = defineTool({
   }),
   run: async ({ jobIds, timeoutSeconds = DEFAULT_WAIT_SECONDS }, { host, signal }) => {
     const deadline = Date.now() + timeoutSeconds * 1000;
-    const allFinished = () => jobIds.every(jobId => isFinished(host.getJob(jobId)));
+    const isStillPlacing = (jobId: string) => isPlacing(host, jobId) && Date.now() - (host.getJob(jobId)?.updatedAt ?? 0) < PLACING_MS;
+    const allFinished = () => jobIds.every(jobId => isFinished(host.getJob(jobId)) && !isStillPlacing(jobId));
     while (!allFinished() && Date.now() < deadline && !signal?.aborted) {
       await sleep(Math.min(POLL_MS, Math.max(0, deadline - Date.now())), signal);
     }

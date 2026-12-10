@@ -1,7 +1,7 @@
 import { renderUiMessage, type UiMessage } from '../localization/uiMessage';
 import { useLocale } from '../localization/LocaleProvider';
-import { getActiveVolcengineSettings, getVolcengineAssetCounts } from '../services/volcengineSettings';
-import { downloadVolcengineLastFrame } from '../services/volcengineMedia';
+import { getActiveVolcengineSettings, getVolcengineAssetCounts, isArkIdentifier } from '../services/volcengineSettings';
+import { downloadVolcengineLastFrame, hasVolcengineLastFrame } from '../services/volcengineMedia';
 import { getSeedance2VolcengineModelCapabilities } from '../services/volcengineModels';
 import { exportCanvasImage } from '../services/imageOperations';
 import { isSvgImage } from '../services/svgMedia';
@@ -2174,6 +2174,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
           )));
           if (!canvasVideo) completeVideoJob();
 
+          const lastFrameTaskId = arkSettings.returnLastFrame && !canvasVideo && isArkIdentifier(videoResult.requestId) ? videoResult.requestId : undefined;
+          const lastFrameMetadata = lastFrameTaskId ? { volcengineLastFrameTaskId: lastFrameTaskId } : {};
+
           try {
             if (canvasVideo && !isOriginatingDocumentOpen()) throw new Error('Open the target canvas and choose Resume here.');
             if (canvasVideo && (getCanvasDocument?.().images ?? images).some(image => image.id === canvasVideo.id)) {
@@ -2263,6 +2266,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                 source: 'generated',
                 modelLabel: jobModelLabel,
                 prompt: seedancePromptForRun,
+                ...lastFrameMetadata,
                 generation: {
                   ...localSeedanceRetryInputs,
                   url: videoResult.videoUrl,
@@ -2289,10 +2293,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
                 const frame = await downloadVolcengineLastFrame(videoResult.lastFrameUrl, workspaceSignal);
                 if (getCanvasDocument?.().version === originatingDocumentVersion) setState(prev => {
                   const video = prev.images.find(image => image.id === newVideo.id);
-                  if (!video || getCanvasDocument?.().version !== originatingDocumentVersion) return prev;
+                  if (!video || getCanvasDocument?.().version !== originatingDocumentVersion || (lastFrameTaskId && hasVolcengineLastFrame(prev.images, lastFrameTaskId))) return prev;
                   const { maxX, minY } = getImageBounds(video);
                   const position = findNonOverlappingPlacement(prev.images, frame.width, frame.height, maxX + 20, minY);
-                  return { ...prev, images: [...prev.images, { ...frame, ...position }] };
+                  return { ...prev, images: [...prev.images, { ...frame, ...position, metadata: { source: 'generated', ...frame.metadata, ...lastFrameMetadata } }] };
                 });
               } catch (error) {
                 if (!workspaceSignal?.aborted && getCanvasDocument?.().version === originatingDocumentVersion) {

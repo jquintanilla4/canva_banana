@@ -450,6 +450,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     runGeneration: observer => latest.current.submitPromptBar(jobTracker.wrap(observer)),
     retryJob: (jobId, observer) => latest.current.retryJob(jobId, jobTracker.wrap(observer)),
     getJob: jobId => latest.current.falJobs.find(job => job.id === jobId),
+    isAwaitingPlacement: jobId => jobTracker.isAwaitingPlacement(jobId),
     getPlacedMediaIds: jobId => jobTracker.getPlacedMediaIds(jobId),
     subscribeJobs: listener => jobTracker.subscribe(listener),
     loadItemSettings: id => {

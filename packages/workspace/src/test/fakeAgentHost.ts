@@ -74,6 +74,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   playbackBlocked: boolean;
   lastFrameOutcomes: Record<string, LastFrameOutcome>;
   lastFrameVanishes: boolean;
+  awaitingPlacement: string[];
   soundCaptions: boolean;
   transcribeCalls: Array<{ id: string; language: string | null }>;
   transcribeError: string | null;
@@ -180,6 +181,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     playbackBlocked: false,
     lastFrameOutcomes: {},
     lastFrameVanishes: false,
+    awaitingPlacement: [],
     soundCaptions: false,
     transcribeCalls: [],
     transcribeError: null,
@@ -273,6 +275,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return true;
     },
     getJob: jobId => state.jobs.find(job => job.id === jobId),
+    isAwaitingPlacement: jobId => state.awaitingPlacement.includes(jobId),
     getPlacedMediaIds: jobId => state.placements[jobId] ?? [],
     subscribeJobs: listener => {
       jobListeners.add(listener);

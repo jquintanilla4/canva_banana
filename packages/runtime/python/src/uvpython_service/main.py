@@ -32,7 +32,7 @@ from uvpython_service.models import DEFAULT_MODEL_ID, DraftFinalizationPayload, 
 from uvpython_service.ark_references import resolve_reference_sources
 from uvpython_service.store import job_store
 from uvpython_service.seedream_images import ImageGenerationUpstreamError, generate_images, read_image_form, read_image_uploads, validate_image_options
-from uvpython_service.worker import DraftFinalizationNotSubmitted, DraftFinalizationUnavailable, create_draft_finalization, create_job, resume_draft_finalization, resume_tokenhub_job, serialize_job
+from uvpython_service.worker import DraftFinalizationNotSubmitted, DraftFinalizationUnavailable, create_draft_finalization, create_job, resume_draft_finalization, resume_last_frame_task, resume_tokenhub_job, serialize_job
 
 app = FastAPI(title="Canva Banana UV Python Service")  # Local dev API surface.
 LOCAL_ACTION_HEADER_NAME = "x-canva-banana-local-action"  # Browser setup calls must opt in with a non-simple header.
@@ -536,6 +536,26 @@ def resume_seedance_draft_finalization(request: FastAPIRequest, body: DraftResum
         return _build_job_response(request, resume_draft_finalization(
             body.requestId, draft_task_id=body.draftTaskId, resolution=body.resolution,
         ))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except DraftFinalizationUnavailable as exc:
+        raise HTTPException(status_code=410, detail={
+            "code": "draft-task-unavailable", "message": str(exc), "confirmedRequestId": exc.confirmed_request_id,
+        }) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+class LastFrameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    requestId: str
+
+
+@app.post("/api/volcengine/last-frames")
+def resume_seedance_last_frame(request: FastAPIRequest, body: LastFrameRequest) -> dict[str, object]:
+    _require_trusted_volcengine_submit_request(request)
+    try:
+        return _build_job_response(request, resume_last_frame_task(body.requestId))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except DraftFinalizationUnavailable as exc:

@@ -189,6 +189,7 @@ export type CanvasAgentHost = {
   setLastFrame: (id: string | null) => void;
   retryJob: (jobId: string, observer: GenerationRunObserver) => Promise<boolean>;
   getJob: (jobId: string) => FalQueueJob | undefined;
+  isAwaitingPlacement: (jobId: string) => boolean;
   getPlacedMediaIds: (jobId: string) => string[];
   subscribeJobs: (listener: () => void) => () => void;
   applyCanvasEdit: (edit: CanvasEdit) => Promise<string | null>;

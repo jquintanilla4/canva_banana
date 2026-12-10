@@ -485,7 +485,7 @@ describe('Seedance Draft finalization', () => {
     });
     expect(result.current.downloadingLastFrames.has('final-task')).toBe(true);
     expect(render).toHaveBeenCalledTimes(2);
-    expect(render.mock.calls[1]?.[0]).toEqual({ kind: 'resume', requestId: 'final-task' });
+    expect(render.mock.calls[1]?.[0]).toEqual({ kind: 'last_frame', requestId: 'final-task' });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       completed.videoUrl, 'https://example.com/old.jpg', 'https://example.com/fresh.jpg',
     ]);

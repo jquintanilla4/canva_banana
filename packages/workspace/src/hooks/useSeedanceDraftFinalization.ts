@@ -111,7 +111,7 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
     const taskId = video?.metadata?.volcengineLastFrameTaskId;
     if (video?.mediaType !== 'video' || !taskId || hasVolcengineLastFrame(images, taskId)) return { status: 'nothing_to_retry' };
     return downloadLastFrame(videoId, taskId, version, async signal => {
-      const result = await renderVolcengineDraft({ kind: 'resume', requestId: taskId }, { abortSignal: signal });
+      const result = await renderVolcengineDraft({ kind: 'last_frame', requestId: taskId }, { abortSignal: signal });
       return result.lastFrameUrl;
     });
   }, [downloadLastFrame, getCanvasDocument]);

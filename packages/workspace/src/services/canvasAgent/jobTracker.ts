@@ -4,6 +4,7 @@ const MAX_TRACKED_JOBS = 200;
 
 export const createJobTracker = () => {
   const placements = new Map<string, string[]>();
+  const started = new Set<string>();
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach(listener => listener());
 
@@ -22,6 +23,7 @@ export const createJobTracker = () => {
     return {
       onJobQueued: jobId => {
         currentJobId = jobId;
+        started.add(jobId);
         observer.onJobQueued?.(jobId);
       },
       onPlaced: payload => {
@@ -37,7 +39,10 @@ export const createJobTracker = () => {
     return () => { listeners.delete(listener); };
   };
 
-  return { wrap, subscribe, notify, getPlacedMediaIds: (jobId: string) => placements.get(jobId) ?? [] };
+  const getPlacedMediaIds = (jobId: string) => placements.get(jobId) ?? [];
+  const isAwaitingPlacement = (jobId: string) => started.has(jobId) && getPlacedMediaIds(jobId).length === 0;
+
+  return { wrap, subscribe, notify, getPlacedMediaIds, isAwaitingPlacement };
 };
 
 export type JobTracker = ReturnType<typeof createJobTracker>;
