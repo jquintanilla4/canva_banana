@@ -533,6 +533,7 @@ vi.mock('../hooks/useSnapshotIO', () => ({
     autosaveSnapshot: vi.fn(),
     saveSnapshotNow: vi.fn(async () => ({ status: 'no_target' })),
     isSnapshotImporting: () => false,
+    snapshotPickerNeedsClick: () => true,
     hasSnapshotFileTarget: () => false,
   }),
 }));
@@ -1313,6 +1314,16 @@ describe('App video prompt area gating', () => {
     expect(beforeReplace).toHaveBeenCalledWith('scene.bcsnap');
     expect(mockState.importSnapshotFromFile).toHaveBeenCalledWith(expect.any(File), { throwOnError: true, beforeActivate: assertUnchanged });
     await expect(host.replaceCanvas({ source: 'backup', backupId: 'gone' }, beforeReplace, assertUnchanged)).resolves.toEqual({ status: 'not_found' });
+  });
+
+  it('tells the assistant whether the canvas is empty and the file picker needs a click', () => {
+    render(<App />);
+    expect(mockState.lastChatPanelProps!.agentHost.isCanvasEmpty()).toBe(false);
+    mockState.displayedVideoPromptAreas = [];
+    mockState.displayedVideoPromptBars = [];
+    render(<App />);
+    expect(mockState.lastChatPanelProps!.agentHost.isCanvasEmpty()).toBe(true);
+    expect(mockState.lastChatPanelProps!.agentHost.canvasFilePickerNeedsClick()).toBe(true);
   });
 
   it('protects the canvas on every load the user starts', async () => {

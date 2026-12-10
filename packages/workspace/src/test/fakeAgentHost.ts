@@ -35,6 +35,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   backups: AgentBackupSummary[];
   safetyBackups: number;
   fileBusy: boolean;
+  filePickerNeedsClick?: boolean;
   onSafetyBackup?: () => void;
   onReplacementLoading?: () => void;
   safetyBackupError?: Error;
@@ -377,6 +378,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     },
     isFileOperationBusy: () => state.fileBusy,
     getCanvasStateToken: () => state.items,
+    isCanvasEmpty: () => state.items.length === 0,
+    canvasFilePickerNeedsClick: () => state.filePickerNeedsClick ?? false,
     exportSnapshot: async () => {
       const fileName = 'banana-canvas-snapshot.bcsnap';
       state.files = { ...state.files, fileName, savesToFile: false };

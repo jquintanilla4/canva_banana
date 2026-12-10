@@ -86,6 +86,8 @@ export type AgentFiles = {
   replaceCanvas: (request: AgentReplaceRequest, beforeReplace: AgentBeforeReplace, assertUnchanged: () => void) => Promise<AgentReplaceOutcome>;
   isImporting: () => boolean;
   getContentToken: () => unknown;
+  isCanvasEmpty: () => boolean;
+  pickerNeedsClick: () => boolean;
 };
 
 export type AgentChrome = {
@@ -233,6 +235,8 @@ export type CanvasAgentHost = {
   replaceCanvas: (request: AgentReplaceRequest, beforeReplace: AgentBeforeReplace, assertUnchanged: () => void) => Promise<AgentReplaceOutcome>;
   isFileOperationBusy: () => boolean;
   getCanvasStateToken: () => unknown;
+  isCanvasEmpty: () => boolean;
+  canvasFilePickerNeedsClick: () => boolean;
   clearDebugLog: () => void;
   getView: () => AgentView | null;
   setView: (request: AgentViewRequest) => boolean;

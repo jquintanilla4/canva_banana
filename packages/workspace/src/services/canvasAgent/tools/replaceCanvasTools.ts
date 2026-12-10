@@ -1,4 +1,5 @@
 import { Type } from 'typebox';
+import type { ApprovalSummary } from '../transcriptTypes';
 import type { AgentBackupSummary, AgentReplaceRequest, AgentSafetyCopyOutcome, CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
 import { assertCanvasIdle } from './editTools';
@@ -24,12 +25,32 @@ const SAFETY_COPY_RESULTS: Record<AgentSafetyCopyOutcome, { safetyCopy: string; 
   skipped_unchanged: { safetyCopy: 'not_needed_unchanged_canvas', message: 'The previous canvas had not changed since it was opened or last copied to Backups, so no new safety copy was needed. Undo history starts fresh.' },
 };
 
+const REPLACE_DENIED = 'The user kept the current canvas. Do not ask again unless they do.';
+const OPEN_DENIED = 'The user chose not to open a file. Do not ask again unless they do.';
+
+const describeReplacement = (backup: AgentBackupSummary | null): ApprovalSummary => ({
+  tool: 'replace_canvas',
+  toolClass: 'destructive',
+  inputIds: [],
+  details: [],
+  replaceCanvas: backup
+    ? { source: 'backup', fileName: backup.fileName, savedAt: backup.updatedAt, ...(backup.kind === 'safety' ? { safetyCopy: true as const } : {}) }
+    : { source: 'file' },
+});
+
+const FILE_PICKER_CLICK: ApprovalSummary = { tool: 'open_canvas_file', toolClass: 'destructive', inputIds: [], details: [] };
+
+const chooseQuestion = (host: CanvasAgentHost, backup: AgentBackupSummary | null, startedEmpty: boolean): ApprovalSummary | null => {
+  if (!startedEmpty) return describeReplacement(backup);
+  return !backup && host.canvasFilePickerNeedsClick() ? FILE_PICKER_CLICK : null;
+};
+
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, MAX_REASON_CHARS);
 
 export const replaceCanvasTool = defineTool({
   name: 'replace_canvas',
   toolClass: 'destructive',
-  description: 'Replace the whole canvas with a saved backup ("restore_backup" with backupId from snapshot_file list_backups) or with a .bcsnap file the user picks ("open_file"). The user always confirms first. Before replacing, the current canvas is saved to Backups as a safety copy, unless it is empty or unchanged since it was opened or last copied; if that copy cannot be saved, nothing is replaced. Undo cannot bring the current canvas back, and undo history starts fresh.',
+  description: 'Replace the whole canvas with a saved backup ("restore_backup" with backupId from snapshot_file list_backups) or with a .bcsnap file the user picks ("open_file"). The app asks the user first, unless the canvas is empty. Before replacing, the current canvas is saved to Backups as a safety copy, unless it is empty or unchanged since it was opened or last copied; if that copy cannot be saved, nothing is replaced. Undo cannot bring the current canvas back, and undo history starts fresh.',
   parameters: Type.Object({
     action: Type.Union([Type.Literal('restore_backup'), Type.Literal('open_file')]),
     backupId: Type.Optional(Type.String({ maxLength: 128 })),
@@ -40,18 +61,12 @@ export const replaceCanvasTool = defineTool({
     const backup = action === 'restore_backup' ? await findBackup(host, backupId) : null;
     const request: AgentReplaceRequest = backup ? { source: 'backup', backupId: backup.id } : { source: 'file' };
     const versionAtRequest = host.getSnapshot().documentVersion;
-    const decision = await requestApproval({
-      tool: 'replace_canvas',
-      toolClass: 'destructive',
-      inputIds: [],
-      details: [],
-      replaceCanvas: backup
-        ? { source: 'backup', fileName: backup.fileName, savedAt: backup.updatedAt, ...(backup.kind === 'safety' ? { safetyCopy: true as const } : {}) }
-        : { source: 'file' },
-    });
+    const startedEmpty = host.isCanvasEmpty();
+    const question = chooseQuestion(host, backup, startedEmpty);
+    const decision = question ? await requestApproval(question) : 'approved';
     if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
     if (decision !== 'approved') {
-      return { result: { denied: true, message: 'The user kept the current canvas. Do not ask again unless they do.' }, denied: true };
+      return { result: { denied: true, message: startedEmpty ? OPEN_DENIED : REPLACE_DENIED }, denied: true };
     }
 
     let safetyCopy: AgentSafetyCopyOutcome | null = null;
@@ -66,6 +81,9 @@ export const replaceCanvasTool = defineTool({
     const beforeReplace = async () => {
       if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
       assertCanvasIdle(host);
+      if (startedEmpty && !host.isCanvasEmpty()) {
+        throw new AgentToolError('canvas_changed', 'Something was added to the canvas while the file was being chosen, so nothing was replaced. Call this again if the user still wants it, and the app will ask them first.');
+      }
       if (host.getSnapshot().documentVersion !== versionAtRequest) {
         throw new AgentToolError('canvas_changed', 'The canvas changed after the user was asked, so nothing was replaced. Ask again if they still want it.');
       }

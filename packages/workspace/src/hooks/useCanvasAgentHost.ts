@@ -607,6 +607,8 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     replaceCanvas: async (request, beforeReplace, assertUnchanged) => latest.current.files ? latest.current.files.replaceCanvas(request, beforeReplace, assertUnchanged) : { status: 'unavailable' },
     isFileOperationBusy: () => latest.current.files?.isImporting() ?? false,
+    isCanvasEmpty: () => latest.current.files?.isCanvasEmpty() ?? false,
+    canvasFilePickerNeedsClick: () => latest.current.files?.pickerNeedsClick() ?? false,
     getCanvasStateToken: () => latest.current.files?.getContentToken() ?? latest.current.getCanvasDocument().state,
     getSavedRunFallbackSignature: () => JSON.stringify(latest.current.getSavedRunFallbacks?.() ?? null),
     prepareBackgroundRemoval: async id => {

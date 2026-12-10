@@ -41,7 +41,7 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
   const { summary } = entry;
   const title = getApprovalTitle(summary.tool, t);
   if (entry.status !== 'pending') return <StatusLine entry={entry} title={title} />;
-  const destructive = summary.toolClass === 'destructive';
+  const destructive = summary.toolClass === 'destructive' && summary.tool !== 'open_canvas_file';
   const prompt = summary.prompt ?? '';
   const isLong = prompt.length > LONG_PROMPT_CHARS;
   const description = getApprovalDescription(summary.tool, summary.outputCount ?? 0, t);

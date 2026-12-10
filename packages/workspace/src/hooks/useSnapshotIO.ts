@@ -91,7 +91,7 @@ import type { WanCreativity } from '../services/modelConfig';
 import type { UseFalSettingsResult } from './useFalSettings';
 import type { SelectionStateResult } from './useSelectionState';
 import type { AppState } from './useCanvasHistory';
-import { isSameCanvasContent, type CanvasContent } from './useCanvasContent';
+import { isCanvasContentEmpty, isSameCanvasContent, type CanvasContent } from './useCanvasContent';
 import { closeSnapshotByteSource, prepareSnapshotSource } from '../services/snapshotSourcePreparation';
 import { parseFlux3KeyframeTimings, resolveFlux3Settings } from '../utils/flux3';
 
@@ -147,6 +147,7 @@ type SnapshotIOResult = {
   autosaveSnapshot: (stateOverride?: AppState) => void;
   saveSnapshotNow: () => Promise<SnapshotSaveNowOutcome>;
   isSnapshotImporting: () => boolean;
+  snapshotPickerNeedsClick: () => boolean;
   hasSnapshotFileTarget: () => boolean;
 };
 
@@ -1743,9 +1744,7 @@ export function useSnapshotIO({
       videoPromptAreas: displayedVideoPromptAreas,
       videoPromptBars: displayedVideoPromptBars,
     });
-    const isEmpty = snapshotState.images.length === 0 && snapshotState.notes.length === 0 && snapshotState.paths.length === 0
-      && snapshotState.videoPromptAreas.length === 0 && snapshotState.videoPromptBars.length === 0;
-    if (isEmpty) return 'skipped_empty';
+    if (isCanvasContentEmpty(snapshotState)) return 'skipped_empty';
     const content: CanvasContent = {
       images: displayedImages,
       paths: displayedPaths,
@@ -1807,6 +1806,7 @@ export function useSnapshotIO({
     autosaveSnapshot,
     saveSnapshotNow,
     isSnapshotImporting: () => activeImportCountRef.current > 0,
+    snapshotPickerNeedsClick: () => !snapshotFileMenu?.openSnapshotFile && 'showOpenFilePicker' in window && navigator.userActivation?.isActive === false,
     saveSafetyBackup,
     hasSnapshotFileTarget: () => Boolean(autosaveSessionRef.current?.primaryTarget),
   };

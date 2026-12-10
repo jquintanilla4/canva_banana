@@ -13,6 +13,10 @@ export const isSameCanvasContent = (left: CanvasContent, right: CanvasContent): 
   && left.prompt === right.prompt
 );
 
+export const isCanvasContentEmpty = ({ images, paths, notes, videoPromptAreas, videoPromptBars }: Omit<AppState, 'fluxImageLayout'>): boolean => (
+  [images, paths, notes, videoPromptAreas, videoPromptBars].every(list => list.length === 0)
+);
+
 export function useCanvasContent({ images, paths, notes, videoPromptAreas, videoPromptBars, fluxImageLayout, prompt }: CanvasContent): () => CanvasContent {
   const content = useMemo(
     () => ({ images, paths, notes, videoPromptAreas, videoPromptBars, fluxImageLayout, prompt }),

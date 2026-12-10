@@ -32,6 +32,14 @@ describe('replacing the canvas', () => {
     expect(screen.getByText('Replace the whole canvas with a canvas file you choose next.')).toBeTruthy();
   });
 
+  it('asks for a plain click when a browser needs one to show the files', () => {
+    const entry = approval(undefined);
+    const { container } = withLocale(<ChatApprovalCard entry={{ ...entry, summary: { ...entry.summary, tool: 'open_canvas_file' } }} actions={actions} />);
+    expect(screen.getByRole('heading', { name: 'Open a canvas file' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Choose file' }).className).not.toContain('red');
+    expect(container.textContent).not.toContain('Undo cannot');
+  });
+
   it('labels safety copies in the Backups window', () => {
     withLocale(
       <BackupsModal

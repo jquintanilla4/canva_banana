@@ -121,4 +121,37 @@ describe('replace_canvas', () => {
     expect(result).toMatchObject({ replaced: true, safetyCopy: 'not_needed_empty_canvas' });
     expect(state.safetyBackups).toBe(0);
   });
+
+  it.each(['restore_backup', 'open_file'] as const)('does not ask before %s on an empty canvas', async action => {
+    const { context, approvals, state } = setup('denied');
+    state.items = [];
+    state.pickedFile = 'other.bcsnap';
+    const { result } = await replaceCanvasTool.run({ action, backupId: 'backup-1' }, context);
+    expect(result).toMatchObject({ replaced: true });
+    expect(approvals).toHaveLength(0);
+  });
+
+  it('asks only for the click a browser needs to show the file picker on an empty canvas', async () => {
+    const { context, approvals, state } = setup();
+    state.items = [];
+    state.pickedFile = 'other.bcsnap';
+    state.filePickerNeedsClick = true;
+    await replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context);
+    expect(approvals).toHaveLength(0);
+    expect((await replaceCanvasTool.run({ action: 'open_file' }, context)).result).toMatchObject({ replaced: true });
+    expect(approvals).toEqual([{ tool: 'open_canvas_file', toolClass: 'destructive', inputIds: [], details: [] }]);
+  });
+
+  it('keeps anything added while a file is chosen for an empty canvas', async () => {
+    const { context, host, state } = setup();
+    state.items = [];
+    state.pickedFile = 'other.bcsnap';
+    const replaceCanvas = host.replaceCanvas;
+    host.replaceCanvas = (...args) => {
+      state.items = [fakeCanvasItem('late')];
+      return replaceCanvas(...args);
+    };
+    expect((await errorOf(replaceCanvasTool.run({ action: 'open_file' }, context))).code).toBe('canvas_changed');
+    expect(state.items.map(item => item.id)).toEqual(['late']);
+  });
 });

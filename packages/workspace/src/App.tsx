@@ -14,7 +14,7 @@ import type { AgentChrome, AgentFiles, AgentViewOption } from './services/canvas
 import { listBackupSessions } from './services/backupService';
 import { openBackupSource } from './hooks/useBackupsManager';
 import { prepareSnapshotSource } from './services/snapshotSourcePreparation';
-import { useCanvasContent } from './hooks/useCanvasContent';
+import { isCanvasContentEmpty, useCanvasContent } from './hooks/useCanvasContent';
 import { useCanvasLoadGuard } from './hooks/useCanvasLoadGuard';
 import type { SnapshotByteSource } from './services/snapshotService';
 import { KEYBOARD_SHORTCUT_LABELS } from './utils/keyboardShortcutLabels';
@@ -572,6 +572,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     saveSnapshotNow,
     saveSafetyBackup,
     isSnapshotImporting,
+    snapshotPickerNeedsClick,
     hasSnapshotFileTarget,
   } = useSnapshotIO({
     ui: {
@@ -1528,6 +1529,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     saveSafetyBackup,
     isImporting: isSnapshotImporting,
     getContentToken: getCanvasContent,
+    isCanvasEmpty: () => isCanvasContentEmpty(getCanvasContent()),
+    pickerNeedsClick: snapshotPickerNeedsClick,
     replaceCanvas: async (request, beforeReplace, assertUnchanged) => {
       if (request.source === 'file') {
         const outcome = await importSnapshotWithPicker(() => {}, { beforeImport: beforeReplace, beforeActivate: assertUnchanged, forAgent: true });
