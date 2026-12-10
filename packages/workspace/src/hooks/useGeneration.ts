@@ -24,6 +24,7 @@ import { isRetiredImageModelId } from '../services/fal/models';
 import { resolveFlux3ImageRunSettings, serializeFlux3ImageGenerationOptions, type Flux3ImageRunSettings } from '../services/flux3ImageRunSettings';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions, type NanoBananaRunSettings } from '../services/nanoBananaRunSettings';
 import { getGenerationTransferOptionDefaults } from '../utils/generationTransferSettings';
+import { toPicturePaths } from '../utils/annotationPaths';
 import { getGoogleImageAspectRatio } from '../services/nanoBananaAspectRatioPolicy';
 import { IDEOGRAM_45_DEFAULTS, isIdeogram45Model } from '../services/ideogram45Config';
 import { resolveIdeogram45RunSettings, serializeIdeogram45GenerationOptions, type Ideogram45RunSettings } from '../services/ideogram45RunSettings';
@@ -727,9 +728,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const editToolForRun = isReplayableImageEditTool(generationOverride?.editTool)
       ? generationOverride.editTool
       : getDefaultImageEditTool(editAppModeForRun, tool); // Saved retry data should keep the original edit intent.
-    const editPathsForRun = Array.isArray(generationOverride?.editPaths)
-      ? clonePathsForRetry(generationOverride.editPaths)
-      : paths; // Saved retry data should keep the original edit strokes.
     const appendQueueJob = (jobs: FalQueueJob[], newJob: FalQueueJob): FalQueueJob[] => [
       ...jobs.filter(keepsJimengCanvasQueueRow),
       ...jobs.filter(job => !keepsJimengCanvasQueueRow(job)).slice(-9),
@@ -1170,6 +1168,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? images.find(img => img.id === primaryImageIdForRun) || null
       : null;
     const activePrimary = isImageCanvasMedia(primaryImageForRun) ? primaryImageForRun : null;
+    const savedEditPaths = Array.isArray(generationOverride?.editPaths) ? generationOverride.editPaths : undefined;
+    const canvasEditPaths = savedEditPaths ?? paths;
+    const usesPicturePaths = Boolean(savedEditPaths) && generationOverride?.editPathSpace === 'picture';
+    const editPathsForRun = usesPicturePaths || !activePrimary ? clonePathsForRetry(canvasEditPaths) : toPicturePaths(canvasEditPaths, activePrimary);
     const baseReferenceImageIdsForRun = generationOverride ? generationOverride.referenceImageIds ?? [] : referenceImageIds;
     const baseReferenceVideoIdsForRun = generationOverride ? generationOverride.referenceVideoIds ?? [] : referenceVideoIds;
     const baseReferenceAudioIdsForRun = generationOverride ? generationOverride.referenceAudioIds ?? [] : referenceAudioIds;
@@ -3647,6 +3649,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         editAppMode: editAppModeForRun,
         editTool: editToolForRun,
         editPaths: clonePathsForRetry(editPathsForRun),
+        editPathSpace: 'picture' as const,
       } : {}),
       falOptions: imageFalOptionsForRun,
     } satisfies GenerationInputs;
@@ -3898,6 +3901,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                   editAppMode: editAppModeForRun,
                   editTool: editToolForRun,
                   editPaths: clonePathsForRetry(editPathsForRun),
+                  editPathSpace: 'picture' as const,
                 } : {}),
                 ...(videoLastFrameImageIdForRun ? { videoLastFrameImageId: videoLastFrameImageIdForRun } : {}),
                 ...(primaryImageIdForRun ? { originalSourceImageId: primaryImageIdForRun } : {}),

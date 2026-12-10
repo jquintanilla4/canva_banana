@@ -2445,6 +2445,7 @@ export const normalizeSnapshotImageMetadata = (
       ...(editAppMode ? { editAppMode } : {}),
       ...(editTool ? { editTool } : {}),
       ...(editPaths ? { editPaths } : {}),
+      ...(editPaths && raw.editPathSpace === 'picture' ? { editPathSpace: raw.editPathSpace } : {}),
       ...(referenceVideoIds && referenceVideoIds.length > 0 ? { referenceVideoIds } : {}),
       ...(referenceAudioIds && referenceAudioIds.length > 0 ? { referenceAudioIds } : {}),
       ...(elementImageIds && elementImageIds.length > 0 ? { elementImageIds } : {}),

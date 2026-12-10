@@ -2248,6 +2248,50 @@ describe('useGeneration placement notifications', () => {
     expect(queuedJobs[0].retryInputs?.editPaths).not.toBe(annotatePaths);
     expect(queuedJobs[0].retryInputs?.editPaths?.[0].points).not.toBe(annotatePaths[0].points);
   });
+  it('sends strokes to Gemini in picture pixels too', async () => {
+    const image = { ...buildCanvasImage('primary-image'), x: 100, y: 200, width: 32, height: 24 };
+    vi.mocked(generateGoogleImageEdit).mockReset();
+    vi.mocked(generateGoogleImageEdit).mockRejectedValue(new Error('stopped'));
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'ANNOTATE', tool: Tool.BRUSH, prompt: 'Change the marked part', promptPrefix: '', apiProvider: 'google', fal: createFalStub(),
+      selection: createSelectionStub({ primaryImageId: image.id, primaryImage: image, activePrimaryImage: image, selectedImageIds: [image.id], primarySelectionMediaType: 'image' }),
+      images: [image], paths: [{ points: [{ x: 100, y: 200 }, { x: 116, y: 212 }], color: '#ff0000', size: 2, tool: Tool.ANNOTATE }],
+      videoNegativePrompt: '', setError: vi.fn(), setIsLoading: vi.fn(), setFalJobs: vi.fn(),
+      setState: createStateHarness().setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    await act(async () => { await result.current.handleGenerate(); });
+    expect(generateGoogleImageEdit).toHaveBeenCalledWith(expect.objectContaining({
+      tool: Tool.ANNOTATE, imageDimensions: { width: 64, height: 48 },
+      paths: [{ points: [{ x: 0, y: 0 }, { x: 32, y: 24 }], color: '#ff0000', size: 4, tool: Tool.ANNOTATE }],
+    }));
+  });
+
+  it('sends strokes in picture pixels wherever the picture sits, and again on retry after it moved', async () => {
+    const primary = { ...buildCanvasImage('primary-image'), x: 100, y: 200, width: 32, height: 24 };
+    const canvasStroke: Path = { points: [{ x: 100, y: 200 }, { x: 116, y: 212 }], color: '#ff0000', size: 2, tool: Tool.ANNOTATE };
+    const pictureStroke: Path = { points: [{ x: 0, y: 0 }, { x: 32, y: 24 }], color: '#ff0000', size: 4, tool: Tool.ANNOTATE };
+    let jobs: FalQueueJob[] = [];
+    vi.mocked(generateFalImageEdit).mockReset();
+    vi.mocked(generateFalImageEdit).mockRejectedValue(new Error('provider policy failure'));
+    const { result, rerender } = renderHook(({ image }) => useGeneration({
+      appMode: 'ANNOTATE', tool: Tool.BRUSH, prompt: 'Change the marked part', promptPrefix: '', apiProvider: 'fal', fal: createFalStub(),
+      selection: createSelectionStub({ primaryImageId: image.id, primaryImage: image, activePrimaryImage: image, selectedImageIds: [image.id], primarySelectionMediaType: 'image' }),
+      images: [image], paths: [canvasStroke], videoNegativePrompt: '', setError: vi.fn(), setIsLoading: vi.fn(),
+      setFalJobs: update => { jobs = typeof update === 'function' ? update(jobs) : update; },
+      setState: createStateHarness().setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }), { initialProps: { image: primary } });
+
+    await act(async () => { await result.current.handleGenerate(); });
+    const saved = jobs[0].retryInputs;
+    expect(saved).toMatchObject({ editPaths: [pictureStroke], editPathSpace: 'picture' });
+    rerender({ image: { ...primary, x: 900 } });
+    await act(async () => { await result.current.handleGenerate(saved, { retryJobId: jobs[0].id }); });
+    rerender({ image: primary });
+    await act(async () => { await result.current.handleGenerate({ ...saved!, editPaths: [canvasStroke], editPathSpace: undefined }, { retryJobId: jobs[0].id }); });
+
+    expect(vi.mocked(generateFalImageEdit).mock.calls.map(([params]) => params.paths)).toEqual([[pictureStroke], [pictureStroke], [pictureStroke]]);
+  });
+
   it.each([
     NANO_BANANA_PRO_EDIT_MODEL_ID,
     TOKENHUB_GPT_IMAGE_25_MODEL_ID,

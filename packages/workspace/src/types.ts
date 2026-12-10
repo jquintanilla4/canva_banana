@@ -338,6 +338,7 @@ export interface GenerationInputs {
   editAppMode?: AppMode; // App mode used when replaying an edit.
   editTool?: Tool.SELECTION | Tool.FREE_SELECTION | Tool.ANNOTATE; // Tool used to build the edit request.
   editPaths?: Path[]; // Saved edit strokes for retry.
+  editPathSpace?: 'picture';
   referenceVideoIds?: string[];
   referenceAudioIds?: string[];
   elementImageIds?: string[];

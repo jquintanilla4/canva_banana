@@ -161,22 +161,7 @@ export const uploadVideoToFal = async (videoFile: File, options?: FalUploadOptio
   return uploadBlobToFal(videoFile, { ...options, label: options?.label ?? 'video' });
 };
 
-const buildAnnotationCanvas = (baseImage: HTMLImageElement, paths: Path[], dimensions: ImageDimensions, rendering: 'composite' | 'transparent' = 'composite') => { // Render annotations.
-  const canvas = document.createElement('canvas');
-  const width = rendering === 'transparent' ? baseImage.naturalWidth || baseImage.width || dimensions.width || 1 : dimensions.width || baseImage.naturalWidth || baseImage.width || 1;
-  const height = rendering === 'transparent' ? baseImage.naturalHeight || baseImage.height || dimensions.height || 1 : dimensions.height || baseImage.naturalHeight || baseImage.height || 1;
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Unable to create annotation canvas context');
-  }
-
-  const baseWidth = baseImage.naturalWidth || baseImage.width || width;
-  const baseHeight = baseImage.naturalHeight || baseImage.height || height;
-  if (rendering === 'composite') ctx.drawImage(baseImage, 0, 0, baseWidth, baseHeight);
-  else ctx.scale(width / (dimensions.width || width), height / (dimensions.height || height));
-
+const drawStrokes = (ctx: CanvasRenderingContext2D, paths: readonly Path[]) => {
   paths.forEach(path => {
     if (path.points.length === 0) return;
 
@@ -202,7 +187,29 @@ const buildAnnotationCanvas = (baseImage: HTMLImageElement, paths: Path[], dimen
     });
     ctx.stroke();
   });
+};
 
+const buildAnnotationCanvas = (baseImage: HTMLImageElement, paths: Path[], dimensions: ImageDimensions, rendering: 'composite' | 'transparent' = 'composite') => { // Render annotations.
+  const canvas = document.createElement('canvas');
+  const width = rendering === 'transparent' ? baseImage.naturalWidth || baseImage.width || dimensions.width || 1 : dimensions.width || baseImage.naturalWidth || baseImage.width || 1;
+  const height = rendering === 'transparent' ? baseImage.naturalHeight || baseImage.height || dimensions.height || 1 : dimensions.height || baseImage.naturalHeight || baseImage.height || 1;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Unable to create annotation canvas context');
+  }
+
+  const baseWidth = baseImage.naturalWidth || baseImage.width || width;
+  const baseHeight = baseImage.naturalHeight || baseImage.height || height;
+  if (rendering === 'transparent') ctx.scale(width / (dimensions.width || width), height / (dimensions.height || height));
+
+  drawStrokes(ctx, paths);
+
+  if (rendering === 'composite') {
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.drawImage(baseImage, 0, 0, baseWidth, baseHeight);
+  }
   ctx.globalCompositeOperation = 'source-over';
   return canvas;
 };
@@ -223,5 +230,6 @@ export {
   createTransparentPlaceholderUrl,
   uploadImageElementToFal,
   buildAnnotationCanvas,
+  drawStrokes,
   collectReferenceUploadUrls,
 };
