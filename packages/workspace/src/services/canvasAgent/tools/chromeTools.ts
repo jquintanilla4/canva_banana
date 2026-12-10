@@ -78,10 +78,12 @@ const setLanguage = async (host: CanvasAgentHost, language: string | undefined) 
   return { language, changed: true };
 };
 
-type DrawingArgs = AgentDrawingChange;
+const isAnnotateTool = (tool: AgentDrawingChange['tool']) => tool === 'BRUSH' || tool === 'ERASE';
 
-const setDrawing = async (host: CanvasAgentHost, change: DrawingArgs) => {
+const setDrawing = async (host: CanvasAgentHost, request: AgentDrawingChange) => {
   const { drawing } = host.getChromeState();
+  const needsAnnotate = request.appMode === undefined && isAnnotateTool(request.tool) && drawing.appMode !== 'ANNOTATE';
+  const change: AgentDrawingChange = needsAnnotate ? { ...request, appMode: 'ANNOTATE' } : request;
   const keys = Object.entries(change).filter(([, value]) => value !== undefined);
   if (keys.length === 0) throw new AgentToolError('missing_drawing', 'set_drawing needs at least one of appMode, tool, brushSize, eraserSize, brushColor.');
   if (change.brushColor !== undefined && !HEX_COLOR.test(change.brushColor)) {
@@ -98,8 +100,8 @@ const setDrawing = async (host: CanvasAgentHost, change: DrawingArgs) => {
     const allowed = modeAfter === drawing.appMode ? drawing.tools : modeAfter === 'ANNOTATE'
       ? [...drawing.tools, 'BRUSH', 'ERASE'] : drawing.tools.filter(tool => tool !== 'BRUSH' && tool !== 'ERASE');
     if (!allowed.includes(change.tool)) {
-      throw new AgentToolError('tool_unavailable', change.tool === 'BRUSH' || change.tool === 'ERASE'
-        ? 'The brush and eraser work only in Annotate mode. Set appMode to ANNOTATE as well.'
+      throw new AgentToolError('tool_unavailable', isAnnotateTool(change.tool)
+        ? 'The brush and eraser work only in Annotate mode.'
         : 'That tool is not available with the current model or mode.', { tools: allowed });
     }
   }
@@ -111,7 +113,7 @@ const setDrawing = async (host: CanvasAgentHost, change: DrawingArgs) => {
 export const appChromeTool = defineTool({
   name: 'app_chrome',
   toolClass: 'free',
-  description: 'Control the app around the canvas the way the user would. "status" shows which panels are open, presentation mode, the language and the drawing tool. "open_panel"/"close_panel" open or close a panel (notes, queue, backups, debug_log, manage_keys, app_icon, jimeng_setup); windows like backups and manage_keys cover the chat until the user closes them, and you never see or set API keys. "set_presentation" turns presentation mode on or off; the chat is hidden while it is on. "set_language" changes the app language. "set_drawing" sets up the drawing tool for the user: appMode (CANVAS or ANNOTATE), tool, brushSize and eraserSize (1-100), brushColor (#rrggbb). You cannot draw strokes yourself.',
+  description: 'Control the app around the canvas the way the user would. "status" shows which panels are open, presentation mode, the language and the drawing tool. "open_panel"/"close_panel" open or close a panel (notes, queue, backups, debug_log, manage_keys, app_icon, jimeng_setup); windows like backups and manage_keys cover the chat until the user closes them, and you never see or set API keys. "set_presentation" turns presentation mode on or off; the chat is hidden while it is on. "set_language" changes the app language. "set_drawing" sets up the drawing tool for the user: appMode (CANVAS or ANNOTATE), tool (BRUSH and ERASE switch to ANNOTATE by themselves), brushSize and eraserSize (1-100), brushColor (#rrggbb). You cannot draw strokes yourself.',
   parameters: Type.Object({
     action: Type.Union([Type.Literal('status'), Type.Literal('open_panel'), Type.Literal('close_panel'), Type.Literal('set_presentation'), Type.Literal('set_language'), Type.Literal('set_drawing')]),
     panel: Type.Optional(Type.Union([Type.Literal('notes'), Type.Literal('queue'), Type.Literal('backups'), Type.Literal('debug_log'), Type.Literal('manage_keys'), Type.Literal('app_icon'), Type.Literal('jimeng_setup')])),

@@ -57,7 +57,8 @@ describe('app_chrome', () => {
 
   it('sets up a brush for the user and guards mode switches', async () => {
     const fake = createFakeAgentHost();
-    await expect(run(fake, { action: 'set_drawing', tool: 'BRUSH' })).rejects.toMatchObject({ code: 'tool_unavailable' });
+    await expect(run(fake, { action: 'set_drawing', appMode: 'CANVAS', tool: 'BRUSH' })).rejects.toMatchObject({ code: 'tool_unavailable' });
+    expect((await run(createFakeAgentHost(), { action: 'set_drawing', tool: 'BRUSH' })).result).toMatchObject({ drawing: { appMode: 'ANNOTATE', tool: 'BRUSH' } });
     await expect(run(fake, { action: 'set_drawing', brushColor: 'red' })).rejects.toMatchObject({ code: 'invalid_color' });
 
     const { result } = await run(fake, { action: 'set_drawing', appMode: 'ANNOTATE', tool: 'BRUSH', brushColor: '#ff0000', brushSize: 40 });
