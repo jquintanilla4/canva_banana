@@ -55,6 +55,9 @@ import { writeClipboardText } from './clipboard-service.mjs';
 import { createSnapshotBackupCoordinator } from './snapshot-backup-coordinator.mjs';
 import { openSnapshotBackupSource } from './snapshot-backup-open.mjs';
 import { reconcileSnapshotBackupDirectory } from './snapshot-backup-recovery.mjs';
+import { commitSnapshotBackup } from './snapshot-backup-commit.mjs';
+import { deleteBackupFiles, settleAllBackupTasks } from './snapshot-backup-files.mjs';
+import { retryWhileFileIsShared } from './file-sharing-retry.mjs';
 import { createSnapshotMediaStreamController, isSnapshotMediaStreamBusyError } from './snapshot-media-stream-controller.mjs';
 import { createFileHandleRangeStream } from './file-handle-range-stream.mjs';
 import { createDeferredCloseLease } from './deferred-close-lease.mjs';
@@ -62,7 +65,6 @@ import { SNAPSHOT_DOWNLOAD_TOKEN_PARAM, createSnapshotDownloadCoordinator } from
 import { attachBlobDownloadCompletionNotifier } from './blob-download-lifecycle.mjs';
 import { canReplaceSnapshotAutosaveTarget } from './snapshot-autosave-target.mjs';
 import {
-  removeFileAndStaleCopies,
   replaceFile,
   retryPendingStaleDeletions,
   settleTargetStaleFiles,
@@ -411,7 +413,7 @@ const listSnapshotBackupSummariesUnlocked = async () => {
     }
     try {
       const metaPath = join(getSnapshotBackupDir(), entry.name);
-      const raw = await readFile(metaPath, 'utf8');
+      const raw = await retryWhileFileIsShared(() => readFile(metaPath, 'utf8'));
       const summary = JSON.parse(raw);
       const id = assertSnapshotSessionId(summary?.id, 'Backup id is invalid.');
       const dataStats = await stat(getSnapshotBackupDataPath(id));
@@ -430,46 +432,23 @@ const listSnapshotBackupSummaries = () => snapshotBackupCoordinator.runExclusive
 
 const deleteSnapshotBackupFiles = async (id) => {
   const backupId = assertSnapshotSessionId(id, 'Backup id is invalid.');
-  await Promise.all([
-    removeFileAndStaleCopies(getSnapshotBackupDataPath(backupId)),
-    removeFileAndStaleCopies(getSnapshotBackupMetaPath(backupId)),
-  ]);
+  await deleteBackupFiles({ dataPath: getSnapshotBackupDataPath(backupId), metaPath: getSnapshotBackupMetaPath(backupId) });
 };
 
 const deleteSnapshotBackup = id => snapshotBackupCoordinator.runExclusive(() => deleteSnapshotBackupFiles(id)); // A requested delete runs after any active streamed backup commits or aborts.
 
 const pruneSnapshotBackupsUnlocked = async (limits) => {
   const summaries = await listSnapshotBackupSummariesUnlocked();
-  await Promise.all(selectSnapshotBackupsToPrune(summaries, limits).map(summary => deleteSnapshotBackupFiles(summary.id)));
+  await settleAllBackupTasks(selectSnapshotBackupsToPrune(summaries, limits).map(summary => deleteSnapshotBackupFiles(summary.id)));
 };
 
 const pruneSnapshotBackups = limits => snapshotBackupCoordinator.runExclusive(() => pruneSnapshotBackupsUnlocked(limits)); // Retention reads and deletes one stable committed backup state.
 
-const stageSnapshotBackupMeta = async (summary, writeId, replacesExisting) => {
-  await mkdir(getSnapshotBackupDir(), { recursive: true });
-  const metaPath = getSnapshotBackupMetaPath(summary.id);
-  const pendingPath = `${metaPath}.${writeId}.pending`;
-  let handle;
-  try {
-    handle = await open(pendingPath, 'wx', 0o600);
-    await handle.writeFile(JSON.stringify({ ...summary, commitId: writeId, replacesExisting }), 'utf8');
-    await handle.sync(); // Persist transaction metadata before replacing the committed data file.
-    await handle.close();
-    return pendingPath;
-  } catch (error) {
-    await handle?.close().catch(() => {});
-    await rm(pendingPath, { force: true }).catch(() => {});
-    throw error;
-  }
-};
-
 const reserveSnapshotBackupBytes = async (summary) => {
   const summaries = await listSnapshotBackupSummariesUnlocked();
   const currentBytes = getSnapshotBackupTransactionBaseBytes({ summaries, summary });
-  const replacingExisting = summaries.some(item => item.id === summary.id);
   assertSnapshotBackupSizeCanBeWritten({ size: summary.size, currentBytes, reservedBytes: reservedSnapshotBackupBytes, maxStoreBytes: getSnapshotBackupKindLimits(summary).maxStoreBytes });
   reservedSnapshotBackupBytes += summary.size;
-  return { replacingExisting };
 };
 
 const releaseSnapshotBackupBytes = (bytes) => {
@@ -504,7 +483,6 @@ const beginSnapshotWriteSession = ({
   backupSummary,
   maxBytes = MAX_SNAPSHOT_WRITE_BYTES,
   backupReservedBytes = 0,
-  backupReplacingExisting = false,
   releaseBackupLease = null,
 }) => trackSnapshotWriteOperation((async () => {
   if (snapshotWriteShutdownStarted) {
@@ -537,7 +515,6 @@ const beginSnapshotWriteSession = ({
       backupSummary,
       maxBytes, // Per-session write cap; backups use their declared size.
       backupReservedBytes, // Releases reserved backup quota on finish or abort.
-      backupReplacingExisting, // Enables rollback when autosave replaces the same backup id.
       releaseBackupLease, // Holds deletion and pruning until this streamed backup settles.
       closing: false, // Stops completed chunks from rearming a closing session timeout.
       bytesWritten: 0,
@@ -614,9 +591,6 @@ const finishSnapshotWriteSession = (writeId, owner) => {
   session.closing = true;
   snapshotWriteSessions.delete(id);
   return trackSnapshotWriteOperation((async () => {
-    let renamedTarget = false;
-    let rollbackPath = null;
-    let pendingMetaPath = null;
     try {
       if (session.timeout) {
         clearTimeout(session.timeout);
@@ -631,38 +605,21 @@ const finishSnapshotWriteSession = (writeId, owner) => {
       await session.handle.sync(); // Flush large streamed snapshots before exposing the completed file.
       await session.handle.close();
       if (session.backupSummary) {
-        pendingMetaPath = await stageSnapshotBackupMeta(session.backupSummary, id, session.backupReplacingExisting);
-      }
-      if (session.backupSummary && session.backupReplacingExisting) {
-        rollbackPath = `${session.targetPath}.${id}.rollback`;
-        await rm(rollbackPath, { force: true }).catch(() => {});
-        await replaceFile(session.targetPath, rollbackPath);
-      }
-      await replaceFile(session.tempPath, session.targetPath);
-      renamedTarget = true;
-      if (session.backupSummary) {
-        await replaceFile(pendingMetaPath, getSnapshotBackupMetaPath(session.backupSummary.id));
-        pendingMetaPath = null;
+        await commitSnapshotBackup({
+          tempPath: session.tempPath,
+          dataPath: session.targetPath,
+          metaPath: getSnapshotBackupMetaPath(session.backupSummary.id),
+          summary: session.backupSummary,
+          writeId: id,
+        });
         await pruneSnapshotBackupsUnlocked().catch(error => console.error('Snapshot backup pruning failed.', error));
-      }
-      if (rollbackPath) {
-        await rm(rollbackPath, { force: true }).catch(() => {});
+      } else {
+        await replaceFile(session.tempPath, session.targetPath);
       }
       return { saved: true };
     } catch (error) {
       await session.handle.close().catch(() => {});
-      await rm(session.tempPath, { force: true });
-      if (pendingMetaPath) {
-        await rm(pendingMetaPath, { force: true }).catch(() => {});
-      }
-      if (rollbackPath) {
-        if (renamedTarget) {
-          await rm(session.targetPath, { force: true }).catch(() => {});
-        }
-        await replaceFile(rollbackPath, session.targetPath).catch(() => {});
-      } else if (renamedTarget && session.backupSummary) {
-        await deleteSnapshotBackupFiles(session.backupSummary.id).catch(() => {});
-      }
+      await rm(session.tempPath, { force: true }).catch(cleanupError => console.error('Snapshot temp file cleanup failed.', cleanupError));
       throw error;
     } finally {
       releaseSnapshotBackupBytes(session.backupReservedBytes);
@@ -689,7 +646,7 @@ const abortSnapshotWriteSession = (writeId, owner) => {
       }
       await session.writeChain.catch(() => {});
       await session.handle.close().catch(() => {});
-      await rm(session.tempPath, { force: true });
+      await rm(session.tempPath, { force: true }).catch(cleanupError => console.error('Snapshot temp file cleanup failed.', cleanupError));
       return { aborted: true };
     } finally {
       releaseSnapshotBackupBytes(session.backupReservedBytes);
@@ -755,7 +712,7 @@ const rememberSnapshotReadSource = async (filePath, owner, kind = 'snapshot') =>
   let handle;
   try {
     logStaleReplacedFileFailures(await settleTargetStaleFiles(filePath));
-    handle = await open(filePath, 'r');
+    handle = await retryWhileFileIsShared(() => open(filePath, 'r'));
     const fileStats = await handle.stat();
     if (!fileStats.isFile()) {
       throw new Error('Snapshot import requires a regular file.');
@@ -1903,21 +1860,21 @@ ipcMain.handle('canva-banana:file-menu-begin-backup-snapshot', async (event, pay
   const summary = normalizeBackupSummary(payload);
   const targetPath = getSnapshotBackupDataPath(summary.id);
   const releaseBackupLease = await snapshotBackupCoordinator.acquire(); // Own backup state for the complete streamed write session.
-  let reservation;
+  let bytesReserved = false;
   try {
-    reservation = await reserveSnapshotBackupBytes(summary);
+    await reserveSnapshotBackupBytes(summary);
+    bytesReserved = true;
     const writeId = await beginSnapshotWriteSession({
       targetPath,
       owner,
       backupSummary: summary,
       maxBytes: summary.size,
       backupReservedBytes: summary.size,
-      backupReplacingExisting: reservation.replacingExisting,
       releaseBackupLease,
     });
     return { writeId, fileName: summary.fileName };
   } catch (error) {
-    if (reservation) {
+    if (bytesReserved) {
       releaseSnapshotBackupBytes(summary.size);
     }
     releaseBackupLease();

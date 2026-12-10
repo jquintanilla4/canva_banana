@@ -92,6 +92,7 @@ import type { UseFalSettingsResult } from './useFalSettings';
 import type { SelectionStateResult } from './useSelectionState';
 import type { AppState } from './useCanvasHistory';
 import { isSameCanvasContent, type CanvasContent } from './useCanvasContent';
+import { closeSnapshotByteSource, prepareSnapshotSource } from '../services/snapshotSourcePreparation';
 import { parseFlux3KeyframeTimings, resolveFlux3Settings } from '../utils/flux3';
 
 type ApiProvider = ApiProviderId;
@@ -210,12 +211,6 @@ const getSnapshotSourceFileName = (file: SnapshotByteSource): string => {
 };
 
 const isCurrentSnapshotFileName = (fileName: string): boolean => fileName.toLowerCase().endsWith('.bcsnap'); // Legacy JSON imports stay read-only.
-
-const closeSnapshotByteSource = async (file: SnapshotByteSource): Promise<void> => {
-  if ('close' in file && typeof file.close === 'function') {
-    await file.close();
-  }
-}; // Releases staged and desktop sources that never become the active document.
 
 export const prepareImagesForSnapshot = (images: CanvasImage[]): CanvasImage[] => images.map(image => {
   if (image.mediaType !== 'audio' || !image.isPlaying || !image.audioElement) {
@@ -1625,12 +1620,7 @@ export function useSnapshotIO({
   ]);
 
   const runBeforeImport = useCallback(async (source: SnapshotByteSource, beforeImport?: SnapshotBeforeImport): Promise<void> => {
-    try {
-      await beforeImport?.(getSnapshotSourceFileName(source));
-    } catch (error) {
-      await closeSnapshotByteSource(source).catch(closeError => console.error(closeError));
-      throw error;
-    }
+    if (beforeImport) await prepareSnapshotSource(source, () => beforeImport(getSnapshotSourceFileName(source)));
   }, []);
 
   const importSnapshotFromFile = useCallback((file: SnapshotByteSource, options?: SnapshotImportOptions): Promise<boolean> => (

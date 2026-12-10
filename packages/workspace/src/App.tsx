@@ -13,6 +13,7 @@ import { Canvas, type CanvasViewApi } from './components/Canvas';
 import type { AgentChrome, AgentFiles, AgentViewOption } from './services/canvasAgent/types';
 import { listBackupSessions } from './services/backupService';
 import { openBackupSource } from './hooks/useBackupsManager';
+import { prepareSnapshotSource } from './services/snapshotSourcePreparation';
 import { useCanvasContent } from './hooks/useCanvasContent';
 import { useCanvasLoadGuard } from './hooks/useCanvasLoadGuard';
 import type { SnapshotByteSource } from './services/snapshotService';
@@ -1539,12 +1540,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       if (!backup) return { status: 'not_found' };
       const source = await openBackupSource(backup.id);
       if (!source) return { status: 'not_found' };
-      try {
-        await beforeReplace(backup.fileName);
-      } catch (error) {
-        if ('close' in source && typeof source.close === 'function') await source.close().catch(() => {});
-        throw error;
-      }
+      await prepareSnapshotSource(source, () => beforeReplace(backup.fileName));
       await handleImportSnapshotFromFile(source, { throwOnError: true, beforeActivate: assertUnchanged });
       return { status: 'replaced', fileName: backup.fileName };
     },
