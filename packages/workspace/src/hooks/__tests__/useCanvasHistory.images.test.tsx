@@ -32,6 +32,15 @@ describe('useCanvasHistory image drafts', () => {
     clearDebugLogs();
   });
 
+  it('keeps a new position of paused audio without adding an undo step', () => {
+    const { result } = renderHook(() => useCanvasHistory(buildState([buildImage('sound', { mediaType: 'audio', currentPlaybackTime: 0 })])));
+    act(() => {
+      result.current.replaceState(previous => ({ ...previous, images: previous.images.map(image => ({ ...image, currentPlaybackTime: 4 })) }));
+    });
+    expect(result.current.displayedImages[0]?.currentPlaybackTime).toBe(4);
+    expect(result.current.canUndo).toBe(false);
+  });
+
   it('shows and commits a generation that finishes during a live transform', () => {
     const original = buildImage('original');
     const generated = buildImage('generated', { mediaType: 'video' });

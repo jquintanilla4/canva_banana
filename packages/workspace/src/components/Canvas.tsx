@@ -1,3 +1,4 @@
+import type { UiMessage } from '../localization/uiMessage';
 import { useLocale } from '../localization/LocaleProvider';
 import { localizeModelStatus } from '../localization/modelUiCopy';
 import { BoundingBoxesGuide, type BoundingBoxesControls } from './canvas/BoundingBoxesGuide';
@@ -19,7 +20,10 @@ import { getVideoDraft } from '../services/seedanceDraft/draft';
 import { withSelectedSeedanceVideoPickerOption } from '../services/seedanceVideoPicker';
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from 'react';
 import { Tool, Path, Point, CanvasImage, CanvasNote, AppMode, CanvasVideoPromptArea, CanvasVideoPromptBar, VideoPromptAreaMembership, VideoModelCapabilityProfile, type CanvasRect } from '../types';
-import { getNaturalSize, loadImageFromBlob, playVideoFromUserGesture } from '../services/mediaService';
+import { captureVideoFrame, placeFrameBeside } from '../services/videoFrame';
+import { setImagesFavorite } from '../utils/favorites';
+import { useMediaPlayback } from './canvas/hooks/useMediaPlayback';
+import { MediaTimeSlider } from './canvas/MediaTimeSlider';
 import { LayerUpIcon, LayerDownIcon, CropIcon, CancelIcon, ConfirmIcon, CopyIcon, MetadataToPromptBarIcon, TransformIcon, RerunIcon, DuplicateIcon, PlayIcon, PauseIcon, SnapshotIcon, MinusIcon, StarIcon } from './Icons';
 import {
   DOT_BASE_SIZE,
@@ -73,6 +77,8 @@ export type CanvasViewApi = {
   zoomToFit: () => boolean;
   zoomBy: (direction: 'in' | 'out') => void;
   setScale: (scale: number) => number;
+  setMediaPlaying: (id: string, playing: boolean) => Promise<boolean>;
+  seekMedia: (id: string, seconds: number) => Promise<number | null>;
 };
 
 interface CanvasProps {
@@ -120,8 +126,9 @@ interface CanvasProps {
   isVeo31ExtendMode: boolean;
   isWanAnimateVideoInputMode: boolean;
   isWan27VideoMode: boolean;
-  onError?: (message: string) => void;
+  onError?: (message: UiMessage) => void;
   onMediaPlaybackRejected?: (imageId: string) => void;
+  onMediaSeek?: (imageId: string, seconds: number) => void;
   onImageSelect: (id: string | null, options?: { multi?: boolean; reference?: boolean; lastFrame?: boolean; element?: boolean }) => void;
   onSelectionReplace: (imageIds: string[]) => void;
   zoomToFitTrigger: number;
@@ -233,6 +240,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   isWan27VideoMode,
   onError,
   onMediaPlaybackRejected,
+  onMediaSeek,
   onImageSelect,
   onSelectionReplace,
   onCommit,
@@ -320,7 +328,6 @@ export const Canvas: React.FC<CanvasProps> = ({
   const previousMediaImagesRef = useRef<CanvasImage[]>([]);
   const imagesRef = useRef(images);
   useLayoutEffect(() => { imagesRef.current = images; }, [images]); // Stable callbacks read the last committed image array.
-  const playbackAttemptIdsRef = useRef<Record<string, number>>({});
   const scaleRef = useRef(scale);
   const panRef = useRef(pan);
   const drawRef = useRef<() => void>(() => {});
@@ -377,78 +384,9 @@ export const Canvas: React.FC<CanvasProps> = ({
     return () => window.clearInterval(interval);
   }, [perfHudEnabled]);
 
-  const getNextPlaybackAttemptId = useCallback((mediaId: string) => {
-    const nextAttemptId = (playbackAttemptIdsRef.current[mediaId] ?? 0) + 1; // Make older play failures harmless.
-    playbackAttemptIdsRef.current[mediaId] = nextAttemptId;
-    return nextAttemptId;
-  }, []);
-
-  const toggleMediaPlayback = useCallback((mediaId: string) => {
-    const target = images.find(img => img.id === mediaId);
-    if (!target) return;
-
-    // Handle video playback
-    if (isVideoImage(target)) {
-      const videoElement = target.element;
-      const nextIsPlaying = !target.isPlaying;
-      videoElement.loop = true;
-      videoElement.playsInline = true;
-
-      if (nextIsPlaying) {
-        const attemptId = getNextPlaybackAttemptId(mediaId);
-        void playVideoFromUserGesture(videoElement, { keepUnavailablePreview: target.metadata?.generation?.provider === 'volcengine' }).catch(err => {
-          console.error('Failed to play video', err);
-          if (playbackAttemptIdsRef.current[mediaId] === attemptId) {
-            onMediaPlaybackRejected?.(mediaId);
-          }
-        });
-      } else {
-        getNextPlaybackAttemptId(mediaId);
-        videoElement.pause();
-      }
-
-      const updatedImages = images.map(img => {
-        if (img.id !== mediaId) return img;
-        return { ...img, isPlaying: nextIsPlaying };
-      });
-      onImagesChange(updatedImages);
-      onCommit({ images: updatedImages });
-      return;
-    }
-
-    // Handle audio playback
-    if (isAudioImage(target)) {
-      const audioElement = target.audioElement;
-      const nextIsPlaying = !target.isPlaying;
-      audioElement.loop = true;
-
-      if (nextIsPlaying) {
-        const attemptId = getNextPlaybackAttemptId(mediaId);
-        audioElement.play().catch(err => {
-          console.error('Failed to play audio', err);
-          if (playbackAttemptIdsRef.current[mediaId] === attemptId) {
-            onMediaPlaybackRejected?.(mediaId); // Repair optimistic state if the browser blocks playback.
-          }
-        });
-      } else {
-        getNextPlaybackAttemptId(mediaId);
-        audioElement.pause();
-      }
-
-      audioPlaybackTimesRef.current[mediaId] = audioElement.currentTime; // Persist the clicked playhead position once.
-      const updatedImages = images.map(img => {
-        if (img.id !== mediaId) return img;
-        return { ...img, isPlaying: nextIsPlaying, currentPlaybackTime: audioElement.currentTime };
-      });
-      onImagesChange(updatedImages);
-      onCommit({ images: updatedImages });
-    }
-  }, [getNextPlaybackAttemptId, images, isVideoImage, isAudioImage, onCommit, onImagesChange, onMediaPlaybackRejected]);
-
   const toggleImageFavorite = useCallback((imageId: string) => {
-    const updatedImages = images.map(image => (
-      image.id === imageId ? { ...image, isFavorite: image.isFavorite !== true } : image
-    ));
+    const isFavorite = images.find(image => image.id === imageId)?.isFavorite === true;
+    const updatedImages = setImagesFavorite(images, new Set([imageId]), !isFavorite);
     onImagesChange(updatedImages);
     onCommit({ images: updatedImages });
   }, [images, onCommit, onImagesChange]);
@@ -477,6 +415,20 @@ export const Canvas: React.FC<CanvasProps> = ({
       frameRequestRef.current = requestId;
     }
   }, []);
+
+  const { setMediaPlaying, seekMedia } = useMediaPlayback({ images, onImagesChange, onCommit, onMediaPlaybackRejected, onMediaSeek, audioPlaybackTimesRef, scheduleDraw: scheduleFrame });
+
+  const [audibleVideoId, setAudibleVideoId] = useState<string | null>(null);
+
+  const setMediaPlayingWithSound = useCallback((mediaId: string, playing: boolean) => {
+    setAudibleVideoId(playing ? mediaId : null);
+    return setMediaPlaying(mediaId, playing);
+  }, [setMediaPlaying]);
+
+  const toggleMediaPlayback = useCallback((mediaId: string) => {
+    setAudibleVideoId(null);
+    void setMediaPlaying(mediaId, images.find(image => image.id === mediaId)?.isPlaying !== true);
+  }, [images, setMediaPlaying]);
   useLayoutEffect(() => { scheduleFrameRef.current = scheduleFrame; }, [scheduleFrame]);
 
   useEffect(() => () => {
@@ -833,9 +785,11 @@ export const Canvas: React.FC<CanvasProps> = ({
         if (scaleRef.current > 0 && Number.isFinite(scale) && scale > 0) applyZoom(scale / scaleRef.current);
         return scaleRef.current;
       },
+      setMediaPlaying: setMediaPlayingWithSound,
+      seekMedia,
     };
     return () => { viewApiRef.current = null; };
-  }, [applyZoom, getBoundsForItems, images, notes, savedLayoutFrame, viewApiRef, zoomToBounds, zoomToFit]);
+  }, [applyZoom, getBoundsForItems, images, notes, savedLayoutFrame, seekMedia, setMediaPlayingWithSound, viewApiRef, zoomToBounds, zoomToFit]);
 
   const prevPanToAnchorToken = useRef(0);
   useEffect(() => {
@@ -1027,8 +981,9 @@ export const Canvas: React.FC<CanvasProps> = ({
   // muted at creation and by playback sync, so no full sweep is needed.
   const unmutedVideoIdRef = useRef<string | null>(null);
   useEffect(() => {
-    const nextUnmuted = hoveredVideoId
-      ? images.find(img => img.id === hoveredVideoId && isVideoImage(img) && img.isPlaying && img.hasAudio !== false)
+    const soundVideoId = hoveredVideoId ?? audibleVideoId;
+    const nextUnmuted = soundVideoId
+      ? images.find(img => img.id === soundVideoId && isVideoImage(img) && img.isPlaying && img.hasAudio !== false)
       : undefined;
     const prevId = unmutedVideoIdRef.current;
     if (prevId && prevId !== nextUnmuted?.id) {
@@ -1043,7 +998,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       nextUnmuted.element.volume = 1;
     }
     unmutedVideoIdRef.current = nextUnmuted?.id ?? null;
-  }, [hoveredVideoId, images, isVideoImage]);
+  }, [audibleVideoId, hoveredVideoId, images, isVideoImage]);
 
   // Auto-fit and center images when first dropped onto an empty canvas.
   useEffect(() => {
@@ -1213,66 +1168,20 @@ export const Canvas: React.FC<CanvasProps> = ({
   const [isCapturingFrame, setIsCapturingFrame] = useState(false);
   const [transcriptOpenId, setTranscriptOpenId] = useState<string | null>(null);
 
-  const captureVideoFrame = useCallback(async (videoId: string) => {
-    const target = images.find(img => img.id === videoId && isVideoImage(img));
-    if (!target) {
-      return;
-    }
-
-    const videoElement = target.element as HTMLVideoElement;
-    const captureWidth = videoElement.videoWidth || target.naturalWidth || target.width || 1;
-    const captureHeight = videoElement.videoHeight || target.naturalHeight || target.height || 1;
-
-    const canvas = document.createElement('canvas');
-    canvas.width = captureWidth;
-    canvas.height = captureHeight;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      onError?.('Could not capture frame: no canvas context available.');
-      return;
-    }
-    ctx.drawImage(videoElement, 0, 0, captureWidth, captureHeight);
-
+  const captureCurrentFrame = useCallback(async (videoId: string) => {
+    const target = images.find(image => image.id === videoId && isVideoImage(image));
+    if (!target) return;
     setIsCapturingFrame(true);
     try {
-      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-      if (!blob) {
-        throw new Error('Failed to capture frame.');
-      }
-      const capturedImage = await loadImageFromBlob(blob);
-      const { naturalWidth, naturalHeight } = getNaturalSize(capturedImage);
-      const fileName = `video-frame-${Date.now()}.png`;
-      const file = new File([blob], fileName, { type: 'image/png' });
-
-      const displayWidth = target.width;
-      const displayHeight = target.height;
-      const margin = 20;
-      const newImage: CanvasImage = {
-        id: crypto.randomUUID(),
-        element: capturedImage,
-        mediaType: 'image',
-        x: target.x + target.width + margin,
-        y: target.y,
-        width: displayWidth,
-        height: displayHeight,
-        rotation: 0,
-        naturalWidth: naturalWidth || displayWidth,
-        naturalHeight: naturalHeight || displayHeight,
-        file,
-        isPlaying: false,
-        hasAudio: false,
-        metadata: {
-          source: 'derived',
-          prompt: target.metadata?.prompt,
-          generation: target.metadata?.generation,
-        },
-      };
-
-      onCommit({ images: [...images, newImage] });
-      onImageSelect(newImage.id);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to capture video frame.';
-      onError?.(message);
+      const { frame } = await captureVideoFrame(target, 'current');
+      const currentImages = imagesRef.current;
+      const video = currentImages.find(image => image.id === videoId);
+      if (!video) return;
+      onCommit({ images: [...currentImages, placeFrameBeside(frame, video, currentImages)] });
+      onImageSelect(frame.id);
+    } catch (error) {
+      console.error('Failed to capture video frame', error);
+      onError?.({ key: 'canvas.captureFailed' });
     } finally {
       setIsCapturingFrame(false);
     }
@@ -1947,6 +1856,7 @@ export const Canvas: React.FC<CanvasProps> = ({
             </>
           )}
           {(selectedImageIsVideo || selectedImageIsAudio) && (
+            <>
             <ActionButton
               onClick={() => toggleMediaPlayback(selectedImage.id)}
               disabled={false}
@@ -1954,6 +1864,8 @@ export const Canvas: React.FC<CanvasProps> = ({
             >
               {selectedMediaIsPlaying ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
             </ActionButton>
+            <MediaTimeSlider key={selectedImage.id} item={selectedImage} onSeek={seconds => seekMedia(selectedImage.id, seconds)} />
+            </>
           )}
           {soundItemIds && onTranscribeItem && (selectedImageIsVideo || selectedImageIsAudio) && (() => {
             const transcript = selectedImage.metadata?.transcript;
@@ -1989,7 +1901,7 @@ export const Canvas: React.FC<CanvasProps> = ({
           })()}
           {selectedImageIsVideo && (
             <ActionButton
-              onClick={() => captureVideoFrame(selectedImage.id)}
+              onClick={() => void captureCurrentFrame(selectedImage.id)}
               disabled={isCapturingFrame}
               title={isCapturingFrame ? t('canvas.capturingFrame') : t('canvas.captureFrame')}
             >

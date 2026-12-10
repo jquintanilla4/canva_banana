@@ -19,6 +19,14 @@ export const findInputModeControl = (controls: readonly AgentSettingsControl[]) 
   controls.find(control => findValue(control, FRAME_NAMES) !== undefined && findValue(control, [...REFERENCE_NAMES, ...KEYFRAME_NAMES]) !== undefined)
 );
 
+export const turnsStartFrameIntoReference = (control: AgentSettingsControl, value: string, inputs: VideoInputs, items: readonly CanvasImage[]) => (
+  (value === findValue(control, REFERENCE_NAMES) || REFERENCE_NAMES.includes(value.toLowerCase()))
+  && findValue(control, FRAME_NAMES) !== undefined
+  && inputs.referenceIds.length === 0
+  && Boolean(inputs.firstFrameId)
+  && isStillImage(items.find(item => item.id === inputs.firstFrameId))
+);
+
 const chooseInputMode = (control: AgentSettingsControl, inputs: VideoInputs, items: readonly CanvasImage[]) => {
   const frameValue = findValue(control, FRAME_NAMES);
   const referenceValue = findValue(control, REFERENCE_NAMES);

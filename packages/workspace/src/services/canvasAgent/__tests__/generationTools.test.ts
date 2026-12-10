@@ -155,9 +155,24 @@ describe('generate_video', () => {
     ['sends a clip as a reference when the model can also edit', 'smart', { firstFrameId: 'clip' }, 'reference', ['smart', 'reference', 'edit', 'extend']],
     ['keeps a chosen extend for a clip', 'extend', { firstFrameId: 'clip' }, 'extend', ['smart', 'reference', 'edit', 'extend']],
     ['keeps an edit that has references', 'edit', { firstFrameId: 'clip', referenceIds: ['ref'] }, 'edit', ['smart', 'reference', 'edit']],
-    ['respects a variant the request names', 'reference', { firstFrameId: 'src', settings: [{ control: 'variant', value: 'reference' }] }, 'reference', undefined],
+    ['respects a variant the request names', 'smart', { firstFrameId: 'clip', settings: [{ control: 'variant', value: 'edit' }] }, 'edit', ['smart', 'reference', 'edit']],
   ])('%s', async (_name, value, input, expected, options) => {
     expect((await runVideo(value, input, options)).variant).toBe(expected);
+  });
+
+  it('asks again before approval when a start frame would only be a reference', async () => {
+    const { context, approvals } = setup(inputModeSettings('smart'));
+    const settings = [{ control: 'variant', value: 'reference' }];
+    expect(await errorCode(generateVideoTool.run({ prompt: 'x', firstFrameId: 'src', settings }, context))).toBe('start_frame_conflict');
+    expect(approvals).toHaveLength(0);
+    expect((await runVideo('smart', { referenceIds: ['src'], settings })).variant).toBe('reference');
+    expect((await runVideo('smart', { firstFrameId: 'src', referenceIds: ['ref'], settings })).variant).toBe('reference');
+  });
+
+  it('catches the start frame conflict when a blind test renames the choices', async () => {
+    const options = [{ value: 'choice-1', label: 'Smart' }, { value: 'choice-2', label: 'Reference' }];
+    const { context } = setup({ settingsByModel: { 'image-model-a': [], 'image-model-b': [], 'video-model-a': [{ id: 'setting-1', label: 'Variant', value: 'choice-1', options, disabled: false }] } });
+    expect(await errorCode(generateVideoTool.run({ prompt: 'x', firstFrameId: 'src', settings: [{ control: 'setting-1', value: 'choice-2' }] }, context))).toBe('start_frame_conflict');
   });
 
   it('reports the variant it switched to', async () => {

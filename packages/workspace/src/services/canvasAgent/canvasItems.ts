@@ -1,5 +1,7 @@
 import type { CanvasImage, CanvasMediaType, CanvasRect } from '../../types';
 import { radiansToDegrees } from './canvasEdits';
+import { getClipDuration } from '../mediaPosition';
+import { hasVolcengineLastFrame } from '../volcengineMedia';
 import { formatAddedAt } from './itemRecency';
 import { describeDraft } from './seedanceDraftState';
 
@@ -20,6 +22,9 @@ export type CanvasItemDescriptor = {
   selected?: true;
   favorite?: true;
   hasSound?: true;
+  playing?: true;
+  durationSeconds?: number;
+  lastFrameMissing?: true;
   transcriptPreview?: string;
   region: CanvasRegion;
   onScreen?: true;
@@ -72,6 +77,7 @@ export type CanvasItemFilter = {
   sourceItemId?: string;
   selectedOnly?: boolean;
   onScreenOnly?: boolean;
+  favoritesOnly?: boolean;
   areaId?: string;
 };
 
@@ -87,6 +93,11 @@ export const getItemSourceId = (item: CanvasImage, existingIds: ReadonlySet<stri
   return candidates.find((id): id is string => typeof id === 'string' && id !== item.id && existingIds.has(id));
 };
 
+export const isLastFrameMissing = (item: CanvasImage, items: readonly CanvasImage[]) => {
+  const taskId = item.mediaType === 'video' ? item.metadata?.volcengineLastFrameTaskId : undefined;
+  return Boolean(taskId) && !hasVolcengineLastFrame(items, taskId as string);
+};
+
 export const describeCanvasItem = (
   item: CanvasImage,
   order: number,
@@ -100,6 +111,7 @@ export const describeCanvasItem = (
   const sourceItemId = getItemSourceId(item, existingIds);
   const transcript = item.metadata?.transcript?.text.trim();
   const hasSound = item.mediaType === 'audio' || (item.mediaType === 'video' && item.hasAudio === true);
+  const duration = item.mediaType === 'image' ? undefined : getClipDuration(item);
   const draft = describeDraft(layout.items ?? [item], item);
   return {
     id: item.id,
@@ -118,6 +130,9 @@ export const describeCanvasItem = (
     ...(selectedIds.has(item.id) ? { selected: true as const } : {}),
     ...(item.isFavorite ? { favorite: true as const } : {}),
     ...(hasSound ? { hasSound: true as const } : {}),
+    ...(item.isPlaying && item.mediaType !== 'image' ? { playing: true as const } : {}),
+    ...(duration === undefined ? {} : { durationSeconds: Math.round(duration * 100) / 100 }),
+    ...(isLastFrameMissing(item, layout.items ?? [item]) ? { lastFrameMissing: true as const } : {}),
     ...(transcript ? { transcriptPreview: transcript.slice(0, PROMPT_PREVIEW_CHARS) } : {}),
     region: regionOf(item, layout.bounds),
     ...(layout.visible && rectsOverlap(item, layout.visible) ? { onScreen: true as const } : {}),
@@ -143,6 +158,7 @@ export const filterCanvasItems = (items: readonly CanvasItemDescriptor[], filter
     && (!needle || (item.prompt ?? '').toLowerCase().includes(needle))
     && (!filter.sourceItemId || item.sourceItemId === filter.sourceItemId)
     && (!filter.selectedOnly || item.selected === true)
+    && (!filter.favoritesOnly || item.favorite === true)
     && (!filter.onScreenOnly || item.onScreen === true)
     && (!filter.areaId || item.areaId === filter.areaId)
   ));

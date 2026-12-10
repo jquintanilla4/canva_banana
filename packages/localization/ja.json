@@ -1212,5 +1212,16 @@
   "prompt.happyWanStaged": "動画の内容を入力します。クリップをドロップすると編集や延長、Shift キーを押しながらドロップすると参照素材にできます。",
   "model.happyWan.editVideo": "動画を編集",
   "model.happyWan.extendVideo": "動画を延長",
-  "model.happyWan.sourceFrameConflict": "元の動画を使用するには終了フレームを削除してください。"
+  "model.happyWan.sourceFrameConflict": "元の動画を使用するには終了フレームを削除してください。",
+  "canvas.clipPosition": "クリップの再生位置",
+  "agent.tool.video_frame": "動画のフレームを処理しました",
+  "agent.tool.running.video_frame": "動画のフレームを取得中",
+  "agent.tool.media_playback": "再生を操作しました",
+  "agent.result.edit.captureFrame.one": "動画フレームを1枚保存しました",
+  "agent.result.edit.captureFrame.other": "動画フレームを{count}枚保存しました",
+  "agent.result.edit.favorite.one": "お気に入りを1件変更しました",
+  "agent.result.edit.favorite.other": "お気に入りを{count}件変更しました",
+  "agent.announce.reply": "アシスタント: {text}",
+  "agent.announce.approval": "承認待ち: {title}",
+  "canvas.captureFailed": "この動画からフレームを取り込めませんでした。"
 }

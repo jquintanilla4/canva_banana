@@ -9,6 +9,8 @@ import type { SeedanceFinalResolution } from '../seedanceDraft/draft';
 import type { GenerationRunObserver } from '../../hooks/useGeneration';
 import type { DebugLogEntry } from '../debugLog';
 import type { HappyWanSettings } from '../happyWanConfig';
+import type { FramePosition } from '../videoFrame';
+import type { LastFrameOutcome } from '../../hooks/useSeedanceDraftFinalization';
 
 export const AGENT_PANELS = ['notes', 'queue', 'backups', 'debug_log', 'manage_keys', 'app_icon', 'jimeng_setup'] as const;
 export type AgentPanel = typeof AGENT_PANELS[number];
@@ -163,6 +165,8 @@ export type AgentBoundingBoxes = { available: boolean; aspectRatio: string; regi
 
 export type AgentItemPreview = { mediaType: CanvasMediaType; src: string };
 
+export type AgentPlayback = { playing: boolean; atSeconds: number; durationSeconds: number | null };
+
 export type CanvasAgentHost = {
   getSnapshot: () => CanvasAgentSnapshot;
   getModelOptions: (mode: AgentMode) => AgentOption[];
@@ -195,6 +199,11 @@ export type CanvasAgentHost = {
   prepareDuplicates: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
   prepareCrop: (id: string, rect: CanvasRect) => Promise<{ image: CanvasImage; asCopy: boolean }>;
   prepareResize: (id: string, width: number, height: number) => Promise<CanvasImage | null>;
+  prepareVideoFrame: (id: string, position: FramePosition) => Promise<{ image: CanvasImage; atSeconds: number }>;
+  retryLastFrame: (id: string) => Promise<LastFrameOutcome>;
+  getPlayback: (id: string) => AgentPlayback | null;
+  setPlaying: (id: string, playing: boolean) => Promise<boolean>;
+  seekMedia: (id: string, seconds: number) => Promise<number | null>;
   getNotes: () => readonly CanvasNote[];
   nextNoteLabel: () => number;
   showNote: (id: string) => void;

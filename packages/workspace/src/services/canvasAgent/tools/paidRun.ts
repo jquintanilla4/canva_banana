@@ -6,7 +6,7 @@ import type { ApprovalSummary, ResultCard } from '../transcriptTypes';
 import type { AgentMode, CanvasAgentHost, CanvasAgentSnapshot } from '../types';
 import { AgentToolError, type AgentToolContext, type AgentToolOutcome } from './defineTool';
 import { getEditSizeChanges } from '../editOutputSize';
-import { findInputModeControl, getInputModeChange, type VideoInputs } from '../videoInputMode';
+import { findInputModeControl, getInputModeChange, turnsStartFrameIntoReference, type VideoInputs } from '../videoInputMode';
 import { applyModelAndMode, applySettingChanges, type SettingChange } from './settingsTools';
 
 export const PLACEMENT_WAIT_MS = 180_000;
@@ -94,6 +94,9 @@ const applyInputMode = async (host: CanvasAgentHost, { videoInputs, settings = [
   const snapshot = host.getSnapshot();
   const modeControl = videoInputs && findInputModeControl(snapshot.settings);
   const requested = settings.filter(change => change.control === modeControl?.id);
+  if (modeControl && requested.some(change => turnsStartFrameIntoReference(modeControl, change.value, videoInputs, snapshot.items))) {
+    throw new AgentToolError('start_frame_conflict', `With ${modeControl.id} set to reference, the picture in firstFrameId would only be a loose reference and the video would not start from it. Leave that setting out to start from the picture. If the user asked for a reference instead, pass the picture in referenceIds.`);
+  }
   const change = videoInputs ? getInputModeChange(snapshot.settings, videoInputs, snapshot.items) : null;
   const changes = requested.length > 0 ? requested : change ? [change] : [];
   const outcome = await applySettingChanges(host, changes);

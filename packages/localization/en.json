@@ -1212,5 +1212,16 @@
   "prompt.happyWanStaged": "Describe a video. Drop a clip to edit or continue it, or Shift-drop it to use it as a reference.",
   "model.happyWan.editVideo": "Edit video",
   "model.happyWan.extendVideo": "Extend video",
-  "model.happyWan.sourceFrameConflict": "Remove the end frame to use the source video."
+  "model.happyWan.sourceFrameConflict": "Remove the end frame to use the source video.",
+  "canvas.clipPosition": "Position in clip",
+  "agent.tool.video_frame": "Worked with a video frame",
+  "agent.tool.running.video_frame": "Getting a video frame",
+  "agent.tool.media_playback": "Controlled playback",
+  "agent.result.edit.captureFrame.one": "Saved 1 video frame",
+  "agent.result.edit.captureFrame.other": "Saved {count} video frames",
+  "agent.result.edit.favorite.one": "Changed 1 favorite",
+  "agent.result.edit.favorite.other": "Changed {count} favorites",
+  "agent.announce.reply": "Assistant: {text}",
+  "agent.announce.approval": "Waiting for your approval: {title}",
+  "canvas.captureFailed": "Could not capture a frame from this video."
 }

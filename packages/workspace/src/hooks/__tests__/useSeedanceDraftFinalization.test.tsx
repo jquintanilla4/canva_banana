@@ -480,7 +480,7 @@ describe('Seedance Draft finalization', () => {
 
     let pending!: Promise<void>;
     await act(async () => {
-      pending = result.current.retryLastFrame(final.id);
+      pending = result.current.retryLastFrame(final.id).then(() => {});
       await result.current.retryLastFrame(final.id);
     });
     expect(result.current.downloadingLastFrames.has('final-task')).toBe(true);

@@ -807,6 +807,12 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     })); // Repair the active history snapshot without creating an undo step.
   }, [replaceState, setLiveImages]);
 
+  const handleMediaSeek = useCallback((imageId: string, seconds: number) => {
+    const moveTo = (image: CanvasImage) => (image.id === imageId ? { ...image, currentPlaybackTime: seconds } : image);
+    setLiveImages((currentImages: CanvasImage[] | null) => currentImages?.map(moveTo) ?? currentImages);
+    replaceState(previous => ({ ...previous, images: previous.images.map(moveTo) }));
+  }, [replaceState, setLiveImages]);
+
   // Voice recording -> waveform card on the canvas.
   const {
     isRecording,
@@ -1575,6 +1581,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     redoCanvas: redo,
     getHistoryNeighbors,
     duplicateImages,
+    retryLastFrame,
     notes: agentNotes,
     boundingBoxes: {
       available: canUseBoundingBoxes && !isPresentationMode,
@@ -1806,6 +1813,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           isWan27VideoMode={capabilitySelection.wan27VideoMode}
           onError={setError}
           onMediaPlaybackRejected={handleMediaPlaybackRejected}
+          onMediaSeek={handleMediaSeek}
           onImageSelect={handleImageSelection}
           onSelectionReplace={replaceCanvasSelection}
           onCommit={handleCommit}

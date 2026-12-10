@@ -1212,5 +1212,16 @@
   "prompt.happyWanStaged": "描述要生成的视频。拖入视频可编辑或续写，按住 Shift 拖入可将其用作参考。",
   "model.happyWan.editVideo": "编辑视频",
   "model.happyWan.extendVideo": "续写视频",
-  "model.happyWan.sourceFrameConflict": "请移除尾帧以使用源视频。"
+  "model.happyWan.sourceFrameConflict": "请移除尾帧以使用源视频。",
+  "canvas.clipPosition": "片段播放位置",
+  "agent.tool.video_frame": "已处理视频帧",
+  "agent.tool.running.video_frame": "正在获取视频帧",
+  "agent.tool.media_playback": "已控制播放",
+  "agent.result.edit.captureFrame.one": "已保存 1 个视频帧",
+  "agent.result.edit.captureFrame.other": "已保存 {count} 个视频帧",
+  "agent.result.edit.favorite.one": "已更改 1 个收藏",
+  "agent.result.edit.favorite.other": "已更改 {count} 个收藏",
+  "agent.announce.reply": "助手：{text}",
+  "agent.announce.approval": "等待您批准：{title}",
+  "canvas.captureFailed": "无法从此视频截取画面。"
 }

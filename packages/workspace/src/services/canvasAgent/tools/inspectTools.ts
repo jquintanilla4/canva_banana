@@ -64,6 +64,7 @@ export const listItemsTool = defineTool({
     sourceItemId: Type.Optional(Type.String({ maxLength: 128 })),
     selectedOnly: Type.Optional(Type.Boolean()),
     onScreenOnly: Type.Optional(Type.Boolean()),
+    favoritesOnly: Type.Optional(Type.Boolean()),
     areaId: Type.Optional(Type.String({ maxLength: 128 })),
     sort: Type.Optional(Type.Union([Type.Literal('newest'), Type.Literal('oldest')])),
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_LIST_LIMIT })),

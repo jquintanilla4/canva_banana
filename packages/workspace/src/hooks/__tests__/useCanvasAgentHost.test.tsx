@@ -136,6 +136,8 @@ describe('useCanvasAgentHost', () => {
       zoomToFit: vi.fn(() => true),
       zoomBy: vi.fn(),
       setScale: vi.fn(() => 1.5),
+      setMediaPlaying: vi.fn(async () => true),
+      seekMedia: vi.fn(async () => 2),
     };
     const setOption = vi.fn();
     const setNegative = vi.fn();
@@ -157,6 +159,27 @@ describe('useCanvasAgentHost', () => {
     expect(result.current.getNegativePrompt()).toEqual({ available: true, value: 'blurry' });
     expect(result.current.setNegativePrompt('text')).toBe(true);
     expect(setNegative).toHaveBeenCalledWith('text');
+  });
+
+  it('plays, seeks and reads clips through the canvas, and retries a last frame', async () => {
+    const api = { setMediaPlaying: vi.fn(async () => true), seekMedia: vi.fn(async () => 2) };
+    const retryLastFrame = vi.fn(async () => ({ status: 'placed' as const, frameId: 'end' }));
+    const audioElement = document.createElement('audio');
+    audioElement.currentTime = 3;
+    const sound = { id: 'sound', mediaType: 'audio', audioElement, audioDuration: 8, isPlaying: true } as unknown as CanvasImage;
+    const getCanvasDocument = () => ({ version: 1, images: [sound], state: { images: [sound], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] } });
+    const { result } = renderHook(() => useCanvasAgentHost(hostInput({ viewApiRef: { current: api as never }, retryLastFrame, getCanvasDocument } as never)));
+    expect(result.current.getPlayback('sound')).toEqual({ playing: true, atSeconds: 3, durationSeconds: 8 });
+    expect(result.current.getPlayback('ghost')).toBeNull();
+    await expect(result.current.setPlaying('sound', false)).resolves.toBe(true);
+    expect(api.setMediaPlaying).toHaveBeenCalledWith('sound', false);
+    await expect(result.current.seekMedia('sound', 2)).resolves.toBe(2);
+    expect(api.seekMedia).toHaveBeenCalledWith('sound', 2);
+    await expect(result.current.retryLastFrame('sound')).resolves.toEqual({ status: 'placed', frameId: 'end' });
+    expect(retryLastFrame).toHaveBeenCalledWith('sound');
+    const bare = renderHook(() => useCanvasAgentHost(hostInput()));
+    await expect(bare.result.current.setPlaying('sound', true)).resolves.toBe(false);
+    await expect(bare.result.current.seekMedia('sound', 1)).resolves.toBeNull();
   });
 
   it('has no view or negative prompt when the app does not provide them', () => {

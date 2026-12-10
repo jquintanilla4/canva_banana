@@ -35,6 +35,9 @@ import { HAPPY_WAN_SUBMIT_LABELS, type HappyWanSettings } from '../services/happ
 import { cropCanvasImage, removeImageBackground, resizeCanvasImage } from '../services/imageOperations';
 import { EMPTY_CAMERA_SELECTION, type CameraSettingsSelection } from '../utils/cameraSettings';
 import type { CanvasDownloadOutcome } from './useCanvasMediaActions';
+import type { LastFrameOutcome } from './useSeedanceDraftFinalization';
+import { captureVideoFrame, placeFrameBeside } from '../services/videoFrame';
+import { getClipDuration, getClipElement } from '../services/mediaPosition';
 import { isGifImage } from '../services/gifMedia';
 import { preservesOriginalImage } from '../services/stillImagePolicy';
 import { expandSettingControls, formatSeconds, type SettingControl } from '../services/canvasAgent/settingControls';
@@ -90,6 +93,7 @@ export type CanvasAgentHostInput = {
   files?: AgentFiles;
   layerize?: { sourceId: string | undefined; modelIds: readonly string[]; run: (observer: GenerationRunObserver) => Promise<unknown> };
   renderSeedanceDraft?: (id: string, resolution: SeedanceFinalResolution, observer: GenerationRunObserver) => Promise<unknown>;
+  retryLastFrame?: (id: string) => Promise<LastFrameOutcome>;
   duplicateImages?: (ids: readonly string[]) => Promise<Array<CanvasImage | null>>;
   downloadItems?: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
   openUploadPicker?: () => 'opened' | 'needs_user_click';
@@ -346,11 +350,25 @@ export const describeRunInputs = ({ runInputs, happyWanAction, t }: CanvasAgentH
   ...(runInputs.promptPrefix.trim() ? [{ key: t('agent.approval.camera'), value: runInputs.promptPrefix.trim() }] : []),
 ];
 
+const stillPreviews = new WeakMap<object, string>();
+
+const getStillPreview = (item: CanvasImage) => {
+  const known = stillPreviews.get(item.element);
+  if (known) return known;
+  const thumbnail = createItemThumbnail(item);
+  if (!thumbnail.ok) return undefined;
+  const src = `data:${thumbnail.mimeType};base64,${thumbnail.data}`;
+  stillPreviews.set(item.element, src);
+  return src;
+};
+
 export const getItemPreview = (items: readonly CanvasImage[], id: string): AgentItemPreview | null => {
   const item = items.find(candidate => candidate.id === id);
   if (!item) return null;
   const element = item.element as HTMLImageElement | HTMLVideoElement | undefined;
-  return { mediaType: item.mediaType, src: element?.currentSrc || element?.src || '' };
+  const src = element?.currentSrc || element?.src || '';
+  const isReleasedStill = element instanceof HTMLImageElement && src.startsWith('blob:');
+  return { mediaType: item.mediaType, src: (isReleasedStill ? getStillPreview(item) : undefined) ?? src };
 };
 
 export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost => {
@@ -507,6 +525,22 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       if (!isGifImage(image)) return { image: cropped, asCopy: false };
       return { image: { ...cropped, id: crypto.randomUUID(), x: image.x + image.width + CROP_COPY_GAP, y: image.y }, asCopy: true };
     },
+    prepareVideoFrame: async (id, position) => {
+      const video = findCommittedImage(id);
+      const { frame, atSeconds } = await captureVideoFrame(video, position);
+      return { image: placeFrameBeside(frame, video, latest.current.getCanvasDocument().state.images), atSeconds };
+    },
+    retryLastFrame: async id => {
+      const outcome = await latest.current.retryLastFrame?.(id) ?? { status: 'nothing_to_retry' as const };
+      return outcome.status === 'failed' ? { ...outcome, message: modelNamesOf(latest.current).scrub(outcome.message) } : outcome;
+    },
+    getPlayback: id => {
+      const item = latest.current.getCanvasDocument().state.images.find(candidate => candidate.id === id);
+      const media = item && getClipElement(item);
+      return item && media ? { playing: item.isPlaying === true, atSeconds: media.currentTime, durationSeconds: getClipDuration(item) ?? null } : null;
+    },
+    setPlaying: async (id, playing) => latest.current.viewApiRef?.current?.setMediaPlaying(id, playing) ?? false,
+    seekMedia: async (id, seconds) => latest.current.viewApiRef?.current?.seekMedia(id, seconds) ?? null,
     getNotes: () => latest.current.notes?.current ?? latest.current.getCanvasDocument().state.notes,
     nextNoteLabel: () => latest.current.notes?.nextLabel() ?? latest.current.getCanvasDocument().state.notes.reduce((max, note) => Math.max(max, note.label ?? 0), 0) + 1,
     showNote: id => {

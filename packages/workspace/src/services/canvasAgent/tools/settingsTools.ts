@@ -1,6 +1,7 @@
 import { Type } from '@earendil-works/pi-ai';
 import type { AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
+import { collectGenerationInputIds } from '../runInputsDigest';
 import { findUnknownIds } from '../canvasItems';
 import { describeActiveModel } from '../newestModels';
 
@@ -134,16 +135,30 @@ export const getGenerationSettingsTool = defineTool({
 
 const loadSavedSettings = async (host: CanvasAgentHost, itemId: string) => {
   if (findUnknownIds(host.getSnapshot().items, [itemId]).length > 0) throw new AgentToolError('unknown_item', 'fromItemId is not on the canvas. Call list_items to get current ids.');
+  const items = host.getSnapshot().items;
+  const generation = items.find(item => item.id === itemId)?.metadata?.generation;
+  const missingInputs = generation ? findUnknownIds(items, collectGenerationInputIds(generation)) : [];
   const loaded = host.loadItemSettings(itemId);
   if (loaded === 'no_saved_settings') throw new AgentToolError('no_saved_settings', 'That item has no saved generation settings.');
   if (loaded === 'unavailable') throw new AgentToolError('saved_settings_unavailable', 'The saved settings of that item cannot be loaded, because its model or provider is not available.');
   await host.waitForRender();
+  const savedNegativePrompt = generation?.falOptions?.negativePrompt?.trim();
+  const negative = host.getNegativePrompt();
+  return {
+    itemId,
+    prompt: host.getSnapshot().prompt,
+    selectedIds: host.getSnapshot().selection.selectedIds,
+    ...(missingInputs.length > 0 ? { missingInputs, warning: 'Some items the original used are no longer on the canvas, so they were not selected. Tell the user.' } : {}),
+    ...(generation?.editPaths?.length ? { strokes: 'The strokes drawn for the original were not restored. Draw them again with draw_strokes if they matter.' } : {}),
+    ...(savedNegativePrompt && !(negative.available && negative.value.trim() === savedNegativePrompt) ? { negativePrompt: 'The saved negative prompt was not restored, because this model has no field for it. Tell the user.' } : {}),
+    next: 'The prompt bar now holds this item\'s settings. Change what the user asked for, then generate with the same modelId and inputs.',
+  };
 };
 
 export const setGenerationSettingsTool = defineTool({
   name: 'set_generation_settings',
   toolClass: 'free',
-  description: 'Change the prompt bar generation settings. Switch mode, switch the model to an id from list_models, and set controls by the ids from get_generation_settings. fromItemId first loads the saved settings, inputs and prompt of an item, like the reuse-settings button. Then mode and model apply, then each setting in order. The result lists what applied and what is unsupported.',
+  description: 'Change the prompt bar generation settings. Switch mode, switch the model to an id from list_models, and set controls by the ids from get_generation_settings. fromItemId first loads the saved settings, inputs and prompt of an item, like the reuse-settings button. Then mode and model apply, then each setting in order.',
   parameters: Type.Object({
     mode: Type.Optional(Type.Union([Type.Literal('image'), Type.Literal('video')])),
     modelId: Type.Optional(Type.String({ maxLength: 160 })),
@@ -154,10 +169,10 @@ export const setGenerationSettingsTool = defineTool({
     if (host.getSnapshot().provider !== 'fal') {
       throw new AgentToolError('unsupported_provider', 'Generation settings can only be changed for the FAL provider.');
     }
-    if (fromItemId) await loadSavedSettings(host, fromItemId);
+    const loadedFrom = fromItemId ? await loadSavedSettings(host, fromItemId) : undefined;
     await applyModelAndMode(host, { mode, modelId });
     const { applied, unsupported } = await applySettingChanges(host, settings);
-    return { result: { applied, unsupported, settings: describeSettings(host) } };
+    return { result: { ...(loadedFrom ? { loadedFrom } : {}), applied, unsupported, settings: describeSettings(host) } };
   },
 });
 

@@ -27,6 +27,11 @@ import { downloadVolcengineLastFrame, hasVolcengineLastFrame } from '../services
 import { getWorkspaceSignal, workspaceFetch } from '../services/workspaceSession';
 import { findNonOverlappingPlacement, getImageBounds } from '../utils/canvasGeometry';
 
+export type LastFrameOutcome =
+  | { status: 'placed'; frameId: string }
+  | { status: 'nothing_to_retry' | 'already_running' | 'canvas_changed' }
+  | { status: 'failed'; message: string };
+
 type Options = {
   getCanvasDocument: () => { version: number; images: CanvasImage[] };
   setState: Dispatch<SetStateAction<AppState>>;
@@ -63,9 +68,9 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
     taskId: string,
     version: number,
     getFrameUrl: (signal?: AbortSignal) => string | Promise<string | undefined>,
-  ) => {
+  ): Promise<LastFrameOutcome> => {
     const key = `frame:${taskId}`;
-    if (running.current.has(key)) return;
+    if (running.current.has(key)) return { status: 'already_running' };
     running.current.add(key);
     setDownloadingLastFrames(prev => new Set(prev).add(taskId));
     const signal = getWorkspaceSignal();
@@ -74,10 +79,10 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
 
     try {
       const url = await getFrameUrl(signal);
-      if (!isOriginatingDocumentOpen()) return;
+      if (!isOriginatingDocumentOpen()) return { status: 'canvas_changed' };
       if (!url) throw new Error('Ark did not return a last frame for this video.');
       const frame = await downloadVolcengineLastFrame(url, signal);
-      if (!isOriginatingDocumentOpen()) return;
+      if (!isOriginatingDocumentOpen()) return { status: 'canvas_changed' };
       setState(prev => {
         const video = prev.images.find(image => image.id === videoId && image.metadata?.volcengineLastFrameTaskId === taskId);
         if (!video || hasVolcengineLastFrame(prev.images, taskId)) return prev;
@@ -85,8 +90,11 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
           ...frame, metadata: { source: 'generated', ...frame.metadata, volcengineLastFrameTaskId: taskId },
         }, video)] };
       });
+      return { status: 'placed', frameId: frame.id };
     } catch (error) {
-      if (isOriginatingDocumentOpen()) setError(error instanceof Error ? error.message : 'Could not download the last frame.');
+      const message = error instanceof Error ? error.message : 'Could not download the last frame.';
+      if (isOriginatingDocumentOpen()) setError(message);
+      return { status: 'failed', message };
     } finally {
       running.current.delete(key);
       if (!signal?.aborted) setDownloadingLastFrames(prev => {
@@ -97,12 +105,12 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
     }
   }, [getCanvasDocument, setError, setState]);
 
-  const retryLastFrame = useCallback(async (videoId: string) => {
+  const retryLastFrame = useCallback(async (videoId: string): Promise<LastFrameOutcome> => {
     const { version, images } = getCanvasDocument();
     const video = images.find(image => image.id === videoId);
     const taskId = video?.metadata?.volcengineLastFrameTaskId;
-    if (video?.mediaType !== 'video' || !taskId || hasVolcengineLastFrame(images, taskId)) return;
-    await downloadLastFrame(videoId, taskId, version, async signal => {
+    if (video?.mediaType !== 'video' || !taskId || hasVolcengineLastFrame(images, taskId)) return { status: 'nothing_to_retry' };
+    return downloadLastFrame(videoId, taskId, version, async signal => {
       const result = await renderVolcengineDraft({ kind: 'resume', requestId: taskId }, { abortSignal: signal });
       return result.lastFrameUrl;
     });

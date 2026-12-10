@@ -3,7 +3,8 @@ import type { MentionEdit } from '../hooks/useCanvasHistory';
 import type { CameraSettingsSelection } from '../utils/cameraSettings';
 import type { CanvasDownloadOutcome } from '../hooks/useCanvasMediaActions';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
-import type { AgentBackupSummary, AgentBoundingBoxes, AgentChromeState, AgentDebugLogView, AgentFileState, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentBackupSummary, AgentBoundingBoxes, AgentChromeState, AgentDebugLogView, AgentFileState, AgentMode, AgentOption, AgentPlayback, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { LastFrameOutcome } from '../hooks/useSeedanceDraftFinalization';
 import type { DebugLogEntry } from '../services/debugLog';
 import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
@@ -69,6 +70,10 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   downloads: string[][];
   downloadOutcome: CanvasDownloadOutcome | null;
   uploadPicker: 'opened' | 'needs_user_click';
+  playback: Record<string, AgentPlayback>;
+  playbackBlocked: boolean;
+  lastFrameOutcomes: Record<string, LastFrameOutcome>;
+  lastFrameVanishes: boolean;
   soundCaptions: boolean;
   transcribeCalls: Array<{ id: string; language: string | null }>;
   transcribeError: string | null;
@@ -171,6 +176,10 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     downloads: [],
     downloadOutcome: null,
     uploadPicker: 'opened',
+    playback: {},
+    playbackBlocked: false,
+    lastFrameOutcomes: {},
+    lastFrameVanishes: false,
     soundCaptions: false,
     transcribeCalls: [],
     transcribeError: null,
@@ -330,6 +339,32 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       if (state.failingFileEdits.includes(id)) throw new Error('decode failed');
       const cropped = { ...item, file: new File(['c'], `${id}-cropped.png`), width: rect.width, height: rect.height, x: item.x + rect.x, y: item.y + rect.y };
       return item.file.name.endsWith('.gif') ? { image: { ...cropped, id: `${id}-crop` }, asCopy: true } : { image: cropped, asCopy: false };
+    },
+    prepareVideoFrame: async (id, position) => {
+      if (state.failingFileEdits.includes(id)) throw new Error('decode failed');
+      const video = state.items.find(candidate => candidate.id === id) as CanvasImage;
+      const { atSeconds, durationSeconds } = host.getPlayback(id) as AgentPlayback;
+      const resolved = position === 'current' ? atSeconds : position === 'first' ? 0 : position === 'last' ? durationSeconds ?? 0 : position;
+      return { atSeconds: resolved, image: fakeCanvasItem(`${id}-frame`, { file: new File(['f'], `${id}-frame.png`), x: video.x + video.width + 20 }) };
+    },
+    retryLastFrame: async id => {
+      const outcome = state.lastFrameOutcomes[id] ?? { status: 'nothing_to_retry' as const };
+      if (outcome.status === 'placed' && !state.lastFrameVanishes) state.items = [...state.items, fakeCanvasItem(outcome.frameId)];
+      return outcome;
+    },
+    getPlayback: id => {
+      const item = state.items.find(candidate => candidate.id === id);
+      if (!item || item.mediaType === 'image') return null;
+      return state.playback[id] ?? { playing: false, atSeconds: 0, durationSeconds: 10 };
+    },
+    setPlaying: async (id, playing) => {
+      if (state.playbackBlocked) return false;
+      state.playback = { ...state.playback, [id]: { ...host.getPlayback(id) as AgentPlayback, playing } };
+      return true;
+    },
+    seekMedia: async (id, seconds) => {
+      state.playback = { ...state.playback, [id]: { ...host.getPlayback(id) as AgentPlayback, atSeconds: seconds } };
+      return seconds;
     },
     getNotes: () => state.notes,
     nextNoteLabel: () => state.notes.reduce((max, note) => Math.max(max, note.label ?? 0), 0) + 1,

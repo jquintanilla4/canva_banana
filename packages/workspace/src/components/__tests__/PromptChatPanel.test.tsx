@@ -63,7 +63,8 @@ describe('PromptChatPanel', () => {
     renderHarness({ isSuppressed: true, initialOpen: true });
 
     expect(screen.queryByRole('button', { name: 'Open canvas assistant' })).toBeNull();
-    expect(screen.queryByLabelText('Canvas assistant')).toBeNull();
+    expect(screen.queryByRole('complementary', { hidden: true })).toBeNull();
+    expect(screen.getByRole('log')).toBeTruthy();
   });
 
   it('keeps the open toggle position clamped to the viewport', () => {

@@ -11,6 +11,7 @@ import { createDefaultCanvasAgentStreamFn } from '../services/canvasAgent/defaul
 import { useChatHistory } from '../hooks/useChatHistory';
 import { useCanvasAgentSession, type CanvasAgentSessionMessages } from '../hooks/useCanvasAgentSession';
 import { ChatHistoryList } from './chat/ChatHistoryList';
+import { ChatAnnouncer } from './chat/ChatAnnouncer';
 import { ChatTranscript, type TranscriptActions } from './chat/ChatTranscript';
 import { ChatComposer } from './chat/ChatComposer';
 import { CsvAttachButton, CsvChip, useCsvAttachment } from './chat/CsvAttachment';
@@ -153,7 +154,8 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
     setIsHistoryOpen(false);
   };
 
-  if (isSuppressed) return null;
+  const announcer = <ChatAnnouncer key="announcer" conversationId={session.activeConversationId} entries={session.entries} isActiveRunning={session.isActiveRunning} />;
+  if (isSuppressed) return <>{announcer}</>;
 
   const toggleLeft = isOpen
     ? `min(calc(var(--prompt-chat-panel-left-inset) + var(--prompt-chat-panel-width) + 0.75rem), calc(100vw - ${SIDE_PANEL_TOGGLE_SIZE_REM}rem - ${SIDE_PANEL_TOGGLE_VIEWPORT_GAP}))`
@@ -174,6 +176,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
         <RobotIcon className="h-5 w-5" />
         {session.isRunning && !isOpen && <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-2 w-2 animate-pulse rounded-full bg-cyan-300" />}
       </button>
+      {announcer}
       <aside
         ref={panelRef}
         aria-label={t('chat.heading')}

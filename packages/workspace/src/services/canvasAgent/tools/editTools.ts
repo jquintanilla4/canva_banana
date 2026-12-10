@@ -1,5 +1,6 @@
 import { Type } from 'typebox';
 import type { CanvasImage } from '../../../types';
+import { setImagesFavorite } from '../../../utils/favorites';
 import {
   MAX_ITEM_SIZE,
   MIN_ITEM_SIZE,
@@ -113,6 +114,18 @@ const runReorder = async (host: CanvasAgentHost, ids: readonly string[], layer: 
   };
 };
 
+const runFavorite = async (host: CanvasAgentHost, ids: readonly string[], favorite: boolean) => {
+  const unique = new Set(ids);
+  const changed = host.getSnapshot().items.filter(item => unique.has(item.id) && (item.isFavorite === true) !== favorite).map(item => item.id);
+  const unchanged = [...unique].filter(id => !changed.includes(id));
+  if (changed.length === 0) return { result: { changed, unchanged, favorite, message: favorite ? 'Those items were already favorites.' : 'Those items were not favorites.' } };
+  const editId = await host.applyCanvasEdit({ kind: 'images', update: images => setImagesFavorite(images, new Set(changed), favorite) });
+  return {
+    result: { changed, unchanged, favorite },
+    ...(editId ? { card: { kind: 'canvasEdit' as const, action: 'favorite' as const, itemCount: changed.length, editId } } : {}),
+  };
+};
+
 export type PreparedEdit = { source: CanvasImage; image: CanvasImage; asCopy: boolean };
 type SkippedEdit = { id: string; reason: string; message?: string };
 
@@ -135,7 +148,7 @@ const applyPrepared = (prepared: readonly PreparedEdit[]) => (images: readonly C
 
 const failure = (id: string, error: unknown): SkippedEdit => ({ id, reason: 'failed', message: (error instanceof Error ? error.message : String(error)).slice(0, 200) });
 
-export const commitPrepared = async (host: CanvasAgentHost, prepared: PreparedEdit[], action: 'duplicate' | 'crop' | 'resize' | 'removeBackground') => {
+export const commitPrepared = async (host: CanvasAgentHost, prepared: PreparedEdit[], action: 'duplicate' | 'crop' | 'resize' | 'removeBackground' | 'captureFrame') => {
   if (prepared.length === 0) return { applied: [] as PreparedEdit[], changedMeanwhile: [] as string[], card: undefined as ResultCard | undefined };
   assertCanvasIdle(host);
   const editId = await host.applyCanvasEdit({ kind: 'images', update: applyPrepared(prepared) });
@@ -235,9 +248,9 @@ const runResize = async (host: CanvasAgentHost, ids: readonly string[], pixelWid
 export const editItemsTool = defineTool({
   name: 'edit_items',
   toolClass: 'free',
-  description: `Change items. duplicate places a copy of each item below it. reorder moves items in the drawing order: layer "front" or "back" puts them above or below everything, "forward" or "backward" moves them one step; this changes the "order" list_items reports, not when items were added. crop cuts each image to crop, given as fractions of the item from its top-left (0 to 1); GIFs keep the original and get a cropped still copy. resize_pixels changes the pixel size of the image file (up to ${MAX_PIXEL_SIZE}) and draws it at that size; give one side to keep the aspect ratio. Crop and resize work on images only, at most ${MAX_FILE_EDIT_IDS} at a time. One undo reverts the whole call.`,
+  description: `Change items. duplicate places a copy of each item below it. reorder moves items in the drawing order: layer "front" or "back" puts them above or below everything, "forward" or "backward" moves them one step; this changes the "order" list_items reports, not when items were added. crop cuts each image to crop, given as fractions of the item from its top-left (0 to 1); GIFs keep the original and get a cropped still copy. resize_pixels changes the pixel size of the image file (up to ${MAX_PIXEL_SIZE}) and draws it at that size; give one side to keep the aspect ratio. Crop and resize work on images only, at most ${MAX_FILE_EDIT_IDS} at a time. add_favorite and remove_favorite set or clear the star on items. One undo reverts the whole call.`,
   parameters: Type.Object({
-    action: Type.Union([Type.Literal('duplicate'), Type.Literal('reorder'), Type.Literal('crop'), Type.Literal('resize_pixels')]),
+    action: Type.Union([Type.Literal('duplicate'), Type.Literal('reorder'), Type.Literal('crop'), Type.Literal('resize_pixels'), Type.Literal('add_favorite'), Type.Literal('remove_favorite')]),
     ids: Type.Array(Type.String({ maxLength: 128 }), { minItems: 1, maxItems: MAX_EDIT_IDS }),
     layer: Type.Optional(Type.Union([Type.Literal('front'), Type.Literal('back'), Type.Literal('forward'), Type.Literal('backward')])),
     crop: Type.Optional(Type.Object({
@@ -253,6 +266,7 @@ export const editItemsTool = defineTool({
     assertKnownIds(host, ids);
     assertCanvasIdle(host);
     if (action === 'reorder') return runReorder(host, ids, layer);
+    if (action === 'add_favorite' || action === 'remove_favorite') return runFavorite(host, ids, action === 'add_favorite');
     if (new Set(ids).size > MAX_FILE_EDIT_IDS) throw new AgentToolError('too_many_items', `${action} works on at most ${MAX_FILE_EDIT_IDS} items at a time.`);
     if (action === 'duplicate') return runDuplicate(host, ids);
     if (action === 'crop') return runCrop(host, ids, crop);

@@ -44,6 +44,7 @@ export function useKeyboardShortcuts({
       if (!el || !(el instanceof HTMLElement)) {
         return false;
       }
+      if (el instanceof HTMLInputElement && el.type === 'range') return false;
       const tagName = el.tagName;
       return tagName === 'INPUT' || tagName === 'TEXTAREA' || el.isContentEditable || !!el.closest('input, textarea, [contenteditable="true"]');
     };
