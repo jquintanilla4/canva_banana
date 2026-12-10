@@ -111,7 +111,7 @@ export const createVariationsTool = defineTool({
 export const generateVideoTool = defineTool({
   name: 'generate_video',
   toolClass: 'paid',
-  description: 'Generate a video. firstFrameId becomes the primary selection (the start frame or main input), referenceIds follow it, and lastFrameId sets the end frame on models that take one. Choose a video model from list_models and settings from get_generation_settings after switching. The user approves the cost first. Returns once the job is queued; use wait_for_jobs to wait for the result. HappyWan animates a still image passed as firstFrameId. With a video as firstFrameId it edits that video, or extends it when the prompt opens by asking to extend, continue, or lengthen the video, clip, shot, or scene (for example "Extend the video"). Do not open a still-image prompt with that wording. The approval, the result, and get_generation_settings report the chosen happyWanAction.',
+  description: 'Generate a video. firstFrameId becomes the primary selection (the start frame or main input), referenceIds follow it, and lastFrameId sets the end frame on models that take one. To animate a picture, pass it as firstFrameId. Models with a Reference variant (Seedance, MiniMax H3, Wan 2.7) pick the variant from these inputs; set it yourself only to edit or extend a clip, or if the user asks. With referenceIds they use firstFrameId as a reference too, not as the start. Get models from list_models and settings from get_generation_settings after switching. The user approves the cost first. Returns once the job is queued; use wait_for_jobs to wait for the result. HappyWan animates a still image passed as firstFrameId. With a video as firstFrameId it edits that video, or extends it when the prompt opens by asking to extend, continue, or lengthen the video, clip, shot, or scene (for example "Extend the video"). Do not open a still-image prompt with that wording. The approval, the result, and get_generation_settings report the chosen happyWanAction.',
   parameters: Type.Object({
     prompt: promptParameter,
     modelId: modelParameter,
@@ -121,8 +121,10 @@ export const generateVideoTool = defineTool({
     settings: settingChangesParameter,
   }),
   run: ({ prompt, modelId, firstFrameId, lastFrameId, referenceIds = [], settings }, context) => runPaidTool(async () => {
-    const selectIds = [...(firstFrameId ? [firstFrameId] : []), ...withoutId(withoutId(referenceIds, firstFrameId), lastFrameId)];
-    const outcome = await setUpPromptBar(context.host, { mode: 'video', modelId, selectIds, lastFrameId, prompt, settings });
+    const references = withoutId(withoutId(referenceIds, firstFrameId), lastFrameId);
+    const selectIds = [...(firstFrameId ? [firstFrameId] : []), ...references];
+    const videoInputs = { firstFrameId, lastFrameId, referenceIds: references };
+    const outcome = await setUpPromptBar(context.host, { mode: 'video', modelId, selectIds, lastFrameId, prompt, settings, videoInputs });
     return preparePromptBarRun(context.host, 'generate_video', 'queued', outcome);
   }, context),
 });

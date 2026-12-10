@@ -31,6 +31,18 @@ describe('spatial item descriptors', () => {
     expect(filterCanvasItems(described, { onScreenOnly: true }).map(item => item.id)).toEqual(['tl', 'c']);
   });
 
+  it('names the picture a reference video was made from, not the original behind it', () => {
+    const generation = (inputs: object) => ({ metadata: { source: 'generated', generation: inputs } }) as Partial<Parameters<typeof fakeCanvasItem>[1] & object>;
+    const items = [
+      fakeCanvasItem('winter'),
+      fakeCanvasItem('autumn', generation({ primaryImageId: 'winter' })),
+      fakeCanvasItem('from-picture', { mediaType: 'video', ...generation({ referenceImageIds: ['autumn'], originalSourceImageId: 'winter' }) }),
+      fakeCanvasItem('from-clip', { mediaType: 'video', ...generation({ referenceVideoIds: ['from-picture'], originalSourceImageId: 'winter' }) }),
+      fakeCanvasItem('from-deleted', { mediaType: 'video', ...generation({ referenceImageIds: ['gone'], originalSourceImageId: 'winter' }) }),
+    ];
+    expect(describeCanvasItems(items, []).map(item => item.sourceItemId)).toEqual([undefined, 'winter', 'autumn', 'from-picture', 'winter']);
+  });
+
   it('names the prompt area each item belongs to', () => {
     const areas = [{ id: 'area-1', memberIds: ['c', 'r'] }, { id: 'area-2', memberIds: ['r'] }];
     const described = describeCanvasItems(grid, [], { areas });

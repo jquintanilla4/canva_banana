@@ -15,8 +15,8 @@ const isFinished = (job: FalQueueJob | undefined) => !job || job.status === 'COM
 
 export const describeJob = (host: CanvasAgentHost, jobId: string) => {
   const job = host.getJob(jobId);
-  if (!job) return { jobId, status: 'unknown' };
   const placedMediaIds = host.getPlacedMediaIds(jobId);
+  if (!job) return placedMediaIds.length ? { jobId, status: 'COMPLETED', placedMediaIds } : { jobId, status: 'unknown' };
   return {
     jobId,
     status: job.status,

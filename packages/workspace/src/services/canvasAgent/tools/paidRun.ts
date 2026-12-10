@@ -5,6 +5,7 @@ import { findUnknownIds } from '../canvasItems';
 import type { ApprovalSummary, ResultCard } from '../transcriptTypes';
 import type { AgentMode, CanvasAgentHost, CanvasAgentSnapshot } from '../types';
 import { AgentToolError, type AgentToolContext, type AgentToolOutcome } from './defineTool';
+import { findInputModeControl, getInputModeChange, type VideoInputs } from '../videoInputMode';
 import { applyModelAndMode, applySettingChanges, type SettingChange } from './settingsTools';
 
 export const PLACEMENT_WAIT_MS = 180_000;
@@ -84,12 +85,23 @@ export type PromptBarSetup = {
   lastFrameId?: string;
   prompt?: string;
   settings?: SettingChange[];
+  videoInputs?: VideoInputs;
+};
+
+const matchInputModeToInputs = async (host: CanvasAgentHost, { videoInputs, settings = [] }: PromptBarSetup) => {
+  if (!videoInputs) return [];
+  const snapshot = host.getSnapshot();
+  const modeControl = findInputModeControl(snapshot.settings);
+  if (settings.some(change => change.control === modeControl?.id)) return [];
+  const change = getInputModeChange(snapshot.settings, videoInputs, snapshot.items);
+  return change ? (await applySettingChanges(host, [change])).applied : [];
 };
 
 export const setUpPromptBar = async (host: CanvasAgentHost, setup: PromptBarSetup) => {
   assertKnownIds(host, [...setup.selectIds, ...(setup.lastFrameId ? [setup.lastFrameId] : [])]);
   assertFal(host);
   await applyModelAndMode(host, { mode: setup.mode, modelId: setup.modelId });
+  const inputModeChanges = await matchInputModeToInputs(host, setup);
   host.select(setup.selectIds);
   await host.waitForRender();
   if (setup.lastFrameId) {
@@ -101,7 +113,8 @@ export const setUpPromptBar = async (host: CanvasAgentHost, setup: PromptBarSetu
   }
   if (setup.prompt !== undefined) host.setPrompt(setup.prompt);
   await host.waitForRender();
-  return applySettingChanges(host, setup.settings ?? []);
+  const { applied, unsupported } = await applySettingChanges(host, setup.settings ?? []);
+  return { applied: [...inputModeChanges, ...applied], unsupported };
 };
 
 export const preparePromptBarRun = (host: CanvasAgentHost, toolName: string, waitFor: WaitFor, outcome: SettingOutcome, options: { includePrompt?: boolean } = {}): PreparedPaidRun => {

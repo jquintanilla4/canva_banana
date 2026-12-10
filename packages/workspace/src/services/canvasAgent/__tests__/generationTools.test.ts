@@ -113,6 +113,44 @@ describe('generate_video', () => {
     expect(approvals[0]).toMatchObject({ tool: 'generate_video', mode: 'video', inputIds: ['src', 'ref'] });
   });
 
+  const inputModeSettings = (value: string, options = ['smart', 'reference']) => ({
+    settingsByModel: {
+      'image-model-a': [],
+      'image-model-b': [],
+      'video-model-a': [{ id: 'variant', label: 'Variant', value, options: options.map(option => ({ value: option, label: option })), disabled: false }],
+    },
+  });
+  const runVideo = async (value: string, input: Partial<Parameters<typeof generateVideoTool.run>[0]>, options?: string[]) => {
+    const { context, state } = setup({
+      nextGeneration: 'hang',
+      items: [fakeCanvasItem('src'), fakeCanvasItem('ref'), fakeCanvasItem('clip', { mediaType: 'video' })],
+      ...inputModeSettings(value, options),
+    });
+    const outcome = await generateVideoTool.run({ prompt: 'the kite flies', ...input } as Parameters<typeof generateVideoTool.run>[0], context);
+    return { variant: state.runs[0].settings.variant, result: outcome.result };
+  };
+
+  it.each([
+    ['starts on a still picture', 'reference', { firstFrameId: 'src' }, 'smart', undefined],
+    ['starts on a still picture when the frame mode is called standard', 'reference', { firstFrameId: 'src' }, 'standard', ['standard', 'reference']],
+    ['uses both first and last frames', 'reference', { firstFrameId: 'src', lastFrameId: 'ref' }, 'smart', undefined],
+    ['makes a video from text alone', 'reference', {}, 'smart', undefined],
+    ['leaves a mode that edits a source video', 'edit', { firstFrameId: 'src' }, 'smart', ['smart', 'reference', 'edit']],
+    ['keeps references as references', 'smart', { referenceIds: ['src'] }, 'reference', undefined],
+    ['never drops references that come with a first frame', 'smart', { firstFrameId: 'src', referenceIds: ['ref'] }, 'reference', undefined],
+    ['sends a clip as a reference', 'smart', { firstFrameId: 'clip' }, 'reference', undefined],
+    ['sends a clip as a reference when the model can also edit', 'smart', { firstFrameId: 'clip' }, 'reference', ['smart', 'reference', 'edit', 'extend']],
+    ['keeps a chosen extend for a clip', 'extend', { firstFrameId: 'clip' }, 'extend', ['smart', 'reference', 'edit', 'extend']],
+    ['keeps an edit that has references', 'edit', { firstFrameId: 'clip', referenceIds: ['ref'] }, 'edit', ['smart', 'reference', 'edit']],
+    ['respects a variant the request names', 'reference', { firstFrameId: 'src', settings: [{ control: 'variant', value: 'reference' }] }, 'reference', undefined],
+  ])('%s', async (_name, value, input, expected, options) => {
+    expect((await runVideo(value, input, options)).variant).toBe(expected);
+  });
+
+  it('reports the variant it switched to', async () => {
+    expect((await runVideo('reference', { firstFrameId: 'src' })).result).toMatchObject({ appliedSettings: [{ control: 'variant', value: 'smart' }] });
+  });
+
   it('fails before approval when the model takes no last frame', async () => {
     const { context, approvals } = setup({ supportsLastFrame: false });
 
@@ -143,6 +181,14 @@ describe('wait_for_jobs', () => {
     expect(outcome.result).toEqual({ finished: true, jobs: [{ jobId: 'job-1', status: 'COMPLETED', model: 'Video A', placedMediaIds: ['gen-1'] }] });
     const listed = await listJobsTool.run({}, context);
     expect(listed.result).toMatchObject({ jobs: [{ jobId: 'job-1', placedMediaIds: ['gen-1'] }] });
+  });
+
+  it('still reports the result after the finished job leaves the queue', async () => {
+    const { context, state } = setup();
+    await generateVideoTool.run({ prompt: 'the kite flies', firstFrameId: 'src' }, context);
+    state.jobs = [];
+    const outcome = await waitForJobsTool.run({ jobIds: ['job-1'], timeoutSeconds: 5 }, context);
+    expect(outcome.result).toEqual({ finished: true, jobs: [{ jobId: 'job-1', status: 'COMPLETED', placedMediaIds: ['gen-1'] }] });
   });
 
   it('gives up at the timeout and reports the job as still running', async () => {

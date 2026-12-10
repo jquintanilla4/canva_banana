@@ -83,7 +83,7 @@ export const getItemPrompt = (item: CanvasImage): string => (
 
 export const getItemSourceId = (item: CanvasImage, existingIds: ReadonlySet<string>): string | undefined => {
   const generation = item.metadata?.generation;
-  const candidates = [generation?.primaryImageId, generation?.originalSourceImageId];
+  const candidates = [generation?.primaryImageId, generation?.referenceImageIds?.[0], generation?.referenceVideoIds?.[0], generation?.originalSourceImageId];
   return candidates.find((id): id is string => typeof id === 'string' && id !== item.id && existingIds.has(id));
 };
 

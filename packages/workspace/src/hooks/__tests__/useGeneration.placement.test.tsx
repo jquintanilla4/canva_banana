@@ -1527,6 +1527,46 @@ describe('useGeneration placement notifications', () => {
     expect(onGenerationComplete).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['Volcengine', SEEDANCE_2_VIDEO_MODEL_ID],
+    ['fal', MINIMAX_H3_VIDEO_MODEL_ID],
+  ])('places two %s videos started from the same canvas without overlap', async (provider, falVideoModelId) => {
+    const buildVideoElement = () => {
+      const element = document.createElement('video');
+      Object.defineProperty(element, 'videoWidth', { configurable: true, value: 320 });
+      Object.defineProperty(element, 'videoHeight', { configurable: true, value: 180 });
+      element.play = vi.fn().mockResolvedValue(undefined);
+      element.pause = vi.fn();
+      return element;
+    };
+    let finishRequests = () => {};
+    const deferred = new Promise<void>(resolve => { finishRequests = resolve; });
+    const submit = provider === 'fal' ? vi.mocked(generateFalImageToVideo) : vi.mocked(generateSeedanceVideo);
+    submit.mockImplementation(async () => {
+      await deferred;
+      return { videoUrl: 'https://example.com/video.mp4', requestId: 'req-video' };
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['video'], { type: 'video/mp4' }) })));
+    vi.mocked(loadMediaFromBlob).mockImplementation(async () => buildVideoElement());
+    const state = createStateHarness();
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.SELECTION, prompt: 'make a video', promptPrefix: '', apiProvider: 'fal',
+      fal: createFalStub({
+        falModelMode: 'video', falVideoModelId, miniMaxH3Variant: 'standard',
+        isVolcengineSeedance2VideoModel: provider === 'Volcengine', isMiniMaxH3VideoModel: provider === 'fal',
+      }),
+      selection: createSelectionStub(), images: [], paths: [], videoNegativePrompt: '',
+      setError: vi.fn(), setIsLoading: vi.fn(), setFalJobs: vi.fn(),
+      setState: state.setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    const first = result.current.handleGenerate();
+    const second = result.current.handleGenerate();
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    finishRequests();
+    await act(async () => { await Promise.all([first, second]); });
+    expect(state.state.images.map(({ x, y }) => [x, y])).toEqual([[100, 100], [440, 100]]);
+  });
+
   it('notifies the app when Seedance videos are placed', async () => {
     const selection = createSelectionStub();
     const stateHarness = createStateHarness();

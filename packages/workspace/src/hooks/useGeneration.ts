@@ -2275,8 +2275,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
               throw new Error('Open the target canvas and choose Resume here.');
             }
             setState(prev => {
-              if (!jimengCanvasModel) return { ...prev, images: [...prev.images, newVideo] };
-              if (!isOriginatingDocumentOpen() || prev.images.some(image => image.id === newVideo.id)) return prev;
+              if (jimengCanvasModel && (!isOriginatingDocumentOpen() || prev.images.some(image => image.id === newVideo.id))) return prev;
               const placement = findNonOverlappingPlacement(prev.images, displayWidth, displayHeight, newVideo.x, newVideo.y);
               return { ...prev, images: [...prev.images, { ...newVideo, ...placement }] };
             });
@@ -3457,7 +3456,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           }
           setState(prev => ({
             ...prev,
-            images: [...prev.images, newVideo],
+            images: [...prev.images, { ...newVideo, ...findNonOverlappingPlacement(prev.images, displayWidth, displayHeight, newVideo.x, newVideo.y) }],
           }));
           logGeneratedMediaAppended(debugContext, 'video', [newVideo.id]);
           setFalJobs(prev => prev.map(job => {
