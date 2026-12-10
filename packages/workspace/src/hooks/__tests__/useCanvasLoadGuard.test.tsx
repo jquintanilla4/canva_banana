@@ -1,25 +1,31 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AppState } from '../useCanvasHistory';
+import { useCanvasContent, type CanvasContent } from '../useCanvasContent';
 import { useCanvasLoadGuard } from '../useCanvasLoadGuard';
+import type { SafetyBackupOutcome } from '../useSnapshotIO';
 
-const stateOf = (): AppState => ({ images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+type Save = (keepIds?: readonly string[]) => Promise<SafetyBackupOutcome>;
 
-const setup = (save: (keepIds?: readonly string[]) => Promise<'saved' | 'skipped_empty'>) => {
-  const canvas = { state: stateOf() };
+const emptyContent: CanvasContent = { images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [], prompt: '' };
+const always = () => true;
+
+const setup = (save: Save) => {
   const setToastMessage = vi.fn();
-  const rendered = renderHook(({ saveSafetyBackup }) => useCanvasLoadGuard({ getCanvasDocument: () => canvas, saveSafetyBackup, setToastMessage }), { initialProps: { saveSafetyBackup: save } });
-  return { canvas, setToastMessage, ...rendered };
+  const rendered = renderHook(({ content, saveSafetyBackup }: { content: CanvasContent; saveSafetyBackup: Save }) => (
+    useCanvasLoadGuard({ getCanvasContent: useCanvasContent(content), saveSafetyBackup, setToastMessage })
+  ), { initialProps: { content: emptyContent, saveSafetyBackup: save } });
+  return { setToastMessage, ...rendered };
 };
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('useCanvasLoadGuard', () => {
   it('saves a copy, spares the backup being loaded, and never asks when it works', async () => {
     const confirm = vi.spyOn(window, 'confirm');
     const save = vi.fn(async () => 'saved' as const);
     const { result } = setup(save);
-    await expect(result.current(['backup-1'])).resolves.toBe(true);
+    await expect(result.current(always, ['backup-1'])).resolves.toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith(['backup-1']);
     expect(confirm).not.toHaveBeenCalled();
   });
@@ -27,33 +33,67 @@ describe('useCanvasLoadGuard', () => {
   it.each([true, false])('asks when the copy fails and returns the answer %s', async answer => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(answer);
-    const { result } = setup(async () => { throw new Error('Disk full'); });
-    await expect(result.current()).resolves.toBe(answer);
+    const { result, setToastMessage } = setup(async () => { throw new Error('Disk full'); });
+    await expect(result.current(always)).resolves.toBe(answer);
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Load anyway?'));
+    expect(setToastMessage.mock.calls).toEqual(answer ? [] : [[{ key: 'snapshot.loadCancelled' }]]);
   });
 
-  it('copies again when the canvas changes during the copy, using the newest canvas', async () => {
-    const confirm = vi.spyOn(window, 'confirm');
+  it.each([
+    ['a note that is still being typed', { notes: [{ id: 'note' }] as unknown as CanvasContent['notes'] }],
+    ['the prompt', { prompt: 'a new prompt' }],
+  ])('copies again with the newest canvas when the user changes %s during the copy', async (_label, change) => {
     const newest = vi.fn(async () => 'saved' as const);
-    const { result, canvas, rerender } = setup(vi.fn(async () => {
-      canvas.state = stateOf();
-      act(() => rerender({ saveSafetyBackup: newest }));
+    const rendered = setup(vi.fn(async () => {
+      act(() => rendered.rerender({ content: { ...emptyContent, ...change }, saveSafetyBackup: newest }));
       return 'saved' as const;
     }));
-    await expect(result.current()).resolves.toBe(true);
+    await expect(rendered.result.current(always)).resolves.toBe(true);
     expect(newest).toHaveBeenCalledTimes(1);
-    expect(confirm).not.toHaveBeenCalled();
   });
 
-  it('uses the canvas as it is when a long-open picker finally returns', async () => {
-    const stale = vi.fn(async () => 'saved' as const);
-    const current = vi.fn(async () => 'saved' as const);
-    const { result, canvas, rerender } = setup(stale);
-    const guardFromClick = result.current;
-    canvas.state = stateOf();
-    rerender({ saveSafetyBackup: current });
-    await expect(guardFromClick()).resolves.toBe(true);
-    expect(stale).not.toHaveBeenCalled();
-    expect(current).toHaveBeenCalledTimes(1);
+  it('asks when the canvas changes during every copy', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const save: Save = vi.fn(async () => {
+      act(() => rendered.rerender({ content: { ...emptyContent, notes: [] }, saveSafetyBackup: save }));
+      return 'saved' as const;
+    });
+    const rendered = setup(save);
+    await expect(rendered.result.current(always)).resolves.toBe(false);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['fails', async () => { throw new Error('Closed'); }],
+    ['finishes after a change', async () => 'saved' as const],
+  ] as [string, Save][])('stays quiet when a newer load takes over and the copy %s', async (_label, finish) => {
+    const confirm = vi.spyOn(window, 'confirm');
+    let current = true;
+    const save: Save = vi.fn(async () => {
+      current = false;
+      act(() => rendered.rerender({ content: { ...emptyContent, notes: [] }, saveSafetyBackup: save }));
+      return finish();
+    });
+    const rendered = setup(save);
+    await expect(rendered.result.current(() => current)).resolves.toBe(false);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(rendered.setToastMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows progress only when the copy is slow, then clears it', async () => {
+    vi.useFakeTimers();
+    let finish!: (outcome: SafetyBackupOutcome) => void;
+    const { result, setToastMessage } = setup(() => new Promise(resolve => { finish = resolve; }));
+    const guarded = result.current(always);
+    vi.advanceTimersByTime(399);
+    expect(setToastMessage).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(setToastMessage).toHaveBeenLastCalledWith({ key: 'snapshot.savingSafetyCopy' });
+    finish('saved');
+    await expect(guarded).resolves.toBe(true);
+    expect(setToastMessage).toHaveBeenLastCalledWith(null);
   });
 });

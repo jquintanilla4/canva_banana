@@ -454,6 +454,10 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(saveBackupSessionBinary).toHaveBeenCalledWith(expect.objectContaining({ kind: 'safety', fileName: expect.stringMatching(/\.bcsnap$/) }), expect.anything());
     const savedId = vi.mocked(saveBackupSessionBinary).mock.calls[0][0].id;
     expect(pruneSafetyBackups).toHaveBeenCalledWith(5, [savedId, 'restored-backup']);
+
+    await act(async () => { outcome = await result.current.saveSafetyBackup(); });
+    expect(outcome).toBe('skipped_unchanged');
+    expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a safety copy that had to replace unreadable media with previews', async () => {
@@ -515,7 +519,7 @@ describe('useSnapshotIO (Kling v3)', () => {
     const makeFile = (name: string) => Object.assign(new File([buildEmptyBinarySnapshotFileBytes()], name), { close });
 
     let imported: boolean | undefined;
-    await act(async () => { imported = await result.current.importSnapshotFromFile(makeFile('cancelled.bcsnap'), { beforeImport: async () => false }); });
+    await act(async () => { imported = await result.current.importSnapshotFromFile(makeFile('cancelled.bcsnap'), { beforeActivate: async () => false }); });
     expect(imported).toBe(false);
     expect(close).toHaveBeenCalledTimes(1);
     expect(resetHistory).not.toHaveBeenCalled();
@@ -523,13 +527,41 @@ describe('useSnapshotIO (Kling v3)', () => {
 
     let finishCopy!: (value: boolean) => void;
     let older: Promise<unknown> = Promise.resolve();
-    act(() => { older = result.current.importSnapshotFromFile(makeFile('older.bcsnap'), { beforeImport: () => new Promise<boolean>(resolve => { finishCopy = resolve; }) }); });
+    act(() => { older = result.current.importSnapshotFromFile(makeFile('older.bcsnap'), { beforeActivate: isCurrent => new Promise<boolean>(resolve => { finishCopy = answer => resolve(answer && isCurrent()); }) }); });
     expect(result.current.isSnapshotImporting()).toBe(true);
-    await act(async () => { await result.current.importSnapshotFromFile(makeFile('newer.bcsnap'), { beforeImport: async () => true }); });
+    await waitFor(() => expect(finishCopy).toBeTypeOf('function'));
+    await act(async () => { await result.current.importSnapshotFromFile(makeFile('newer.bcsnap'), { beforeActivate: async () => true }); });
     await act(async () => { finishCopy(true); await older; });
     expect(result.current.isSnapshotImporting()).toBe(false);
     expect(resetHistory).toHaveBeenCalledTimes(1);
     expect(result.current.activeSnapshotFileName).toBe('newer.bcsnap');
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a file fully before asking to protect the canvas, so a damaged file costs no copy', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+    const beforeActivate = vi.fn(async () => true);
+    await act(async () => { await result.current.importSnapshotFromFile(new File(['not a snapshot'], 'damaged.bcsnap'), { beforeActivate }); });
+    expect(setError).toHaveBeenCalled();
+    expect(beforeActivate).not.toHaveBeenCalled();
+    expect(resetHistory).not.toHaveBeenCalled();
+  });
+
+  it('stops an agent load without an app error when the canvas changed while the file was read', async () => {
+    const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+    const changed = new Error('canvas changed');
+    const close = vi.fn(async () => {});
+    await act(async () => {
+      await expect(result.current.importSnapshotFromFile(Object.assign(new File([buildEmptyBinarySnapshotFileBytes()], 'scene.bcsnap'), { close }), {
+        throwOnError: true,
+        beforeActivate: () => { throw changed; },
+      })).rejects.toBe(changed);
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(resetHistory).not.toHaveBeenCalled();
+    expect(setError).not.toHaveBeenCalled();
+    expect(result.current.isSnapshotImporting()).toBe(false);
   });
 
   it('runs the agent check after a file is picked and imports nothing when it fails', async () => {

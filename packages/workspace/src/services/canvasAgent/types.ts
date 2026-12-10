@@ -72,6 +72,8 @@ export type AgentReplaceOutcome =
   | { status: 'replaced'; fileName: string }
   | { status: 'cancelled' | 'needs_user_click' | 'unavailable' | 'not_found' };
 
+export type AgentSafetyCopyOutcome = 'saved' | 'skipped_empty' | 'skipped_unchanged';
+
 export type AgentBeforeReplace = (fileName: string) => Promise<void>;
 
 export type AgentFiles = {
@@ -80,9 +82,10 @@ export type AgentFiles = {
   exportSnapshot: () => Promise<AgentExportOutcome>;
   setAutosave: (enabled: boolean) => void;
   listBackups: () => Promise<AgentBackupSummary[]>;
-  saveSafetyBackup: (keepIds: readonly string[]) => Promise<'saved' | 'skipped_empty'>;
-  replaceCanvas: (request: AgentReplaceRequest, beforeReplace: AgentBeforeReplace) => Promise<AgentReplaceOutcome>;
+  saveSafetyBackup: (keepIds: readonly string[]) => Promise<AgentSafetyCopyOutcome>;
+  replaceCanvas: (request: AgentReplaceRequest, beforeReplace: AgentBeforeReplace, assertUnchanged: () => void) => Promise<AgentReplaceOutcome>;
   isImporting: () => boolean;
+  getContentToken: () => unknown;
 };
 
 export type AgentChrome = {
@@ -226,8 +229,8 @@ export type CanvasAgentHost = {
   exportSnapshot: () => Promise<AgentExportOutcome>;
   setAutosave: (enabled: boolean) => void;
   listBackups: () => Promise<AgentBackupSummary[]>;
-  saveSafetyBackup: (keepIds: readonly string[]) => Promise<'saved' | 'skipped_empty'>;
-  replaceCanvas: (request: AgentReplaceRequest, beforeReplace: AgentBeforeReplace) => Promise<AgentReplaceOutcome>;
+  saveSafetyBackup: (keepIds: readonly string[]) => Promise<AgentSafetyCopyOutcome>;
+  replaceCanvas: (request: AgentReplaceRequest, beforeReplace: AgentBeforeReplace, assertUnchanged: () => void) => Promise<AgentReplaceOutcome>;
   isFileOperationBusy: () => boolean;
   getCanvasStateToken: () => unknown;
   clearDebugLog: () => void;

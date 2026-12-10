@@ -13,6 +13,7 @@ import { Canvas, type CanvasViewApi } from './components/Canvas';
 import type { AgentChrome, AgentFiles, AgentViewOption } from './services/canvasAgent/types';
 import { listBackupSessions } from './services/backupService';
 import { openBackupSource } from './hooks/useBackupsManager';
+import { useCanvasContent } from './hooks/useCanvasContent';
 import { useCanvasLoadGuard } from './hooks/useCanvasLoadGuard';
 import type { SnapshotByteSource } from './services/snapshotService';
 import { KEYBOARD_SHORTCUT_LABELS } from './utils/keyboardShortcutLabels';
@@ -608,10 +609,19 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setRestoredHappyWan,
   });
   const handleExportSnapshot = useCallback(async () => { await exportSnapshot(); }, [exportSnapshot]);
-  const prepareCanvasLoad = useCanvasLoadGuard({ getCanvasDocument, saveSafetyBackup, setToastMessage });
+  const getCanvasContent = useCanvasContent({
+    images: displayedImages,
+    paths: displayedPaths,
+    notes: displayedNotes,
+    videoPromptAreas: displayedVideoPromptAreas,
+    videoPromptBars: displayedVideoPromptBars,
+    fluxImageLayout,
+    prompt,
+  });
+  const protectCanvas = useCanvasLoadGuard({ getCanvasContent, saveSafetyBackup, setToastMessage });
   const restoreBackupSource = useCallback((source: SnapshotByteSource, backupId: string) => (
-    handleImportSnapshotFromFile(source, { beforeImport: () => prepareCanvasLoad([backupId]) })
-  ), [handleImportSnapshotFromFile, prepareCanvasLoad]);
+    handleImportSnapshotFromFile(source, { beforeActivate: isCurrent => protectCanvas(isCurrent, [backupId]) })
+  ), [handleImportSnapshotFromFile, protectCanvas]);
   // Keep latest autosave function in a ref to avoid effect churn.
   const autosaveSnapshotRef = useRef(autosaveSnapshot);
 
@@ -850,7 +860,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const handleSnapshotFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      handleImportSnapshotFromFile(file, { beforeImport: () => prepareCanvasLoad() }).catch(err => {
+      handleImportSnapshotFromFile(file, { beforeActivate: isCurrent => protectCanvas(isCurrent) }).catch(err => {
         console.error(err);
         if (err instanceof Error) {
           setError(err.message);
@@ -860,7 +870,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       });
     }
     e.target.value = '';
-  }, [handleImportSnapshotFromFile, prepareCanvasLoad, setError]);
+  }, [handleImportSnapshotFromFile, protectCanvas, setError]);
 
   // Toggle autosave setting from the hamburger menu.
   const handleToggleAutosave = useCallback(() => {
@@ -930,8 +940,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     closeFileMenu();
     importSnapshotWithPicker(() => {
       snapshotInputRef.current?.click();
-    }, { beforeImport: () => prepareCanvasLoad() });
-  }, [closeFileMenu, importSnapshotWithPicker, prepareCanvasLoad]);
+    }, { beforeActivate: isCurrent => protectCanvas(isCurrent) });
+  }, [closeFileMenu, importSnapshotWithPicker, protectCanvas]);
 
   // Electron-only integration: settings status, native file-menu commands, macOS chrome.
   const {
@@ -1516,9 +1526,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     listBackups: async () => (await listBackupSessions()).map(({ id, fileName, updatedAt, size, kind }) => ({ id, fileName, updatedAt, size, ...(kind ? { kind } : {}) })),
     saveSafetyBackup,
     isImporting: isSnapshotImporting,
-    replaceCanvas: async (request, beforeReplace) => {
+    getContentToken: getCanvasContent,
+    replaceCanvas: async (request, beforeReplace, assertUnchanged) => {
       if (request.source === 'file') {
-        const outcome = await importSnapshotWithPicker(() => {}, { beforeImport: beforeReplace, forAgent: true });
+        const outcome = await importSnapshotWithPicker(() => {}, { beforeImport: beforeReplace, beforeActivate: assertUnchanged, forAgent: true });
         if (outcome.status === 'imported') return { status: 'replaced', fileName: outcome.fileName };
         if (outcome.status === 'failed') throw new Error('Another file operation took over, so this file was not opened.');
         if (outcome.status === 'fallback') return { status: 'unavailable' };
@@ -1534,7 +1545,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         if ('close' in source && typeof source.close === 'function') await source.close().catch(() => {});
         throw error;
       }
-      await handleImportSnapshotFromFile(source, { throwOnError: true });
+      await handleImportSnapshotFromFile(source, { throwOnError: true, beforeActivate: assertUnchanged });
       return { status: 'replaced', fileName: backup.fileName };
     },
   };

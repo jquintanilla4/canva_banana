@@ -36,6 +36,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   safetyBackups: number;
   fileBusy: boolean;
   onSafetyBackup?: () => void;
+  onReplacementLoading?: () => void;
   safetyBackupError?: Error;
   pickedFile?: string;
   dismissedJobs: string[];
@@ -390,16 +391,20 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       state.onSafetyBackup?.();
       return 'saved';
     },
-    replaceCanvas: async (request, beforeReplace) => {
+    replaceCanvas: async (request, beforeReplace, assertUnchanged) => {
       if (request.source === 'file') {
         if (!state.pickedFile) return { status: 'cancelled' };
         await beforeReplace(state.pickedFile);
+        state.onReplacementLoading?.();
+        assertUnchanged();
         state.items = [];
         return { status: 'replaced', fileName: state.pickedFile };
       }
       const backup = state.backups.find(entry => entry.id === request.backupId);
       if (!backup) return { status: 'not_found' };
       await beforeReplace(backup.fileName);
+      state.onReplacementLoading?.();
+      assertUnchanged();
       state.items = [];
       return { status: 'replaced', fileName: backup.fileName };
     },

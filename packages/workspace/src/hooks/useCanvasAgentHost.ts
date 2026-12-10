@@ -605,9 +605,9 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       if (!latest.current.files) throw new Error('Backups are unavailable.');
       return latest.current.files.saveSafetyBackup(keepIds);
     },
-    replaceCanvas: async (request, beforeReplace) => latest.current.files ? latest.current.files.replaceCanvas(request, beforeReplace) : { status: 'unavailable' },
+    replaceCanvas: async (request, beforeReplace, assertUnchanged) => latest.current.files ? latest.current.files.replaceCanvas(request, beforeReplace, assertUnchanged) : { status: 'unavailable' },
     isFileOperationBusy: () => latest.current.files?.isImporting() ?? false,
-    getCanvasStateToken: () => latest.current.getCanvasDocument().state,
+    getCanvasStateToken: () => latest.current.files?.getContentToken() ?? latest.current.getCanvasDocument().state,
     getSavedRunFallbackSignature: () => JSON.stringify(latest.current.getSavedRunFallbacks?.() ?? null),
     prepareBackgroundRemoval: async id => {
       const image = findCommittedImage(id);

@@ -1,5 +1,5 @@
 import { getDesktopBridge } from '../services/runtimeConfig';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBackupSession, listBackupSessions, type BackupSessionSummary } from '../services/backupService';
 import { createDesktopSnapshotSource } from '../services/desktopSnapshotSource';
 import type { SnapshotByteSource } from '../services/snapshotService';
@@ -29,6 +29,8 @@ export function useBackupsManager({
 }: UseBackupsManagerArgs) {
   const [backupSessions, setBackupSessions] = useState<BackupSessionSummary[]>([]);
   const [isBackupsLoading, setIsBackupsLoading] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const restoringRef = useRef(false);
 
   const closeBackupsModal = useCallback(() => {
     setIsBackupsOpen(false);
@@ -49,6 +51,9 @@ export function useBackupsManager({
   }, [setError]);
 
   const handleRestoreBackup = useCallback(async (sessionId: string) => {
+    if (restoringRef.current) return;
+    restoringRef.current = true;
+    setIsRestoringBackup(true);
     try {
       const source = await openBackupSource(sessionId);
       if (!source) {
@@ -61,6 +66,9 @@ export function useBackupsManager({
       console.error(err);
       const message = err instanceof Error ? err.message : 'Failed to restore backup.';
       setError(message);
+    } finally {
+      restoringRef.current = false;
+      setIsRestoringBackup(false);
     }
   }, [importSnapshotFromFile, setError, setIsBackupsOpen]);
 
@@ -74,6 +82,7 @@ export function useBackupsManager({
   return {
     backupSessions,
     isBackupsLoading,
+    isRestoringBackup,
     closeBackupsModal,
     handleRestoreBackup,
   };

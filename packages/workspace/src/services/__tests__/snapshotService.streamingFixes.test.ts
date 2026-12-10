@@ -74,6 +74,17 @@ describe('materializeSnapshotBinary', () => {
     expect(await readFileBytes(new File([written], 'a'))).toEqual(await readFileBytes(new File([snapshotBinaryToBlob(realBinary)], 'b')));
   });
 
+  it('keeps every byte of media larger than one read', async () => {
+    const payload = new Uint8Array(8 * 1024 * 1024 + 3).fill(7);
+    payload.set([1, 2, 3], payload.length - 3);
+    const lazy = buildLazySnapshotFile(payload);
+
+    const written = await readFileBytes(new File([await materializeSnapshotBinary(buildMixedBinary(lazy))], 'large'));
+
+    expect(lazy.slice.mock.calls).toEqual([[0, 8 * 1024 * 1024], [8 * 1024 * 1024, payload.length]]);
+    expect(Array.from(written.subarray(-5))).toEqual([7, 7, 1, 2, 3]);
+  });
+
   it('names the media item that could not be read', async () => {
     const binary = buildMixedBinary(buildLazySnapshotFile(new TextEncoder().encode('gone'), { failReads: { current: true } }));
 

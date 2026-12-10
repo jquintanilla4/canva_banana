@@ -7,6 +7,7 @@ import type { Locale } from '../../../localization/index.mjs';
 type BackupsModalProps = {
   isOpen: boolean;
   isLoading: boolean;
+  isRestoring?: boolean;
   sessions: BackupSessionSummary[];
   onClose: () => void;
   onRestore: (sessionId: string) => void;
@@ -32,6 +33,7 @@ const formatBytes = (bytes: number, locale: Locale): string => {
 export const BackupsModal: React.FC<BackupsModalProps> = ({
   isOpen,
   isLoading,
+  isRestoring = false,
   sessions,
   onClose,
   onRestore,
@@ -129,7 +131,8 @@ export const BackupsModal: React.FC<BackupsModalProps> = ({
                     <button
                       type="button"
                       onClick={() => onRestore(session.id)}
-                      className="rounded-md border border-gray-600 px-3 py-1 text-xs font-semibold uppercase text-gray-200 hover:border-gray-400 hover:text-white"
+                      disabled={isRestoring}
+                      className="disabled:cursor-wait disabled:opacity-50 rounded-md border border-gray-600 px-3 py-1 text-xs font-semibold uppercase text-gray-200 hover:border-gray-400 hover:text-white"
                     >
                       {t('common.load')}
                     </button>

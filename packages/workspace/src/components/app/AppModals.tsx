@@ -58,6 +58,7 @@ export function AppModals({
   const {
     backupSessions,
     isBackupsLoading,
+    isRestoringBackup,
     closeBackupsModal,
     handleRestoreBackup,
   } = useBackupsManager({
@@ -73,6 +74,7 @@ export function AppModals({
       <BackupsModal
         isOpen={isBackupsOpen}
         isLoading={isBackupsLoading}
+        isRestoring={isRestoringBackup}
         sessions={backupSessions}
         onClose={closeBackupsModal}
         onRestore={handleRestoreBackup}

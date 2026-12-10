@@ -71,5 +71,12 @@ describe('app_chrome', () => {
     fake.state.chrome = { ...fake.state.chrome, drawing: { ...fake.state.chrome.drawing, appMode: 'CANVAS', canAnnotate: false } };
     fake.state.strokeCount = 0;
     await expect(run(fake, { action: 'set_drawing', appMode: 'ANNOTATE' })).rejects.toMatchObject({ code: 'annotate_unavailable' });
+    await expect(run(fake, { action: 'set_drawing', tool: 'ERASE' })).rejects.toMatchObject({ code: 'annotate_unavailable' });
+
+    fake.state.chrome = { ...fake.state.chrome, drawing: { ...fake.state.chrome.drawing, canAnnotate: true } };
+    fake.state.strokeCount = 2;
+    await expect(run(fake, { action: 'set_drawing', tool: 'ERASE' })).rejects.toMatchObject({ code: 'strokes_would_be_cleared' });
+    fake.state.strokeCount = 0;
+    expect((await run(fake, { action: 'set_drawing', tool: 'ERASE' })).result).toMatchObject({ drawing: { appMode: 'ANNOTATE', tool: 'ERASE' } });
   });
 });

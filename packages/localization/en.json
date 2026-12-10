@@ -658,6 +658,7 @@
   "snapshot.imported": "Snapshot imported",
   "snapshot.savingSafetyCopy": "Saving a safety copy of the current canvas…",
   "snapshot.safetyCopyFailed": "A complete safety copy of the current canvas could not be saved. Load anyway? The current canvas will be replaced, and undo cannot bring it back.",
+  "snapshot.loadCancelled": "Nothing was loaded. Your current canvas is unchanged.",
   "snapshot.exported": "Snapshot exported",
   "canvas.noMediaPrompt": "No prompt found for this media.",
   "canvas.promptCopied": "Prompt copied to clipboard!",
