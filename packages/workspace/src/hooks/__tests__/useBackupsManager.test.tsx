@@ -29,3 +29,13 @@ it('releases a backup source through its original bridge after a pending restore
   expect(originalClose).toHaveBeenCalledWith({ sourceId: 'source-a' });
   expect(otherClose).not.toHaveBeenCalled();
 });
+
+it('keeps the Backups window open when the user cancels a load', async () => {
+  service.get.mockResolvedValue({ id: 'backup-a', createdAt: 1, updatedAt: 1, fileName: 'a.bcsnap', size: 1, blob: new Blob(['x']) });
+  const setIsBackupsOpen = vi.fn();
+  const importSnapshotFromFile = vi.fn(async () => false);
+  const { result } = renderHook(() => useBackupsManager({ isBackupsOpen: false, setIsBackupsOpen, importSnapshotFromFile, setError: vi.fn() }));
+  await result.current.handleRestoreBackup('backup-a');
+  expect(importSnapshotFromFile).toHaveBeenCalledWith(expect.any(File), 'backup-a');
+  expect(setIsBackupsOpen).not.toHaveBeenCalled();
+});

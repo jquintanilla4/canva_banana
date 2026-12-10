@@ -16,7 +16,7 @@ type AppModalsProps = {
   resolveSvgExportFormat: (format: SvgDownloadFormat | null) => void;
   isBackupsOpen: boolean;
   setIsBackupsOpen: (open: boolean) => void;
-  importSnapshotFromFile: (file: SnapshotByteSource) => Promise<void>;
+  importSnapshotFromFile: (file: SnapshotByteSource, backupId: string) => Promise<boolean | void>;
   setError: (message: string | null) => void;
   isDesktopSettingsOpen: boolean;
   setIsDesktopSettingsOpen: (open: boolean) => void;

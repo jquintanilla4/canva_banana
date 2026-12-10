@@ -509,6 +509,29 @@ describe('useSnapshotIO (Kling v3)', () => {
     }
   });
 
+  it('prepares before a user load, stops quietly on cancel, and lets a newer load win', async () => {
+    const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+    const close = vi.fn(async () => {});
+    const makeFile = (name: string) => Object.assign(new File([buildEmptyBinarySnapshotFileBytes()], name), { close });
+
+    let imported: boolean | undefined;
+    await act(async () => { imported = await result.current.importSnapshotFromFile(makeFile('cancelled.bcsnap'), { beforeImport: async () => false }); });
+    expect(imported).toBe(false);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(resetHistory).not.toHaveBeenCalled();
+    expect(setError).not.toHaveBeenCalled();
+
+    let finishCopy!: (value: boolean) => void;
+    let older: Promise<unknown> = Promise.resolve();
+    act(() => { older = result.current.importSnapshotFromFile(makeFile('older.bcsnap'), { beforeImport: () => new Promise<boolean>(resolve => { finishCopy = resolve; }) }); });
+    expect(result.current.isSnapshotImporting()).toBe(true);
+    await act(async () => { await result.current.importSnapshotFromFile(makeFile('newer.bcsnap'), { beforeImport: async () => true }); });
+    await act(async () => { finishCopy(true); await older; });
+    expect(result.current.isSnapshotImporting()).toBe(false);
+    expect(resetHistory).toHaveBeenCalledTimes(1);
+    expect(result.current.activeSnapshotFileName).toBe('newer.bcsnap');
+  });
+
   it('runs the agent check after a file is picked and imports nothing when it fails', async () => {
     const pickedFile = new File([buildEmptyBinarySnapshotFileBytes()], 'picked.bcsnap');
     const showOpenFilePicker = vi.fn(async () => [{ kind: 'file', name: 'picked.bcsnap', getFile: async () => pickedFile, createWritable: vi.fn(), queryPermission: async () => 'denied', requestPermission: async () => 'denied' }]);
@@ -517,7 +540,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
       const refused = new Error('safety copy failed');
       await act(async () => {
-        await expect(result.current.importSnapshotWithPicker(vi.fn(), { beforeImport: async () => { throw refused; } })).rejects.toBe(refused);
+        await expect(result.current.importSnapshotWithPicker(vi.fn(), { forAgent: true, beforeImport: async () => { throw refused; } })).rejects.toBe(refused);
       });
       expect(resetHistory).not.toHaveBeenCalled();
       expect(setError).not.toHaveBeenCalled();
@@ -525,7 +548,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       const beforeImport = vi.fn(async () => {});
       let outcome: unknown;
       await act(async () => {
-        outcome = await result.current.importSnapshotWithPicker(vi.fn(), { beforeImport });
+        outcome = await result.current.importSnapshotWithPicker(vi.fn(), { forAgent: true, beforeImport });
       });
       expect(beforeImport).toHaveBeenCalledWith('picked.bcsnap');
       expect(outcome).toEqual({ status: 'imported', fileName: 'picked.bcsnap' });
@@ -533,7 +556,7 @@ describe('useSnapshotIO (Kling v3)', () => {
 
       showOpenFilePicker.mockRejectedValueOnce(new DOMException('Must be handling a user gesture.', 'SecurityError'));
       await act(async () => {
-        outcome = await result.current.importSnapshotWithPicker(vi.fn(), { beforeImport });
+        outcome = await result.current.importSnapshotWithPicker(vi.fn(), { forAgent: true, beforeImport });
       });
       expect(outcome).toEqual({ status: 'needs_user_click' });
     } finally {
@@ -878,7 +901,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       },
     };
     const { result } = renderEmptySnapshotIO(true);
-    let olderImport: Promise<void> = Promise.resolve();
+    let olderImport: Promise<unknown> = Promise.resolve();
 
     act(() => {
       olderImport = result.current.importSnapshotFromFile(olderSource, {
@@ -1579,7 +1602,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       result.current.autosaveSnapshot(); // This source lease must begin before its queued writer starts.
     });
 
-    let importB: Promise<void> = Promise.resolve();
+    let importB: Promise<unknown> = Promise.resolve();
     act(() => {
       const browserFile = new File([snapshotJson], 'replacement.json', { type: 'application/json' }) as File & { text: () => Promise<string> };
       browserFile.text = () => Promise.resolve(snapshotJson);

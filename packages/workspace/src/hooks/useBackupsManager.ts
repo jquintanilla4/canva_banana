@@ -7,7 +7,7 @@ import type { SnapshotByteSource } from '../services/snapshotService';
 type UseBackupsManagerArgs = {
   isBackupsOpen: boolean;
   setIsBackupsOpen: (open: boolean) => void;
-  importSnapshotFromFile: (file: SnapshotByteSource) => Promise<void>;
+  importSnapshotFromFile: (file: SnapshotByteSource, backupId: string) => Promise<boolean | void>;
   setError: (message: string | null) => void;
 };
 
@@ -55,7 +55,7 @@ export function useBackupsManager({
         setError('Backup not found.');
         return;
       }
-      await importSnapshotFromFile(source);
+      if (await importSnapshotFromFile(source, sessionId) === false) return;
       setIsBackupsOpen(false);
     } catch (err) {
       console.error(err);

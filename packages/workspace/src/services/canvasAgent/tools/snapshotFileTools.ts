@@ -83,7 +83,7 @@ const listBackups = async (host: CanvasAgentHost) => {
 export const snapshotFileTool = defineTool({
   name: 'snapshot_file',
   toolClass: 'free',
-  description: `Save and back up the canvas file. "status" shows the open file name, whether saves reach that file, and whether autosave is on. "save" saves the canvas now to its file and to Backups. "export" saves the canvas as a new .bcsnap file: the desktop app shows a save dialog to the user, the browser downloads the file. "set_autosave" turns autosave on or off. "list_backups" lists the ${MAX_BACKUPS_LISTED} newest backups, newest first; safetyCopy marks a copy saved before replace_canvas replaced the canvas. ${AUTOSAVE_NOTE}`,
+  description: `Save and back up the canvas file. "status" shows the open file name, whether saves reach that file, and whether autosave is on. "save" saves the canvas now to its file and to Backups. "export" saves the canvas as a new .bcsnap file: the desktop app shows a save dialog to the user, the browser downloads the file. "set_autosave" turns autosave on or off. "list_backups" lists the ${MAX_BACKUPS_LISTED} newest backups, newest first; safetyCopy marks a copy saved automatically before the canvas was replaced. ${AUTOSAVE_NOTE}`,
   parameters: Type.Object({
     action: Type.Union([Type.Literal('status'), Type.Literal('save'), Type.Literal('export'), Type.Literal('set_autosave'), Type.Literal('list_backups')]),
     enabled: Type.Optional(Type.Boolean()),

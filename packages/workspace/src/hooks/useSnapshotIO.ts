@@ -139,7 +139,7 @@ type SnapshotIOResult = {
   writeSnapshot: (destination: SnapshotStreamingWritable) => Promise<void>;
   activeSnapshotFileName: string | null;
   exportSnapshot: (options?: SnapshotExportOptions) => Promise<SnapshotExportOutcome>;
-  importSnapshotFromFile: (file: SnapshotByteSource, options?: SnapshotImportOptions) => Promise<void>;
+  importSnapshotFromFile: (file: SnapshotByteSource, options?: SnapshotImportOptions) => Promise<boolean>;
   importSnapshotWithPicker: (onFallback: () => void, options?: SnapshotPickerOptions) => Promise<SnapshotPickerOutcome>;
   saveSafetyBackup: (keepIds?: readonly string[]) => Promise<'saved' | 'skipped_empty'>;
   autosaveSnapshot: (stateOverride?: AppState) => void;
@@ -154,7 +154,9 @@ export type SnapshotSaveTarget = 'file_and_backups' | 'file_only' | 'backups_onl
 
 export type SnapshotSaveNowOutcome = { status: 'saved'; savedTo: SnapshotSaveTarget } | { status: 'no_target' | 'failed' };
 
-export type SnapshotPickerOptions = { beforeImport?: (fileName: string) => Promise<void> };
+export type SnapshotBeforeImport = (fileName: string) => Promise<boolean | void>;
+
+export type SnapshotPickerOptions = { beforeImport?: SnapshotBeforeImport; forAgent?: boolean };
 
 export type SnapshotPickerOutcome =
   | { status: 'imported'; fileName: string }
@@ -181,6 +183,7 @@ type DesktopAutosaveTarget = {
 
 type AutosavePrimaryTarget = FileSystemFileHandle | DesktopAutosaveTarget | null;
 type SnapshotImportOptions = {
+  beforeImport?: SnapshotBeforeImport;
   throwOnError?: boolean;
   hostManagedPersistence?: boolean;
   autosaveTarget?: Exclude<AutosavePrimaryTarget, null>; // Writable picker imports may become the active autosave destination.
@@ -1594,28 +1597,34 @@ export function useSnapshotIO({
     setIsFileMenuOpen,
   ]);
 
-  const importSnapshotFromFile = useCallback((file: SnapshotByteSource, options?: SnapshotImportOptions): Promise<void> => {
+  const runBeforeImport = useCallback(async (source: SnapshotByteSource, beforeImport: SnapshotBeforeImport | undefined, forAgent: boolean): Promise<boolean> => {
+    if (!beforeImport) return true;
+    if (!forAgent) activeImportCountRef.current += 1;
+    let shouldContinue = false;
+    try {
+      shouldContinue = await beforeImport(getSnapshotSourceFileName(source)) !== false;
+      return shouldContinue;
+    } finally {
+      if (!forAgent) activeImportCountRef.current -= 1;
+      if (!shouldContinue) await closeSnapshotByteSource(source).catch(closeError => console.error(closeError));
+    }
+  }, []);
+
+  const importSnapshotFromFile = useCallback(async (file: SnapshotByteSource, options?: SnapshotImportOptions): Promise<boolean> => {
     const operationId = reserveSnapshotOperation();
-    return importSnapshotFromFileForOperation(file, operationId, options);
-  }, [importSnapshotFromFileForOperation, reserveSnapshotOperation]); // Direct restores reserve immediately because no picker preparation precedes them.
+    if (options?.beforeImport && !await runBeforeImport(file, options.beforeImport, false)) return false;
+    await importSnapshotFromFileForOperation(file, operationId, options);
+    return true;
+  }, [importSnapshotFromFileForOperation, reserveSnapshotOperation, runBeforeImport]); // Direct restores reserve immediately because no picker preparation precedes them.
 
   // Use File System Access API when available; fall back to hidden input for older browsers.
   const importSnapshotWithPicker = useCallback(async (onFallback: () => void, pickerOptions?: SnapshotPickerOptions): Promise<SnapshotPickerOutcome> => {
     const pickerStartOperationId = latestSnapshotOperationIdRef.current;
     let operationId: SnapshotOperationId | null = null;
-    const forAgent = pickerOptions?.beforeImport !== undefined;
+    const forAgent = pickerOptions?.forAgent === true;
     const canPublishPickerFeedback = (): boolean => !forAgent && (operationId === null
       ? isWorkspaceOpen() && latestSnapshotOperationIdRef.current === pickerStartOperationId
       : isSnapshotOperationCurrent(operationId)); // Older picker failures cannot overwrite feedback from newer work.
-    const runBeforeImport = async (source: SnapshotByteSource): Promise<void> => {
-      if (!pickerOptions?.beforeImport) return;
-      try {
-        await pickerOptions.beforeImport(getSnapshotSourceFileName(source));
-      } catch (error) {
-        await closeSnapshotByteSource(source).catch(closeError => console.error(closeError));
-        throw error;
-      }
-    };
     const importOptions = { throwOnError: forAgent };
     const reserveForUser = () => {
       if (!forAgent) operationId = reserveSnapshotOperation();
@@ -1634,7 +1643,7 @@ export function useSnapshotIO({
         }
         reserveForUser();
         const source = createDesktopSnapshotSource(result, snapshotFileMenu);
-        await runBeforeImport(source);
+        if (!await runBeforeImport(source, pickerOptions?.beforeImport, forAgent)) return { status: 'cancelled' };
         const autosaveTarget = typeof result.autosaveId === 'string'
           ? { kind: 'desktop' as const, autosaveId: result.autosaveId }
           : undefined;
@@ -1680,7 +1689,8 @@ export function useSnapshotIO({
         if (isPickerOperationStale()) return { status: 'failed' };
         const file = await fileHandle.getFile();
         if (isPickerOperationStale()) return { status: 'failed' };
-        await runBeforeImport(file);
+        if (!await runBeforeImport(file, pickerOptions?.beforeImport, forAgent)) return { status: 'cancelled' };
+        if (isPickerOperationStale()) return { status: 'failed' };
         const importOperationId = reserveForAgent();
         let importSource: SnapshotByteSource = file;
         let autosaveTarget: FileSystemFileHandle | undefined;
@@ -1713,7 +1723,7 @@ export function useSnapshotIO({
     if (forAgent) return { status: 'unavailable' };
     onFallback();
     return { status: 'fallback' };
-  }, [importSnapshotFromFileForOperation, isSnapshotOperationCurrent, reserveSnapshotOperation, setError]);
+  }, [importSnapshotFromFileForOperation, isSnapshotOperationCurrent, reserveSnapshotOperation, runBeforeImport, setError]);
 
   const saveSafetyBackup = useCallback(async (keepIds: readonly string[] = []): Promise<'saved' | 'skipped_empty'> => {
     const snapshotState = prepareStateForSnapshot({

@@ -45,6 +45,6 @@ describe('replacing the canvas', () => {
         ]}
       />,
     );
-    expect(screen.getAllByText('Safety copy, saved before the assistant replaced the canvas')).toHaveLength(1);
+    expect(screen.getAllByText('Safety copy, saved before the canvas was replaced')).toHaveLength(1);
   });
 });

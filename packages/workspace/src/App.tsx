@@ -13,6 +13,8 @@ import { Canvas, type CanvasViewApi } from './components/Canvas';
 import type { AgentChrome, AgentFiles, AgentViewOption } from './services/canvasAgent/types';
 import { listBackupSessions } from './services/backupService';
 import { openBackupSource } from './hooks/useBackupsManager';
+import { useCanvasLoadGuard } from './hooks/useCanvasLoadGuard';
+import type { SnapshotByteSource } from './services/snapshotService';
 import { KEYBOARD_SHORTCUT_LABELS } from './utils/keyboardShortcutLabels';
 import { localeOptions, normalizeLocale } from '../../localization/index.mjs';
 import { MIN_STROKE_SIZE, MAX_STROKE_SIZE, KEYBOARD_STROKE_STEP } from './components/canvas/constants';
@@ -606,6 +608,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setRestoredHappyWan,
   });
   const handleExportSnapshot = useCallback(async () => { await exportSnapshot(); }, [exportSnapshot]);
+  const prepareCanvasLoad = useCanvasLoadGuard({ getCanvasDocument, saveSafetyBackup, setToastMessage });
+  const restoreBackupSource = useCallback((source: SnapshotByteSource, backupId: string) => (
+    handleImportSnapshotFromFile(source, { beforeImport: () => prepareCanvasLoad([backupId]) })
+  ), [handleImportSnapshotFromFile, prepareCanvasLoad]);
   // Keep latest autosave function in a ref to avoid effect churn.
   const autosaveSnapshotRef = useRef(autosaveSnapshot);
 
@@ -844,7 +850,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const handleSnapshotFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      handleImportSnapshotFromFile(file).catch(err => {
+      handleImportSnapshotFromFile(file, { beforeImport: () => prepareCanvasLoad() }).catch(err => {
         console.error(err);
         if (err instanceof Error) {
           setError(err.message);
@@ -854,7 +860,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       });
     }
     e.target.value = '';
-  }, [handleImportSnapshotFromFile, setError]);
+  }, [handleImportSnapshotFromFile, prepareCanvasLoad, setError]);
 
   // Toggle autosave setting from the hamburger menu.
   const handleToggleAutosave = useCallback(() => {
@@ -924,8 +930,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     closeFileMenu();
     importSnapshotWithPicker(() => {
       snapshotInputRef.current?.click();
-    });
-  }, [closeFileMenu, importSnapshotWithPicker]);
+    }, { beforeImport: () => prepareCanvasLoad() });
+  }, [closeFileMenu, importSnapshotWithPicker, prepareCanvasLoad]);
 
   // Electron-only integration: settings status, native file-menu commands, macOS chrome.
   const {
@@ -1512,7 +1518,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     isImporting: isSnapshotImporting,
     replaceCanvas: async (request, beforeReplace) => {
       if (request.source === 'file') {
-        const outcome = await importSnapshotWithPicker(() => {}, { beforeImport: beforeReplace });
+        const outcome = await importSnapshotWithPicker(() => {}, { beforeImport: beforeReplace, forAgent: true });
         if (outcome.status === 'imported') return { status: 'replaced', fileName: outcome.fileName };
         if (outcome.status === 'failed') throw new Error('Another file operation took over, so this file was not opened.');
         if (outcome.status === 'fallback') return { status: 'unavailable' };
@@ -1619,7 +1625,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
 
   useWorkspaceApi({ editorRef, state: { images: displayedImages, paths: displayedPaths, notes: displayedNotes,
     videoPromptAreas: displayedVideoPromptAreas, videoPromptBars: displayedVideoPromptBars, fluxImageLayout }, prompt, busy: isLoading,
-    error, setPrompt, replaceState: resetHistory, retainedStates, historyStatesRef, detachSnapshotTarget, writeSnapshot, importSnapshot: source => handleImportSnapshotFromFile(source, { throwOnError: true, hostManagedPersistence: true }),
+    error, setPrompt, replaceState: resetHistory, retainedStates, historyStatesRef, detachSnapshotTarget, writeSnapshot, importSnapshot: async source => { await handleImportSnapshotFromFile(source, { throwOnError: true, hostManagedPersistence: true }); },
     clearSelection: () => { setSelectedImageIds([]); setReferenceImageIds([]); }, zoomToFit: handleZoomToFit, onStateChange });
 
   const canvas = (
@@ -1893,7 +1899,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         resolveSvgExportFormat={resolveSvgExportFormat}
         isBackupsOpen={isBackupsOpen}
         setIsBackupsOpen={setIsBackupsOpen}
-        importSnapshotFromFile={handleImportSnapshotFromFile}
+        importSnapshotFromFile={restoreBackupSource}
         setError={setError}
         isDesktopSettingsOpen={isDesktopSettingsOpen}
         setIsDesktopSettingsOpen={setIsDesktopSettingsOpen}
