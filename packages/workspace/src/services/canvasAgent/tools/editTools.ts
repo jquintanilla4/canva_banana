@@ -13,6 +13,7 @@ import {
   type ItemTransformRequest,
   type LayerMove,
 } from '../canvasEdits';
+import { describeStrokesLeftBehind } from '../strokeNotes';
 import type { CanvasAgentHost } from '../types';
 import type { ResultCard } from '../transcriptTypes';
 import { AgentToolError, defineTool } from './defineTool';
@@ -88,7 +89,7 @@ export const transformItemsTool = defineTool({
     const editId = await host.applyCanvasEdit({ kind: 'images', update: images => applyGeometry(images, changes) });
     const areaChanges = describeAreaChanges(host, areasBefore, new Set(changes.keys()));
     return {
-      result: { changed: [...changes].map(([id, geometry]) => describeGeometry(id, geometry)), unchanged, ...(areaChanges.length > 0 ? { areaChanges } : {}) },
+      result: { changed: [...changes].map(([id, geometry]) => describeGeometry(id, geometry)), unchanged, ...(areaChanges.length > 0 ? { areaChanges } : {}), ...describeStrokesLeftBehind(host) },
       ...(editId ? { card: { kind: 'canvasEdit' as const, action: 'transform' as const, itemCount: changes.size, editId } } : {}),
     };
   },
@@ -196,7 +197,7 @@ const runCrop = async (host: CanvasAgentHost, ids: readonly string[], crop: Crop
   }
   const { applied, changedMeanwhile, card } = await commitPrepared(host, prepared, 'crop');
   const cropped = applied.map(edit => ({ id: edit.source.id, ...(edit.asCopy ? { newId: edit.image.id, note: 'GIFs keep the original; the crop is a new still image beside it.' } : {}), width: Math.round(edit.image.width), height: Math.round(edit.image.height) }));
-  return withCard({ cropped, skipped }, card, changedMeanwhile);
+  return withCard({ cropped, skipped, ...describeStrokesLeftBehind(host) }, card, changedMeanwhile);
 };
 
 const resolvePixelSize = (item: CanvasImage, width: number | undefined, height: number | undefined) => {
@@ -228,7 +229,7 @@ const runResize = async (host: CanvasAgentHost, ids: readonly string[], pixelWid
   }
   const { applied, changedMeanwhile, card } = await commitPrepared(host, prepared, 'resize');
   const resized = applied.map(edit => ({ id: edit.source.id, pixelWidth: edit.image.naturalWidth, pixelHeight: edit.image.naturalHeight }));
-  return withCard({ resized, skipped }, card, changedMeanwhile);
+  return withCard({ resized, skipped, ...describeStrokesLeftBehind(host) }, card, changedMeanwhile);
 };
 
 export const editItemsTool = defineTool({

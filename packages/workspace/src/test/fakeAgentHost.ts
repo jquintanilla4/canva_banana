@@ -1,8 +1,9 @@
-import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob } from '../types';
+import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob, Path } from '../types';
+import type { MentionEdit } from '../hooks/useCanvasHistory';
 import type { CameraSettingsSelection } from '../utils/cameraSettings';
 import type { CanvasDownloadOutcome } from '../hooks/useCanvasMediaActions';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
-import type { AgentBackupSummary, AgentChromeState, AgentDebugLogView, AgentFileState, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentBackupSummary, AgentBoundingBoxes, AgentChromeState, AgentDebugLogView, AgentFileState, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { DebugLogEntry } from '../services/debugLog';
 import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
@@ -59,6 +60,10 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   notes: CanvasNote[];
   shownNotes: string[];
   strokeCount: number;
+  drawnPaths: Path[];
+  modelsWithoutStrokes: string[];
+  boundingBoxes: AgentBoundingBoxes;
+  boxMentions: MentionEdit[];
   cameraAvailable: boolean;
   camera: CameraSettingsSelection;
   downloads: string[][];
@@ -157,6 +162,10 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     notes: [],
     shownNotes: [],
     strokeCount: 0,
+    drawnPaths: [],
+    modelsWithoutStrokes: [],
+    boundingBoxes: { available: false, aspectRatio: '1:1', regions: [] },
+    boxMentions: [],
     cameraAvailable: true,
     camera: { cameraId: null, lensId: null, focalLengthIds: [] },
     downloads: [],
@@ -271,10 +280,16 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     },
     applyCanvasEdit: async edit => {
       pendingRedo = null;
-      if (edit.kind === 'notes' || edit.kind === 'clearStrokes' || edit.kind === 'videoAreas') {
+      if (edit.kind === 'notes' || edit.kind === 'clearStrokes' || edit.kind === 'addStrokes' || edit.kind === 'boundingBoxes' || edit.kind === 'videoAreas') {
         if (edit.kind === 'notes') state.notes = edit.update(state.notes);
         else if (edit.kind === 'videoAreas') state.videoAreaState = edit.update(state.videoAreaState, state.items as CanvasImage[]);
-        else state.strokeCount = 0;
+        else if (edit.kind === 'addStrokes') {
+          state.drawnPaths.push(...edit.paths);
+          state.strokeCount += edit.paths.length;
+        } else if (edit.kind === 'boundingBoxes') {
+          state.boundingBoxes = { ...state.boundingBoxes, regions: edit.update(state.boundingBoxes.regions) };
+          if (edit.mentions) state.boxMentions.push(edit.mentions);
+        } else state.strokeCount = 0;
         const editId = `edit-${edits.size + 1}`;
         edits.set(editId, { after: state.items, before: state.items });
         lastEditId = editId;
@@ -320,6 +335,9 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     nextNoteLabel: () => state.notes.reduce((max, note) => Math.max(max, note.label ?? 0), 0) + 1,
     showNote: id => { state.shownNotes.push(id); },
     getStrokeCount: () => state.strokeCount,
+    getStrokes: () => state.drawnPaths,
+    modelTakesStrokes: modelId => !state.modelsWithoutStrokes.includes(modelId),
+    getBoundingBoxes: () => state.boundingBoxes,
     getCameraSettings: () => ({ available: state.cameraAvailable, selection: state.camera, promptPrefix: state.camera.cameraId ? `Shot on ${state.camera.cameraId}. ` : '' }),
     setCameraSettings: selection => { state.camera = selection; },
     downloadItems: async ids => {

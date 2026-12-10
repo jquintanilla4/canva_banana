@@ -26,7 +26,8 @@ export type ToolGroup = { name: string; summary: string; tools: readonly string[
 
 export const TOOL_GROUPS: readonly ToolGroup[] = [
   { name: 'jobs', summary: 'make variations, run a generated item again with its saved inputs, render a Seedance draft as a final video, list and retry generation jobs', tools: ['list_jobs', 'retry_job', 'create_variations', 'rerun_item', 'render_seedance_draft'] },
-  { name: 'edit', summary: 'move, resize, rotate, duplicate or crop items, change their pixel size, change which items are drawn in front, clear drawn strokes', tools: ['transform_items', 'edit_items', 'clear_strokes'] },
+  { name: 'edit', summary: 'move, resize, rotate, duplicate or crop items, change their pixel size, change which items are drawn in front', tools: ['transform_items', 'edit_items'] },
+  { name: 'draw', summary: 'draw strokes on a picture to mark what an edit should change (circle, arrow, scribble), clear strokes, place bounding boxes that say what goes where in the next image', tools: ['view_grid', 'draw_strokes', 'clear_strokes', 'bounding_boxes'] },
   { name: 'image_extras', summary: 'split an image into layers, remove an image background', tools: ['layerize_image', 'remove_background'] },
   { name: 'files', summary: 'download items to the computer, open the upload picker, save or export the canvas file, autosave, list backups, restore a backup or open a canvas file', tools: ['canvas_files', 'snapshot_file', 'replace_canvas'] },
   { name: 'camera', summary: 'read and change the camera, lens and focal length added to prompts', tools: ['camera_settings'] },

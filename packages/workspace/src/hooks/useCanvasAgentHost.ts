@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ApiProviderId, CanvasImage, CanvasNote, CanvasVideoPromptBar, FalQueueJob, GenerationInputs, VideoPromptAreaMembership } from '../types';
+import type { ApiProviderId, CanvasImage, CanvasNote, CanvasVideoPromptBar, FalQueueJob, FluxImageBoundingBox, GenerationInputs, VideoPromptAreaMembership } from '../types';
 import { buildVideoPromptAreaMembership } from '../utils/videoPromptAreas';
 import { getVideoPromptAreaProfiles, syncVideoPromptAreas } from '../utils/videoPromptAreaEdits';
 import { buildEmbeddedVideoRunInputs, describeEmbeddedVideoPromptBar, isEmbeddedVideoPromptBarSubmitBlocked, normalizeEmbeddedPromptBarForModel } from '../utils/embeddedVideoPromptBarView';
@@ -8,11 +8,12 @@ import type { VolcengineAssetMention } from '../services/volcengineSettings';
 import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
 import type { BlindTestMapping } from '../services/blindTestService';
 import { blindModelNames, PLAIN_MODEL_NAMES, type ModelNames } from '../services/canvasAgent/modelNames';
-import type { AppState } from './useCanvasHistory';
+import { getModelUiCapabilities } from '../services/modelCapabilities';
+import type { AppState, MentionEdit } from './useCanvasHistory';
 import { getPromptBarControlSignature, type PromptBarControl, type PromptBarControlOption } from '../components/promptBarControls';
 import { englishMessage, renderUiMessage } from '../localization/uiMessage';
 import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seedanceVideoPicker';
-import type { AgentChrome, AgentChromeState, AgentFiles, AgentDebugLogView, AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { AgentBoundingBoxes, AgentChrome, AgentChromeState, AgentFiles, AgentDebugLogView, AgentItemPreview, AgentMode, AgentOption, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { CanvasViewApi } from '../components/Canvas';
 import type { GenerationRunObserver } from './useGeneration';
 import { createJobTracker } from '../services/canvasAgent/jobTracker';
@@ -77,6 +78,7 @@ const CROP_COPY_GAP = 32;
 export type CanvasAgentHostInput = {
   getCanvasDocument: () => { version: number; images: readonly CanvasImage[]; state: AppState };
   mutateCanvas: (update: (state: AppState) => AppState) => void;
+  boundingBoxes?: AgentBoundingBoxes & { update: (update: (regions: readonly FluxImageBoundingBox[]) => readonly FluxImageBoundingBox[], mentions?: MentionEdit) => void };
   undoCanvas: () => void;
   redoCanvas?: () => void;
   canvasBusy?: boolean;
@@ -134,7 +136,7 @@ export type CanvasAgentHostInput = {
 
 export type AgentRunInputs = {
   promptPrefix: string;
-  boundingBoxes: unknown;
+  boundingBoxes: readonly FluxImageBoundingBox[] | undefined;
   negativePrompt: string;
   secondShotPrompt: string;
   referenceOrder: readonly string[];
@@ -340,6 +342,7 @@ export const describeRunInputs = ({ runInputs, happyWanAction, t }: CanvasAgentH
   ...(runInputs.negativePrompt ? [{ key: t('agent.approval.negativePrompt'), value: runInputs.negativePrompt }] : []),
   ...(runInputs.secondShotPrompt ? [{ key: t('agent.approval.secondShot'), value: runInputs.secondShotPrompt }] : []),
   ...(runInputs.edit?.strokes?.count ? [{ key: t('agent.approval.annotations'), value: String(runInputs.edit.strokes.count) }] : []),
+  ...(runInputs.boundingBoxes?.length ? [{ key: t('boundingBoxes.tool'), value: runInputs.boundingBoxes.map(({ label }) => `@${label}`).join(', ') }] : []),
   ...(runInputs.promptPrefix.trim() ? [{ key: t('agent.approval.camera'), value: runInputs.promptPrefix.trim() }] : []),
 ];
 
@@ -455,6 +458,10 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
         else latest.current.mutateCanvas(state => ({ ...state, notes: edit.update(state.notes) }));
       } else if (edit.kind === 'clearStrokes') {
         latest.current.mutateCanvas(state => ({ ...state, paths: [] }));
+      } else if (edit.kind === 'addStrokes') {
+        latest.current.mutateCanvas(state => ({ ...state, paths: [...state.paths, ...edit.paths] }));
+      } else if (edit.kind === 'boundingBoxes') {
+        latest.current.boundingBoxes?.update(edit.update, edit.mentions);
       } else {
         latest.current.deleteItems(edit.ids);
       }
@@ -507,6 +514,15 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       if (note) latest.current.notes?.show(note);
     },
     getStrokeCount: () => latest.current.getCanvasDocument().state.paths.length,
+    getStrokes: () => latest.current.getCanvasDocument().state.paths,
+    modelTakesStrokes: agentModelId => {
+      const modelId = modelNamesOf(latest.current).resolveId(agentModelId);
+      return modelId !== null && getModelUiCapabilities(modelId).supportsAnnotate;
+    },
+    getBoundingBoxes: () => {
+      const { available, aspectRatio, regions } = latest.current.boundingBoxes ?? { available: false, aspectRatio: '1:1', regions: [] };
+      return { available, aspectRatio, regions };
+    },
     getCameraSettings: () => {
       const camera = latest.current.camera;
       return { available: camera?.available ?? false, selection: camera?.selection ?? EMPTY_CAMERA_SELECTION, promptPrefix: latest.current.runInputs.promptPrefix };
@@ -659,9 +675,9 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       documentVersion: latest.current.getCanvasDocument().version,
       items: describeItemContent(latest.current.getCanvasDocument().images, ids, tokenOf),
     }),
-    getItemThumbnail: id => {
+    getItemThumbnail: (id, options) => {
       const item = latest.current.getCanvasDocument().images.find(candidate => candidate.id === id);
-      return item ? createItemThumbnail(item) : null;
+      return item ? createItemThumbnail(item, latest.current.getCanvasDocument().state.paths, options) : null;
     },
     getSettingsDisplay: () => {
       const { modelControls, t, locale } = latest.current;

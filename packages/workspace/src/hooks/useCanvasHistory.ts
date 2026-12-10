@@ -53,7 +53,7 @@ type CanvasImageDraft = {
   initialIds: Set<string>;
 }; // One draft owns the staged slice and both merge checkpoints.
 
-type MentionEdit = { from: string; to: string } | { remove: readonly string[] };
+export type MentionEdit = { from: string; to: string } | { remove: readonly string[] };
 type PromptEdit = { before: string; after: string; mentions?: MentionEdit };
 
 type CanvasHistoryState = {

@@ -1,4 +1,5 @@
 import type { CanvasImage, GenerationInputs, Path } from '../../types';
+import { toPicturePaths } from '../../utils/annotationPaths';
 
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
@@ -21,6 +22,10 @@ export const digestPaths = (paths: readonly Path[]): PathsDigest => {
   ), FNV_OFFSET);
   return { count: paths.length, hash: hash.toString(16) };
 };
+
+export const digestSentStrokes = (paths: readonly Path[], picture: CanvasImage | null | undefined): PathsDigest => (
+  digestPaths(picture ? toPicturePaths(paths, picture) : paths)
+);
 
 export const createIdentityTokens = () => {
   const tokens = new WeakMap<object, number>();

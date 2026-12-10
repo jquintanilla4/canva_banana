@@ -1,7 +1,8 @@
 import type { ApprovalDetail } from './transcriptTypes';
 import type { FluxBatchResultRow } from '../fluxBatchService';
 import type { ItemThumbnail } from './thumbnails';
-import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasNote, CanvasRect, CanvasTranscript, CanvasVideoPromptBar, FalQueueJob, GenerationInputs, VideoPromptAreaMembership } from '../../types';
+import type { ApiProviderId, CanvasImage, CanvasMediaType, CanvasNote, CanvasRect, CanvasTranscript, CanvasVideoPromptBar, FalQueueJob, FluxImageBoundingBox, GenerationInputs, Path, VideoPromptAreaMembership } from '../../types';
+import type { MentionEdit } from '../../hooks/useCanvasHistory';
 import type { VideoAreaState } from '../../utils/videoPromptAreaEdits';
 import type { NewVideoPromptBarDefaults } from '../../utils/videoPromptBarDefaults';
 import type { SeedanceFinalResolution } from '../seedanceDraft/draft';
@@ -158,6 +159,8 @@ export type AgentPromptArea = CanvasRect & { id: string; memberIds?: readonly st
 
 export type AgentDebugLogView = { search: string; mediaOnly: boolean };
 
+export type AgentBoundingBoxes = { available: boolean; aspectRatio: string; regions: readonly FluxImageBoundingBox[] };
+
 export type AgentItemPreview = { mediaType: CanvasMediaType; src: string };
 
 export type CanvasAgentHost = {
@@ -174,7 +177,7 @@ export type CanvasAgentHost = {
   runGeneration: (observer: GenerationRunObserver) => Promise<void>;
   removeItems: (ids: string[]) => void;
   getItemPreview: (id: string) => AgentItemPreview | null;
-  getItemThumbnail: (id: string) => ItemThumbnail | null;
+  getItemThumbnail: (id: string, options?: { grid?: boolean }) => ItemThumbnail | null;
   getRunInputsSignature: () => string;
   getItemsSignature: (ids: readonly string[]) => string;
   getSettingsDisplay: () => ApprovalDetail[];
@@ -196,6 +199,9 @@ export type CanvasAgentHost = {
   nextNoteLabel: () => number;
   showNote: (id: string) => void;
   getStrokeCount: () => number;
+  getStrokes: () => readonly Path[];
+  modelTakesStrokes: (modelId: string) => boolean;
+  getBoundingBoxes: () => AgentBoundingBoxes;
   getCameraSettings: () => { available: boolean; selection: CameraSettingsSelection; promptPrefix: string };
   setCameraSettings: (selection: CameraSettingsSelection) => void;
   downloadItems: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
@@ -259,6 +265,8 @@ export type CanvasEdit =
   | { kind: 'images'; update: (images: readonly CanvasImage[]) => CanvasImage[] }
   | { kind: 'notes'; update: (notes: readonly CanvasNote[]) => CanvasNote[] }
   | { kind: 'clearStrokes' }
+  | { kind: 'addStrokes'; paths: readonly Path[] }
+  | { kind: 'boundingBoxes'; update: (regions: readonly FluxImageBoundingBox[]) => readonly FluxImageBoundingBox[]; mentions?: MentionEdit }
   | { kind: 'videoAreas'; update: (state: VideoAreaState, images: CanvasImage[]) => VideoAreaState };
 
 export type VideoAreaSnapshot = VideoAreaState & {

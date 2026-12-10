@@ -75,7 +75,7 @@ import { useSnapshotIO } from './hooks/useSnapshotIO';
 import { useCanvasMediaActions } from './hooks/useCanvasMediaActions';
 import { useFluxBatchCanvasPlacement } from './hooks/useFluxBatchCanvasPlacement';
 import { useCanvasAgentHost } from './hooks/useCanvasAgentHost';
-import { digestPaths } from './services/canvasAgent/runInputsDigest';
+import { digestPaths, digestSentStrokes } from './services/canvasAgent/runInputsDigest';
 import { blindModelNames, blindTestKeyOf } from './services/canvasAgent/modelNames';
 import { scrubPromptBarControl } from './components/promptBarControls';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -236,7 +236,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   }, []);
   const {
     fluxImageBoundingBoxes, fluxImageLayoutAnchor, transferFluxImageLayout, setFluxImageLayoutAnchor,
-    saveBoundingBox, deleteBoundingBox, changeBoundingBoxBounds, moveBoundingBoxLayout, deleteBoundingBoxLayout,
+    saveBoundingBox, deleteBoundingBox, updateBoundingBoxes, changeBoundingBoxBounds, moveBoundingBoxLayout, deleteBoundingBoxLayout,
   } = useFluxImageLayout({
     fluxImageLayout, setState, replaceState, canvasDocumentVersion,
     isToolActive: tool === Tool.BOUNDING_BOXES, onDeleteLayout: handleDeleteFluxImageLayout,
@@ -1381,7 +1381,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const promptBarModelOptions = mapModelOptions(withSelectedSeedanceVideoPickerOption(
     getAvailableModelOptions(fal.falModelMode), selectedPromptBarModel,
   ));
-  const agentStrokes = useMemo(() => (appMode === 'ANNOTATE' ? digestPaths(paths) : null), [appMode, paths]);
+  const agentStrokes = useMemo(() => (appMode === 'ANNOTATE' ? digestSentStrokes(paths, activePrimaryImage) : null), [activePrimaryImage, appMode, paths]);
   const agentEditInputs = useMemo(() => (
     !fal.isVideoMode && activePrimaryImage ? { appMode, strokes: agentStrokes } : null
   ), [activePrimaryImage, agentStrokes, appMode, fal.isVideoMode]);
@@ -1576,10 +1576,16 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     getHistoryNeighbors,
     duplicateImages,
     notes: agentNotes,
+    boundingBoxes: {
+      available: canUseBoundingBoxes && !isPresentationMode,
+      aspectRatio: fluxAspectRatio,
+      regions: fluxImageBoundingBoxes,
+      update: updateBoundingBoxes,
+    },
     camera: agentCamera,
     downloadItems,
     openUploadPicker,
-    canvasBusy: cropMode !== null || transformMode !== null || isResizing || displayedImages !== images
+    canvasBusy: cropMode !== null || transformMode !== null || isResizing || displayedImages !== images || displayedPaths !== paths
       || displayedVideoPromptAreas !== videoPromptAreas || displayedVideoPromptBars !== videoPromptBars,
     videoBars: agentVideoBars,
     runSavedGeneration: submitEmbeddedVideoRun,
@@ -1587,6 +1593,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       appMode,
       tool,
       paths: digestPaths(paths),
+      picturePlaces: paths.length > 0 ? images.map(({ id, x, y, width, height, rotation }) => [id, x, y, width, height, rotation]) : [],
       promptPrefix: cameraPromptPrefix,
       happyWanAction: inferredHappyWanAction,
       videoNegativePrompt,

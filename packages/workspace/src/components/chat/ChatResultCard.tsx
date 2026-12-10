@@ -43,6 +43,8 @@ const EDIT_LABEL_KEYS: Record<CanvasEditCard['action'], { one: MessageKey; other
   resize: { one: 'agent.result.edit.resize.one', other: 'agent.result.edit.resize.other' },
   notes: { one: 'agent.result.edit.notes.one', other: 'agent.result.edit.notes.other' },
   clearStrokes: { one: 'agent.result.edit.clearStrokes.one', other: 'agent.result.edit.clearStrokes.other' },
+  drawStrokes: { one: 'agent.result.edit.drawStrokes.one', other: 'agent.result.edit.drawStrokes.other' },
+  boundingBoxes: { one: 'agent.result.edit.boundingBoxes.one', other: 'agent.result.edit.boundingBoxes.other' },
   videoArea: { one: 'agent.result.edit.videoArea.one', other: 'agent.result.edit.videoArea.other' },
   videoBar: { one: 'agent.result.edit.videoBar.one', other: 'agent.result.edit.videoBar.other' },
   removeBackground: { one: 'agent.result.edit.removeBackground.one', other: 'agent.result.edit.removeBackground.other' },

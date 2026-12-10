@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Tool, type CanvasImage, type Path } from '../../../types';
-import { collectGenerationInputIds, createIdentityTokens, describeItemContent, digestPaths } from '../runInputsDigest';
+import { collectGenerationInputIds, createIdentityTokens, describeItemContent, digestPaths, digestSentStrokes } from '../runInputsDigest';
 import { fakeCanvasItem } from '../../../test/fakeAgentHost';
 
 const stroke = (overrides: Partial<Path> = {}): Path => ({ points: [{ x: 1, y: 2 }, { x: 3, y: 4 }], color: '#f00', size: 4, tool: Tool.ANNOTATE, ...overrides });
@@ -14,6 +14,16 @@ describe('run input digests', () => {
     expect(digestPaths([stroke({ color: '#0f0' })]).hash).not.toBe(base.hash);
     expect(digestPaths([stroke({ size: 5 })]).hash).not.toBe(base.hash);
     expect(digestPaths([stroke(), stroke()]).count).toBe(2);
+  });
+
+  it('notices when the picture moves or changes size under its strokes', () => {
+    const picture = { ...fakeCanvasItem('a'), x: 0, y: 0, width: 100, height: 100, rotation: 0, naturalWidth: 200, naturalHeight: 200 } as CanvasImage;
+    const before = digestSentStrokes([stroke()], picture);
+    expect(digestSentStrokes([stroke()], { ...picture })).toEqual(before);
+    expect(digestSentStrokes([stroke()], { ...picture, x: 10 }).hash).not.toBe(before.hash);
+    expect(digestSentStrokes([stroke()], { ...picture, width: 50, height: 50 }).hash).not.toBe(before.hash);
+    expect(digestSentStrokes([stroke()], null)).toEqual(digestPaths([stroke()]));
+    expect(digestSentStrokes([], { ...picture, x: 10 })).toEqual(digestSentStrokes([], picture));
   });
 
   it('describes item content without position and notices a replaced file', () => {

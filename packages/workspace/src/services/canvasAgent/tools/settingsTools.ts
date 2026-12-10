@@ -62,18 +62,27 @@ const modeOfModel = (host: CanvasAgentHost, modelId: string): AgentMode | null =
   return modes.find(mode => host.getModelOptions(mode).some(option => option.value === modelId && !option.disabled)) ?? null;
 };
 
+const assertStrokesKept = (host: CanvasAgentHost, mode: AgentMode, modelId: string) => {
+  const strokes = host.getStrokeCount();
+  if (strokes === 0 || (mode === 'image' && host.modelTakesStrokes(modelId))) return;
+  throw new AgentToolError('strokes_would_be_cleared', 'That model does not use drawn strokes, so switching to it clears them. Ask the user first, then clear them with clear_strokes and try again, or keep an image model that uses strokes.', { strokes });
+};
+
 export const applyModelAndMode = async (host: CanvasAgentHost, { mode, modelId }: { mode?: AgentMode; modelId?: string }) => {
   if (modelId) {
     const modelMode = modeOfModel(host, modelId);
     if (!modelMode) throw new AgentToolError('unknown_model', 'That model id is not in the model list. Call list_models.', { modelId });
     if (mode && mode !== modelMode) throw new AgentToolError('mode_mismatch', `That model is a ${modelMode} model.`, { modelId, mode: modelMode });
     if (host.getSnapshot().selectedModelId !== modelId) {
+      assertStrokesKept(host, modelMode, modelId);
       host.setModel(modelId);
       await host.waitForRender();
     }
     return;
   }
-  if (mode && host.getSnapshot().mode !== mode) {
+  const snapshot = host.getSnapshot();
+  if (mode && snapshot.mode !== mode) {
+    assertStrokesKept(host, mode, mode === 'video' ? snapshot.videoModelId : snapshot.imageModelId);
     host.setMode(mode);
     await host.waitForRender();
   }

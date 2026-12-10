@@ -34,6 +34,8 @@ export const inspectCanvasTool = defineTool({
     const snapshot = host.getSnapshot();
     const counts = { image: 0, video: 0, audio: 0 };
     snapshot.items.forEach(item => { counts[item.mediaType] += 1; });
+    const strokes = host.getStrokeCount();
+    const boxes = host.getBoundingBoxes();
     return {
       result: {
         promptBar: snapshot.prompt.slice(0, 4000),
@@ -43,6 +45,8 @@ export const inspectCanvasTool = defineTool({
         videoModel: describeActiveModel(host, 'video', snapshot.videoModelId),
         selection: snapshot.selection,
         itemCounts: counts,
+        ...(strokes > 0 ? { drawnStrokes: strokes } : {}),
+        ...(boxes.available && boxes.regions.length > 0 ? { boundingBoxes: boxes.regions.map(region => region.label) } : {}),
         activeJobs: snapshot.jobs.filter(job => ACTIVE_JOB_STATUSES.has(job.status)).length,
       },
     };

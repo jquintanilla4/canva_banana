@@ -27,7 +27,7 @@ const item = (id: string, mediaType: 'image' | 'video' = 'image') => ({
 }) as CanvasImage;
 
 const ITEMS = [item('a'), item('b'), item('c'), item('clip', 'video')];
-const DOCUMENT = { version: 1, images: ITEMS, state: {} };
+const DOCUMENT = { version: 1, images: ITEMS, state: { paths: [] } };
 const NOOP = () => {};
 const MODELS = { image: [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID], video: [FLUX_3_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID] };
 const DRAFT_VERSION = SEEDANCE2_VOLCENGINE_MODEL_OPTIONS.find(option => getSeedance2VolcengineModelCapabilities(option.value).supportsDraft)?.value ?? '';

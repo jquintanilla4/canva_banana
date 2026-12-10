@@ -30,7 +30,7 @@ export const viewItemsTool = defineTool({
       images.push({ type: 'image', data: thumbnail.data, mimeType: thumbnail.mimeType });
       return { ...descriptor, picture: images.length };
     });
-    return { result: { items, pictures: images.length }, images };
+    return { result: { items, pictures: images.length, ...(host.getStrokeCount() > 0 ? { strokes: 'Strokes drawn over a picture show in it, but they are not part of the picture file.' } : {}) }, images };
   },
 });
 

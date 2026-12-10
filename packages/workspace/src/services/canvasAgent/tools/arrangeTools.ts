@@ -2,6 +2,9 @@ import { Type } from '@earendil-works/pi-ai';
 import { planArrangement } from '../arrangeLayout';
 import { findUnknownIds } from '../canvasItems';
 import { AgentToolError, defineTool } from './defineTool';
+import type { CanvasAgentHost } from '../types';
+import { describeStrokesLeftBehind } from '../strokeNotes';
+import { describeRegions } from './drawTools';
 
 const MAX_ARRANGE_IDS = 200;
 const MIN_SELECTION_TO_ARRANGE = 2;
@@ -30,11 +33,24 @@ export const arrangeItemsTool = defineTool({
     }
     const editId = await host.applyCanvasEdit({ kind: 'move', positions: plan.positions });
     return {
-      result: { moved: plan.positions.size, groups, skipped: plan.skipped },
+      result: { moved: plan.positions.size, groups, skipped: plan.skipped, ...describeStrokesLeftBehind(host) },
       ...(editId ? { card: { kind: 'canvasEdit' as const, action: 'arrange' as const, itemCount: plan.positions.size, editId } } : {}),
     };
   },
 });
+
+const describeDrawingChange = (host: CanvasAgentHost) => {
+  const strokesBefore = host.getStrokeCount();
+  const boxesBefore = host.getBoundingBoxes().regions;
+  return () => {
+    const strokesNow = host.getStrokeCount();
+    const boxesNow = host.getBoundingBoxes().regions;
+    return {
+      ...(strokesNow !== strokesBefore ? { strokes: { before: strokesBefore, now: strokesNow } } : {}),
+      ...(boxesNow !== boxesBefore ? { boundingBoxesNow: describeRegions(boxesNow) } : {}),
+    };
+  };
+};
 
 export const undoLastChangeTool = defineTool({
   name: 'undo_last_change',
@@ -44,6 +60,7 @@ export const undoLastChangeTool = defineTool({
   run: async (_args, { host }) => {
     const editId = host.getLastEditId();
     if (!editId) throw new AgentToolError('nothing_to_undo', 'The assistant has not changed the canvas in this session.');
+    const drawingChange = describeDrawingChange(host);
     if (!host.undoEdit(editId, 'agent')) {
       throw new AgentToolError('canvas_changed', 'The canvas changed after that edit, so it cannot be undone safely. The user can still use Undo in the toolbar.');
     }
@@ -51,7 +68,7 @@ export const undoLastChangeTool = defineTool({
     if (!host.historyMoveLanded()) {
       throw new AgentToolError('canvas_changed', 'The user was changing the canvas at the same moment, so the undo applied to their change instead. Tell the user and let them check the canvas.');
     }
-    return { result: { undone: true } };
+    return { result: { undone: true, ...drawingChange() } };
   },
 });
 
@@ -61,6 +78,7 @@ export const redoLastChangeTool = defineTool({
   description: 'Redo the change that undo_last_change just reverted. It never redoes anything the user undid, and it refuses if anything changed the canvas since the undo.',
   parameters: Type.Object({}),
   run: async (_args, { host }) => {
+    const drawingChange = describeDrawingChange(host);
     const outcome = host.redoEdit();
     if (outcome === 'nothing_to_redo') throw new AgentToolError('nothing_to_redo', 'There is no assistant undo to redo. Only the last undo_last_change can be redone.');
     if (outcome === 'canvas_changed') throw new AgentToolError('canvas_changed', 'The canvas changed after the undo, so it cannot be redone safely. The user can still use Redo in the toolbar.');
@@ -68,7 +86,7 @@ export const redoLastChangeTool = defineTool({
     if (!host.historyMoveLanded()) {
       throw new AgentToolError('canvas_changed', 'The user was changing the canvas at the same moment, so the redo did not apply. The user can still use Redo in the toolbar.');
     }
-    return { result: { redone: true } };
+    return { result: { redone: true, ...drawingChange() } };
   },
 });
 
