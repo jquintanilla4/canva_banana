@@ -48,6 +48,22 @@ export interface CanvasImageMetadata {
   creativity?: number;
   generation?: GenerationInputs;
   volcengineLastFrameTaskId?: string;
+  videoFrame?: { sourceVideoId: string; time: number };
+  transcript?: CanvasTranscript;
+}
+
+export interface CanvasTranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface CanvasTranscript {
+  text: string;
+  language?: string;
+  segments: CanvasTranscriptSegment[];
+  modelId: string;
+  createdAt: number;
 }
 
 export type CanvasMediaType = 'image' | 'video' | 'audio';
@@ -323,6 +339,7 @@ export interface GenerationInputs {
   editAppMode?: AppMode; // App mode used when replaying an edit.
   editTool?: Tool.SELECTION | Tool.FREE_SELECTION | Tool.ANNOTATE; // Tool used to build the edit request.
   editPaths?: Path[]; // Saved edit strokes for retry.
+  editPathSpace?: 'picture';
   referenceVideoIds?: string[];
   referenceAudioIds?: string[];
   elementImageIds?: string[];
@@ -368,6 +385,7 @@ export interface CanvasImage {
   file: File;
   isPlaying?: boolean;
   isFavorite?: boolean;
+  addedAt?: number;
   hasAudio?: boolean;
   videoDuration?: number; // Saved seconds keep lazy snapshot videos metadata-free on restore.
   metadata?: CanvasImageMetadata;

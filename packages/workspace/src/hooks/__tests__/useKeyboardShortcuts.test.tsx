@@ -35,6 +35,22 @@ describe('useKeyboardShortcuts', () => {
     input.remove();
   });
 
+  it('keeps shortcuts working after a slider was used', () => {
+    const onDelete = vi.fn();
+    renderHook(() => useKeyboardShortcuts({ onGenerate: vi.fn(), appMode: 'CANVAS', onToolChange: vi.fn(), requestZoomIn: vi.fn(), requestZoomOut: vi.fn(), onDelete }));
+    const press = (type: string) => {
+      const input = document.createElement('input');
+      input.type = type;
+      document.body.appendChild(input);
+      act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })); });
+      input.remove();
+    };
+    press('text');
+    expect(onDelete).not.toHaveBeenCalled();
+    press('range');
+    expect(onDelete).toHaveBeenCalledOnce();
+  });
+
   it('suppresses edit shortcuts but keeps zoom shortcuts in presentation mode', () => {
     const onGenerate = vi.fn();
     const onToolChange = vi.fn();

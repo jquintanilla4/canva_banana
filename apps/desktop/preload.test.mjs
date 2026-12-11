@@ -352,6 +352,16 @@ describe('preload desktop bridge', () => {
     expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:app-icon-set-selected', 'institute');
   });
 
+  it('asks the main process to change the app language', async () => {
+    const ipcRenderer = { sendSync: vi.fn(), invoke: vi.fn(async () => true), on: vi.fn(), removeListener: vi.fn() };
+    const contextBridge = { exposeInMainWorld: vi.fn((_name, api) => { exposedApi = api; }) };
+
+    loadPreloadWithElectron({ contextBridge, ipcRenderer });
+
+    await expect(exposedApi.locale.set('ja')).resolves.toBe(true);
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:set-locale', 'ja');
+  });
+
   it('exposes a native clipboard write helper', async () => {
     const ipcRenderer = {
       sendSync: vi.fn(),

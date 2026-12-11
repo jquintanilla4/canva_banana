@@ -4,7 +4,7 @@ import type { DesktopSnapshotReadSource } from './runtimeConfig';
 import {
   readSnapshotBlobPartAsArrayBuffer,
   isSnapshotMediaBlob,
-  writeSnapshotBinary,
+  materializeSnapshotBinary,
   writeSnapshotBinaryStreaming,
   type SnapshotBinary,
   type SnapshotMediaBlob,
@@ -17,6 +17,7 @@ export type BackupSessionRecord = {
   updatedAt: number;
   fileName: string;
   size: number;
+  kind?: 'safety';
   blob?: Blob;
   source?: DesktopSnapshotReadSource;
 };
@@ -72,6 +73,7 @@ const writeDesktopBackupBlob = async (record: BackupSessionRecord, fileMenu: Ret
     updatedAt: record.updatedAt,
     fileName: record.fileName,
     size: record.size,
+    ...(record.kind ? { kind: record.kind } : {}),
   });
   try {
     for (let offset = 0; offset < record.blob.size; offset += DESKTOP_BACKUP_CHUNK_BYTES) {
@@ -117,6 +119,7 @@ const writeDesktopBackupBinary = async (record: BackupSessionRecord, binary: Sna
     updatedAt: record.updatedAt,
     fileName: record.fileName,
     size: record.size,
+    ...(record.kind ? { kind: record.kind } : {}),
   });
   try {
     await writeSnapshotBinaryStreaming(binary, {
@@ -127,24 +130,6 @@ const writeDesktopBackupBinary = async (record: BackupSessionRecord, binary: Sna
     await fileMenu.abortSnapshotWrite({ writeId: session.writeId }).catch(() => undefined);
     throw error;
   }
-};
-
-const materializeSnapshotBinaryBlob = async (binary: SnapshotBinary): Promise<Blob> => {
-  const parts: BlobPart[] = [];
-  await writeSnapshotBinary(binary, {
-    write: async data => {
-      if (typeof data === 'string') {
-        parts.push(data);
-        return;
-      }
-      if (data instanceof Blob) {
-        parts.push(data); // Real Blobs compose zero-copy; writeSnapshotBinary rejects lazy media on this path.
-        return;
-      }
-      parts.push(data.slice());
-    },
-  });
-  return new Blob(parts, { type: 'application/octet-stream' });
 };
 
 // Open (or create) the local backup database used for autosave sessions.
@@ -324,7 +309,7 @@ export const saveBackupSessionBinary = async (record: BackupSessionRecord, binar
     await writeDesktopBackupBinary(record, binary, storage.fileMenu);
     return;
   }
-  const blob = record.blob ?? await materializeSnapshotBinaryBlob(binary);
+  const blob = record.blob ?? await materializeSnapshotBinary(binary);
   await saveBackupSessionInStorage({ ...record, size: blob.size, blob }, storage);
 };
 
@@ -369,9 +354,18 @@ const deleteBackupSessionInStorage = async (id: string, storage: BackupStorage):
 
 export const deleteBackupSession = (id: string): Promise<void> => deleteBackupSessionInStorage(id, captureBackupStorage());
 
-export const pruneBackupSessions = async (limit: number): Promise<void> => {
+export const SAFETY_BACKUP_LIMIT = 5;
+
+const pruneBackupKind = async (limit: number, isKind: (session: BackupSessionSummary) => boolean, keepIds: readonly string[]): Promise<void> => {
   const storage = captureBackupStorage();
-  const sessions = await listBackupSessionsInStorage(storage);
-  if (sessions.length <= limit) return;
-  await Promise.all(sessions.slice(limit).map(session => deleteBackupSessionInStorage(session.id, storage)));
-}; // Keep only recent backups, deleting from the same project that supplied the list.
+  const sessions = (await listBackupSessionsInStorage(storage)).filter(isKind);
+  const kept = new Set(keepIds);
+  const stale = sessions.slice(limit).filter(session => !kept.has(session.id));
+  await Promise.all(stale.map(session => deleteBackupSessionInStorage(session.id, storage)));
+};
+
+export const pruneBackupSessions = (limit: number): Promise<void> =>
+  pruneBackupKind(limit, session => session.kind !== 'safety', []);
+
+export const pruneSafetyBackups = (limit: number, keepIds: readonly string[] = []): Promise<void> =>
+  pruneBackupKind(limit, session => session.kind === 'safety', keepIds);

@@ -1,11 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Canvas } from '../Canvas';
+import { Canvas, type CanvasViewApi } from '../Canvas';
 import { Tool, type CanvasImage, type CanvasNote, type CanvasVideoPromptArea, type CanvasVideoPromptBar } from '../../types';
 import { createLazyVideoFromUrl, isVideoPlaybackUnavailable, markVideoPlaybackUnavailable } from '../../services/mediaService';
 import { getGenerationTransferBlockReason } from '../../utils/generationPromptBarTransfer';
+import * as canvasRenderer from '../canvas/render/drawCanvas';
 import * as imageLodCache from '../canvas/render/imageLodCache';
+import * as videoFrameService from '../../services/videoFrame';
 
 type CanvasProps = ComponentProps<typeof Canvas>;
 
@@ -481,6 +483,28 @@ describe('Canvas selection temporary pan', () => {
     expect(onVideoPromptAreaSelect).not.toHaveBeenCalled();
   });
 
+  it('pauses an unselected playing video from its hover controls without selecting it', () => {
+    const video = buildVideo();
+    if (!(video.element instanceof HTMLVideoElement)) throw new Error('Expected a video fixture');
+    Object.defineProperty(video.element, 'paused', { value: false });
+    video.element.muted = true;
+    const onImageSelect = vi.fn();
+    const { container } = render(<Canvas {...buildCanvasProps({ images: [video], onImageSelect })} />);
+    const root = container.querySelector('[data-canvas-root="true"]');
+    if (!root) throw new Error('Expected the canvas root');
+
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+    fireEvent.mouseMove(root, { clientX: 25, clientY: 30 });
+    expect(video.element.muted).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(video.element.pause).toHaveBeenCalledOnce();
+    expect(onImageSelect).not.toHaveBeenCalled();
+
+    fireEvent.mouseMove(root, { clientX: 250, clientY: 150 });
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+    expect(video.element.muted).toBe(true);
+  });
+
   it('refreshes video hover audio when a pan gesture ends', () => {
     const videoImage = buildVideo();
     const videoElement = videoImage.element as HTMLVideoElement;
@@ -860,6 +884,150 @@ describe('Canvas selection temporary pan', () => {
     expect(videoElement.muted).toBe(true);
   });
 
+  it('keeps playback and seeking in the toolbar when the clip is too small for its transport', () => {
+    const video = { ...buildVideo(), width: 24, height: 20, isPlaying: false, videoDuration: 10 };
+    render(<Canvas {...buildCanvasProps({ images: [video], selectedImageIds: [video.id] })} />);
+    expect(screen.queryByRole('slider', { name: 'Video playhead' })).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Position in clip' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+  });
+
+  it.each([Tool.BRUSH, Tool.ERASE, Tool.NOTE, Tool.VIDEO_PROMPT_AREA])('does not overlay video transport while using %s', tool => {
+    const video = { ...buildVideo(), width: 320, height: 240, isPlaying: false };
+    const { container } = render(<Canvas {...buildCanvasProps({ images: [video], tool })} />);
+    const root = container.querySelector('[data-canvas-root]') as HTMLElement;
+    fireEvent.mouseMove(root, { clientX: 20, clientY: 20 });
+    expect(screen.queryByRole('slider', { name: 'Video playhead' })).toBeNull();
+  });
+
+  it('keeps foreground media selectable when it overlaps a video', () => {
+    const video = { ...buildVideo(), width: 320, height: 240, isPlaying: false };
+    const foreground = { ...buildImage(), x: 100, y: 180 };
+    const props = buildCanvasProps({ images: [video, foreground] });
+    const { container } = render(<Canvas {...props} />);
+    const root = container.querySelector('[data-canvas-root]') as HTMLElement;
+    fireEvent.mouseMove(root, { clientX: 20, clientY: 20 });
+    expect(screen.queryByRole('slider', { name: 'Video playhead' })).toBeNull();
+    fireEvent.mouseDown(root, { clientX: 110, clientY: 200, button: 0 });
+    fireEvent.mouseUp(root, { clientX: 110, clientY: 200, button: 0 });
+    expect(props.onImageSelect).toHaveBeenCalledWith(foreground.id);
+  });
+
+  it('keeps a note pin over the video controls clickable and draggable', () => {
+    const video = { ...buildVideo(), width: 320, height: 240, isPlaying: false, videoDuration: 10 };
+    const note = { ...buildNote(), anchor: { x: 100, y: 250 } };
+    const props = buildCanvasProps({ images: [video], notes: [note], selectedImageIds: [video.id] });
+    const { container } = render(<Canvas {...props} />);
+    const root = container.querySelector('[data-canvas-root]') as HTMLElement;
+    fireEvent.mouseMove(root, { clientX: 20, clientY: 20 });
+    expect(screen.queryByRole('slider', { name: 'Video playhead' })).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Position in clip' })).toBeTruthy();
+    fireEvent.mouseDown(root, { clientX: 100, clientY: 240, button: 0 });
+    fireEvent.mouseUp(root, { clientX: 100, clientY: 240, button: 0 });
+    expect(props.onAnchorClick).toHaveBeenCalledWith(note.id);
+    dragCanvas(root, { x: 100, y: 240 }, { x: 140, y: 220 });
+    expect(props.onNotesChange).toHaveBeenCalledWith([expect.objectContaining({ anchor: { x: 140, y: 230 } })]);
+  });
+
+  it('opens and reopens the frame and trim editor through the scissors button', () => {
+    const video = { ...buildVideo(), isPlaying: false };
+    render(<Canvas {...buildCanvasProps({ images: [video], selectedImageIds: [video.id] })} />);
+
+    expect(screen.getByRole('button', { name: 'Quick capture current frame as image' })).toBeTruthy();
+    const editVideo = screen.getByRole('button', { name: 'Capture frame or trim video' });
+    expect(screen.queryByRole('dialog', { name: 'Video timeline' })).toBeNull();
+    fireEvent.click(editVideo);
+    expect(screen.getByRole('combobox', { name: 'Use frame as' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Export trimmed copy' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close video timeline' }));
+    expect(screen.queryByRole('dialog', { name: 'Video timeline' })).toBeNull();
+    fireEvent.click(editVideo);
+    expect(screen.getByRole('dialog', { name: 'Video timeline' })).toBeTruthy();
+  });
+
+  it('does not capture an intermediate frame while the latest scrub is still pending', async () => {
+    const video = { ...buildVideo(), isPlaying: false };
+    const media = video.element as HTMLVideoElement;
+    Object.defineProperties(media, { duration: { value: 10 }, readyState: { value: 2 } });
+    const capture = vi.spyOn(videoFrameService, 'captureVideoFrame').mockRejectedValue(new Error('capture attempted'));
+    try {
+      const props = buildCanvasProps({ images: [video], selectedImageIds: [video.id] });
+      render(<Canvas {...props} />);
+      const slider = screen.getByRole('slider', { name: 'Video playhead' });
+      await act(async () => { fireEvent.change(slider, { target: { value: '2' } }); });
+      fireEvent.change(slider, { target: { value: '7' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Quick capture current frame as image' }));
+      expect(capture).not.toHaveBeenCalled();
+      expect(props.onError).toHaveBeenCalledWith({ key: 'canvas.videoTimeline.waitForSeek' });
+      await act(async () => { fireEvent.seeked(media); });
+      await act(async () => { fireEvent.seeked(media); });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Quick capture current frame as image' })); });
+      expect(capture).toHaveBeenCalledOnce();
+    } finally {
+      capture.mockRestore();
+    }
+  });
+
+  it('freezes the canvas while the timeline scrubs and plays, then redraws when dismissed', async () => {
+    const video = { ...buildVideo(), isPlaying: false };
+    const otherVideo = buildVideo('other-video');
+    const media = video.element as HTMLVideoElement;
+    Object.defineProperties(media, {
+      duration: { value: 10 },
+      readyState: { value: 2 },
+      videoWidth: { value: 100 },
+      videoHeight: { value: 80 },
+      paused: { value: true, writable: true },
+    });
+    media.play = vi.fn(async () => {
+      Object.defineProperty(media, 'paused', { value: false });
+      media.dispatchEvent(new Event('play'));
+    });
+    media.pause = vi.fn(() => {
+      Object.defineProperty(media, 'paused', { value: true });
+      media.dispatchEvent(new Event('pause'));
+    });
+    const draw = vi.spyOn(canvasRenderer, 'drawCanvas').mockImplementation(() => {});
+    const grid = vi.spyOn(canvasRenderer, 'drawDotGridLayer').mockImplementation(() => {});
+    const context = vi.mocked(HTMLCanvasElement.prototype.getContext);
+    context.mockReturnValue({ clearRect: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+    try {
+      const props = buildCanvasProps({ images: [video, otherVideo], selectedImageIds: [video.id] });
+      const { container, rerender } = render(<Canvas {...props} />);
+      const root = container.querySelector('[data-canvas-root]') as HTMLElement;
+      expect(draw).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Capture frame or trim video' }));
+      expect(root.hasAttribute('inert')).toBe(true);
+      expect((otherVideo.element as HTMLVideoElement).pause).toHaveBeenCalled();
+      const pausedImages = vi.mocked(props.onImagesChange).mock.lastCall?.[0];
+      expect(pausedImages?.every(image => !image.isPlaying)).toBe(true);
+      rerender(<Canvas {...props} images={pausedImages!} />);
+      draw.mockClear();
+      const dialog = screen.getByRole('dialog', { name: 'Video timeline' });
+      const playhead = within(dialog).getByRole('slider', { name: 'Video playhead' });
+      await act(async () => { fireEvent.keyDown(playhead, { key: 'ArrowRight', shiftKey: true }); });
+      await act(async () => { fireEvent.seeked(media); });
+      expect(media.currentTime).toBe(1);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Play' }));
+      act(() => { media.currentTime = 2; media.dispatchEvent(new Event('timeupdate')); });
+      expect(media.paused).toBe(false);
+      expect(draw).not.toHaveBeenCalled();
+      expect(props.onImagesChange).toHaveBeenCalledOnce();
+      fireEvent.pointerDown(dialog);
+      fireEvent.click(dialog);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(root.hasAttribute('inert')).toBe(false);
+      expect(document.activeElement).toBe(root);
+      expect(media.paused).toBe(true);
+      expect(draw).toHaveBeenCalled();
+      expect(props.onImageSelect).not.toHaveBeenCalled();
+    } finally {
+      draw.mockRestore();
+      grid.mockRestore();
+      context.mockReturnValue(null);
+    }
+  });
+
   it('wakes an older lazy snapshot video when the user presses Play', () => {
     const videoElement = createLazyVideoFromUrl('canva-banana-snapshot://media/source-1/0/1/legacy.mp4', 1280, 720);
     const load = vi.spyOn(videoElement, 'load').mockImplementation(() => {});
@@ -1079,5 +1247,54 @@ describe('Canvas selection temporary pan', () => {
     fireEvent.wheel(root, { deltaY: 1, deltaMode: 0, clientX: 400, clientY: 300 });
 
     expect(onScaleChange).toHaveBeenLastCalledWith(expect.closeTo(Math.exp(-0.001), 6));
+  });
+
+  it('offers Transcribe on sound items only with Sound Captions on, then shows the transcript', () => {
+    const onTranscribeItem = vi.fn();
+    const video = { ...buildVideo(), isPlaying: false, videoDuration: 12 };
+    const props = buildCanvasProps({ images: [video], selectedImageIds: ['video-1'], onTranscribeItem });
+    const { rerender } = render(<Canvas {...props} />);
+    expect(screen.queryByRole('button', { name: 'Transcribe' })).toBeNull();
+
+    rerender(<Canvas {...props} soundItemIds={new Set(['video-1'])} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
+    expect(onTranscribeItem).toHaveBeenCalledWith('video-1');
+
+    rerender(<Canvas {...props} soundItemIds={new Set(['video-1'])} transcribingIds={new Set(['video-1'])} />);
+    expect((screen.getByRole('button', { name: 'Transcribe' }) as HTMLButtonElement).disabled).toBe(true);
+
+    const transcript = { text: 'Hi there', segments: [{ start: 0, end: 1, text: 'Hi there' }], modelId: 'fal-ai/wizper', createdAt: 1 };
+    rerender(<Canvas {...props} images={[{ ...video, metadata: { source: 'generated', transcript } }]} soundItemIds={new Set(['video-1'])} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show transcript' }));
+    expect(within(screen.getByRole('dialog', { name: 'Transcript' })).getByText('Hi there')).toBeTruthy();
+  });
+
+  it('exposes an imperative view API that zooms without touching the selection', () => {
+    const viewApiRef: { current: CanvasViewApi | null } = { current: null };
+    const onScaleChange = vi.fn();
+    const onImageSelect = vi.fn();
+    const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const { unmount } = render(<Canvas {...buildCanvasProps({ images: [buildImage('a'), { ...buildImage('b'), x: 400, y: 300 }], onScaleChange, onImageSelect, viewApiRef })} />);
+    const api = viewApiRef.current;
+    expect(api?.getView()).toEqual({ scale: 1, pan: { x: 0, y: 0 }, width: 800, height: 600 });
+
+    act(() => { expect(api?.setScale(2)).toBe(2); });
+    expect(onScaleChange).toHaveBeenLastCalledWith(2);
+
+    act(() => { expect(api?.zoomToItems(['a'])).toBe(true); });
+    expect(api?.getView()?.scale).toBeCloseTo(Math.min(800 / 100, 600 / 80) * 0.9, 5);
+    expect(api?.zoomToItems(['ghost'])).toBe(false);
+
+    const before = api?.getView()?.scale ?? 0;
+    act(() => api?.zoomBy('out'));
+    expect(api?.getView()?.scale).toBeLessThan(before);
+    act(() => { expect(api?.zoomToFit()).toBe(true); });
+    expect(onImageSelect).not.toHaveBeenCalled();
+
+    unmount();
+    expect(viewApiRef.current).toBeNull();
+    widthSpy.mockRestore();
+    heightSpy.mockRestore();
   });
 });

@@ -12,7 +12,7 @@ import { downloadCanvasMediaSelection } from '../canvasMediaDownloadService';
 
 const source = new Uint8Array(readFileSync('src/services/__tests__/fixtures/blink.gif'));
 const file = () => new File([source], 'blink.gif', { type: 'image/gif' });
-const image = (): CanvasImage => ({ id: 'gif', element: document.createElement('img'), file: file(), mediaType: 'image', x: 20, y: 30, width: 100, height: 50, naturalWidth: 64, naturalHeight: 48, rotation: 0.5 });
+const image = (): CanvasImage => ({ id: 'gif', element: document.createElement('img'), file: file(), mediaType: 'image', x: 20, y: 30, width: 100, height: 50, naturalWidth: 64, naturalHeight: 48, rotation: 0.5, addedAt: 1_700_000_000_000 });
 beforeEach(() => {
   vi.stubGlobal('Image', class {
     onload?: () => void;
@@ -64,7 +64,7 @@ describe('original GIF sources', () => {
       const binary = await buildSnapshotBinaryFromState({ images: [current], notes: [], paths: [], videoPromptAreas: [], videoPromptBars: [], meta: {} as SnapshotMetaState });
       const restored = await restoreSnapshotFromFile(new File([snapshotBinaryToBlob(binary)], 'animation.bcsnap'), { brushSize: 20, eraserSize: 20, brushColor: '#000' });
       current = restored.images[0];
-      expect(current).toMatchObject({ x: 20, y: 30, width: 100, height: 50, rotation: 0.5 });
+      expect(current).toMatchObject({ x: 20, y: 30, width: 100, height: 50, rotation: 0.5, addedAt: 1_700_000_000_000 });
       expect(current.file.type).toBe('image/gif');
       expect(new Uint8Array(await readBlobBytes(current.file))).toEqual(source);
     }

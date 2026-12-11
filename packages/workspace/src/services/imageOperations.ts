@@ -1,8 +1,10 @@
 import { isGifImage } from './gifMedia';
+import { preservesOriginalImage } from './stillImagePolicy';
 import type { CanvasImage } from '../types';
 import { getNaturalSize, loadMediaFromBlob } from './mediaService';
 import { ensureRealSnapshotFile } from './snapshotService';
 import { decodeSvgBytes, isSvgImage, normalizeImageFile, parseSvg, readBlobBytes, SVG_MIME_TYPE } from './svgMedia';
+import { removeBackground as removeFalBackground } from './falService';
 
 export type RasterImageExportFormat = 'image/png' | 'image/jpeg' | 'image/webp';
 export type ImageExportFormat = RasterImageExportFormat | 'image/svg+xml';
@@ -158,4 +160,58 @@ export const cropCanvasImage = async (image: CanvasImage, crop: LocalImageCrop):
     x: image.x + image.width / 2 + Math.cos(rotation) * offsetX - Math.sin(rotation) * offsetY - crop.width / 2,
     y: image.y + image.height / 2 + Math.sin(rotation) * offsetX + Math.cos(rotation) * offsetY - crop.height / 2,
     metadata: { ...image.metadata, source: image.metadata?.source ?? 'derived' } };
+};
+
+const RESIZE_EXTENSIONS: ReadonlyArray<[string, string]> = [['png', '.png'], ['jpeg', '.jpg'], ['jpg', '.jpg'], ['image/webp', '.webp']];
+
+export const resizeCanvasImage = async (img: CanvasImage, nextWidth: number, nextHeight: number): Promise<CanvasImage> => {
+  const centerX = img.x + img.width / 2;
+  const centerY = img.y + img.height / 2;
+  if (preservesOriginalImage(img)) return { ...img, width: nextWidth, height: nextHeight, x: centerX - nextWidth / 2, y: centerY - nextHeight / 2 };
+  const canvas = document.createElement('canvas');
+  canvas.width = nextWidth;
+  canvas.height = nextHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Unable to resize image.');
+  ctx.drawImage(img.element, 0, 0, nextWidth, nextHeight);
+  const targetType = img.file?.type || 'image/png';
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(result => {
+      if (result) resolve(result);
+      else reject(new Error('Failed to create resized image.'));
+    }, targetType);
+  });
+  const element = await loadMediaFromBlob(blob, 'image');
+  const { naturalWidth, naturalHeight } = getNaturalSize(element);
+  const baseName = img.file?.name?.replace(/\.[^.]+$/, '') || 'image';
+  const extension = RESIZE_EXTENSIONS.find(([fragment]) => blob.type.includes(fragment))?.[1] ?? '.png';
+  const resizedFile = new File([blob], `${baseName}-resized${extension}`, { type: blob.type });
+  return {
+    ...img,
+    element,
+    width: nextWidth,
+    height: nextHeight,
+    naturalWidth,
+    naturalHeight,
+    file: resizedFile,
+    x: centerX - nextWidth / 2,
+    y: centerY - nextHeight / 2,
+    metadata: { ...img.metadata, source: img.metadata?.source ?? 'derived' },
+  };
+};
+
+export const removeImageBackground = async (image: CanvasImage): Promise<CanvasImage> => {
+  if (image.mediaType !== 'image' || !(image.element instanceof HTMLImageElement)) throw new Error('Background removal is only available for images.');
+  const { imageBase64 } = await removeFalBackground(image.element);
+  const blob = await (await fetch(`data:image/png;base64,${imageBase64}`)).blob();
+  const element = await loadMediaFromBlob(blob, 'image');
+  const { naturalWidth, naturalHeight } = getNaturalSize(element);
+  const fileNameBase = image.file?.name?.replace(/\.[^.]+$/, '') || 'image';
+  const file = new File([blob], `${fileNameBase}-nobg.png`, { type: blob.type || image.file.type || 'image/png' });
+  return {
+    ...image, element, file, naturalWidth, naturalHeight,
+    width: element.width || naturalWidth,
+    height: element.height || naturalHeight,
+    metadata: { ...image.metadata, source: 'derived' as const },
+  };
 };

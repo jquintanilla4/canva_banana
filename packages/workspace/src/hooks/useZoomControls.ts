@@ -48,6 +48,7 @@ export function useZoomControls({ hasSelection }: UseZoomControlsArgs) {
     zoomOutTrigger,
     canvasScaleStore,
     showZoomLevelBadge,
+    setShowZoomLevelBadge,
     requestZoomIn,
     requestZoomOut,
     handleZoomToFit,

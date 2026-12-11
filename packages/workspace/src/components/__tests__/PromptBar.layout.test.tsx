@@ -291,6 +291,7 @@ const PromptBarAutocompleteHarness = ({ options = ['@Image1', '@Video1', '@Audio
 const RecraftPromptBarHarness = ({ isLoading = false }: { isLoading?: boolean }) => {
   const [backgroundColor, setBackgroundColor] = React.useState('#0c2238');
   const [colors, setColors] = React.useState<string[]>([]);
+  const colorList = { id: 'recraft-colors', label: 'Preferred colors', values: colors, max: 5, onChange: setColors };
   const recraftControls = [
     {
       id: 'recraft-image-size-select',
@@ -329,6 +330,7 @@ const RecraftPromptBarHarness = ({ isLoading = false }: { isLoading?: boolean })
       ariaLabel: 'Add Recraft preferred color',
       onClick: () => setColors(prev => (prev.length >= 5 ? prev : [...prev, '#000000'])),
       disabled: isLoading,
+      colorList,
     }] : []),
     ...(colors.length > 0 ? [{
       kind: 'action' as const,
@@ -337,6 +339,7 @@ const RecraftPromptBarHarness = ({ isLoading = false }: { isLoading?: boolean })
       ariaLabel: 'Remove Recraft preferred color',
       onClick: () => setColors(prev => prev.slice(0, -1)),
       disabled: isLoading,
+      colorList,
     }] : []),
   ];
 

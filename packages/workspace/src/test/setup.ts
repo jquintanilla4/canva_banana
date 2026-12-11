@@ -3,6 +3,15 @@ import { afterAll, beforeAll, vi } from 'vitest';
 const hasCanvasElement = typeof HTMLCanvasElement !== 'undefined';
 const originalGetContext = hasCanvasElement ? HTMLCanvasElement.prototype.getContext : null;
 
+if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+}
+
 beforeAll(() => {
   if (!hasCanvasElement) {
     return; // Node-only tests do not provide canvas globals.

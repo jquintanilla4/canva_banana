@@ -91,6 +91,19 @@ describe('GPT Image 2.6 Fal requests', () => {
     expect(getContext.mock.results[1].value.drawImage).toHaveBeenCalledWith(image, 0, 0, 1024, 768);
   });
 
+  it('puts the picture behind the strokes last, so the eraser never cuts into it', () => {
+    const order: string[] = [];
+    const context = {
+      globalCompositeOperation: 'source-over',
+      beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
+      stroke: () => order.push(`stroke ${context.globalCompositeOperation}`),
+      drawImage: () => order.push(`picture ${context.globalCompositeOperation}`),
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    buildAnnotationCanvas(image, [...edit.paths, { ...edit.paths[0], tool: Tool.ERASE }], edit.imageDimensions);
+    expect(order).toEqual(['stroke source-over', 'stroke destination-out', 'picture destination-over']);
+  });
+
   it('uses provider SVG MIME only when the download has missing or generic MIME', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<svg/>', { headers: { 'Content-Type': 'application/octet-stream' } })));
     const options = { fallbackContentType: 'image/svg+xml; charset=utf-8', allowedContentTypes: GPT_IMAGE_26_OUTPUT_MIME_TYPES };

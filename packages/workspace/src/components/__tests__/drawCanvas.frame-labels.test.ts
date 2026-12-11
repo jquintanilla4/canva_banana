@@ -609,3 +609,50 @@ describe('drawCanvas culling and path cache', () => {
     expect(vi.mocked(ctx.moveTo)).toHaveBeenCalledWith(-50 + 20, -20);
   });
 });
+
+it('draws the sound badge only on items the Sound Captions setting marks', () => {
+  const ctx = buildContext();
+  const args: Parameters<typeof drawCanvas>[0] = {
+    canvas: buildCanvas(640, 480), ctx, pan: { x: 0, y: 0 }, scale: 1,
+    images: [{ ...buildImage('loud', 10), width: 300, height: 200 }, { ...buildImage('quiet', 330), width: 300, height: 200 }],
+    notes: [], paths: [], selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [],
+    elementImageIds: [], videoLastFrameImageId: null, sourceVideoId: null, tailSelectionEnabled: false,
+    isKlingO3VideoInputMode: false, isKlingO3ReferenceMode: false, isSeedance15FflfMode: false,
+    isKlingV3ControlVideoInputMode: false, isVeo31ExtendMode: false, isWanAnimateVideoInputMode: false,
+    isWan27VideoMode: false, showMetadataOverlay: false, cropMode: null, transformMode: null,
+  };
+  const labels = vi.mocked(ctx.fillText);
+
+  drawCanvas(args);
+  expect(labels.mock.calls.map(([label]) => label)).not.toContain('Sound');
+  drawCanvas({ ...args, soundItemIds: new Set(['loud']) });
+  expect(labels.mock.calls.filter(([label]) => label === 'Sound')).toHaveLength(1);
+  labels.mockClear();
+  drawCanvas({ ...args, soundItemIds: new Set(['loud']), isPresentationMode: true });
+  expect(labels.mock.calls.map(([label]) => label)).not.toContain('Sound');
+});
+
+it('draws the caption line for the playback time only while Sound Captions is on', () => {
+  const ctx = buildContext();
+  const transcript = { text: 'Hello there. Goodbye.', segments: [{ start: 0, end: 2, text: 'Hello there.' }, { start: 2, end: 4, text: 'Goodbye.' }], modelId: 'fal-ai/wizper', createdAt: 1 };
+  const audio = { ...buildAudioImage({ currentPlaybackTime: 2.5 }), width: 400, height: 300, metadata: { source: 'generated' as const, transcript } };
+  const args: Parameters<typeof drawCanvas>[0] = {
+    canvas: buildCanvas(640, 480), ctx, pan: { x: 0, y: 0 }, scale: 1,
+    images: [audio], notes: [], paths: [], selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [],
+    elementImageIds: [], videoLastFrameImageId: null, sourceVideoId: null, tailSelectionEnabled: false,
+    isKlingO3VideoInputMode: false, isKlingO3ReferenceMode: false, isSeedance15FflfMode: false,
+    isKlingV3ControlVideoInputMode: false, isVeo31ExtendMode: false, isWanAnimateVideoInputMode: false,
+    isWan27VideoMode: false, showMetadataOverlay: false, cropMode: null, transformMode: null,
+  };
+  const labels = vi.mocked(ctx.fillText);
+  const drawnText = () => labels.mock.calls.map(([label]) => label);
+
+  drawCanvas(args);
+  expect(drawnText()).not.toContain('Goodbye.');
+  drawCanvas({ ...args, soundItemIds: new Set(['audio-1']), audioPlaybackTimes: { 'audio-1': 2.5 } });
+  expect(drawnText()).toContain('Goodbye.');
+  expect(drawnText()).toContain('CC');
+  labels.mockClear();
+  drawCanvas({ ...args, images: [{ ...audio, isPlaying: false }], soundItemIds: new Set(['audio-1']) });
+  expect(drawnText()).not.toContain('Goodbye.');
+});

@@ -1,0 +1,15 @@
+import { FLUX_3_VIDEO_MODEL_ID } from '../modelConfig';
+import { FLUX_3_TEXT_TO_IMAGE_MODEL_ID } from '../flux3ImageConfig';
+import { RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID } from '../recraftConfig';
+import type { CanvasAgentHost } from './types';
+
+const MODEL_NOTES: ReadonlyMap<string, string> = new Map([
+  [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, 'When the user names colours, pass them as settings too, not only in the prompt: recraft-colors takes up to 5 hex colours ("#c0392b, #d4af37") and recraft-background-color-picker takes one.'],
+  [FLUX_3_TEXT_TO_IMAGE_MODEL_ID, 'When the user says where things should be in the image, place them with bounding_boxes (load_tools group draw) before generating, and mention each box in the prompt as @label. Choose this model and the aspect ratio first.'],
+  [FLUX_3_VIDEO_MODEL_ID, 'For keyframes, call generate_video with the pictures in order as referenceIds and no firstFrameId. When the user gives times, pass settings flux3-keyframes-button-1, flux3-keyframes-button-2 and so on, each with its seconds ("2"); otherwise they are spread evenly.'],
+]);
+
+export const describeModelNote = (host: CanvasAgentHost, modelId: string): { note?: string } => {
+  const note = host.modelNamesHidden() ? undefined : MODEL_NOTES.get(modelId);
+  return note ? { note } : {};
+};

@@ -50,6 +50,17 @@ const renderSelection = (images: CanvasImage[], variant: KlingV4Variant = 'gener
 };
 
 describe('Kling v4 canvas selection', () => {
+  it('preserves a previous still when capturing another reference', () => {
+    const clip = buildMedia('clip', 'video');
+    const first = buildMedia('first');
+    const second = buildMedia('second');
+    const { result } = renderSelection([clip, first, second]);
+    act(() => result.current.selection.handleImageSelection(clip.id));
+    act(() => { result.current.selection.assignVideoFrame('start', first, clip.id); });
+    act(() => { result.current.selection.assignVideoFrame('reference', second, clip.id); });
+    expect(result.current.references.referenceImageIds).toEqual([first.id, second.id]);
+  });
+
   it('keeps selected and tagged mixed references in the same order as autocomplete', () => {
     const { result } = renderSelection([buildMedia('first'), buildMedia('second'), buildMedia('clip', 'video')]);
     act(() => result.current.selection.handleImageSelection('second'));

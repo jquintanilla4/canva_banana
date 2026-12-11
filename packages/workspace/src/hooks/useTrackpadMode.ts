@@ -24,6 +24,10 @@ const storeTrackpadMode = (isEnabled: boolean): void => {
 
 export const useTrackpadMode = () => {
   const [trackpadMode, setTrackpadMode] = useState(readStoredTrackpadMode);
+  const setTrackpadModeEnabled = useCallback((isEnabled: boolean) => {
+    storeTrackpadMode(isEnabled);
+    setTrackpadMode(isEnabled);
+  }, []);
   const toggleTrackpadMode = useCallback(() => {
     setTrackpadMode(currentValue => {
       const nextValue = !currentValue;
@@ -32,5 +36,5 @@ export const useTrackpadMode = () => {
     });
   }, []);
 
-  return { trackpadMode, toggleTrackpadMode };
+  return { trackpadMode, toggleTrackpadMode, setTrackpadModeEnabled };
 };

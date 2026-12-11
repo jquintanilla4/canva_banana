@@ -52,6 +52,8 @@ export const clickDownloadLink = (href: string, fileName: string): void => {
   document.body.removeChild(link);
 }; // A DOM-attached anchor preserves browser and Electron download behavior.
 
+const isActivationError = (error: unknown): boolean => ['SecurityError', 'NotAllowedError'].includes(String((error as { name?: unknown })?.name));
+
 const isAbortError = (error: unknown): boolean => (
   typeof DOMException !== 'undefined' && error instanceof DOMException
     ? error.name === 'AbortError'
@@ -193,7 +195,7 @@ const createWebArchiveDestination = async (
   zipModulePromise: Promise<ZipModule>,
 ): Promise<ArchiveDestination> => {
   const pickerWindow = window as FileSystemSavePickerWindow;
-  if (typeof pickerWindow.showSaveFilePicker === 'function') {
+  if (typeof pickerWindow.showSaveFilePicker === 'function' && navigator.userActivation?.isActive !== false) {
     try {
       const handle = await pickerWindow.showSaveFilePicker({
         suggestedName: archiveName,
@@ -222,7 +224,7 @@ const createWebArchiveDestination = async (
       };
     } catch (error) {
       if (isAbortError(error)) throw new CanvasMediaDownloadCancelledError();
-      throw error;
+      if (!isActivationError(error)) throw error;
     }
   }
   /*

@@ -9,13 +9,14 @@ import { clearDebugLogs, type getDebugLogs } from '../../services/debugLog';
 import { useBackupsManager } from '../../hooks/useBackupsManager';
 import type { SnapshotByteSource } from '../../services/snapshotService';
 import type { DesktopSettingsStatus } from '../../services/runtimeConfig';
+import type { DebugLogView } from '../../hooks/useDebugLogState';
 
 type AppModalsProps = {
   isImageExportOpen: boolean;
   resolveSvgExportFormat: (format: SvgDownloadFormat | null) => void;
   isBackupsOpen: boolean;
   setIsBackupsOpen: (open: boolean) => void;
-  importSnapshotFromFile: (file: SnapshotByteSource) => Promise<void>;
+  importSnapshotFromFile: (file: SnapshotByteSource, backupId: string) => Promise<boolean | void>;
   setError: (message: string | null) => void;
   isDesktopSettingsOpen: boolean;
   setIsDesktopSettingsOpen: (open: boolean) => void;
@@ -27,6 +28,7 @@ type AppModalsProps = {
   setIsDesktopAppIconOpen: (open: boolean) => void;
   isDebugLogOpen: boolean;
   debugLogEntries: ReturnType<typeof getDebugLogs>;
+  debugLogView: DebugLogView;
   closeDebugLogPanel: () => void;
   copyLastEntry: () => void;
 };
@@ -49,12 +51,14 @@ export function AppModals({
   setIsDesktopAppIconOpen,
   isDebugLogOpen,
   debugLogEntries,
+  debugLogView,
   closeDebugLogPanel,
   copyLastEntry,
 }: AppModalsProps) {
   const {
     backupSessions,
     isBackupsLoading,
+    isRestoringBackup,
     closeBackupsModal,
     handleRestoreBackup,
   } = useBackupsManager({
@@ -70,6 +74,7 @@ export function AppModals({
       <BackupsModal
         isOpen={isBackupsOpen}
         isLoading={isBackupsLoading}
+        isRestoring={isRestoringBackup}
         sessions={backupSessions}
         onClose={closeBackupsModal}
         onRestore={handleRestoreBackup}
@@ -89,7 +94,10 @@ export function AppModals({
       )}
       {isDebugLogOpen && (
         <DebugLogPanel
+          key={debugLogView.revision}
           entries={debugLogEntries}
+          initialSearch={debugLogView.search}
+          initialMediaOnly={debugLogView.mediaOnly}
           onClose={closeDebugLogPanel}
           onClear={clearDebugLogs}
           onCopy={copyLastEntry}

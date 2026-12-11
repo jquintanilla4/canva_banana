@@ -1,10 +1,11 @@
+import { getVideoScrubFrame } from './videoScrub';
 import { isVideoPlaybackUnavailable } from '../../../services/mediaService';
 import { formatDuration } from '../../../services/audioService';
 import { getBlindTestModelLabel, type BlindTestMapping } from '../../../services/blindTestService';
 import { normalizeFalModelId } from '../../../services/modelConfig';
 import { getVideoDraft } from '../../../services/seedanceDraft/draft';
 import { getSeedream55ModelProvider } from '../../../services/seedream55Config';
-import { Tool, type CanvasImage, type CanvasImageMetadata, type CanvasNote, type Path, type Point } from '../../../types';
+import { Tool, type CanvasImage, type CanvasImageMetadata, type CanvasNote, type CanvasTranscriptSegment, type Path, type Point } from '../../../types';
 import { CROP_HANDLE_SIZE, NOTE_PIN_BORDER, NOTE_PIN_FILL, NOTE_PIN_LABEL_FONT_SIZE, ROTATION_HANDLE_DISTANCE, TRANSFORM_HANDLE_SIZE } from '../constants';
 import { getImageBounds, getImageCenter, getImageRotation, getNotePinGeometry } from '../geometry';
 import { isVideoImage } from '../mediaGuards';
@@ -12,6 +13,7 @@ import { isGifImage } from '../../../services/gifMedia';
 import type { GifPlayback } from './gifPlayback';
 import { beginLodFrame, endLodFrame, getLodDrawSource, type ImageLodCache } from './imageLodCache';
 import { fitTextWithinBox } from './text';
+import { findActiveSegment } from '../../../services/transcript';
 import { englishMessage } from '../../../localization/uiMessage';
 import type { Translate } from '../../../../../localization/index.mjs';
 
@@ -411,6 +413,44 @@ const drawCanvasBadge = (
   ctx.fillText(label, x + badgePaddingX, y + badgeHeight / 2);
 };
 
+const CAPTION_BAND_RATIO = 0.22;
+const CAPTION_MIN_FONT_SCREEN_PX = 9;
+
+const getCaptionTime = (image: CanvasImage, audioPlaybackTime: number | undefined): number | undefined => {
+  if (!image.isPlaying) return undefined;
+  if (image.mediaType === 'audio') return audioPlaybackTime;
+  return image.mediaType === 'video' && image.element instanceof HTMLVideoElement ? image.element.currentTime : undefined;
+};
+
+const captionFitCache = new WeakMap<CanvasTranscriptSegment, { key: string; fit: ReturnType<typeof fitTextWithinBox> }>();
+
+const drawCaption = (ctx: CanvasRenderingContext2D, segment: CanvasTranscriptSegment, x: number, y: number, width: number, height: number, scale: number): void => {
+  const bandHeight = height * CAPTION_BAND_RATIO;
+  const padding = Math.max(4 / scale, bandHeight * 0.1);
+  const innerWidth = width - padding * 2;
+  const innerHeight = bandHeight - padding * 2;
+  if (innerWidth <= 0 || innerHeight <= 0) return;
+  const fitKey = `${innerWidth}|${innerHeight}`;
+  const cached = captionFitCache.get(segment);
+  const fit = cached?.key === fitKey ? cached.fit : fitTextWithinBox(ctx, segment.text, innerWidth, innerHeight, Math.max(14, bandHeight * 0.4));
+  if (cached?.key !== fitKey) captionFitCache.set(segment, { key: fitKey, fit });
+  if (fit.fontSize * scale < CAPTION_MIN_FONT_SCREEN_PX) return;
+  const bandY = y + height - bandHeight;
+  const maxLines = Math.max(1, Math.floor(innerHeight / fit.lineHeight));
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+  ctx.fillRect(x, bandY, width, bandHeight);
+  ctx.beginPath();
+  ctx.rect(x + padding, bandY + padding, innerWidth, innerHeight);
+  ctx.clip();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `${fit.fontSize}px sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  fit.lines.slice(0, maxLines).forEach((line, index) => ctx.fillText(line, x + padding, bandY + padding + fit.fontSize + index * fit.lineHeight));
+  ctx.restore();
+};
+
 const drawFavoriteStar = (
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -527,6 +567,7 @@ type DrawCanvasArgs = {
   imageLodCache?: ImageLodCache;
   gifPlayback?: GifPlayback;
   audioPlaybackTimes?: Readonly<Record<string, number>>;
+  soundItemIds?: ReadonlySet<string> | null;
   isPresentationMode?: boolean;
   // True while a view gesture (pan or zoom) is in flight; expensive reconciliation (LOD
   // tier jobs, path scale-drift re-raster) is deferred to the settle frame that follows.
@@ -569,6 +610,7 @@ export function drawCanvas({
   imageLodCache,
   gifPlayback,
   audioPlaybackTimes,
+  soundItemIds = null,
   isPresentationMode = false,
   isViewGesture = false,
 }: DrawCanvasArgs) {
@@ -621,14 +663,14 @@ export function drawCanvas({
       }
     }
 
-    const isVideoWaitingForFrame = isVideoImage(image)
-      && image.element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA;
-    if (isVideoWaitingForFrame) {
-      drawVideoPlaceholder(ctx, baseX, baseY, image.width, image.height, scale, isVideoImage(image) && isVideoPlaybackUnavailable(image.element));
+    const waitingVideo = isVideoImage(image) && image.element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ? image.element : null;
+    const scrubFrame = waitingVideo ? getVideoScrubFrame(waitingVideo) : undefined;
+    if (waitingVideo && !scrubFrame) {
+      drawVideoPlaceholder(ctx, baseX, baseY, image.width, image.height, scale, isVideoPlaybackUnavailable(waitingVideo));
     } else {
       // Zoomed out, the LOD cache substitutes a pre-downscaled bitmap so drawImage isn't
       // resampling the full-resolution source per item per frame.
-      const drawSource = gifPlayback?.getSource(image) ?? (imageLodCache
+      const drawSource = scrubFrame ?? gifPlayback?.getSource(image) ?? (imageLodCache
         ? getLodDrawSource(imageLodCache, image, scale)
         : image.element);
       ctx.drawImage(drawSource, baseX, baseY, image.width, image.height);
@@ -659,6 +701,9 @@ export function drawCanvas({
     }
 
     if (showItemChrome && isGifImage(image)) drawCanvasBadge(ctx, 'GIF', baseX + 8 / scale, baseY + 8 / scale, scale, { fill: 'rgba(17, 24, 39, 0.85)', stroke: '#6b7280', text: '#fff' });
+    if (showItemChrome && soundItemIds?.has(image.id)) {
+      drawCanvasBadge(ctx, translate(image.metadata?.transcript ? 'canvas.captionsBadge' : 'canvas.soundBadge'), baseX + 8 / scale, baseY + 8 / scale, scale, { fill: 'rgba(17, 24, 39, 0.85)', stroke: '#38bdf8', text: '#e0f2fe' });
+    }
 
     const metadata = image.metadata;
     if (showItemTextOverlay && showMetadataOverlay && metadata && metadata.source !== 'imported') {
@@ -724,6 +769,9 @@ export function drawCanvas({
     }
 
     ctx.globalAlpha = 1;
+    const captionTime = soundItemIds ? getCaptionTime(image, audioPlaybackTime) : undefined;
+    const captionSegment = captionTime === undefined ? null : findActiveSegment(image.metadata?.transcript, captionTime);
+    if (captionSegment) drawCaption(ctx, captionSegment, baseX, baseY, image.width, image.height, scale);
 
     const padding = 5 / scale;
     const isSelected = selectedSet.has(image.id);

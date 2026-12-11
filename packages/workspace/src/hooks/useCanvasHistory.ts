@@ -30,7 +30,7 @@ const getStateSignature = (state: AppState): string => {
       : 'nofile'
   );
   const imageSignature = state.images
-    .map(img => `${img.id},${img.mediaType},${img.isPlaying ? 1 : 0},${img.isFavorite ? 1 : 0},${img.x.toFixed(2)},${img.y.toFixed(2)},${img.width},${img.height},${(img.rotation ?? 0).toFixed(3)},${getFileSignature(img.file)}`)
+    .map(img => `${img.id},${img.mediaType},${img.isPlaying ? 1 : 0},${img.isFavorite ? 1 : 0},${img.mediaType === 'audio' ? img.currentPlaybackTime ?? '' : ''},${img.x.toFixed(2)},${img.y.toFixed(2)},${img.width},${img.height},${(img.rotation ?? 0).toFixed(3)},${getFileSignature(img.file)}`)
     .join(';');
   const pathSignature = state.paths.map(p => `${p.points.length},${p.tool}`).join(',');
   const noteSignature = state.notes.map(n => `${n.id},${n.label ?? ''},${n.anchor ? `${n.anchor.x.toFixed(2)},${n.anchor.y.toFixed(2)}` : 'na'},${getTextSignature(n.text)}`).join(';');
@@ -38,7 +38,7 @@ const getStateSignature = (state: AppState): string => {
     .map(area => `${area.id},${area.sequence},${area.x.toFixed(2)},${area.y.toFixed(2)},${area.width.toFixed(2)},${area.height.toFixed(2)},${area.borderColor ?? DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR},${area.promptBarId ?? ''},${area.orderedMediaIds.join(',')},${JSON.stringify(area.mediaRoles ?? {})}`)
     .join(';');
   const videoPromptBarSignature = state.videoPromptBars
-    .map(bar => `${bar.id},${bar.assignedAreaId ?? ''},${bar.modelId ?? ''},${bar.x.toFixed(2)},${bar.y.toFixed(2)},${bar.width.toFixed(2)},${bar.height.toFixed(2)},${bar.prompt.length},${getTextSignature(bar.negativePrompt)},${JSON.stringify(bar.falOptions ?? {})},${getTextSignature(bar.klingV3MultiPrompt)},${bar.klingV3Duration ?? ''},${bar.klingV3GenerateAudio ? 1 : 0},${bar.klingV3CfgScale ?? ''},${bar.klingV3MultiPromptEnabled ? 1 : 0},${bar.klingV3Shot1Duration ?? ''},${bar.klingV3Shot2Duration ?? ''},${bar.seedance2Variant},${bar.seedance2AspectRatio},${bar.seedance2Resolution},${bar.seedance2Duration},${bar.seedance2GenerateAudio ? 1 : 0},${bar.seedance2CameraFixed ? 1 : 0},${bar.seedance2OutputFormat ?? ''}`)
+    .map(bar => `${bar.id},${bar.assignedAreaId ?? ''},${bar.modelId ?? ''},${bar.x.toFixed(2)},${bar.y.toFixed(2)},${bar.width.toFixed(2)},${bar.height.toFixed(2)},${getTextSignature(bar.prompt)},${getTextSignature(bar.negativePrompt)},${JSON.stringify(bar.falOptions ?? {})},${getTextSignature(bar.klingV3MultiPrompt)},${bar.klingV3Duration ?? ''},${bar.klingV3GenerateAudio ? 1 : 0},${bar.klingV3CfgScale ?? ''},${bar.klingV3MultiPromptEnabled ? 1 : 0},${bar.klingV3Shot1Duration ?? ''},${bar.klingV3Shot2Duration ?? ''},${bar.seedance2Variant},${bar.seedance2AspectRatio},${bar.seedance2Resolution},${bar.seedance2Duration},${bar.seedance2GenerateAudio ? 1 : 0},${bar.seedance2CameraFixed ? 1 : 0},${bar.seedance2OutputFormat ?? ''},${bar.seedance2VolcengineModel},${bar.seedance2JimengModelVersion ?? ''},${JSON.stringify(bar.seedanceArkSettings ?? {})}`)
     .join(';');
   return `${imageSignature}|${pathSignature}|${noteSignature}|${videoPromptAreaSignature}|${videoPromptBarSignature}|${JSON.stringify(state.fluxImageLayout)}`;
 };
@@ -53,7 +53,7 @@ type CanvasImageDraft = {
   initialIds: Set<string>;
 }; // One draft owns the staged slice and both merge checkpoints.
 
-type MentionEdit = { from: string; to: string } | { remove: readonly string[] };
+export type MentionEdit = { from: string; to: string } | { remove: readonly string[] };
 type PromptEdit = { before: string; after: string; mentions?: MentionEdit };
 
 type CanvasHistoryState = {
@@ -61,6 +61,13 @@ type CanvasHistoryState = {
   index: number;
   prompt: string;
   promptEdits: (PromptEdit | undefined)[];
+};
+
+const stampAddedImages = (prevState: AppState, nextState: AppState): AppState => {
+  const previousIds = new Set(prevState.images.map(image => image.id));
+  if (nextState.images.every(image => previousIds.has(image.id))) return nextState;
+  const addedAt = Date.now();
+  return { ...nextState, images: nextState.images.map(image => previousIds.has(image.id) ? image : { ...image, addedAt }) };
 };
 
 const appendHistory = (current: CanvasHistoryState, nextState: AppState, prompt: string, maxHistory: number, mentions?: MentionEdit): CanvasHistoryState => {
@@ -121,6 +128,12 @@ export const useCanvasHistory = (
 
   const historyStatesRef = useRef(historyState.history);
   useLayoutEffect(() => { historyStatesRef.current = historyState.history; }, [historyState.history]);
+  const historyPositionRef = useRef(historyState);
+  useLayoutEffect(() => { historyPositionRef.current = historyState; }, [historyState]);
+  const getHistoryNeighbors = useCallback((): { undo?: AppState; redo?: AppState } => {
+    const { history, index } = historyPositionRef.current;
+    return { undo: history[index - 1], redo: history[index + 1] };
+  }, []);
   const mountedRef = useRef(false);
   const retainedStates = useRef(new Set<AppState>());
   const prevMediaObjectUrlsRef = useRef<Set<string>>(new Set());
@@ -132,10 +145,12 @@ export const useCanvasHistory = (
   const [liveVideoPromptBars, setLiveVideoPromptBars] = useState<CanvasVideoPromptBar[] | null>(null);
   const imageDraftRef = useRef<CanvasImageDraft | null>(null);
   const currentImagesRef = useRef<CanvasImage[]>(initialState.images);
+  const currentStateRef = useRef<AppState>(initialState);
   const documentVersion = useRef(0);
   const getCanvasDocument = useCallback(() => ({
     version: documentVersion.current,
     images: currentImagesRef.current,
+    state: currentStateRef.current,
   }), []);
   const pendingImageMergeLogRef = useRef<{ baselineIds: Set<string> } | null>(null);
 
@@ -150,6 +165,9 @@ export const useCanvasHistory = (
   const displayedVideoPromptAreas = liveVideoPromptAreas ?? currentState.videoPromptAreas;
   const displayedVideoPromptBars = liveVideoPromptBars ?? currentState.videoPromptBars;
 
+  useLayoutEffect(() => {
+    currentStateRef.current = currentState;
+  }, [currentState]);
   useLayoutEffect(() => {
     currentImagesRef.current = currentState.images; // Event handlers only read image state from a committed render.
     const currentDraft = imageDraftRef.current;
@@ -178,7 +196,7 @@ export const useCanvasHistory = (
         return prompt === current.prompt ? current : { ...current, prompt };
       }
 
-      return appendHistory(current, nextState, prompt, maxHistory, mentions);
+      return appendHistory(current, stampAddedImages(prevState, nextState), prompt, maxHistory, mentions);
     });
   }, [maxHistory]);
 
@@ -192,7 +210,7 @@ export const useCanvasHistory = (
       }
 
       const newHistory = [...current.history]; // Keep undo depth unchanged.
-      newHistory[current.index] = nextState; // Replace current snapshot only.
+      newHistory[current.index] = stampAddedImages(prevState, nextState); // Replace current snapshot only.
 
       return {
         ...current,
@@ -201,12 +219,12 @@ export const useCanvasHistory = (
     });
   }, []);
 
-  const updateImagesMetadata = useCallback((update: (metadata: CanvasImage['metadata']) => CanvasImage['metadata']) => {
+  const updateImagesMetadata = useCallback((update: (metadata: CanvasImage['metadata'], image: CanvasImage) => CanvasImage['metadata']) => {
     setHistoryState(current => ({
       ...current,
       history: current.history.map(state => {
         const images = state.images.map(image => {
-          const metadata = update(image.metadata);
+          const metadata = update(image.metadata, image);
           return metadata === image.metadata ? image : { ...image, metadata };
         });
         return images.some((image, index) => image !== state.images[index]) ? { ...state, images } : state;
@@ -289,7 +307,7 @@ export const useCanvasHistory = (
         }; // The post-commit effect reports only additions that arrived during this draft.
       }
 
-      return appendHistory(current, nextState, current.prompt, maxHistory);
+      return appendHistory(current, stampAddedImages(prevState, nextState), current.prompt, maxHistory);
     });
 
     clearLiveImages();
@@ -423,6 +441,7 @@ export const useCanvasHistory = (
     getCanvasDocument,
     undo,
     redo,
+    getHistoryNeighbors,
     canUndo,
     canRedo,
     resetHistory,

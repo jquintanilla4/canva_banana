@@ -122,6 +122,23 @@ describe('useDuplicateCanvasMedia', () => {
     expect(setSelectedImageIds).toHaveBeenLastCalledWith([duplicate.id]);
   });
 
+  it('prepares copies for the assistant without committing or changing the selection', async () => {
+    const sourceImage = buildMedia('image', buildFile('image'));
+    const duplicatedElement = document.createElement('img');
+    mediaMocks.loadMediaFromBlob.mockResolvedValueOnce(duplicatedElement);
+    const { result, setSelectedImageIds } = renderDuplicateHook(sourceImage);
+
+    let copies: Array<CanvasImage | null> = [];
+    await act(async () => { copies = await result.current.duplicateImages([sourceImage.id, 'missing']); });
+
+    expect(copies).toHaveLength(2);
+    expect(copies[0]).toMatchObject({ element: duplicatedElement, y: sourceImage.y + sourceImage.height + 20, isPlaying: false });
+    expect(copies[0]?.id).not.toBe(sourceImage.id);
+    expect(copies[1]).toBeNull();
+    expect(result.current.state.images).toHaveLength(1);
+    expect(setSelectedImageIds).not.toHaveBeenCalled();
+  });
+
   it('duplicates restored snapshot audio through its retained media URL', async () => {
     const snapshotObjectUrl = 'canva-banana-snapshot://source/audio';
     const sourceImage = buildMedia('audio', buildFile('audio', snapshotObjectUrl));

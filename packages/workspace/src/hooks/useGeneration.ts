@@ -1,7 +1,7 @@
 import { renderUiMessage, type UiMessage } from '../localization/uiMessage';
 import { useLocale } from '../localization/LocaleProvider';
-import { getActiveVolcengineSettings, getVolcengineAssetCounts } from '../services/volcengineSettings';
-import { downloadVolcengineLastFrame } from '../services/volcengineMedia';
+import { getActiveVolcengineSettings, getVolcengineAssetCounts, isArkIdentifier } from '../services/volcengineSettings';
+import { downloadVolcengineLastFrame, hasVolcengineLastFrame } from '../services/volcengineMedia';
 import { getSeedance2VolcengineModelCapabilities } from '../services/volcengineModels';
 import { exportCanvasImage } from '../services/imageOperations';
 import { isSvgImage } from '../services/svgMedia';
@@ -24,6 +24,7 @@ import { isRetiredImageModelId } from '../services/fal/models';
 import { resolveFlux3ImageRunSettings, serializeFlux3ImageGenerationOptions, type Flux3ImageRunSettings } from '../services/flux3ImageRunSettings';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions, type NanoBananaRunSettings } from '../services/nanoBananaRunSettings';
 import { getGenerationTransferOptionDefaults } from '../utils/generationTransferSettings';
+import { toPicturePaths } from '../utils/annotationPaths';
 import { getGoogleImageAspectRatio } from '../services/nanoBananaAspectRatioPolicy';
 import { IDEOGRAM_45_DEFAULTS, isIdeogram45Model } from '../services/ideogram45Config';
 import { resolveIdeogram45RunSettings, serializeIdeogram45GenerationOptions, type Ideogram45RunSettings } from '../services/ideogram45RunSettings';
@@ -305,7 +306,14 @@ type UseGenerationArgs = {
   jimengCanvasDocumentName?: string;
 };
 
+export type GenerationRunObserver = {
+  onJobQueued?: (jobId: string) => void;
+  onPlaced?: (payload: GenerationPlacedPayload) => void;
+  onError?: (message: UiMessage) => void;
+};
+
 type HandleGenerateOptions = {
+  runObserver?: GenerationRunObserver;
   fluxImageLayoutFrame?: CanvasRect;
   retryJobId?: string; // Existing queue row to replace during retry.
   resumeSeedanceJobId?: string;
@@ -505,7 +513,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     images,
     paths,
     videoNegativePrompt,
-    setError,
+    setError: reportError,
     setIsLoading,
     setFalJobs,
     setState,
@@ -676,6 +684,21 @@ export const useGeneration = (args: UseGenerationArgs) => {
   // Centralized generation orchestrator for both providers (Fal/Gemini) across text-to-image, edits, upscales, and video.
   const handleGenerate = useCallback(async (generationOverrideOrEvent?: GenerationInputs | SyntheticEvent, options: HandleGenerateOptions = {}) => {
     if (workspaceSignal?.aborted) return;
+    const runObserver = options.runObserver;
+    const queuedJobIds = new Set<string>();
+    const notifyQueued = (jobId: string) => {
+      if (queuedJobIds.has(jobId)) return;
+      queuedJobIds.add(jobId);
+      runObserver?.onJobQueued?.(jobId);
+    };
+    const notifyPlaced = (payload: GenerationPlacedPayload) => {
+      onGenerationPlaced?.(payload);
+      runObserver?.onPlaced?.(payload);
+    };
+    const setError: typeof reportError = (...args) => {
+      if (args[0] !== null) runObserver?.onError?.(args[0]);
+      reportError(...args);
+    };
     const originatingDocumentVersion = getCanvasDocument?.().version;
     const isOriginatingDocumentOpen = () => getCanvasDocument?.().version === originatingDocumentVersion;
     const savedCanvasName = options.originalJimengCanvasDocumentName;
@@ -705,15 +728,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const editToolForRun = isReplayableImageEditTool(generationOverride?.editTool)
       ? generationOverride.editTool
       : getDefaultImageEditTool(editAppModeForRun, tool); // Saved retry data should keep the original edit intent.
-    const editPathsForRun = Array.isArray(generationOverride?.editPaths)
-      ? clonePathsForRetry(generationOverride.editPaths)
-      : paths; // Saved retry data should keep the original edit strokes.
     const appendQueueJob = (jobs: FalQueueJob[], newJob: FalQueueJob): FalQueueJob[] => [
       ...jobs.filter(keepsJimengCanvasQueueRow),
       ...jobs.filter(job => !keepsJimengCanvasQueueRow(job)).slice(-9),
       newJob,
     ];
     const queueJob = (newJob: FalQueueJob) => {
+      notifyQueued(newJob.id);
       setFalJobs(prev => {
         if (retryJobId && prev.some(job => job.id === retryJobId)) {
           return prev.map(job => job.id === retryJobId ? newJob : job);
@@ -787,7 +808,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       const mediaIds = preparedImages.map(image => image.id);
       const modelId = preparedImages[0].metadata?.generation?.modelId;
       logGeneratedMediaAppended(context, 'image', mediaIds);
-      onGenerationPlaced?.({
+      notifyPlaced({
         mediaIds, mediaType: 'image', modelLabel: context.modelLabel,
         ...(context.source !== 'google' && getSeedream55ModelProvider(modelId) ? { modelId } : {}),
       });
@@ -1147,6 +1168,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? images.find(img => img.id === primaryImageIdForRun) || null
       : null;
     const activePrimary = isImageCanvasMedia(primaryImageForRun) ? primaryImageForRun : null;
+    const savedEditPaths = Array.isArray(generationOverride?.editPaths) ? generationOverride.editPaths : undefined;
+    const canvasEditPaths = savedEditPaths ?? paths;
+    const usesPicturePaths = Boolean(savedEditPaths) && generationOverride?.editPathSpace === 'picture';
+    const editPathsForRun = usesPicturePaths || !activePrimary ? clonePathsForRetry(canvasEditPaths) : toPicturePaths(canvasEditPaths, activePrimary);
     const baseReferenceImageIdsForRun = generationOverride ? generationOverride.referenceImageIds ?? [] : referenceImageIds;
     const baseReferenceVideoIdsForRun = generationOverride ? generationOverride.referenceVideoIds ?? [] : referenceVideoIds;
     const baseReferenceAudioIdsForRun = generationOverride ? generationOverride.referenceAudioIds ?? [] : referenceAudioIds;
@@ -2149,6 +2174,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
           )));
           if (!canvasVideo) completeVideoJob();
 
+          const lastFrameTaskId = arkSettings.returnLastFrame && !canvasVideo && isArkIdentifier(videoResult.requestId) ? videoResult.requestId : undefined;
+          const lastFrameMetadata = lastFrameTaskId ? { volcengineLastFrameTaskId: lastFrameTaskId } : {};
+
           try {
             if (canvasVideo && !isOriginatingDocumentOpen()) throw new Error('Open the target canvas and choose Resume here.');
             if (canvasVideo && (getCanvasDocument?.().images ?? images).some(image => image.id === canvasVideo.id)) {
@@ -2238,6 +2266,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                 source: 'generated',
                 modelLabel: jobModelLabel,
                 prompt: seedancePromptForRun,
+                ...lastFrameMetadata,
                 generation: {
                   ...localSeedanceRetryInputs,
                   url: videoResult.videoUrl,
@@ -2252,23 +2281,22 @@ export const useGeneration = (args: UseGenerationArgs) => {
               throw new Error('Open the target canvas and choose Resume here.');
             }
             setState(prev => {
-              if (!jimengCanvasModel) return { ...prev, images: [...prev.images, newVideo] };
-              if (!isOriginatingDocumentOpen() || prev.images.some(image => image.id === newVideo.id)) return prev;
+              if (jimengCanvasModel && (!isOriginatingDocumentOpen() || prev.images.some(image => image.id === newVideo.id))) return prev;
               const placement = findNonOverlappingPlacement(prev.images, displayWidth, displayHeight, newVideo.x, newVideo.y);
               return { ...prev, images: [...prev.images, { ...newVideo, ...placement }] };
             });
             logGeneratedMediaAppended(debugContext, 'video', [newVideo.id]);
-            onGenerationPlaced?.({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
+            notifyPlaced({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
             if (canvasVideo) completeVideoJob();
             if (arkSettings.returnLastFrame && 'lastFrameUrl' in videoResult && videoResult.lastFrameUrl) {
               try {
                 const frame = await downloadVolcengineLastFrame(videoResult.lastFrameUrl, workspaceSignal);
                 if (getCanvasDocument?.().version === originatingDocumentVersion) setState(prev => {
                   const video = prev.images.find(image => image.id === newVideo.id);
-                  if (!video || getCanvasDocument?.().version !== originatingDocumentVersion) return prev;
+                  if (!video || getCanvasDocument?.().version !== originatingDocumentVersion || (lastFrameTaskId && hasVolcengineLastFrame(prev.images, lastFrameTaskId))) return prev;
                   const { maxX, minY } = getImageBounds(video);
                   const position = findNonOverlappingPlacement(prev.images, frame.width, frame.height, maxX + 20, minY);
-                  return { ...prev, images: [...prev.images, { ...frame, ...position }] };
+                  return { ...prev, images: [...prev.images, { ...frame, ...position, metadata: { source: 'generated', ...frame.metadata, ...lastFrameMetadata } }] };
                 });
               } catch (error) {
                 if (!workspaceSignal?.aborted && getCanvasDocument?.().version === originatingDocumentVersion) {
@@ -2471,6 +2499,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         )));
       }; // Persist refinements made after upload progress creates the queue row.
       const handleFalPhaseUpdate = (update: FalPhaseUpdate) => {
+        notifyQueued(falJobId);
         const wasJobQueued = jobQueued;
         if (!jobQueued) {
           jobQueued = true;
@@ -3433,7 +3462,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           }
           setState(prev => ({
             ...prev,
-            images: [...prev.images, newVideo],
+            images: [...prev.images, { ...newVideo, ...findNonOverlappingPlacement(prev.images, displayWidth, displayHeight, newVideo.x, newVideo.y) }],
           }));
           logGeneratedMediaAppended(debugContext, 'video', [newVideo.id]);
           setFalJobs(prev => prev.map(job => {
@@ -3452,7 +3481,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
               updatedAt: Date.now(),
             };
           }));
-          onGenerationPlaced?.({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
+          notifyPlaced({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
           // Let autosave know a generation completed successfully.
           onGenerationComplete?.();
         } catch (loadErr) {
@@ -3624,6 +3653,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         editAppMode: editAppModeForRun,
         editTool: editToolForRun,
         editPaths: clonePathsForRetry(editPathsForRun),
+        editPathSpace: 'picture' as const,
       } : {}),
       falOptions: imageFalOptionsForRun,
     } satisfies GenerationInputs;
@@ -3875,6 +3905,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                   editAppMode: editAppModeForRun,
                   editTool: editToolForRun,
                   editPaths: clonePathsForRetry(editPathsForRun),
+                  editPathSpace: 'picture' as const,
                 } : {}),
                 ...(videoLastFrameImageIdForRun ? { videoLastFrameImageId: videoLastFrameImageIdForRun } : {}),
                 ...(primaryImageIdForRun ? { originalSourceImageId: primaryImageIdForRun } : {}),
@@ -4078,7 +4109,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     activePrimaryImage,
     sourceVideoId,
     sourceAudioId,
-    setError,
+    reportError,
     confirmRepeatedSeedanceRequest,
     setIsLoading,
     setFalJobs,

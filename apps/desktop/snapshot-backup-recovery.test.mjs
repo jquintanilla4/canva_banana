@@ -1,4 +1,4 @@
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -172,6 +172,62 @@ describe('snapshot backup recovery', () => {
       fileName: 'backup-3.bcsnap',
       size: 8,
     });
+  });
+
+  it.each(['backup-5.json', 'backup-5.json.write-6.pending'])('leaves a safety copy alone while %s cannot be read', async lockedName => {
+    const backupDir = await createBackupDir();
+    const summary = { id: 'backup-5', createdAt: 1, updatedAt: 2, fileName: 'scene.bcsnap', size: 8, kind: 'safety', commitId: 'write-6', replacesExisting: false };
+    await writeFile(join(backupDir, 'backup-5.bcsnap'), 'snapshot');
+    await writeFile(join(backupDir, lockedName), JSON.stringify(summary));
+    const fsImpl = {
+      rm,
+      readFile: (path, encoding) => path.endsWith(lockedName) ? Promise.reject(Object.assign(new Error('locked'), { code: 'EBUSY' })) : readFile(path, encoding),
+    };
+
+    await expect(reconcileSnapshotBackupDirectory(backupDir, { fsImpl })).rejects.toMatchObject({ code: 'EBUSY' });
+    await expect(readFile(join(backupDir, lockedName), 'utf8').then(JSON.parse)).resolves.toEqual(summary);
+
+    await reconcileSnapshotBackupDirectory(backupDir);
+    await expect(readFile(join(backupDir, 'backup-5.json'), 'utf8').then(JSON.parse)).resolves.toMatchObject({ kind: 'safety', fileName: 'scene.bcsnap' });
+  });
+
+  it('keeps the newest autosave when an older copy was left behind', async () => {
+    const backupDir = await createBackupDir();
+    const summary = { id: 'backup-8', createdAt: 1, updatedAt: 3, fileName: 'scene.bcsnap', size: 6, commitId: 'write-3' };
+    await writeFile(join(backupDir, 'backup-8.bcsnap'), 'newest');
+    await writeFile(join(backupDir, 'backup-8.json'), JSON.stringify(summary));
+    await writeFile(join(backupDir, 'backup-8.bcsnap.write-1.rollback'), 'older');
+
+    await reconcileSnapshotBackupDirectory(backupDir);
+
+    await expect(readFile(join(backupDir, 'backup-8.bcsnap'), 'utf8')).resolves.toBe('newest');
+    await expect(readFile(join(backupDir, 'backup-8.json'), 'utf8').then(JSON.parse)).resolves.toEqual(summary);
+    await expectMissing(join(backupDir, 'backup-8.bcsnap.write-1.rollback'));
+  });
+
+  it('restores the newest of several older copies when the data is missing', async () => {
+    const backupDir = await createBackupDir();
+    await writeFile(join(backupDir, 'backup-9.bcsnap.write-1.rollback'), 'oldest');
+    await writeFile(join(backupDir, 'backup-9.bcsnap.write-2.rollback'), 'newer');
+    await utimes(join(backupDir, 'backup-9.bcsnap.write-1.rollback'), 1, 1);
+
+    await reconcileSnapshotBackupDirectory(backupDir);
+
+    await expect(readFile(join(backupDir, 'backup-9.bcsnap'), 'utf8')).resolves.toBe('newer');
+    await expectMissing(join(backupDir, 'backup-9.bcsnap.write-1.rollback'));
+  });
+
+  it('recovers the other backups when one leftover file is locked', async () => {
+    const backupDir = await createBackupDir();
+    await writeFile(join(backupDir, '.backup-6.bcsnap.write-7.tmp'), 'partial');
+    await writeFile(join(backupDir, 'backup-7.bcsnap.write-8.rollback'), 'old');
+    const fsImpl = {
+      readFile,
+      rm: (path, options) => path.endsWith('.tmp') ? Promise.reject(Object.assign(new Error('locked'), { code: 'EPERM' })) : rm(path, options),
+    };
+
+    await expect(reconcileSnapshotBackupDirectory(backupDir, { fsImpl })).rejects.toMatchObject({ code: 'EPERM' });
+    await expect(readFile(join(backupDir, 'backup-7.bcsnap'), 'utf8')).resolves.toBe('old');
   });
 
   it('removes sidecars that have no recoverable data', async () => {

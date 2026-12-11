@@ -12,12 +12,14 @@ import type { SelectionStateResult } from '../useSelectionState';
 import type { UseFalSettingsResult } from '../useFalSettings';
 
 vi.mock('../../services/backupService', () => ({
+  SAFETY_BACKUP_LIMIT: 5,
+  pruneSafetyBackups: vi.fn(async () => {}),
   pruneBackupSessions: vi.fn(async () => {}),
   saveBackupSession: vi.fn(async () => {}),
   saveBackupSessionBinary: vi.fn(async () => {}),
 }));
 
-import { saveBackupSessionBinary } from '../../services/backupService';
+import { pruneSafetyBackups, saveBackupSessionBinary } from '../../services/backupService';
 
 const buildMeta = (): SnapshotMetaState => ({
   appMode: 'CANVAS',
@@ -437,6 +439,163 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(setError).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'snapshot.importFailed' }));
   });
 
+  it('saves a labelled safety copy of a non-empty canvas and skips an empty one', async () => {
+    vi.mocked(saveBackupSessionBinary).mockClear();
+    const empty = renderEmptySnapshotIO(false);
+    expect(await empty.result.current.saveSafetyBackup()).toBe('skipped_empty');
+    expect(saveBackupSessionBinary).not.toHaveBeenCalled();
+
+    const { result } = renderEmptySnapshotIO(false, { snapshot: { displayedImages: [buildImage()] } });
+    let outcome: string | undefined;
+    await act(async () => {
+      outcome = await result.current.saveSafetyBackup(['restored-backup']);
+    });
+    expect(outcome).toBe('saved');
+    expect(saveBackupSessionBinary).toHaveBeenCalledWith(expect.objectContaining({ kind: 'safety', fileName: expect.stringMatching(/\.bcsnap$/) }), expect.anything());
+    const savedId = vi.mocked(saveBackupSessionBinary).mock.calls[0][0].id;
+    expect(pruneSafetyBackups).toHaveBeenCalledWith(5, [savedId, 'restored-backup']);
+
+    await act(async () => { outcome = await result.current.saveSafetyBackup(); });
+    expect(outcome).toBe('skipped_unchanged');
+    expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a safety copy that had to replace unreadable media with previews', async () => {
+    vi.mocked(saveBackupSessionBinary).mockClear();
+    const unreadable = new File(['missing'], 'missing.png', { type: 'image/png' });
+    Object.defineProperty(unreadable, 'slice', {
+      configurable: true,
+      value: vi.fn(() => ({ size: 1, arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotFoundError')) })),
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback: BlobCallback): void => {
+      callback(new Blob(['fallback-preview'], { type: 'image/png' }));
+    });
+    const { result } = renderEmptySnapshotIO(false, { snapshot: { displayedImages: [buildImage({ file: unreadable })] } });
+    await act(async () => {
+      await expect(result.current.saveSafetyBackup()).rejects.toThrow('1 media file could not be read, so the safety copy is incomplete.');
+    });
+    expect(saveBackupSessionBinary).toHaveBeenCalledWith(expect.objectContaining({ kind: 'safety' }), expect.anything());
+  });
+
+  it('keeps the open file as the save target when the agent downloads a copy', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const writable = { write: vi.fn(async () => {}), close: vi.fn(async () => {}), abort: vi.fn(async () => {}) };
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: vi.fn(async () => ({ name: 'scene.bcsnap', getFile: vi.fn(), createWritable: vi.fn(async () => writable) })),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:agent-copy') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    try {
+      const { result } = renderEmptySnapshotIO(false);
+      await act(async () => { await result.current.exportSnapshot(); });
+      expect(result.current.hasSnapshotFileTarget()).toBe(true);
+      expect(result.current.activeSnapshotFileName).toBe('scene.bcsnap');
+
+      let outcome: unknown;
+      await act(async () => { outcome = await result.current.exportSnapshot({ allowPicker: false }); });
+      expect(outcome).toMatchObject({ status: 'exported', via: 'download', savesToFile: true });
+      expect(result.current.hasSnapshotFileTarget()).toBe(true);
+      expect(result.current.activeSnapshotFileName).toBe('scene.bcsnap');
+
+      vi.mocked(saveBackupSessionBinary).mockRejectedValueOnce(new Error('quota'));
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      let saved: unknown;
+      await act(async () => { saved = await result.current.saveSnapshotNow(); });
+      expect(saved).toEqual({ status: 'saved', savedTo: 'file_only' });
+    } finally {
+      if (originalCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreateObjectURL });
+      else Reflect.deleteProperty(URL, 'createObjectURL');
+      if (originalRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevokeObjectURL });
+      else Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
+  });
+
+  it('prepares before a user load, stops quietly on cancel, and lets a newer load win', async () => {
+    const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+    const close = vi.fn(async () => {});
+    const makeFile = (name: string) => Object.assign(new File([buildEmptyBinarySnapshotFileBytes()], name), { close });
+
+    let imported: boolean | undefined;
+    await act(async () => { imported = await result.current.importSnapshotFromFile(makeFile('cancelled.bcsnap'), { beforeActivate: async () => false }); });
+    expect(imported).toBe(false);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(resetHistory).not.toHaveBeenCalled();
+    expect(setError).not.toHaveBeenCalled();
+
+    let finishCopy!: (value: boolean) => void;
+    let older: Promise<unknown> = Promise.resolve();
+    act(() => { older = result.current.importSnapshotFromFile(makeFile('older.bcsnap'), { beforeActivate: isCurrent => new Promise<boolean>(resolve => { finishCopy = answer => resolve(answer && isCurrent()); }) }); });
+    expect(result.current.isSnapshotImporting()).toBe(true);
+    await waitFor(() => expect(finishCopy).toBeTypeOf('function'));
+    await act(async () => { await result.current.importSnapshotFromFile(makeFile('newer.bcsnap'), { beforeActivate: async () => true }); });
+    await act(async () => { finishCopy(true); await older; });
+    expect(result.current.isSnapshotImporting()).toBe(false);
+    expect(resetHistory).toHaveBeenCalledTimes(1);
+    expect(result.current.activeSnapshotFileName).toBe('newer.bcsnap');
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a file fully before asking to protect the canvas, so a damaged file costs no copy', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+    const beforeActivate = vi.fn(async () => true);
+    await act(async () => { await result.current.importSnapshotFromFile(new File(['not a snapshot'], 'damaged.bcsnap'), { beforeActivate }); });
+    expect(setError).toHaveBeenCalled();
+    expect(beforeActivate).not.toHaveBeenCalled();
+    expect(resetHistory).not.toHaveBeenCalled();
+  });
+
+  it('stops an agent load without an app error when the canvas changed while the file was read', async () => {
+    const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+    const changed = new Error('canvas changed');
+    const close = vi.fn(async () => {});
+    await act(async () => {
+      await expect(result.current.importSnapshotFromFile(Object.assign(new File([buildEmptyBinarySnapshotFileBytes()], 'scene.bcsnap'), { close }), {
+        throwOnError: true,
+        beforeActivate: () => { throw changed; },
+      })).rejects.toBe(changed);
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(resetHistory).not.toHaveBeenCalled();
+    expect(setError).not.toHaveBeenCalled();
+    expect(result.current.isSnapshotImporting()).toBe(false);
+  });
+
+  it('runs the agent check after a file is picked and imports nothing when it fails', async () => {
+    const pickedFile = new File([buildEmptyBinarySnapshotFileBytes()], 'picked.bcsnap');
+    const showOpenFilePicker = vi.fn(async () => [{ kind: 'file', name: 'picked.bcsnap', getFile: async () => pickedFile, createWritable: vi.fn(), queryPermission: async () => 'denied', requestPermission: async () => 'denied' }]);
+    Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: showOpenFilePicker });
+    try {
+      const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+      const refused = new Error('safety copy failed');
+      await act(async () => {
+        await expect(result.current.importSnapshotWithPicker(vi.fn(), { forAgent: true, beforeImport: async () => { throw refused; } })).rejects.toBe(refused);
+      });
+      expect(resetHistory).not.toHaveBeenCalled();
+      expect(setError).not.toHaveBeenCalled();
+
+      const beforeImport = vi.fn(async () => {});
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current.importSnapshotWithPicker(vi.fn(), { forAgent: true, beforeImport });
+      });
+      expect(beforeImport).toHaveBeenCalledWith('picked.bcsnap');
+      expect(outcome).toEqual({ status: 'imported', fileName: 'picked.bcsnap' });
+      expect(resetHistory).toHaveBeenCalledTimes(1);
+
+      showOpenFilePicker.mockRejectedValueOnce(new DOMException('Must be handling a user gesture.', 'SecurityError'));
+      await act(async () => {
+        outcome = await result.current.importSnapshotWithPicker(vi.fn(), { forAgent: true, beforeImport });
+      });
+      expect(outcome).toEqual({ status: 'needs_user_click' });
+    } finally {
+      Reflect.deleteProperty(window, 'showOpenFilePicker');
+    }
+  });
+
   it('drops queued autosaves after unmount while completing the active native write', async () => {
     const bytes = buildEmptyBinarySnapshotFileBytes();
     let resume!: () => void;
@@ -774,7 +933,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       },
     };
     const { result } = renderEmptySnapshotIO(true);
-    let olderImport: Promise<void> = Promise.resolve();
+    let olderImport: Promise<unknown> = Promise.resolve();
 
     act(() => {
       olderImport = result.current.importSnapshotFromFile(olderSource, {
@@ -820,7 +979,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       }]),
     });
     const { result, setError } = renderEmptySnapshotIO(true);
-    let olderImport: Promise<void> = Promise.resolve();
+    let olderImport: Promise<unknown> = Promise.resolve();
 
     act(() => {
       olderImport = result.current.importSnapshotWithPicker(vi.fn());
@@ -1071,6 +1230,68 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(result.current.activeSnapshotFileName).toBe('browser.json');
     expect(retain).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('downloads instead of opening the browser picker when asked, then saves now with autosave off', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const showSaveFilePicker = vi.fn();
+    Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: showSaveFilePicker });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:agent-export') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    vi.mocked(saveBackupSessionBinary).mockClear();
+    try {
+      const { result } = renderHook(() => useSnapshotIO({
+        ui: {
+          appMode: 'CANVAS', tool: Tool.PAN, brushSize: 20, eraserSize: 20, brushColor: '#ff0000', prompt: '', apiProvider: 'fal',
+          setAppMode: vi.fn(), setTool: vi.fn(), setBrushSize: vi.fn(), setEraserSize: vi.fn(), setBrushColor: vi.fn(),
+          setPrompt: vi.fn(), setApiProvider: vi.fn(), setError: vi.fn(), setToastMessage: vi.fn(), setIsFileMenuOpen: vi.fn(),
+        },
+        fal: { setJimengSessionId: vi.fn(), setSeedanceArkSettings: vi.fn() } as unknown as UseFalSettingsResult,
+        selection: {
+          selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [],
+          seedanceReferenceOrderIds: [], elementImageIds: [], videoLastFrameImageId: null,
+        } as unknown as SelectionStateResult,
+        noteLabelCounterRef: { current: 1 },
+        displayedImages: [],
+        displayedNotes: [],
+        displayedPaths: [],
+        displayedVideoPromptAreas: [],
+        displayedVideoPromptBars: [],
+        resetHistory: vi.fn(),
+        providerAvailability: { google: true, fal: true },
+        availableProviders: ['google', 'fal'],
+        autosaveEnabled: false,
+      }));
+
+      expect(await result.current.saveSnapshotNow()).toEqual({ status: 'no_target' });
+
+      let outcome: Awaited<ReturnType<typeof result.current.exportSnapshot>> | undefined;
+      await act(async () => {
+        outcome = await result.current.exportSnapshot({ allowPicker: false });
+      });
+      expect(showSaveFilePicker).not.toHaveBeenCalled();
+      expect(outcome).toEqual({ status: 'exported', fileName: expect.stringMatching(/\.bcsnap$/), via: 'download', savesToFile: false });
+      expect(result.current.hasSnapshotFileTarget()).toBe(false);
+      expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
+
+      result.current.autosaveSnapshot();
+      expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
+
+      let saved: unknown;
+      await act(async () => {
+        saved = await result.current.saveSnapshotNow();
+      });
+      expect(saved).toEqual({ status: 'saved', savedTo: 'backups_only' });
+      expect(saveBackupSessionBinary).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(window, 'showSaveFilePicker');
+      if (originalCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreateObjectURL });
+      else Reflect.deleteProperty(URL, 'createObjectURL');
+      if (originalRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevokeObjectURL });
+      else Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
   });
 
   it('aborts a failed browser file-handle write without committing partial snapshot bytes', async () => {
@@ -1413,7 +1634,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       result.current.autosaveSnapshot(); // This source lease must begin before its queued writer starts.
     });
 
-    let importB: Promise<void> = Promise.resolve();
+    let importB: Promise<unknown> = Promise.resolve();
     act(() => {
       const browserFile = new File([snapshotJson], 'replacement.json', { type: 'application/json' }) as File & { text: () => Promise<string> };
       browserFile.text = () => Promise.resolve(snapshotJson);

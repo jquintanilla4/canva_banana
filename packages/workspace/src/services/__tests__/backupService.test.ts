@@ -4,6 +4,7 @@ import {
   getBackupSession,
   listBackupSessions,
   pruneBackupSessions,
+  pruneSafetyBackups,
   saveBackupSessionBinary,
 } from '../backupService';
 import { mountWorkspaceRuntime } from '../runtimeConfig';
@@ -22,6 +23,7 @@ describe('backupService', () => {
     updatedAt: number;
     fileName: string;
     size: number;
+    kind?: 'safety';
   }>) => {
     const deleteBackupSnapshot = vi.fn(async ({ id }: { id: string }) => {
       const index = summaries.findIndex(summary => summary.id === id);
@@ -89,6 +91,26 @@ describe('backupService', () => {
         ['canva-banana:project-a:banana-canvas-backups', 2],
       ]);
     } finally { release(); }
+  });
+
+  it('keeps safety copies out of the normal backup limit and prunes them separately', async () => {
+    const summaries = [
+      { id: 'safety-3', createdAt: 9, updatedAt: 9, fileName: 's3.bcsnap', size: 1, kind: 'safety' as const },
+      { id: 'normal-2', createdAt: 8, updatedAt: 8, fileName: 'n2.bcsnap', size: 1 },
+      { id: 'safety-2', createdAt: 7, updatedAt: 7, fileName: 's2.bcsnap', size: 1, kind: 'safety' as const },
+      { id: 'normal-1', createdAt: 6, updatedAt: 6, fileName: 'n1.bcsnap', size: 1 },
+      { id: 'safety-1', createdAt: 5, updatedAt: 5, fileName: 's1.bcsnap', size: 1, kind: 'safety' as const },
+    ];
+    const { deleteBackupSnapshot } = installDesktopBackupBridge(summaries);
+    vi.stubGlobal('indexedDB', { open: vi.fn(() => { throw new Error('IndexedDB unavailable'); }) });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await pruneBackupSessions(1);
+    expect(deleteBackupSnapshot.mock.calls).toEqual([[{ id: 'normal-1' }]]);
+
+    await pruneSafetyBackups(1, ['safety-1']);
+    expect(deleteBackupSnapshot.mock.calls.slice(1)).toEqual([[{ id: 'safety-2' }]]);
+    expect(summaries.map(summary => summary.id)).toEqual(['safety-3', 'normal-2', 'safety-1']);
   });
 
   it('lists native backups when legacy IndexedDB is unavailable', async () => {

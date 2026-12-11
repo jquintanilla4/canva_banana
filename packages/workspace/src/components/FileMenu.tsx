@@ -17,6 +17,8 @@ type FileMenuProps = {
   onToggleZoomLevelBadge: () => void;
   trackpadMode: boolean; // Enables continuous trackpad zoom.
   onToggleTrackpadMode: () => void; // Flips the persisted trackpad preference.
+  soundCaptions: boolean;
+  onToggleSoundCaptions: () => void;
   onOpenDebugLog: () => void;
   onOpenDesktopSettings?: () => void;
   onOpenJimengCanvasSetup: () => void;
@@ -35,6 +37,8 @@ export const FileMenu: React.FC<FileMenuProps> = ({
   onToggleZoomLevelBadge,
   trackpadMode,
   onToggleTrackpadMode,
+  soundCaptions,
+  onToggleSoundCaptions,
   onOpenDebugLog,
   onOpenDesktopSettings,
   onOpenJimengCanvasSetup,
@@ -165,6 +169,16 @@ export const FileMenu: React.FC<FileMenuProps> = ({
           >
             <span>{t('menu.trackpad')}</span>
             <span className="shrink-0 text-xs uppercase text-gray-400">{t(trackpadMode ? 'common.on' : 'common.off')}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={soundCaptions}
+            onClick={onToggleSoundCaptions}
+            className="flex items-center justify-between gap-[18px] px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
+          >
+            <span>{t('menu.soundCaptions')}</span>
+            <span className="shrink-0 text-xs uppercase text-gray-400">{t(soundCaptions ? 'common.on' : 'common.off')}</span>
           </button>
           {setBrowserLocale && <LanguageMenu select={setBrowserLocale} close={() => {
             onClose();

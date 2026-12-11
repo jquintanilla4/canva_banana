@@ -30,6 +30,19 @@ const buildKlingV3PromptBar = (): CanvasVideoPromptBar => ({
 });
 
 describe('useCanvasHistory (Kling v3 prompt bars)', () => {
+  it('records a same-length prompt rewrite and a model tier change as history entries', () => {
+    const initialBar = buildKlingV3PromptBar();
+    const { result } = renderHook(() => useCanvasHistory({ images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [initialBar] }));
+    act(() => { result.current.setState(state => ({ ...state, videoPromptBars: [{ ...initialBar, prompt: 'Final shot' }] })); });
+    expect(result.current.videoPromptBars[0].prompt).toBe('Final shot');
+    act(() => { result.current.setState(state => ({ ...state, videoPromptBars: [{ ...state.videoPromptBars[0], seedance2VolcengineModel: 'fast' }] })); });
+    expect(result.current.videoPromptBars[0].seedance2VolcengineModel).toBe('fast');
+    act(() => { result.current.undo(); });
+    expect(result.current.videoPromptBars[0]).toMatchObject({ prompt: 'Final shot', seedance2VolcengineModel: 'standard' });
+    act(() => { result.current.undo(); });
+    expect(result.current.videoPromptBars[0].prompt).toBe('First shot');
+  });
+
   it('commits live same-length Kling v3 multi prompt edits', () => {
     const initialBar = {
       ...buildKlingV3PromptBar(),

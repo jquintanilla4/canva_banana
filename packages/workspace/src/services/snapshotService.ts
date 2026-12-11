@@ -11,6 +11,7 @@ import { isGptImage26Quality, isGptImage26Background, isGptImage26ReasoningEffor
 import { isTokenHubGptImage25Quality, isTokenHubGptImage25Background, isTokenHubGptImage25Variant } from './tokenHubGptImage25Config';
 import { isTokenHubNanoBananaThinkingLevel } from './tokenHubNanoBananaConfig';
 import { normalizeStoryboardSnapshot } from './storyboardSnapshot';
+import { normalizeTranscript } from './transcript';
 import { isKrea3Variant, isKrea3ReasoningLevel } from './krea3Config';
 import { isIdeogram45Quality, isIdeogram45EditPrecision } from './ideogram45Config';
 import { isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat } from './grokImageConfig';
@@ -151,7 +152,14 @@ const normalizeSnapshotPromptBarFalOptions = (value: unknown, modelId?: string):
   return normalized;
 };
 
+const MAX_DATE_MS = 8.64e15;
+
+const restoredAddedAt = (value: unknown): { addedAt?: number } => (
+  typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= MAX_DATE_MS ? { addedAt: value } : {}
+);
+
 // Handles snapshot serialization/deserialization so canvases can be saved/restored across sessions.
+
 export type SnapshotImageManifest = {
   id: string;
   x: number;
@@ -168,6 +176,7 @@ export type SnapshotImageManifest = {
   mediaType?: CanvasMediaType;
   isPlaying?: boolean;
   isFavorite?: boolean;
+  addedAt?: number;
   hasAudio?: boolean;
   videoDuration?: number;
   videoPlaybackUnavailable?: boolean;
@@ -354,6 +363,7 @@ export type SerializedCanvasImageV1 = {
   mediaType?: CanvasMediaType;
   isPlaying?: boolean;
   isFavorite?: boolean;
+  addedAt?: number;
   hasAudio?: boolean;
   videoDuration?: number;
   videoPlaybackUnavailable?: boolean;
@@ -786,6 +796,7 @@ const buildSnapshotImageManifest = (img: CanvasImage): SnapshotImageManifest => 
     isPlaying: img.mediaType === 'video' && img.element instanceof HTMLVideoElement && isVideoPlaybackUnavailable(img.element) ? false : img.isPlaying ?? false,
     videoPlaybackUnavailable: img.mediaType === 'video' && img.element instanceof HTMLVideoElement && isVideoPlaybackUnavailable(img.element) ? true : undefined,
     isFavorite: img.isFavorite ?? false,
+    ...(img.addedAt !== undefined ? { addedAt: img.addedAt } : {}),
     hasAudio: img.hasAudio,
     videoDuration: img.mediaType === 'video' ? getCanvasMediaDurationSeconds(img) ?? undefined : undefined,
     currentPlaybackTime: img.mediaType === 'audio' && typeof img.currentPlaybackTime === 'number' && Number.isFinite(img.currentPlaybackTime)
@@ -1209,11 +1220,9 @@ const isMissingSourceFileError = (error: unknown): boolean => {
     || /snapshot read source is no longer available/i.test(message);
 };
 
-export type SnapshotWritableData = Blob | Uint8Array | string;
 export type SnapshotStreamingWritableData = SnapshotMediaBlob | Uint8Array | string;
-type SnapshotWritable = { write: (data: SnapshotWritableData, manifest?: SnapshotImageManifest) => Promise<void> };
 export type SnapshotStreamingWritable = { write: (data: SnapshotStreamingWritableData, manifest?: SnapshotImageManifest) => Promise<void> };
-export const isSnapshotMediaBlob = (data: SnapshotStreamingWritableData | SnapshotWritableData): data is SnapshotMediaBlob => (
+export const isSnapshotMediaBlob = (data: SnapshotStreamingWritableData): data is SnapshotMediaBlob => (
   typeof data !== 'string' && 'size' in data && typeof data.slice === 'function'
 );
 const writeSnapshotBinaryWithMedia = async (binary: SnapshotBinary, writable: SnapshotStreamingWritable) => {
@@ -1246,19 +1255,33 @@ export const writeSnapshotBinaryStreaming = async (binary: SnapshotBinary, writa
   await writeSnapshotBinaryWithMedia(binary, writable); // Allows callers to stream lazy range-backed media.
 };
 
-export const writeSnapshotBinary = async (binary: SnapshotBinary, writable: SnapshotWritable) => {
-  await writeSnapshotBinaryWithMedia(binary, {
+const readLazySnapshotMediaParts = async (blob: SnapshotMediaBlob): Promise<BlobPart[]> => {
+  const parts: BlobPart[] = [];
+  for (let cursor = 0; cursor < blob.size; cursor += SNAPSHOT_MEDIA_READ_CHUNK_BYTES) {
+    const end = Math.min(cursor + SNAPSHOT_MEDIA_READ_CHUNK_BYTES, blob.size);
+    parts.push(new Blob([await blob.slice(cursor, end).arrayBuffer()]));
+  }
+  return parts;
+};
+
+export const materializeSnapshotBinary = async (binary: SnapshotBinary): Promise<Blob> => {
+  const parts: BlobPart[] = [];
+  await writeSnapshotBinaryStreaming(binary, {
     write: async (data, manifest) => {
-      if (isSnapshotMediaBlob(data)) {
-        if (typeof Blob === 'undefined' || !(data instanceof Blob)) {
-          throw new Error('Snapshot media must be streamed for this export path.');
+      if (typeof data === 'string' || data instanceof Blob) {
+        parts.push(data);
+      } else if (!isSnapshotMediaBlob(data)) {
+        parts.push(data.slice());
+      } else {
+        try {
+          parts.push(...await readLazySnapshotMediaParts(data));
+        } catch (error) {
+          throw manifest ? new SnapshotMediaReadError(manifest, error) : error;
         }
-        await writable.write(data, manifest);
-        return;
       }
-      await writable.write(data, manifest);
     },
   });
+  return new Blob(parts, { type: 'application/octet-stream' });
 };
 
 export const buildSnapshotBinaryFromState = async (params: {
@@ -1333,6 +1356,7 @@ export const restoreSnapshotFromFile = async (
       currentPlaybackTime?: number;
       audioDuration?: number;
       isFavorite?: unknown;
+      addedAt?: unknown;
     };
     file: File;
     audioUrl?: string;
@@ -1381,6 +1405,7 @@ export const restoreSnapshotFromFile = async (
       file: audioFile,
       isPlaying: false,
       isFavorite: img.isFavorite === true,
+      ...restoredAddedAt(img.addedAt),
       hasAudio: true,
       audioElement,
       waveformImageData,
@@ -1473,6 +1498,7 @@ export const restoreSnapshotFromFile = async (
           file: snapshotFile,
           isPlaying: mediaType === 'video' && element instanceof HTMLVideoElement && !isVideoPlaybackUnavailable(element) ? Boolean(imageManifest.isPlaying) : false,
           isFavorite: imageManifest.isFavorite === true,
+          ...restoredAddedAt(imageManifest.addedAt),
           hasAudio: mediaType === 'video' ? imageManifest.hasAudio : false,
           videoDuration: mediaType === 'video' && typeof imageManifest.videoDuration === 'number' && Number.isFinite(imageManifest.videoDuration)
             ? imageManifest.videoDuration
@@ -1567,6 +1593,7 @@ export const restoreSnapshotFromFile = async (
           file: snapshotFile,
           isPlaying: mediaType === 'video' && element instanceof HTMLVideoElement && !isVideoPlaybackUnavailable(element) ? Boolean((img as SerializedCanvasImageV1).isPlaying) : false,
           isFavorite: (img as SerializedCanvasImageV1).isFavorite === true,
+          ...restoredAddedAt((img as SerializedCanvasImageV1).addedAt),
           hasAudio: mediaType === 'video' ? (img as SerializedCanvasImageV1).hasAudio : false,
           videoDuration: mediaType === 'video' && typeof (img as SerializedCanvasImageV1).videoDuration === 'number' && Number.isFinite((img as SerializedCanvasImageV1).videoDuration)
             ? (img as SerializedCanvasImageV1).videoDuration
@@ -2418,6 +2445,7 @@ export const normalizeSnapshotImageMetadata = (
       ...(editAppMode ? { editAppMode } : {}),
       ...(editTool ? { editTool } : {}),
       ...(editPaths ? { editPaths } : {}),
+      ...(editPaths && raw.editPathSpace === 'picture' ? { editPathSpace: raw.editPathSpace } : {}),
       ...(referenceVideoIds && referenceVideoIds.length > 0 ? { referenceVideoIds } : {}),
       ...(referenceAudioIds && referenceAudioIds.length > 0 ? { referenceAudioIds } : {}),
       ...(elementImageIds && elementImageIds.length > 0 ? { elementImageIds } : {}),
@@ -2458,6 +2486,8 @@ export const normalizeSnapshotImageMetadata = (
     ? Math.max(0, Math.min(10, Math.round(rawCreativity * 2) / 2))
     : undefined;
   const generation = normalizeGenerationInputs((rawMetadata as { generation?: unknown }).generation);
+  const transcript = normalizeTranscript((rawMetadata as { transcript?: unknown }).transcript);
+  const videoFrame = rawMetadata.videoFrame;
 
   const metadata: CanvasImage['metadata'] = {
     source,
@@ -2467,9 +2497,14 @@ export const normalizeSnapshotImageMetadata = (
     ...(normalizedNoiseScale !== undefined ? { noiseScale: normalizedNoiseScale } : {}),
     ...(normalizedCreativity !== undefined ? { creativity: normalizedCreativity } : {}),
     ...(generation ? { generation } : {}),
+    ...(source === 'derived' && typeof videoFrame?.sourceVideoId === 'string' && videoFrame.sourceVideoId
+      && Number.isFinite(videoFrame.time) && videoFrame.time >= 0
+      ? { videoFrame: { sourceVideoId: videoFrame.sourceVideoId, time: videoFrame.time } }
+      : {}),
     ...(source === 'generated' && isArkIdentifier(rawMetadata.volcengineLastFrameTaskId)
       ? { volcengineLastFrameTaskId: rawMetadata.volcengineLastFrameTaskId }
       : {}),
+    ...(transcript ? { transcript } : {}),
   };
 
   return metadata;

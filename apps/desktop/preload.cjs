@@ -230,6 +230,7 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
   onOpenManageKeys: callback => subscribeToMainChannel(openManageKeysChannel, callback),
   locale: {
     get: () => ipcRenderer.invoke('canva-banana:get-locale'),
+    set: locale => ipcRenderer.invoke('canva-banana:set-locale', String(locale)),
     onChange: callback => subscribeToMainChannel(localeChangeChannel, callback),
   },
   clipboard: {
@@ -238,6 +239,9 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
   appIcon: {
     getState: () => ipcRenderer.invoke('canva-banana:app-icon-get-state'), // Main owns icon registry paths.
     setSelected: iconId => ipcRenderer.invoke('canva-banana:app-icon-set-selected', iconId), // Main validates and persists ids.
+  },
+  canvasAgent: {
+    openCsv: () => ipcRenderer.invoke('canva-banana:canvas-agent-open-csv'),
   },
   fileMenu: {
     ...(process.argv.includes('--canva-banana-native-windows-menu') ? {

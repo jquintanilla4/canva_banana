@@ -36,7 +36,9 @@ export function useBlockingOverlays() {
   const {
     isDebugLogOpen,
     debugLogEntries,
+    debugLogView,
     openDebugLogPanel,
+    showDebugLog,
     closeDebugLogPanel,
     copyLastEntry,
   } = useDebugLogState({
@@ -92,7 +94,9 @@ export function useBlockingOverlays() {
     hasBlockingOverlay,
     isDebugLogOpen,
     debugLogEntries,
+    debugLogView,
     openDebugLogPanel,
+    showDebugLog,
     closeDebugLogPanel,
     copyLastEntry,
   };

@@ -55,6 +55,9 @@ import { writeClipboardText } from './clipboard-service.mjs';
 import { createSnapshotBackupCoordinator } from './snapshot-backup-coordinator.mjs';
 import { openSnapshotBackupSource } from './snapshot-backup-open.mjs';
 import { reconcileSnapshotBackupDirectory } from './snapshot-backup-recovery.mjs';
+import { commitSnapshotBackup } from './snapshot-backup-commit.mjs';
+import { deleteBackupFiles, settleAllBackupTasks } from './snapshot-backup-files.mjs';
+import { retryWhileFileIsShared } from './file-sharing-retry.mjs';
 import { createSnapshotMediaStreamController, isSnapshotMediaStreamBusyError } from './snapshot-media-stream-controller.mjs';
 import { createFileHandleRangeStream } from './file-handle-range-stream.mjs';
 import { createDeferredCloseLease } from './deferred-close-lease.mjs';
@@ -62,7 +65,6 @@ import { SNAPSHOT_DOWNLOAD_TOKEN_PARAM, createSnapshotDownloadCoordinator } from
 import { attachBlobDownloadCompletionNotifier } from './blob-download-lifecycle.mjs';
 import { canReplaceSnapshotAutosaveTarget } from './snapshot-autosave-target.mjs';
 import {
-  removeFileAndStaleCopies,
   replaceFile,
   retryPendingStaleDeletions,
   settleTargetStaleFiles,
@@ -73,14 +75,16 @@ import { createRendererResourceEpochs } from './renderer-resource-epochs.mjs';
 import { createMediaArchiveWriteController, sanitizeMediaArchiveFileName } from './media-archive-write-controller.mjs';
 import snapshotOperationBudget from './snapshot-operation-budget.cjs';
 import {
-  MAX_SNAPSHOT_BACKUP_COUNT,
+  MAX_SNAPSHOT_SAFETY_BACKUP_COUNT,
   MAX_SNAPSHOT_CHUNK_BYTES,
   MAX_SNAPSHOT_WRITE_BYTES,
   assertSnapshotBackupSizeCanBeWritten,
   assertSnapshotDataCanBeWritten,
   assertSnapshotFileCanBeOpened,
   getAttachmentContentDisposition,
+  getSnapshotBackupKindLimits,
   getSnapshotBackupTransactionBaseBytes,
+  selectSnapshotBackupsToPrune,
   isAutosaveEligibleSnapshotFileName,
   sanitizeSnapshotFileName,
 } from './file-menu-utils.mjs';
@@ -152,6 +156,7 @@ let fileMenuState = {
   showZoomLevelBadge: true,
   showFileName: true,
   trackpadMode: false,
+  soundCaptions: false,
 };
 
 const normalizeBaseUrl = (value) => value.replace(/\/+$/, ''); // Renderer URL builders expect no trailing slash.
@@ -394,6 +399,7 @@ const normalizeBackupSummary = (payload, size = payload?.size) => {
     updatedAt,
     fileName: sanitizeSnapshotFileName(payload?.fileName),
     size: Number.isSafeInteger(size) && size >= 0 ? size : 0,
+    ...(payload?.kind === 'safety' ? { kind: 'safety' } : {}),
   };
 };
 
@@ -407,7 +413,7 @@ const listSnapshotBackupSummariesUnlocked = async () => {
     }
     try {
       const metaPath = join(getSnapshotBackupDir(), entry.name);
-      const raw = await readFile(metaPath, 'utf8');
+      const raw = await retryWhileFileIsShared(() => readFile(metaPath, 'utf8'));
       const summary = JSON.parse(raw);
       const id = assertSnapshotSessionId(summary?.id, 'Backup id is invalid.');
       const dataStats = await stat(getSnapshotBackupDataPath(id));
@@ -426,46 +432,23 @@ const listSnapshotBackupSummaries = () => snapshotBackupCoordinator.runExclusive
 
 const deleteSnapshotBackupFiles = async (id) => {
   const backupId = assertSnapshotSessionId(id, 'Backup id is invalid.');
-  await Promise.all([
-    removeFileAndStaleCopies(getSnapshotBackupDataPath(backupId)),
-    removeFileAndStaleCopies(getSnapshotBackupMetaPath(backupId)),
-  ]);
+  await deleteBackupFiles({ dataPath: getSnapshotBackupDataPath(backupId), metaPath: getSnapshotBackupMetaPath(backupId) });
 };
 
 const deleteSnapshotBackup = id => snapshotBackupCoordinator.runExclusive(() => deleteSnapshotBackupFiles(id)); // A requested delete runs after any active streamed backup commits or aborts.
 
-const pruneSnapshotBackupsUnlocked = async (limit = MAX_SNAPSHOT_BACKUP_COUNT) => {
+const pruneSnapshotBackupsUnlocked = async (limits) => {
   const summaries = await listSnapshotBackupSummariesUnlocked();
-  await Promise.all(summaries.slice(limit).map(summary => deleteSnapshotBackupFiles(summary.id)));
+  await settleAllBackupTasks(selectSnapshotBackupsToPrune(summaries, limits).map(summary => deleteSnapshotBackupFiles(summary.id)));
 };
 
-const pruneSnapshotBackups = limit => snapshotBackupCoordinator.runExclusive(() => pruneSnapshotBackupsUnlocked(limit)); // Retention reads and deletes one stable committed backup state.
-
-const stageSnapshotBackupMeta = async (summary, writeId, replacesExisting) => {
-  await mkdir(getSnapshotBackupDir(), { recursive: true });
-  const metaPath = getSnapshotBackupMetaPath(summary.id);
-  const pendingPath = `${metaPath}.${writeId}.pending`;
-  let handle;
-  try {
-    handle = await open(pendingPath, 'wx', 0o600);
-    await handle.writeFile(JSON.stringify({ ...summary, commitId: writeId, replacesExisting }), 'utf8');
-    await handle.sync(); // Persist transaction metadata before replacing the committed data file.
-    await handle.close();
-    return pendingPath;
-  } catch (error) {
-    await handle?.close().catch(() => {});
-    await rm(pendingPath, { force: true }).catch(() => {});
-    throw error;
-  }
-};
+const pruneSnapshotBackups = limits => snapshotBackupCoordinator.runExclusive(() => pruneSnapshotBackupsUnlocked(limits)); // Retention reads and deletes one stable committed backup state.
 
 const reserveSnapshotBackupBytes = async (summary) => {
   const summaries = await listSnapshotBackupSummariesUnlocked();
   const currentBytes = getSnapshotBackupTransactionBaseBytes({ summaries, summary });
-  const replacingExisting = summaries.some(item => item.id === summary.id);
-  assertSnapshotBackupSizeCanBeWritten({ size: summary.size, currentBytes, reservedBytes: reservedSnapshotBackupBytes });
+  assertSnapshotBackupSizeCanBeWritten({ size: summary.size, currentBytes, reservedBytes: reservedSnapshotBackupBytes, maxStoreBytes: getSnapshotBackupKindLimits(summary).maxStoreBytes });
   reservedSnapshotBackupBytes += summary.size;
-  return { replacingExisting };
 };
 
 const releaseSnapshotBackupBytes = (bytes) => {
@@ -500,7 +483,6 @@ const beginSnapshotWriteSession = ({
   backupSummary,
   maxBytes = MAX_SNAPSHOT_WRITE_BYTES,
   backupReservedBytes = 0,
-  backupReplacingExisting = false,
   releaseBackupLease = null,
 }) => trackSnapshotWriteOperation((async () => {
   if (snapshotWriteShutdownStarted) {
@@ -533,7 +515,6 @@ const beginSnapshotWriteSession = ({
       backupSummary,
       maxBytes, // Per-session write cap; backups use their declared size.
       backupReservedBytes, // Releases reserved backup quota on finish or abort.
-      backupReplacingExisting, // Enables rollback when autosave replaces the same backup id.
       releaseBackupLease, // Holds deletion and pruning until this streamed backup settles.
       closing: false, // Stops completed chunks from rearming a closing session timeout.
       bytesWritten: 0,
@@ -610,9 +591,6 @@ const finishSnapshotWriteSession = (writeId, owner) => {
   session.closing = true;
   snapshotWriteSessions.delete(id);
   return trackSnapshotWriteOperation((async () => {
-    let renamedTarget = false;
-    let rollbackPath = null;
-    let pendingMetaPath = null;
     try {
       if (session.timeout) {
         clearTimeout(session.timeout);
@@ -627,38 +605,21 @@ const finishSnapshotWriteSession = (writeId, owner) => {
       await session.handle.sync(); // Flush large streamed snapshots before exposing the completed file.
       await session.handle.close();
       if (session.backupSummary) {
-        pendingMetaPath = await stageSnapshotBackupMeta(session.backupSummary, id, session.backupReplacingExisting);
-      }
-      if (session.backupSummary && session.backupReplacingExisting) {
-        rollbackPath = `${session.targetPath}.${id}.rollback`;
-        await rm(rollbackPath, { force: true }).catch(() => {});
-        await replaceFile(session.targetPath, rollbackPath);
-      }
-      await replaceFile(session.tempPath, session.targetPath);
-      renamedTarget = true;
-      if (session.backupSummary) {
-        await replaceFile(pendingMetaPath, getSnapshotBackupMetaPath(session.backupSummary.id));
-        pendingMetaPath = null;
-        await pruneSnapshotBackupsUnlocked(MAX_SNAPSHOT_BACKUP_COUNT).catch(error => console.error('Snapshot backup pruning failed.', error));
-      }
-      if (rollbackPath) {
-        await rm(rollbackPath, { force: true }).catch(() => {});
+        await commitSnapshotBackup({
+          tempPath: session.tempPath,
+          dataPath: session.targetPath,
+          metaPath: getSnapshotBackupMetaPath(session.backupSummary.id),
+          summary: session.backupSummary,
+          writeId: id,
+        });
+        await pruneSnapshotBackupsUnlocked().catch(error => console.error('Snapshot backup pruning failed.', error));
+      } else {
+        await replaceFile(session.tempPath, session.targetPath);
       }
       return { saved: true };
     } catch (error) {
       await session.handle.close().catch(() => {});
-      await rm(session.tempPath, { force: true });
-      if (pendingMetaPath) {
-        await rm(pendingMetaPath, { force: true }).catch(() => {});
-      }
-      if (rollbackPath) {
-        if (renamedTarget) {
-          await rm(session.targetPath, { force: true }).catch(() => {});
-        }
-        await replaceFile(rollbackPath, session.targetPath).catch(() => {});
-      } else if (renamedTarget && session.backupSummary) {
-        await deleteSnapshotBackupFiles(session.backupSummary.id).catch(() => {});
-      }
+      await rm(session.tempPath, { force: true }).catch(cleanupError => console.error('Snapshot temp file cleanup failed.', cleanupError));
       throw error;
     } finally {
       releaseSnapshotBackupBytes(session.backupReservedBytes);
@@ -685,7 +646,7 @@ const abortSnapshotWriteSession = (writeId, owner) => {
       }
       await session.writeChain.catch(() => {});
       await session.handle.close().catch(() => {});
-      await rm(session.tempPath, { force: true });
+      await rm(session.tempPath, { force: true }).catch(cleanupError => console.error('Snapshot temp file cleanup failed.', cleanupError));
       return { aborted: true };
     } finally {
       releaseSnapshotBackupBytes(session.backupReservedBytes);
@@ -742,7 +703,7 @@ const refreshSnapshotReadSourceTimeout = (sourceId, source) => {
   source.timeout.unref?.();
 };
 
-const rememberSnapshotReadSource = async (filePath, owner) => {
+const rememberSnapshotReadSource = async (filePath, owner, kind = 'snapshot') => {
   rendererResourceEpochs.assertCurrent(owner, 'Snapshot read request is no longer active.');
   if (snapshotReadSources.size + pendingSnapshotReadSources >= maxSnapshotReadSources) {
     throw new Error('Too many snapshot reads are already in progress.');
@@ -751,13 +712,14 @@ const rememberSnapshotReadSource = async (filePath, owner) => {
   let handle;
   try {
     logStaleReplacedFileFailures(await settleTargetStaleFiles(filePath));
-    handle = await open(filePath, 'r');
+    handle = await retryWhileFileIsShared(() => open(filePath, 'r'));
     const fileStats = await handle.stat();
     if (!fileStats.isFile()) {
       throw new Error('Snapshot import requires a regular file.');
     }
     const fileName = basename(filePath);
-    assertSnapshotFileCanBeOpened({ fileName, size: fileStats.size });
+    if (kind === 'snapshot') assertSnapshotFileCanBeOpened({ fileName, size: fileStats.size });
+    const type = kind === 'csv' ? 'text/csv' : fileName.endsWith('.json') ? 'application/json' : 'application/octet-stream';
     rendererResourceEpochs.assertCurrent(owner, 'Snapshot read request is no longer active.');
     const sourceId = randomBytes(18).toString('base64url');
     const source = {
@@ -766,7 +728,8 @@ const rememberSnapshotReadSource = async (filePath, owner) => {
       filePath,
       fileName,
       size: fileStats.size,
-      type: fileName.endsWith('.json') ? 'application/json' : 'application/octet-stream',
+      type,
+      ...(kind === 'csv' ? { csvModifiedAt: fileStats.mtimeMs, csvChangedAt: fileStats.ctimeMs } : {}),
       retained: false,
       operationBudget: createSnapshotOperationBudget({
         maxOperations: maxSnapshotChunkOperations,
@@ -797,7 +760,7 @@ const rememberSnapshotReadSource = async (filePath, owner) => {
       sourceId,
       fileName,
       size: fileStats.size,
-      type: fileName.endsWith('.json') ? 'application/json' : 'application/octet-stream',
+      type,
       mediaUrlBase: getSnapshotMediaProtocolBaseUrl(sourceId), // The random source id scopes every lazy media URL.
     };
   } catch (error) {
@@ -846,6 +809,13 @@ const readSnapshotSourceRange = async ({ sourceId, offset, length, owner }) => {
   }
   const releaseOperation = source.operationBudget.reserve(length); // Reserve before allocating the main-process buffer.
   try {
+    const assertUnchangedCsv = async () => {
+      const stats = await source.handle.stat();
+      if (stats.size !== source.size || stats.mtimeMs !== source.csvModifiedAt || stats.ctimeMs !== source.csvChangedAt) {
+        throw new Error('The CSV changed after selection. Choose the file again.');
+      }
+    };
+    if (source.type === 'text/csv') await assertUnchangedCsv();
     const buffer = Buffer.allocUnsafe(length);
     let totalBytesRead = 0;
     while (totalBytesRead < length) {
@@ -855,6 +825,7 @@ const readSnapshotSourceRange = async ({ sourceId, offset, length, owner }) => {
       }
       totalBytesRead += bytesRead;
     }
+    if (source.type === 'text/csv') await assertUnchangedCsv();
     refreshSnapshotReadSourceTimeout(id, source);
     return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + totalBytesRead);
   } finally {
@@ -1151,7 +1122,10 @@ const startSecureBackend = async (signal) => {
       NODE_BACKEND_PORT: String(port),
       CANVA_BANANA_DESKTOP_AUTH_TOKEN: desktopAuthToken,
     };
-    const server = createSecureBackendServer({ env });
+    const server = createSecureBackendServer({
+      env,
+      fluxImageBatchDirectory: join(app.getPath('userData'), 'flux-image-batches'),
+    });
     managedSecureBackendServer = server;
     managedSecureBackendShutdown = createBoundedHttpServerShutdown(server);
     await new Promise((resolveListen, rejectListen) => {
@@ -1445,6 +1419,7 @@ const updateFileMenuItems = () => {
   const zoomItem = menu?.getMenuItemById(APPLICATION_MENU_ITEM_IDS.ZOOM_LEVEL_BADGE);
   const fileNameItem = menu?.getMenuItemById(APPLICATION_MENU_ITEM_IDS.FILE_NAME);
   const trackpadModeItem = menu?.getMenuItemById(APPLICATION_MENU_ITEM_IDS.TRACKPAD_MODE);
+  const soundCaptionsItem = menu?.getMenuItemById(APPLICATION_MENU_ITEM_IDS.SOUND_CAPTIONS);
   if (autosaveItem) {
     autosaveItem.checked = fileMenuState.autosaveEnabled;
   }
@@ -1456,6 +1431,9 @@ const updateFileMenuItems = () => {
   }
   if (trackpadModeItem) {
     trackpadModeItem.checked = fileMenuState.trackpadMode;
+  }
+  if (soundCaptionsItem) {
+    soundCaptionsItem.checked = fileMenuState.soundCaptions;
   }
 };
 
@@ -1502,6 +1480,7 @@ const installApplicationMenu = () => {
       toggleZoomLevelBadge: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_ZOOM_LEVEL_BADGE),
       toggleFileName: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_FILE_NAME),
       toggleTrackpadMode: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_TRACKPAD_MODE),
+      toggleSoundCaptions: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_SOUND_CAPTIONS),
       openDebugLog: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_DEBUG_LOG),
       openManageKeys: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_MANAGE_KEYS),
       openChangeIcon: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_CHANGE_ICON),
@@ -1660,7 +1639,7 @@ const startDesktopApp = async () => {
   if (!await desktopTrialGate.initialize()) return;
   await loadDesktopEnv();
   await reconcileSnapshotBackupDirectory(getSnapshotBackupDir()).catch(error => console.error('Snapshot backup recovery failed.', error));
-  await pruneSnapshotBackups(MAX_SNAPSHOT_BACKUP_COUNT).catch(error => console.error('Snapshot backup pruning failed.', error));
+  await pruneSnapshotBackups({ safetyLimit: MAX_SNAPSHOT_SAFETY_BACKUP_COUNT }).catch(error => console.error('Snapshot backup pruning failed.', error));
   session.defaultSession.protocol.handle(SNAPSHOT_MEDIA_PROTOCOL, handleSnapshotMediaProtocolRequest);
   session.defaultSession.on('will-download', (_event, item, webContents) => {
     snapshotDownloadCoordinator.claim({
@@ -1713,6 +1692,11 @@ ipcMain.on('canva-banana:get-runtime-config', event => {
 
 ipcMain.handle('canva-banana:get-service-status', () => getServiceStatusSnapshot());
 ipcMain.handle('canva-banana:get-locale', () => appLocale);
+ipcMain.handle('canva-banana:set-locale', async (_event, locale) => {
+  if (!localization.localeOptions.some(option => option.id === locale)) return false;
+  await changeAppLocale(locale);
+  return appLocale === locale;
+});
 
 const trackTitleBarMenuSelection = (source, markSelected) => {
   const menu = new Menu();
@@ -1775,6 +1759,7 @@ ipcMain.handle('canva-banana:file-menu-set-state', (event, nextState) => {
     showZoomLevelBadge: typeof nextState?.showZoomLevelBadge === 'boolean' ? nextState.showZoomLevelBadge : fileMenuState.showZoomLevelBadge,
     showFileName: typeof nextState?.showFileName === 'boolean' ? nextState.showFileName : fileMenuState.showFileName,
     trackpadMode: typeof nextState?.trackpadMode === 'boolean' ? nextState.trackpadMode : fileMenuState.trackpadMode,
+    soundCaptions: typeof nextState?.soundCaptions === 'boolean' ? nextState.soundCaptions : fileMenuState.soundCaptions,
   };
   updateFileMenuItems();
   return true;
@@ -1802,6 +1787,20 @@ ipcMain.handle('canva-banana:file-menu-open-snapshot', async (event) => {
     && await canReplaceSnapshotAutosaveTarget(filePath);
   const autosaveId = autosaveEligible ? rememberSnapshotAutosaveTarget(filePath) : undefined; // Read-only and legacy imports require export first.
   return { canceled: false, ...source, ...(autosaveId ? { autosaveId } : {}) };
+});
+
+ipcMain.handle('canva-banana:canvas-agent-open-csv', async (event) => {
+  const targetWindow = BrowserWindow.fromWebContents(event.sender);
+  if (!targetWindow || targetWindow !== mainWindow) return { canceled: true };
+  const owner = rendererResourceEpochs.capture(event.sender.id);
+  const result = await dialog.showOpenDialog(targetWindow, {
+    properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }],
+  });
+  const filePath = result.filePaths[0];
+  if (result.canceled || !filePath) return { canceled: true };
+  if (!filePath.toLowerCase().endsWith('.csv')) throw new Error('The selected file must be a CSV.');
+  const { sourceId, fileName, size, type } = await rememberSnapshotReadSource(filePath, owner, 'csv');
+  return { canceled: false, sourceId, fileName, size, type };
 });
 
 ipcMain.handle('canva-banana:file-menu-begin-save-snapshot', async (event, payload) => {
@@ -1861,21 +1860,21 @@ ipcMain.handle('canva-banana:file-menu-begin-backup-snapshot', async (event, pay
   const summary = normalizeBackupSummary(payload);
   const targetPath = getSnapshotBackupDataPath(summary.id);
   const releaseBackupLease = await snapshotBackupCoordinator.acquire(); // Own backup state for the complete streamed write session.
-  let reservation;
+  let bytesReserved = false;
   try {
-    reservation = await reserveSnapshotBackupBytes(summary);
+    await reserveSnapshotBackupBytes(summary);
+    bytesReserved = true;
     const writeId = await beginSnapshotWriteSession({
       targetPath,
       owner,
       backupSummary: summary,
       maxBytes: summary.size,
       backupReservedBytes: summary.size,
-      backupReplacingExisting: reservation.replacingExisting,
       releaseBackupLease,
     });
     return { writeId, fileName: summary.fileName };
   } catch (error) {
-    if (reservation) {
+    if (bytesReserved) {
       releaseSnapshotBackupBytes(summary.size);
     }
     releaseBackupLease();

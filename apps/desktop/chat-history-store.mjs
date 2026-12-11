@@ -12,11 +12,14 @@ export const CHAT_HISTORY_LIMITS = Object.freeze({
   modelChars: 160,
   folderNameChars: 160,
   messageChars: 12000,
+  entriesPerConversation: 200,
+  entryBytes: 24 * 1024,
   payloadBytes: 5 * 1024 * 1024,
 });
 
 const EMPTY_CHAT_HISTORY = Object.freeze({ conversations: [], folders: [] });
 const MESSAGE_ROLES = new Set(['user', 'assistant']); // Match backend-accepted chat roles.
+const ENTRY_KINDS = new Set(['user', 'assistant', 'tool', 'approval', 'notice']);
 
 const clampString = (value, maxChars) => (
   typeof value === 'string' ? value.slice(0, maxChars) : null
@@ -34,6 +37,22 @@ const normalizeMessage = (value) => {
   const content = clampString(value.content, CHAT_HISTORY_LIMITS.messageChars);
   return role && content !== null ? { role, content } : null;
 };
+
+const isStorableEntry = (entry) => {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry) || !ENTRY_KINDS.has(entry.kind)) return false;
+  if (typeof entry.id !== 'string' || !entry.id || entry.id.length > CHAT_HISTORY_LIMITS.idChars) return false;
+  try {
+    return Buffer.byteLength(JSON.stringify(entry), 'utf8') <= CHAT_HISTORY_LIMITS.entryBytes;
+  } catch {
+    return false;
+  }
+};
+
+const normalizeEntries = (value) => (
+  Array.isArray(value)
+    ? value.slice(-CHAT_HISTORY_LIMITS.entriesPerConversation).filter(isStorableEntry)
+    : null
+);
 
 const normalizeConversation = (value) => {
   if (!value || typeof value !== 'object' || !Array.isArray(value.messages)) {
@@ -67,6 +86,13 @@ const normalizeConversation = (value) => {
   }
   if (typeof value.titleCustomized === 'boolean') {
     conversation.titleCustomized = value.titleCustomized;
+  }
+  const entries = normalizeEntries(value.entries);
+  if (entries) {
+    conversation.entries = entries;
+  }
+  if (value.autoApprove === true) {
+    conversation.autoApprove = true;
   }
   return conversation;
 };

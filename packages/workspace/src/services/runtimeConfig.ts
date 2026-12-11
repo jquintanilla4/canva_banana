@@ -87,6 +87,7 @@ export type DesktopFileMenuCommand =
   | 'toggleZoomLevelBadge'
   | 'toggleFileName'
   | 'toggleTrackpadMode'
+  | 'toggleSoundCaptions'
   | 'openDebugLog'
   | 'openManageKeys'
   | 'openChangeIcon'
@@ -111,6 +112,7 @@ export type DesktopFileMenuState = {
   showZoomLevelBadge: boolean;
   showFileName: boolean;
   trackpadMode: boolean;
+  soundCaptions: boolean;
 };
 
 export type DesktopOpenSnapshotResult =
@@ -141,6 +143,7 @@ export type DesktopBeginBackupSnapshotPayload = {
   updatedAt: number;
   fileName: string;
   size: number;
+  kind?: 'safety';
 };
 
 export type DesktopSnapshotWritePayload = {
@@ -180,6 +183,7 @@ export type DesktopSnapshotBackupSummary = {
   updatedAt: number;
   fileName: string;
   size: number;
+  kind?: 'safety';
 };
 
 export type DesktopSnapshotWriteResult = {
@@ -215,6 +219,7 @@ declare global {
       onOpenManageKeys?: (callback: () => void) => () => void;
       locale?: {
         get: () => Promise<string>;
+        set?: (locale: string) => Promise<boolean>;
         onChange: (callback: (locale: string) => void) => () => void;
       };
       clipboard?: {
@@ -223,6 +228,9 @@ declare global {
       appIcon?: {
         getState?: () => Promise<DesktopAppIconState>;
         setSelected?: (iconId: string) => Promise<DesktopAppIconState>;
+      };
+      canvasAgent?: {
+        openCsv?: () => Promise<{ canceled: true } | ({ canceled: false } & DesktopSnapshotReadSource)>;
       };
       fileMenu?: {
         isNativeWindowsMenu?: boolean;

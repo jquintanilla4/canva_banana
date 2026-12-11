@@ -330,6 +330,7 @@ type FalHandlers = {
   handleRecraftColorChange: (index: number, value: string) => void;
   handleRecraftAddColor: () => void;
   handleRecraftRemoveColor: () => void;
+  handleRecraftColorsChange: (values: string[]) => void;
   handleNanoBananaWebSearchChange: (value: string) => void;
   handleNanoBananaThinkingLevelChange: (value: string) => void;
   handleGptImage2QualityChange: (value: string) => void;
@@ -1497,6 +1498,10 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     setRecraftColors(prev => prev.slice(0, Math.max(0, prev.length - 1)));
   }, []);
 
+  const handleRecraftColorsChange = useCallback((values: string[]) => {
+    setRecraftColors(values.flatMap(value => recraftHexToRgb(value) ?? []).slice(0, RECRAFT_V4_PRO_MAX_COLORS));
+  }, []);
+
   const handleSeedream55BackgroundChange = useCallback((value: string) => {
     if (isSeedream55Background(value)) setSeedream55Background(value);
   }, []);
@@ -2061,6 +2066,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     handleRecraftColorChange,
     handleRecraftAddColor,
     handleRecraftRemoveColor,
+    handleRecraftColorsChange,
     handleNanoBananaWebSearchChange,
     handleNanoBananaThinkingLevelChange,
     handleGptImage2QualityChange,

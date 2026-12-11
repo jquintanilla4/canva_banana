@@ -9,6 +9,7 @@ export const MAX_SNAPSHOT_BINARY_IMPORT_BYTES = MAX_SNAPSHOT_WRITE_BYTES; // Mat
 export const MAX_SNAPSHOT_BACKUP_BYTES = 16 * 1024 * 1024 * 1024; // Allows larger automatic backups without capping user exports.
 export const MAX_SNAPSHOT_BACKUP_COUNT = 3; // Matches the visible recent-backup retention policy.
 export const MAX_SNAPSHOT_BACKUP_STORE_BYTES = MAX_SNAPSHOT_BACKUP_BYTES * MAX_SNAPSHOT_BACKUP_COUNT; // Bounds total desktop backup disk use.
+export const MAX_SNAPSHOT_SAFETY_BACKUP_COUNT = 5;
 const SNAPSHOT_IMPORT_EXTENSIONS = new Set(['.bcsnap', '.json']);
 const arrayBufferByteLengthGetter = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get; // Requires a real ArrayBuffer receiver.
 const typedArrayByteLengthGetter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'byteLength')?.get; // Requires a real typed-array receiver.
@@ -115,12 +116,26 @@ export const assertSnapshotBackupSizeCanBeWritten = ({
   }
 };
 
+export const isSafetySnapshotBackup = summary => summary?.kind === 'safety';
+
+export const getSnapshotBackupKindLimits = summary => (isSafetySnapshotBackup(summary)
+  ? { maxCount: MAX_SNAPSHOT_SAFETY_BACKUP_COUNT, maxStoreBytes: MAX_SNAPSHOT_BACKUP_BYTES * MAX_SNAPSHOT_SAFETY_BACKUP_COUNT }
+  : { maxCount: MAX_SNAPSHOT_BACKUP_COUNT, maxStoreBytes: MAX_SNAPSHOT_BACKUP_STORE_BYTES });
+
+export const selectSnapshotBackupsToPrune = (summaries, { normalLimit = MAX_SNAPSHOT_BACKUP_COUNT, safetyLimit = null } = {}) => {
+  const newestFirst = [...(Array.isArray(summaries) ? summaries : [])].sort((a, b) => b.updatedAt - a.updatedAt);
+  const staleNormal = newestFirst.filter(summary => !isSafetySnapshotBackup(summary)).slice(normalLimit);
+  const staleSafety = safetyLimit === null ? [] : newestFirst.filter(isSafetySnapshotBackup).slice(safetyLimit);
+  return [...staleNormal, ...staleSafety];
+};
+
 export const getSnapshotBackupTransactionBaseBytes = ({
   summaries,
   summary,
-  maxCount = MAX_SNAPSHOT_BACKUP_COUNT,
+  maxCount = getSnapshotBackupKindLimits(summary).maxCount,
 }) => {
-  const normalizedSummaries = Array.isArray(summaries) ? summaries : [];
+  const sameKind = item => isSafetySnapshotBackup(item) === isSafetySnapshotBackup(summary);
+  const normalizedSummaries = (Array.isArray(summaries) ? summaries : []).filter(sameKind);
   const replacingExisting = normalizedSummaries.some(item => item.id === summary.id);
   const projectedSummaries = replacingExisting
     ? normalizedSummaries.map(item => (item.id === summary.id ? summary : item))

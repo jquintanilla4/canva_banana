@@ -1,7 +1,10 @@
+import type React from 'react';
 import { useState, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+import { getBackupSession, listBackupSessions } from '../services/backupService';
+import type { CanvasAgentHost } from '../services/canvasAgent/types';
 import { WindowsTitleBar } from '../components/WindowsTitleBar';
 import { getJimengCanvasCatalog } from '../services/jimengCanvasService';
 import { SEEDREAM_55_MODEL_ID, SEEDREAM_55_VOLCENGINE_MODEL_ID } from '../services/seedream55Config';
@@ -313,6 +316,12 @@ const mockState = vi.hoisted(() => {
     lastCanvasProps: null as Record<string, unknown> | null,
     lastPromptBarProps: null as Record<string, unknown> | null,
     lastToolbarProps: null as Record<string, unknown> | null,
+    lastViewToolbarProps: null as Record<string, unknown> | null,
+    lastBannerMessage: null as string | null,
+    importSnapshotFromFile: vi.fn(async () => {}),
+    saveSafetyBackup: vi.fn(async (_keepIds?: readonly string[]) => 'saved' as const),
+    lastChatPanelProps: null as { agentHost: CanvasAgentHost; isSuppressed?: boolean } | null,
+    lastProviderLabels: null as Record<string, string> | null,
     keyboardShortcuts: null as { onGenerate: () => void; onTogglePresentationMode?: () => void; isPresentationMode?: boolean } | null,
     cropMode: null as { imageId: string; rect: { x: number; y: number; width: number; height: number } } | null,
     transformMode: null as { imageId: string } | null,
@@ -382,8 +391,8 @@ vi.mock('../components/Canvas', () => ({
 
 vi.mock('../components/RecordingOverlay', () => ({ RecordingOverlay: () => null }));
 vi.mock('../components/BackupsModal', () => ({
-  BackupsModal: ({ isOpen }: { isOpen: boolean }) => (
-    isOpen ? <div role="dialog" aria-label="Autosave Backups" /> : null
+  BackupsModal: ({ isOpen, onRestore }: { isOpen: boolean; onRestore: (id: string) => void }) => (
+    isOpen ? <div role="dialog" aria-label="Autosave Backups"><button type="button" onClick={() => onRestore('backup-1')}>Load</button></div> : null
   ),
 }));
 vi.mock('../components/FalQueuePanel', () => ({ FalQueuePanel: () => null }));
@@ -406,15 +415,37 @@ vi.mock('../components/FileMenu', () => ({
     </div>
   ),
 }));
-vi.mock('../components/ViewToolbar', () => ({ ViewToolbar: () => null }));
-vi.mock('../components/ProviderSwitcher', () => ({
-  ProviderSwitcher: ({ onSelect }: { onSelect: (provider: 'fal') => void }) => (
-    <button type="button" onClick={() => onSelect('fal')}>
-      Switch To Fal
-    </button>
-  ),
+vi.mock('../components/ViewToolbar', () => ({
+  ViewToolbar: (props: Record<string, unknown>) => {
+    mockState.lastViewToolbarProps = props;
+    return null;
+  },
 }));
-vi.mock('../components/StatusBanner', () => ({ StatusBanner: () => null }));
+vi.mock('../components/ProviderSwitcher', () => ({
+  ProviderSwitcher: ({ onSelect, labels }: { onSelect: (provider: 'fal') => void; labels?: Record<string, string> }) => {
+    mockState.lastProviderLabels = labels ?? null;
+    return (
+      <button type="button" onClick={() => onSelect('fal')}>
+        Switch To Fal
+      </button>
+    );
+  },
+}));
+vi.mock('../components/StatusBanner', () => ({
+  StatusBanner: ({ message }: { message: string }) => {
+    mockState.lastBannerMessage = message;
+    return null;
+  },
+}));
+vi.mock('../components/PromptChatPanel', async importOriginal => {
+  const actual = await importOriginal<typeof import('../components/PromptChatPanel')>();
+  return {
+    PromptChatPanel: (props: React.ComponentProps<typeof actual.PromptChatPanel>) => {
+      mockState.lastChatPanelProps = props;
+      return <actual.PromptChatPanel {...props} />;
+    },
+  };
+});
 vi.mock('../components/ImageResizeToast', () => ({ ImageResizeToast: () => null }));
 
 vi.mock('../hooks/useCanvasHistory', () => ({
@@ -496,9 +527,14 @@ vi.mock('../hooks/useSnapshotIO', () => ({
   useSnapshotIO: () => ({
     activeSnapshotFileName: mockState.activeSnapshotFileName,
     exportSnapshot: vi.fn(),
-    importSnapshotFromFile: vi.fn(),
+    importSnapshotFromFile: mockState.importSnapshotFromFile,
     importSnapshotWithPicker: mockState.importSnapshotWithPicker,
+    saveSafetyBackup: mockState.saveSafetyBackup,
     autosaveSnapshot: vi.fn(),
+    saveSnapshotNow: vi.fn(async () => ({ status: 'no_target' })),
+    isSnapshotImporting: () => false,
+    snapshotPickerNeedsClick: () => true,
+    hasSnapshotFileTarget: () => false,
   }),
 }));
 
@@ -630,6 +666,7 @@ vi.mock('../services/audioService', () => ({
 
 vi.mock('../services/debugLog', () => ({
   clearDebugLogs: vi.fn(),
+  getDebugLogs: vi.fn(() => []),
 }));
 
 vi.mock('../services/jimengCanvasService', () => ({
@@ -676,6 +713,11 @@ afterEach(() => {
   mockState.lastCanvasProps = null;
   mockState.lastPromptBarProps = null;
   mockState.lastToolbarProps = null;
+  mockState.lastBannerMessage = null;
+  mockState.saveSafetyBackup.mockClear();
+  mockState.importSnapshotFromFile.mockReset();
+  mockState.importSnapshotFromFile.mockResolvedValue(undefined);
+  mockState.lastChatPanelProps = null;
   mockState.keyboardShortcuts = null;
   mockState.cropMode = null;
   mockState.transformMode = null;
@@ -808,6 +850,28 @@ describe('App Seedream 5.5 footer actions', () => {
 });
 
 describe('App video prompt area gating', () => {
+  it('hides model and provider names in the footer prompt bar during a blind test', () => {
+    render(<App />);
+    const footerText = () => JSON.stringify([
+      mockState.lastPromptBarProps?.promptPlaceholder,
+      mockState.lastPromptBarProps?.multiPromptPlaceholder,
+      mockState.lastPromptBarProps?.submitDisabledReason,
+      mockState.lastProviderLabels?.fal,
+      (mockState.lastPromptBarProps?.modelOptions as Array<Record<string, unknown>>).map(({ label, tooltip }) => ({ label, tooltip })),
+      (mockState.lastPromptBarProps?.modelControls as Array<Record<string, unknown>>).map(({ prefixLabel, ariaLabel, tooltip, options }) => ({ prefixLabel, ariaLabel, tooltip, options })),
+    ]);
+    expect(footerText()).toMatch(/Seedance|VOLCENGINE/);
+
+    const toggle = mockState.lastViewToolbarProps?.onToggleBlindTest as (event: { altKey: boolean }) => void;
+    act(() => toggle({ altKey: false }));
+
+    expect(footerText()).not.toMatch(/Seedance|Volcengine|VOLCENGINE|Jimeng/);
+    expect(mockState.lastProviderLabels?.fal).toBe('VIDEO MODELS');
+    const codename = (mockState.lastPromptBarProps?.modelOptions as Array<{ value: string; label: string }>)
+      .find(option => option.value === mockState.lastPromptBarProps?.selectedModel)?.label ?? '';
+    expect(footerText()).toContain(codename);
+  });
+
   it('switches Seedance providers in the footer without changing the saved model ID', () => {
     mockState.runtimeConfig.tokenHubSeedanceEnabled = true;
     mockState.falState.seedance2VolcengineModel = 'seedance25';
@@ -902,14 +966,14 @@ describe('App video prompt area gating', () => {
     render(<App />);
 
     await waitFor(() => expect(onCommand).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('button', { name: 'Open prompt chat' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open canvas assistant' })).toBeTruthy();
 
     await act(async () => {
       fileMenuCommand?.('openManageKeys');
     });
 
     expect(await screen.findByRole('dialog', { name: /manage keys/i })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Open prompt chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open canvas assistant' })).toBeNull();
     await waitFor(() => expect(getSettingsStatus).toHaveBeenCalledTimes(2));
     expect(screen.getByLabelText('Jimeng Canvas CLI Path', { selector: 'input' })).toBeTruthy();
   });
@@ -940,14 +1004,14 @@ describe('App video prompt area gating', () => {
     render(<App />);
 
     await waitFor(() => expect(onCommand).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('button', { name: 'Open prompt chat' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open canvas assistant' })).toBeTruthy();
 
     await act(async () => {
       fileMenuCommand?.('openChangeIcon');
     });
 
     expect(await screen.findByRole('dialog', { name: /change icon/i })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Open prompt chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open canvas assistant' })).toBeNull();
     expect(screen.getByRole('radio', { name: /the institute/i })).toBeTruthy();
     await waitFor(() => expect(getState).toHaveBeenCalledTimes(1));
   });
@@ -1213,6 +1277,79 @@ describe('App video prompt area gating', () => {
     expect(screen.queryByText('Trackpad')).toBeNull();
   });
 
+  it('lets the agent open panels, enter presentation mode and set up the drawing tool', async () => {
+    render(<App />);
+    const host = () => mockState.lastChatPanelProps!.agentHost;
+
+    expect(host().getChromeState().panels.notes).toBe(false);
+    act(() => { host().setPanelOpen('notes', true); });
+    expect(host().getChromeState().panels.notes).toBe(true);
+
+    act(() => { host().setDrawing({ tool: 'NOTE', brushSize: 250, brushColor: '#00ff00' }); });
+    expect(mockState.lastToolbarProps?.activeTool).toBe(Tool.NOTE);
+    expect(mockState.lastToolbarProps?.brushSize).toBe(100);
+    expect(host().getChromeState().drawing).toMatchObject({ tool: 'NOTE', brushSize: 100, brushColor: '#00ff00' });
+
+    act(() => { host().setPresentationMode(true); });
+    expect(mockState.lastCanvasProps?.isPresentationMode).toBe(true);
+    expect(mockState.lastChatPanelProps?.isSuppressed).toBe(true);
+    expect(mockState.lastBannerMessage).toBe('Presentation mode is on. Press Cmd/Ctrl+Shift+P to leave it.');
+    act(() => { host().setPresentationMode(false); });
+    expect(mockState.lastCanvasProps?.isPresentationMode).toBe(false);
+  });
+
+  it('runs the agent check right before restoring a backup and imports nothing when it fails', async () => {
+    vi.mocked(listBackupSessions).mockResolvedValue([{ id: 'backup-1', createdAt: 1, updatedAt: 2, fileName: 'scene.bcsnap', size: 3 }]);
+    vi.mocked(getBackupSession).mockResolvedValue({ id: 'backup-1', createdAt: 1, updatedAt: 2, fileName: 'scene.bcsnap', size: 3, blob: new Blob(['x']) });
+    render(<App />);
+    const host = mockState.lastChatPanelProps!.agentHost;
+
+    const refused = new Error('safety copy failed');
+    await expect(host.replaceCanvas({ source: 'backup', backupId: 'backup-1' }, async () => { throw refused; }, () => {})).rejects.toBe(refused);
+    expect(mockState.importSnapshotFromFile).not.toHaveBeenCalled();
+
+    const beforeReplace = vi.fn(async () => {});
+    const assertUnchanged = vi.fn();
+    await expect(host.replaceCanvas({ source: 'backup', backupId: 'backup-1' }, beforeReplace, assertUnchanged)).resolves.toEqual({ status: 'replaced', fileName: 'scene.bcsnap' });
+    expect(beforeReplace).toHaveBeenCalledWith('scene.bcsnap');
+    expect(mockState.importSnapshotFromFile).toHaveBeenCalledWith(expect.any(File), { throwOnError: true, beforeActivate: assertUnchanged });
+    await expect(host.replaceCanvas({ source: 'backup', backupId: 'gone' }, beforeReplace, assertUnchanged)).resolves.toEqual({ status: 'not_found' });
+  });
+
+  it('tells the assistant whether the canvas is empty and the file picker needs a click', () => {
+    render(<App />);
+    expect(mockState.lastChatPanelProps!.agentHost.isCanvasEmpty()).toBe(false);
+    mockState.displayedVideoPromptAreas = [];
+    mockState.displayedVideoPromptBars = [];
+    render(<App />);
+    expect(mockState.lastChatPanelProps!.agentHost.isCanvasEmpty()).toBe(true);
+    expect(mockState.lastChatPanelProps!.agentHost.canvasFilePickerNeedsClick()).toBe(true);
+  });
+
+  it('protects the canvas on every load the user starts', async () => {
+    vi.mocked(listBackupSessions).mockResolvedValue([]);
+    vi.mocked(getBackupSession).mockResolvedValue({ id: 'backup-1', createdAt: 1, updatedAt: 2, fileName: 'scene.bcsnap', size: 3, blob: new Blob(['x']) });
+    const { container } = render(<App />);
+    type LoadOptions = { beforeActivate?: (isCurrent: () => boolean) => Promise<boolean> };
+    const expectProtected = async (call: unknown[], keepIds: string[]) => {
+      const options = call[1] as LoadOptions;
+      mockState.saveSafetyBackup.mockClear();
+      expect(await options.beforeActivate?.(() => true)).toBe(true);
+      expect(mockState.saveSafetyBackup).toHaveBeenCalledWith(keepIds);
+    };
+
+    fireEvent.click(screen.getByLabelText('Snapshot menu'));
+    fireEvent.click(screen.getByRole('button', { name: 'Import Snapshot' }));
+    await expectProtected(mockState.importSnapshotWithPicker.mock.calls[0], []);
+
+    fireEvent.change(container.querySelector('input[type=file][accept*="bcsnap"]')!, { target: { files: [new File(['x'], 'scene.bcsnap')] } });
+    await expectProtected(mockState.importSnapshotFromFile.mock.calls[0], []);
+
+    act(() => { mockState.lastChatPanelProps!.agentHost.setPanelOpen('backups', true); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Load' })); });
+    await expectProtected(mockState.importSnapshotFromFile.mock.calls[1], ['backup-1']);
+  });
+
   it('toggles presentation mode from the shortcut handler and hides app chrome', () => {
     render(<App />);
 
@@ -1221,6 +1358,7 @@ describe('App video prompt area gating', () => {
     expect(screen.getByText('Generate')).toBeTruthy();
     expect(screen.getByText('Switch To Fal')).toBeTruthy();
     expect(mockState.lastCanvasProps?.isPresentationMode).toBe(false);
+    expect(screen.getByRole('button', { name: 'Open canvas assistant' })).toBeTruthy();
 
     act(() => {
       mockState.keyboardShortcuts?.onTogglePresentationMode?.();
@@ -1231,6 +1369,7 @@ describe('App video prompt area gating', () => {
     expect(screen.queryByText('Generate')).toBeNull();
     expect(screen.queryByText('Switch To Fal')).toBeNull();
     expect(mockState.lastCanvasProps?.isPresentationMode).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Open canvas assistant' })).toBeNull();
     expect(mockState.keyboardShortcuts?.isPresentationMode).toBe(true);
   });
 
@@ -1269,17 +1408,17 @@ describe('App video prompt area gating', () => {
   it('suppresses prompt chat while the snapshot menu is open', () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open prompt chat' }));
-    expect(screen.getByRole('button', { name: 'Close prompt chat' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open canvas assistant' }));
+    expect(screen.getByRole('button', { name: 'Close canvas assistant' })).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Snapshot menu'));
 
-    expect(screen.queryByRole('button', { name: 'Close prompt chat' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Open prompt chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close canvas assistant' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open canvas assistant' })).toBeNull();
 
     fireEvent.click(screen.getByLabelText('Snapshot menu'));
 
-    expect(screen.getByRole('button', { name: 'Close prompt chat' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close canvas assistant' })).toBeTruthy();
   });
 
   it('closes the snapshot menu before opening the import picker', () => {

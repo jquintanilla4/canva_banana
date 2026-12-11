@@ -40,6 +40,7 @@ const baseReuseContract = {
     falAssetFetch: true,
     moonshotIntent: true,
     openrouterChat: true,
+    canvasAgentStream: true,
     tokenhubImages: true,
     qianwenHappywan: true,
   },
@@ -77,6 +78,7 @@ const buildPayload = (overrides = {}) => ({
     falAssetFetch: true,
     moonshotIntent: true,
     openrouterChat: true,
+    canvasAgentStream: true,
     tokenhubImages: true,
     qianwenHappywan: true,
   },
@@ -118,7 +120,7 @@ describe('dev service health validation', () => {
 
   it('rejects services missing any required route capability', () => {
     expect(validateReusableServiceHealth(buildPayload({
-      capabilities: { falProxy: true, moonshotIntent: true, openrouterChat: true, tokenhubImages: true, qianwenHappywan: true },
+      capabilities: { falProxy: true, moonshotIntent: true, openrouterChat: true, canvasAgentStream: true, tokenhubImages: true, qianwenHappywan: true },
     }), expectation)).toMatchObject({
       ok: false,
       reason: 'missing capabilities: falAssetFetch',

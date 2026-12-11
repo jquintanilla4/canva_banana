@@ -10,6 +10,7 @@ type UseCanvasPlaybackLoopArgs = {
   scheduleDraw: () => void; // Stable coalesced repaint request that is safe every frame.
   isPlayingMediaVisible: () => boolean; // Reports whether playing media intersects the viewport.
   audioPlaybackTimesRef: RefObject<Record<string, number>>;
+  suspended?: boolean;
 };
 
 export const useCanvasPlaybackLoop = ({
@@ -17,6 +18,7 @@ export const useCanvasPlaybackLoop = ({
   scheduleDraw,
   isPlayingMediaVisible,
   audioPlaybackTimesRef,
+  suspended = false,
 }: UseCanvasPlaybackLoopArgs): void => {
   useEffect(() => {
     const audioIds = new Set<string>(); // Track current audio IDs so removed media cannot leak cached times.
@@ -46,7 +48,7 @@ export const useCanvasPlaybackLoop = ({
     const hasPlayingMedia = images.some(img =>
       (img.mediaType === 'video' || img.mediaType === 'audio') && img.isPlaying
     );
-    if (!hasPlayingMedia) {
+    if (suspended || !hasPlayingMedia) {
       return;
     }
 
@@ -79,5 +81,5 @@ export const useCanvasPlaybackLoop = ({
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (timeoutId !== null) clearTimeout(timeoutId);
     };
-  }, [audioPlaybackTimesRef, images, isPlayingMediaVisible, scheduleDraw]);
+  }, [audioPlaybackTimesRef, images, isPlayingMediaVisible, scheduleDraw, suspended]);
 };

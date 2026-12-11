@@ -6,7 +6,7 @@ import { Tooltip } from '../Tooltip';
 import { LayersIcon, PlusIcon } from '../Icons';
 import type { ApiProviderId } from '../../types';
 import type { UseFalSettingsResult } from '../../hooks/useFalSettings';
-import { resolveSeedanceVideoPickerSelection } from '../../services/seedanceVideoPicker';
+import { applyModelPickerChoice } from '../../services/seedanceVideoPicker';
 
 type PromptBarProps = React.ComponentProps<typeof PromptBar>;
 
@@ -20,6 +20,7 @@ type AppFooterProps = {
   isLoading: boolean;
   fal: UseFalSettingsResult;
   prompt: string;
+  promptAttachments?: PromptBarProps['promptAttachments'];
   onPromptChange: (value: string) => void;
   onSubmit: () => void;
   onLayerize?: () => void;
@@ -33,6 +34,7 @@ type AppFooterProps = {
   onModelModeChange: PromptBarProps['onModelModeChange'];
   modelControls: PromptBarProps['modelControls'];
   promptPlaceholder: string;
+  multiPromptPlaceholder?: string;
   showNegativePrompt: boolean;
   negativePrompt: string;
   onNegativePromptChange: (value: string) => void;
@@ -58,6 +60,7 @@ export function AppFooter({
   isLoading,
   fal,
   prompt,
+  promptAttachments,
   onPromptChange,
   onSubmit,
   onLayerize,
@@ -71,6 +74,7 @@ export function AppFooter({
   onModelModeChange,
   modelControls,
   promptPlaceholder,
+  multiPromptPlaceholder,
   showNegativePrompt,
   negativePrompt,
   onNegativePromptChange,
@@ -88,11 +92,7 @@ export function AppFooter({
   if (hidden) {
     return null;
   }
-  const handleModelChange = (modelId: string) => {
-    const seedance = resolveSeedanceVideoPickerSelection(modelId, fal.seedance2VolcengineModel);
-    if (seedance && seedance.model !== fal.seedance2VolcengineModel) fal.handleSeedance2VolcengineModelChange(seedance.model);
-    fal.handleFalModelChange(seedance?.modelId ?? modelId);
-  };
+  const handleModelChange = (modelId: string) => applyModelPickerChoice(fal, modelId);
   return (
     <>
       {providers.length > 0 && (
@@ -107,6 +107,7 @@ export function AppFooter({
       <PromptBar
         footerRef={footerRef}
         prompt={prompt}
+        promptAttachments={promptAttachments}
         onPromptChange={onPromptChange}
         onSubmit={onSubmit}
         submitAccessory={onLayerize && !isEmbeddedPromptBarActive ? (
@@ -140,7 +141,7 @@ export function AppFooter({
         showMultiPrompt={fal.isKlingV3VideoModel && fal.klingV3MultiPromptEnabled}
         multiPrompt={fal.klingV3MultiPrompt}
         onMultiPromptChange={fal.handleKlingV3MultiPromptChange}
-        multiPromptPlaceholder={t('prompt.secondKlingShortcut')}
+        multiPromptPlaceholder={multiPromptPlaceholder ?? t('prompt.secondKlingShortcut')}
         multiPromptOutlineColor={fal.isKlingV3VideoModel && fal.klingV3MultiPromptEnabled ? '#38bdf8' : undefined}
         negativePrompt={negativePrompt}
         onNegativePromptChange={onNegativePromptChange}

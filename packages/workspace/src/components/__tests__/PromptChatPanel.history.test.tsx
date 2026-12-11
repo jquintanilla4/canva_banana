@@ -1,22 +1,20 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { PromptChatPanel } from '../PromptChatPanel';
+import { agentScript, lastUserText, never, reply } from '../../test/scriptedAgentStream';
+import type { CanvasAgentHost } from '../../services/canvasAgent/types';
+import { createFakeAgentHost } from '../../test/fakeAgentHost';
 
-const sendOpenRouterChat = vi.hoisted(() => vi.fn());
-
-vi.mock('../../services/openRouterChatService', () => ({
-  OPENROUTER_CHAT_MODELS: [
-    { id: 'google/gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
-    { id: 'anthropic/claude-sonnet-4.6', label: 'Claude Sonnet 4.6' },
-    { id: 'openai/gpt-5.5', label: 'GPT 5.5' },
-  ],
-  OPENROUTER_MAX_CHAT_MESSAGES: 40,
-  OPENROUTER_MAX_MESSAGE_CHARS: 12000,
-  sendOpenRouterChat,
-}));
+vi.mock('../../services/canvasAgent/defaultStream', async () => {
+  const { agentScript: script } = await import('../../test/scriptedAgentStream');
+  return { createDefaultCanvasAgentStreamFn: () => script.streamFn };
+});
 
 const STORAGE_KEY = 'prompt-chat-history-v1';
+const MESSAGE_LABEL = 'Message to the canvas assistant';
+const INTRO = 'Ask me to find, arrange, generate, or edit things on your canvas.';
 
 type SeedConversation = Record<string, unknown> & { id: string; title: string };
 
@@ -36,9 +34,12 @@ const seedHistory = (conversations: SeedConversation[], folders: Array<Record<st
 
 const getStored = () => JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
 const storedConversation = (id: string) => getStored().conversations?.find((conversation: { id: string }) => conversation.id === id);
+const storedTexts = (id: string): string[] => (storedConversation(id)?.messages ?? []).map((message: { content: string }) => message.content);
+
+const agentHost: CanvasAgentHost = createFakeAgentHost({ prompt: '' }).host;
 
 const renderPanel = () =>
-  render(<PromptChatPanel isOpen isSuppressed={false} currentPrompt="A cinematic product shot" onToggle={() => {}} />);
+  render(<PromptChatPanel isOpen isSuppressed={false} onToggle={() => {}} agentHost={agentHost} />);
 
 const openHistory = () => fireEvent.click(screen.getByRole('button', { name: 'History' }));
 
@@ -46,11 +47,22 @@ const rowFor = (title: string) => screen.getByText(title).closest('li') as HTMLE
 const openConversationMenu = (title: string) =>
   fireEvent.click(within(rowFor(title)).getByRole('button', { name: 'Conversation actions' }));
 
+const sendMessage = (text: string) => {
+  fireEvent.change(screen.getByLabelText(MESSAGE_LABEL), { target: { value: text } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+};
+
+const deferredReply = () => {
+  let resolve: (message: AssistantMessage) => void = () => {};
+  const promise = new Promise<AssistantMessage>(done => { resolve = done; });
+  return { step: () => promise, resolve };
+};
+
 describe('PromptChatPanel history management', () => {
   beforeEach(() => {
-    sendOpenRouterChat.mockReset();
+    agentScript.reset();
     window.localStorage.clear();
-    delete (window as unknown as { canvaBananaDesktop?: unknown }).canvaBananaDesktop; // Force the localStorage path (no desktop bridge).
+    delete (window as unknown as { canvaBananaDesktop?: unknown }).canvaBananaDesktop;
   });
 
   afterEach(() => {
@@ -100,11 +112,7 @@ describe('PromptChatPanel history management', () => {
   });
 
   it('preserves a renamed title when a later message is sent', async () => {
-    sendOpenRouterChat.mockResolvedValue({
-      message: { role: 'assistant', content: 'assistant reply' },
-      model: 'google/gemini-3.5-flash',
-      usage: null,
-    });
+    agentScript.queue(reply('assistant reply'));
     seedHistory([
       seedConversation('c1', 'My Custom Title', {
         titleCustomized: true,
@@ -115,14 +123,13 @@ describe('PromptChatPanel history management', () => {
     openHistory();
     await screen.findByText('My Custom Title');
 
-    fireEvent.click(screen.getByText('My Custom Title')); // Select it -> opens the live chat view.
-    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'follow up question' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(sendOpenRouterChat).toHaveBeenCalled());
+    fireEvent.click(screen.getByText('My Custom Title'));
+    sendMessage('follow up question');
+    expect(await screen.findByText('assistant reply')).toBeTruthy();
 
     openHistory();
     expect(await screen.findByText('My Custom Title')).toBeTruthy();
-    expect(screen.queryByText('derive-me')).toBeNull(); // Title was NOT re-derived from the first message.
+    expect(screen.queryByText('derive-me')).toBeNull();
     await waitFor(() => {
       const stored = storedConversation('c1');
       expect(stored.title).toBe('My Custom Title');
@@ -130,128 +137,108 @@ describe('PromptChatPanel history management', () => {
     });
   });
 
+  it('replays an older conversation to the agent when continuing it', async () => {
+    agentScript.queue(reply('continued'));
+    seedHistory([
+      seedConversation('c1', 'Old chat', {
+        messages: [{ role: 'user', content: 'earlier question' }, { role: 'assistant', content: 'earlier answer' }],
+      }),
+    ]);
+    renderPanel();
+    openHistory();
+    fireEvent.click(await screen.findByText('Old chat'));
+    sendMessage('next question');
+
+    expect(await screen.findByText('continued')).toBeTruthy();
+    const replayed = JSON.stringify(agentScript.calls[0].messages);
+    expect(replayed).toContain('earlier question');
+    expect(replayed).toContain('earlier answer');
+    expect(lastUserText(agentScript.calls[0])).toBe('next question');
+  });
+
   it('persists the submitted user turn before the reply settles', async () => {
-    sendOpenRouterChat.mockImplementationOnce(() => new Promise(() => {})); // Keep the reply pending to verify pre-response persistence.
+    agentScript.queue(() => never());
     renderPanel();
 
-    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'save me before reply' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    sendMessage('save me before reply');
 
     await waitFor(() => {
       const conversations = getStored().conversations as Array<{ messages: Array<{ content: string }> }>;
       expect(conversations[0].messages.map(message => message.content)).toEqual(['save me before reply']);
     });
-    expect(sendOpenRouterChat).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Thinking...')).toBeTruthy();
+    expect(agentScript.calls).toHaveLength(1);
+    expect(screen.getByText('Working…')).toBeTruthy();
   });
 
-  it('saves an in-flight reply to the original conversation after the user switches chats', async () => {
-    let resolveReply: (value: { message: { role: 'assistant'; content: string }; model: string; usage: null }) => void = () => {};
-    sendOpenRouterChat.mockImplementationOnce(() => new Promise(resolve => {
-      resolveReply = resolve; // Keep the first response pending while the user switches chats.
-    }));
+  it('stops an in-flight reply when the user switches chats and records it in the original chat', async () => {
+    agentScript.queue(() => never());
     seedHistory([
       seedConversation('c1', 'First chat', { messages: [{ role: 'user', content: 'first seed' }] }),
       seedConversation('c2', 'Second chat', { messages: [{ role: 'user', content: 'second seed' }] }),
     ]);
     renderPanel();
     openHistory();
-    await screen.findByText('First chat');
-
-    fireEvent.click(screen.getByText('First chat'));
-    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'follow up for first' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(sendOpenRouterChat).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByText('First chat'));
+    sendMessage('follow up for first');
+    await waitFor(() => expect(agentScript.calls).toHaveLength(1));
 
     openHistory();
     fireEvent.click(screen.getByText('Second chat'));
     expect(screen.getByText('second seed')).toBeTruthy();
-    expect(screen.queryByText('Thinking...')).toBeNull();
-    expect((screen.getByLabelText('Prompt chat message') as HTMLTextAreaElement).disabled).toBe(false);
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('Working…')).toBeNull();
+    expect((screen.getByLabelText(MESSAGE_LABEL) as HTMLTextAreaElement).disabled).toBe(false);
 
-    await act(async () => {
-      resolveReply({ message: { role: 'assistant', content: 'reply for first only' }, model: 'google/gemini-3.5-flash', usage: null });
-    });
-
-    expect(screen.getByText('second seed')).toBeTruthy();
-    expect(screen.queryByText('reply for first only')).toBeNull();
-    await waitFor(() => {
-      expect(storedConversation('c1').messages.map((message: { content: string }) => message.content)).toContain('reply for first only');
-      expect(storedConversation('c2').messages.map((message: { content: string }) => message.content)).not.toContain('reply for first only');
-    });
+    await waitFor(() => expect(storedConversation('c1').entries.some((entry: { text?: string }) => entry.text === 'Stopped.')).toBe(true));
+    expect(storedTexts('c1')).toContain('follow up for first');
+    expect(storedTexts('c2')).not.toContain('follow up for first');
+    expect(screen.queryByText('Stopped.')).toBeNull();
   });
 
-  it('lets a new chat send immediately after deleting the active pending conversation', async () => {
-    let resolveDeletedReply: (value: { message: { role: 'assistant'; content: string }; model: string; usage: null }) => void = () => {};
-    sendOpenRouterChat
-      .mockImplementationOnce(() => new Promise(resolve => {
-        resolveDeletedReply = resolve; // Keep the deleted conversation pending while the user starts over.
-      }))
-      .mockResolvedValueOnce({
-        message: { role: 'assistant', content: 'fresh reply' },
-        model: 'google/gemini-3.5-flash',
-        usage: null,
-      });
+  it('lets a new chat send right after deleting the active pending conversation', async () => {
+    const pending = deferredReply();
+    agentScript.queue(pending.step, reply('fresh reply'));
     seedHistory([
       seedConversation('c1', 'Delete me', { messages: [{ role: 'user', content: 'old prompt' }], titleCustomized: true }),
     ]);
     renderPanel();
     openHistory();
-    await screen.findByText('Delete me');
-
-    fireEvent.click(screen.getByText('Delete me'));
-    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'pending delete follow up' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(sendOpenRouterChat).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByText('Delete me'));
+    sendMessage('pending delete follow up');
+    await waitFor(() => expect(agentScript.calls).toHaveLength(1));
 
     openHistory();
     openConversationMenu('Delete me');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
 
-    expect(screen.getByText('Ask for a sharper prompt, alternate versions, or a cleaner structure.')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'fresh prompt' } });
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.getByText(INTRO)).toBeTruthy();
+    sendMessage('fresh prompt');
 
-    await waitFor(() => expect(sendOpenRouterChat).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('fresh reply')).toBeTruthy();
-
-    await act(async () => {
-      resolveDeletedReply({ message: { role: 'assistant', content: 'late deleted reply' }, model: 'google/gemini-3.5-flash', usage: null });
-    });
-
+    await act(async () => { pending.resolve(reply('late deleted reply')); });
     expect(screen.queryByText('late deleted reply')).toBeNull();
     expect(storedConversation('c1')).toBeUndefined();
   });
 
-  it('keeps the live active transcript when selecting it from history during a pending reply', async () => {
-    let rejectReply: (error: Error) => void = () => {};
-    sendOpenRouterChat.mockImplementationOnce(() => new Promise((_resolve, reject) => {
-      rejectReply = reject; // Hold the request so History still has the stale saved snapshot.
-    }));
+  it('keeps the live transcript when selecting the running chat from history', async () => {
+    const pending = deferredReply();
+    agentScript.queue(pending.step);
     seedHistory([
       seedConversation('c1', 'Active chat', { messages: [{ role: 'user', content: 'original prompt' }], titleCustomized: true }),
     ]);
     renderPanel();
     openHistory();
-    await screen.findByText('Active chat');
-
-    fireEvent.click(screen.getByText('Active chat'));
-    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'pending follow up' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(sendOpenRouterChat).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByText('Active chat'));
+    sendMessage('pending follow up');
+    await waitFor(() => expect(agentScript.calls).toHaveLength(1));
 
     openHistory();
     fireEvent.click(screen.getByText('Active chat'));
 
     expect(screen.getByText('pending follow up')).toBeTruthy();
-    await act(async () => {
-      rejectReply(new Error('network failed'));
-    });
+    await act(async () => { pending.resolve(reply('the answer')); });
     expect(screen.getByText('pending follow up')).toBeTruthy();
-    expect(await screen.findByText('network failed')).toBeTruthy();
+    expect(await screen.findByText('the answer')).toBeTruthy();
   });
 
   it('adopts merged desktop history after saving before hydration finishes', async () => {
@@ -259,41 +246,26 @@ describe('PromptChatPanel history management', () => {
     let desktopLoadResolved = false;
     const saveBeforeDesktopLoad = vi.fn();
     const save = vi.fn(async (_snapshot: unknown) => {
-      if (!desktopLoadResolved) {
-        saveBeforeDesktopLoad(); // Any pre-hydration save would overwrite disk history instead of merging.
-      }
+      if (!desktopLoadResolved) saveBeforeDesktopLoad();
       return { saved: true, revision: 1 };
     });
     window.canvaBananaDesktop = {
       chatHistory: {
-        load: vi.fn(() => new Promise(resolve => {
-          resolveLoad = resolve; // Hold desktop hydration until after the local chat save starts.
-        })),
+        load: vi.fn(() => new Promise(resolve => { resolveLoad = resolve; })),
         save,
       },
     };
-    sendOpenRouterChat.mockResolvedValue({
-      message: { role: 'assistant', content: 'local reply' },
-      model: 'google/gemini-3.5-flash',
-      usage: null,
-    });
+    agentScript.queue(reply('local reply'));
 
     renderPanel();
-    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'local prompt' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(sendOpenRouterChat).toHaveBeenCalledTimes(1));
-    await act(async () => {
-      await Promise.resolve(); // Let queued save work run up to the still-pending desktop load.
-    });
+    sendMessage('local prompt');
+    expect(await screen.findByText('local reply')).toBeTruthy();
+    await act(async () => { await Promise.resolve(); });
     expect(saveBeforeDesktopLoad).not.toHaveBeenCalled();
 
     await act(async () => {
       desktopLoadResolved = true;
-      resolveLoad({
-        conversations: [seedConversation('disk', 'Disk history')],
-        folders: [],
-        revision: 0,
-      });
+      resolveLoad({ conversations: [seedConversation('disk', 'Disk history')], folders: [], revision: 0 });
     });
 
     await waitFor(() => expect(save).toHaveBeenCalled());
@@ -305,7 +277,7 @@ describe('PromptChatPanel history management', () => {
   });
 
   it('scrolls back to the latest message after returning from history', async () => {
-    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2400); // Simulate a long transcript in jsdom.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2400);
     seedHistory([
       seedConversation('c1', 'Long chat', {
         messages: Array.from({ length: 18 }, (_, index) => ({
@@ -316,35 +288,33 @@ describe('PromptChatPanel history management', () => {
     ]);
     renderPanel();
     openHistory();
-    await screen.findByText('Long chat');
-
-    fireEvent.click(screen.getByText('Long chat'));
-    const footer = screen.getByLabelText('Prompt chat message').closest('footer') as HTMLElement;
-    const transcript = footer.previousElementSibling as HTMLElement; // Transcript sits directly above the composer.
+    fireEvent.click(await screen.findByText('Long chat'));
+    const footer = screen.getByLabelText(MESSAGE_LABEL).closest('footer') as HTMLElement;
+    const transcript = footer.previousElementSibling as HTMLElement;
     await waitFor(() => expect(transcript.scrollTop).toBe(2400));
 
-    transcript.scrollTop = 0; // Reproduce the user being left at the top before switching views.
+    transcript.scrollTop = 0;
     openHistory();
     fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
 
-    const remountedFooter = screen.getByLabelText('Prompt chat message').closest('footer') as HTMLElement;
-    const remountedTranscript = remountedFooter.previousElementSibling as HTMLElement; // Returning from History creates a fresh node.
+    const remountedFooter = screen.getByLabelText(MESSAGE_LABEL).closest('footer') as HTMLElement;
+    const remountedTranscript = remountedFooter.previousElementSibling as HTMLElement;
     expect(remountedTranscript).not.toBe(transcript);
     await waitFor(() => expect(remountedTranscript.scrollTop).toBe(2400));
   });
 
   it('keeps the draft composer autosized after returning from history', async () => {
-    vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockReturnValue(220); // Simulate a multi-line draft in jsdom.
+    vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockReturnValue(220);
     renderPanel();
 
-    const textarea = screen.getByLabelText('Prompt chat message') as HTMLTextAreaElement;
+    const textarea = screen.getByLabelText(MESSAGE_LABEL) as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: 'line one\nline two\nline three\nline four\nline five' } });
     await waitFor(() => expect(textarea.style.height).toBe('96px'));
 
     openHistory();
     fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
 
-    const remountedTextarea = screen.getByLabelText('Prompt chat message') as HTMLTextAreaElement;
+    const remountedTextarea = screen.getByLabelText(MESSAGE_LABEL) as HTMLTextAreaElement;
     expect(remountedTextarea).not.toBe(textarea);
     await waitFor(() => expect(remountedTextarea.style.height).toBe('96px'));
     expect(remountedTextarea.style.overflowY).toBe('auto');
@@ -352,7 +322,6 @@ describe('PromptChatPanel history management', () => {
 
   it('native clear resets the active transcript and ignores a pending response', async () => {
     let clearCallback: ((payload?: { revision?: number }) => void) | null = null;
-    let resolveReply: (value: { message: { role: 'assistant'; content: string }; model: string; usage: null }) => void = () => {};
     let desktopStore = {
       conversations: [seedConversation('c1', 'Old chat', { messages: [{ role: 'user', content: 'old prompt' }], titleCustomized: true })],
       folders: [] as Array<Record<string, unknown>>,
@@ -367,53 +336,42 @@ describe('PromptChatPanel history management', () => {
         load: vi.fn(async () => ({ ...desktopStore, revision: 0 })),
         save,
         onCleared: vi.fn(callback => {
-          clearCallback = callback; // Store the native clear callback for the test.
+          clearCallback = callback;
           return vi.fn();
         }),
       },
     };
-    sendOpenRouterChat
-      .mockImplementationOnce(() => new Promise(resolve => {
-        resolveReply = resolve; // This response should be ignored after native clear.
-      }))
-      .mockResolvedValueOnce({
-        message: { role: 'assistant', content: 'new reply' },
-        model: 'google/gemini-3.5-flash',
-        usage: null,
-      });
+    const pending = deferredReply();
+    agentScript.queue(pending.step, reply('new reply'));
 
     renderPanel();
     openHistory();
-    await screen.findByText('Old chat');
-    fireEvent.click(screen.getByText('Old chat'));
+    fireEvent.click(await screen.findByText('Old chat'));
     expect(screen.getByText('old prompt')).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'pending old follow up' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(sendOpenRouterChat).toHaveBeenCalledTimes(1));
+    sendMessage('pending old follow up');
+    await waitFor(() => expect(agentScript.calls).toHaveLength(1));
+    const savesBeforeClear = save.mock.calls.length;
 
     desktopStore = { conversations: [], folders: [] };
     act(() => clearCallback?.({ revision: 1 }));
 
     expect(screen.queryByText('old prompt')).toBeNull();
-    expect(screen.getByText('Ask for a sharper prompt, alternate versions, or a cleaner structure.')).toBeTruthy();
+    expect(screen.getByText(INTRO)).toBeTruthy();
 
-    await act(async () => {
-      resolveReply({ message: { role: 'assistant', content: 'late old reply' }, model: 'google/gemini-3.5-flash', usage: null });
-    });
+    await act(async () => { pending.resolve(reply('late old reply')); });
 
-    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(savesBeforeClear);
     expect(screen.queryByText('late old reply')).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'new prompt after clear' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    sendMessage('new prompt after clear');
+    expect(await screen.findByText('new reply')).toBeTruthy();
 
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
-    const savedConversation = desktopStore.conversations[0] as SeedConversation & { messages: Array<{ content: string }> };
-    expect(savedConversation.messages.map(message => message.content)).toEqual([
-      'new prompt after clear',
-      'new reply',
-    ]);
+    await waitFor(() => {
+      const saved = desktopStore.conversations[0] as SeedConversation & { messages: Array<{ content: string }> };
+      expect(saved.messages.map(message => message.content)).toEqual(['new prompt after clear', 'new reply']);
+    });
+    expect(desktopStore.conversations).toHaveLength(1);
   });
 
   it('ignores stale desktop history load results after native clear', async () => {
@@ -584,21 +542,15 @@ describe('PromptChatPanel history management', () => {
 
     expect(await screen.findByText('Legacy chat')).toBeTruthy();
   });
-
-  it.each(['resolve', 'reject'])('does not persist a late chat %s after its panel closes', async outcome => {
-    let resolveReply: (value: unknown) => void = () => {};
-    let rejectReply: (error: Error) => void = () => {};
-    sendOpenRouterChat.mockImplementationOnce(() => new Promise((resolve, reject) => {
-      resolveReply = resolve;
-      rejectReply = reject;
-    }));
+  it('does not persist a late reply after its panel closes', async () => {
+    const pending = deferredReply();
+    agentScript.queue(pending.step);
     const oldSave = vi.fn(async (_snapshot: unknown) => ({ saved: true, revision: 1 }));
     window.canvaBananaDesktop = { chatHistory: {
       load: vi.fn(async () => ({ conversations: [], folders: [], revision: 0 })), save: oldSave,
     } };
     const panel = renderPanel();
-    fireEvent.change(screen.getByLabelText('Prompt chat message'), { target: { value: 'workspace A prompt' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    sendMessage('workspace A prompt');
     await waitFor(() => expect(oldSave).toHaveBeenCalledTimes(1));
     panel.unmount();
     const nextSave = vi.fn(async (_snapshot: unknown) => ({ saved: true, revision: 1 }));
@@ -606,13 +558,78 @@ describe('PromptChatPanel history management', () => {
       load: vi.fn(async () => ({ conversations: [], folders: [], revision: 0 })), save: nextSave,
     } };
     renderPanel();
-    await act(async () => {
-      if (outcome === 'resolve') resolveReply({ message: { role: 'assistant', content: 'late A reply' }, model: 'google/gemini-3.5-flash', usage: null });
-      else rejectReply(new Error('Workspace A closed'));
-    });
+    await act(async () => { pending.resolve(reply('late A reply')); });
     expect(oldSave).toHaveBeenCalledTimes(1);
     expect(nextSave).not.toHaveBeenCalled();
     expect(screen.queryByText('late A reply')).toBeNull();
   });
 
+  describe('blind test', () => {
+    const renderWithKey = (blindTestKey: string | null) => {
+      const view = render(<PromptChatPanel isOpen isSuppressed={false} onToggle={() => {}} agentHost={agentHost} blindTestKey={blindTestKey} />);
+      return (next: string | null) => view.rerender(<PromptChatPanel isOpen isSuppressed={false} onToggle={() => {}} agentHost={agentHost} blindTestKey={next} />);
+    };
+
+    it('starts a fresh chat when blind test turns on and keeps the earlier one', async () => {
+      agentScript.queue(reply('Model A is Kling'), reply('codename answer'));
+      const setKey = renderWithKey(null);
+      sendMessage('which model?');
+      expect(await screen.findByText('Model A is Kling')).toBeTruthy();
+
+      act(() => setKey('blind-1'));
+      expect(screen.queryByText('Model A is Kling')).toBeNull();
+      expect(screen.getByText(INTRO)).toBeTruthy();
+      sendMessage('try again');
+      expect(await screen.findByText('codename answer')).toBeTruthy();
+      expect(JSON.stringify(agentScript.calls[1].messages)).not.toContain('Kling');
+
+      await waitFor(() => expect(getStored().conversations).toHaveLength(2));
+      const [blind, earlier] = getStored().conversations;
+      expect(blind.blindTestKey).toBe('blind-1');
+      expect(earlier.blindTestKey).toBeUndefined();
+      expect(earlier.messages.map((message: { content: string }) => message.content)).toContain('which model?');
+    });
+
+    it('hides and locks chats from outside the current blind test', async () => {
+      seedHistory([
+        seedConversation('plain', 'Compare Kling and Veo'),
+        seedConversation('same', 'Blind chat', { blindTestKey: 'blind-1' }),
+        seedConversation('other', 'Older blind chat', { blindTestKey: 'blind-0' }),
+      ]);
+      const setKey = renderWithKey('blind-1');
+      openHistory();
+      await screen.findByText('Blind chat');
+      expect(screen.queryByText('Compare Kling and Veo')).toBeNull();
+      expect(screen.queryByText('Older blind chat')).toBeNull();
+      const hidden = screen.getAllByText('Hidden during blind test');
+      expect(hidden).toHaveLength(2);
+      const lockedRow = hidden[0].closest('li') as HTMLElement;
+      expect((within(lockedRow).getAllByRole('button')[0] as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(within(lockedRow).getByRole('button', { name: 'Conversation actions' }));
+      expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull();
+
+      fireEvent.click(screen.getByText('Blind chat'));
+      expect(screen.getByText('seed-same')).toBeTruthy();
+
+      act(() => setKey(null));
+      openHistory();
+      fireEvent.click(await screen.findByText('Compare Kling and Veo'));
+      expect(screen.getByText('seed-plain')).toBeTruthy();
+    });
+
+    it('stops marking a blind chat once blind test is off', async () => {
+      agentScript.queue(reply('first'), reply('second'));
+      const setKey = renderWithKey('blind-1');
+      sendMessage('blind question');
+      expect(await screen.findByText('first')).toBeTruthy();
+      await waitFor(() => expect(getStored().conversations[0].blindTestKey).toBe('blind-1'));
+
+      act(() => setKey(null));
+      expect(screen.getByText('first')).toBeTruthy();
+      sendMessage('plain question');
+      expect(await screen.findByText('second')).toBeTruthy();
+      await waitFor(() => expect(getStored().conversations[0].messages.map((message: { content: string }) => message.content)).toContain('plain question'));
+      expect(getStored().conversations[0].blindTestKey).toBeUndefined();
+    });
+  });
 });

@@ -29,6 +29,7 @@ import {
   SEEDANCE25_REFERENCE_VIDEO_LIMIT,
 } from '../utils/seedance25References';
 import { getFlux3ModePolicy } from '../utils/flux3';
+import type { VideoFrameRole } from '../utils/videoFrameRoles';
 import { useLocale } from '../localization/LocaleProvider';
 import { getHappyWanReferenceLimits, isHappyWanVideoModel } from '../services/happyWanConfig';
 import { isKlingV4VideoModel, KLING_V4_REFERENCE_IMAGE_LIMIT, KLING_V4_REFERENCE_VIDEO_LIMIT, KLING_V4_REFERENCE_TOTAL_LIMIT } from '../services/klingV4Config';
@@ -111,7 +112,9 @@ const WAN_27_REFERENCE_VIDEO_LIMIT = 20; // Wan reference accepts multiple video
 const WAN_27_EDIT_IMAGE_LIMIT = 1; // Wan edit accepts one optional reference image.
 const NO_REFERENCE_LIMIT = 0; // Non-reference modes should not keep video/audio refs.
 
-export const useSelectionState = (options: SelectionOptions): SelectionStateResult => {
+export const useSelectionState = (options: SelectionOptions): SelectionStateResult & {
+  assignVideoFrame: (role: VideoFrameRole, image: CanvasImage, videoId: string) => string[] | null;
+} => {
   const { images, apiProvider, fal, tool = Tool.SELECTION, onError, onReferenceLimit } = options;
   const {
     falModelId,
@@ -398,6 +401,54 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
       audios: NO_REFERENCE_LIMIT,
     };
   }, [falModelId, isFalProvider, isFalSeedance2SmartMode, isFlux3KeyframesMode, isFlux3VideoModel, isMiniMaxH3StandardMode, isMultimodalReferenceMode, isSeedance25SmartMode, isWan27EditMode, isWan27ReferenceMode, multimodalReferenceLimits, tool]);
+
+  const assignVideoFrame = useCallback((role: VideoFrameRole, image: CanvasImage, videoId: string): string[] | null => {
+    const sourceIsInput = (sourceVideoId === videoId && (isVideoInputMode || happyWanUsesSource))
+      || isSeedance2EditMode || isSeedance2ExtendMode;
+    const remainingSelection = selectedImageIds.filter(id => id !== videoId || sourceIsInput);
+    if (role === 'start') {
+      if (isWan27SmartMode && sourceVideoId === videoId) setSourceVideoId(null);
+      setSelectedImageIds([image.id]);
+      return [image.id];
+    }
+    if (role === 'end') {
+      setVideoLastFrameImageId(image.id);
+      setSelectedImageIds(remainingSelection);
+      return remainingSelection;
+    }
+
+    const maxImages = isKlingO3VideoModel
+      ? Math.max(0, getMaxReferenceImages(falModelId) - elementImageIds.length)
+      : referenceLimits.images;
+    if (referenceImageIds.length >= maxImages) {
+      onReferenceLimit(maxImages);
+      return null;
+    }
+    const nextSelection = remainingSelection;
+    const nextReferenceImageIds = [...referenceImageIds, image.id];
+    if (isMultimodalReferenceMode) {
+      const { violation } = limitEffectiveSeedanceReferenceIds({
+        images: [...images, image],
+        selectedImageIds: happyWanUsesSource ? [] : nextSelection,
+        referenceImageIds: nextReferenceImageIds,
+        referenceVideoIds,
+        referenceAudioIds,
+        orderedReferenceIds: seedanceReferenceOrderIds,
+        limits: { ...multimodalReferenceLimits, total: multimodalReferenceTotalLimit },
+      });
+      if (violation) {
+        onReferenceLimit(maxImages);
+        return null;
+      }
+    }
+    if (isKlingV4GenerateMode) setVideoLastFrameImageId(null);
+    setSelectedImageIds(nextSelection);
+    setReferenceImageIds(nextReferenceImageIds);
+    return nextSelection;
+  }, [elementImageIds.length, falModelId, happyWanUsesSource, images, isKlingO3VideoModel, isKlingV4GenerateMode,
+    isMultimodalReferenceMode, isSeedance2EditMode, isSeedance2ExtendMode, isVideoInputMode, isWan27SmartMode, multimodalReferenceLimits, multimodalReferenceTotalLimit,
+    onReferenceLimit, referenceAudioIds, referenceImageIds, referenceLimits.images, referenceVideoIds,
+    seedanceReferenceOrderIds, selectedImageIds, sourceVideoId]);
 
   useEffect(() => {
     if (referenceVideoIds.length > referenceLimits.videos) {
@@ -995,6 +1046,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     setSourceVideoId,
     setSourceAudioId,
     handleImageSelection,
+    assignVideoFrame,
     replaceCanvasSelection,
   };
 };

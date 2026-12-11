@@ -989,6 +989,36 @@ describe('useGeneration (seedance 2)', () => {
     expect(state.images.map(image => image.id)).toEqual([snapshotVideo.id, 'new-snapshot']);
   });
 
+  it.each([
+    ['links a returned last frame to its video', true],
+    ['keeps what a retry needs when the last frame cannot be downloaded', false],
+  ])('%s', async (_name, isFrameAvailable) => {
+    const fal = { ...createFalStub(), seedanceArkSettings: { returnLastFrame: true } };
+    vi.mocked(generateSeedanceVideo).mockResolvedValue({ videoUrl: 'https://example.com/seedance.mp4', lastFrameUrl: 'https://example.com/frame.jpg', requestId: 'cgt-task' });
+    const video = document.createElement('video');
+    vi.spyOn(video, 'play').mockResolvedValue();
+    vi.mocked(loadMediaFromBlob).mockResolvedValueOnce(video);
+    if (isFrameAvailable) vi.mocked(loadMediaFromBlob).mockResolvedValueOnce(document.createElement('img'));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('video', { headers: { 'Content-Type': 'video/mp4' } }))
+      .mockResolvedValueOnce(isFrameAvailable ? new Response('frame', { headers: { 'Content-Type': 'image/jpeg' } }) : new Response('', { status: 503 })));
+    let state: AppState = { images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] };
+    const setToastMessage = vi.fn();
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.FREE_SELECTION, prompt: 'A landscape', apiProvider: 'fal',
+      fal, selection: createSelectionStub(), images: [], paths: [], videoNegativePrompt: '',
+      setError: vi.fn(), setIsLoading: vi.fn(), setFalJobs: vi.fn(), setToastMessage, setTool: vi.fn(),
+      getCanvasDocument: () => ({ version: 0 }),
+      setState: updater => { state = updater(state); },
+    }));
+
+    await act(async () => { await result.current.handleGenerate(); });
+
+    expect(state.images.map(image => [image.mediaType, image.metadata?.volcengineLastFrameTaskId])).toEqual([
+      ['video', 'cgt-task'], ...(isFrameAvailable ? [['image', 'cgt-task']] : []),
+    ]);
+    if (!isFrameAvailable) expect(setToastMessage).toHaveBeenCalledWith(expect.stringContaining('503'));
+  });
+
   it('submits Auto duration and 4K without clamping Volcengine standard', async () => {
     const fal = createFalStub();
     fal.seedance2Resolution = '4k';
