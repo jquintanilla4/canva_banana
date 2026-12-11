@@ -85,6 +85,7 @@ export const captureVideoFrame = async (video: CanvasImage, position: FramePosit
       hasAudio: false,
       metadata: {
         source: 'derived',
+        videoFrame: { sourceVideoId: video.id, time: atSeconds },
         prompt: video.metadata?.prompt,
         generation: video.metadata?.generation,
       },

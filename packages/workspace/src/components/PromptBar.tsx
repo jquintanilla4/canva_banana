@@ -127,6 +127,7 @@ export type PromptBarControlConfig = PromptBarControl;
 interface PromptBarProps {
   footerRef?: React.RefObject<HTMLElement | null>;
   prompt: string;
+  promptAttachments?: React.ReactNode;
   onPromptChange: (prompt: string) => void;
   onSubmit: () => void;
   submitAccessory?: React.ReactNode;
@@ -174,6 +175,7 @@ interface PromptBarProps {
 export const PromptBar: React.FC<PromptBarProps> = ({
   footerRef,
   prompt,
+  promptAttachments,
   onPromptChange,
   onSubmit,
   submitAccessory,
@@ -697,6 +699,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
               aria-controls={klingSuggestionsOpen ? klingSuggestionListId : undefined}
               aria-activedescendant={activeKlingSuggestionId}
             />
+            {promptAttachments}
             {submitDisabledReason && (
               <p id={submitDisabledReasonId} className="px-[0.79rem] pb-1 text-xs text-amber-300">
                 {locale === 'en' ? submitDisabledReason : localizeModelStatus(submitDisabledReason, t)}

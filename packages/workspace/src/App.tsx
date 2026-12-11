@@ -52,7 +52,10 @@ import {
   getPromptBarModelOptions,
 } from './services/promptBarConfig';
 import { getSeedanceVideoPickerModelId, withSelectedSeedanceVideoPickerOption } from './services/seedanceVideoPicker';
-import { getModelUiCapabilities } from './services/modelCapabilities';
+import { getModelUiCapabilities, type ModelUiCapabilityContext } from './services/modelCapabilities';
+import { getVideoFrameRoles } from './utils/videoFrameRoles';
+import { hasImageOrVideoPromptMentions } from './utils/seedancePromptMentions';
+import { PromptFrameInputs } from './components/app/PromptFrameInputs';
 import { getFlux3ImageLayoutWidthLimit } from './services/flux3ImageConfig';
 import { getSeedream55ModelProvider, SEEDREAM_55_JIMENG_CANVAS_MODEL_ID } from './services/seedream55Config';
 import { buildFooterPromptBarControlsInput } from './services/promptBarSettingsView';
@@ -469,6 +472,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setSourceVideoId,
     setSourceAudioId,
     handleImageSelection,
+    assignVideoFrame,
     replaceCanvasSelection,
   } = selection;
 
@@ -497,7 +501,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   // the variant state that refines it. Derived locals keep their historical names.
   const inferredHappyWanAction = fal.isVideoMode && apiProvider === 'fal' && isHappyWanVideoModel(fal.falModelId)
     ? getHappyWanAction(prompt, Boolean(sourceVideoId), restoredHappyWanAction) : undefined;
-  const modelCapabilities = useMemo(() => getModelUiCapabilities(fal.falModelId, {
+  const modelCapabilityContext = useMemo<ModelUiCapabilityContext>(() => ({
     klingVariant: fal.klingVariant,
     klingO3Variant: fal.klingO3Variant,
     happyWanAction: inferredHappyWanAction,
@@ -511,9 +515,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     seedance2VolcengineModel: fal.seedance2VolcengineModel,
     hasActivePrimaryImage: Boolean(activePrimaryImage),
     hasPrimarySelection: primarySelectionMediaType !== null,
-  }, t), [
+  }), [
     activePrimaryImage,
-    fal.falModelId,
     fal.flux3Variant,
     fal.klingO3Variant,
     inferredHappyWanAction,
@@ -526,8 +529,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     fal.veo31Variant,
     fal.wan27VideoVariant,
     primarySelectionMediaType,
-    t,
   ]);
+  const modelCapabilities = useMemo(() => getModelUiCapabilities(fal.falModelId, modelCapabilityContext, t), [fal.falModelId, modelCapabilityContext, t]);
   const capabilitySelection = modelCapabilities.selection;
   const isKlingO3VideoInputMode = capabilitySelection.klingO3VideoInputMode;
   const isKlingO3ReferenceMode = capabilitySelection.klingO3ReferenceMode;
@@ -1284,6 +1287,15 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     acceptedVideoPromptAudioIds,
     acceptedVideoPromptElementIds,
   });
+  const videoFrameRoles = getVideoFrameRoles({
+    enabled: apiProvider === 'fal' && fal.isVideoMode && !isEmbeddedPromptBarActive,
+    model: modelCapabilities,
+    context: modelCapabilityContext,
+    hasFrameConflictingReferences: happyWanHasReferences || (capabilitySelection.klingV4GenerateMode && (
+      referenceImageIds.length > 0 || referenceVideoIds.length > 0
+      || effectiveSeedanceReferenceImageIds.length > 1 || hasImageOrVideoPromptMentions(prompt)
+    )),
+  });
 
   const handleEmbeddedVideoPromptSubmit = useCallback(async (barId: string) => {
     const targetBar = displayedVideoPromptBars.find(bar => bar.id === barId);
@@ -1555,7 +1567,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     },
   };
   const canvasAgentHost = useCanvasAgentHost({
-    getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs,
+    getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs, videoFrameRoles,
     selectedModelId: selectedPromptBarModel,
     modelControls: promptBarModelControls,
     getModelOptions: mode => mapModelOptions(getAvailableModelOptions(mode)),
@@ -1815,6 +1827,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           onMediaPlaybackRejected={handleMediaPlaybackRejected}
           onMediaSeek={handleMediaSeek}
           onImageSelect={handleImageSelection}
+          videoFrameRoles={videoFrameRoles}
+          onVideoFrameAssign={assignVideoFrame}
           onSelectionReplace={replaceCanvasSelection}
           onCommit={handleCommit}
           onFilesDrop={handleFilesDrop}
@@ -2004,6 +2018,24 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         fal={fal}
         prompt={prompt}
         onPromptChange={setPrompt}
+        promptAttachments={fal.isVideoMode && apiProvider === 'fal' && !isEmbeddedPromptBarActive ? (
+          <PromptFrameInputs
+            images={images}
+            startId={videoFrameRoles.includes('start') ? activePrimaryImage?.id : undefined}
+            endId={videoFrameRoles.includes('end') ? videoLastFrameImageId : null}
+            referenceIds={videoFrameRoles.includes('reference') ? (isMultimodalReferenceMode ? effectiveSeedanceReferenceImageIds : referenceImageIds)
+              .filter(id => !videoFrameRoles.includes('start') || id !== activePrimaryImage?.id) : []}
+            referenceLabels={klingReferenceOrderLabels}
+            onRemove={(role, id) => {
+              if (role === 'start') setSelectedImageIds(ids => ids.filter(frameId => frameId !== id));
+              if (role === 'end') setVideoLastFrameImageId(null);
+              if (role === 'reference') {
+                setReferenceImageIds(ids => ids.filter(frameId => frameId !== id));
+                setSelectedImageIds(ids => ids.filter(frameId => frameId !== id));
+              }
+            }}
+          />
+        ) : undefined}
         onSubmit={handlePromptSubmit}
         onLayerize={layerizeSourceId ? handleLayerize : undefined}
         isEmbeddedPromptBarActive={isEmbeddedPromptBarActive}

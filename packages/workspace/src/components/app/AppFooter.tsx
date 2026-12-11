@@ -20,6 +20,7 @@ type AppFooterProps = {
   isLoading: boolean;
   fal: UseFalSettingsResult;
   prompt: string;
+  promptAttachments?: PromptBarProps['promptAttachments'];
   onPromptChange: (value: string) => void;
   onSubmit: () => void;
   onLayerize?: () => void;
@@ -59,6 +60,7 @@ export function AppFooter({
   isLoading,
   fal,
   prompt,
+  promptAttachments,
   onPromptChange,
   onSubmit,
   onLayerize,
@@ -105,6 +107,7 @@ export function AppFooter({
       <PromptBar
         footerRef={footerRef}
         prompt={prompt}
+        promptAttachments={promptAttachments}
         onPromptChange={onPromptChange}
         onSubmit={onSubmit}
         submitAccessory={onLayerize && !isEmbeddedPromptBarActive ? (

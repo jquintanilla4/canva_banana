@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CanvasImage, GenerationInputs } from '../../../types';
 import { createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../../test/fakeAgentHost';
 import { describeCanvasItems, filterCanvasItems } from '../canvasItems';
@@ -45,6 +45,50 @@ describe('video_frame', () => {
     expect(await errorOf(() => frame({ atSeconds: 12 }))).toMatchObject({ code: 'past_end', message: expect.stringContaining('10 seconds') });
     expect(await errorOf(() => frame({ atSeconds: 1, frame: 'last' }))).toMatchObject({ code: 'two_positions' });
     expect(state.items).toHaveLength(2);
+  });
+
+  it.each(['start', 'end', 'reference'] as const)('assigns a captured frame as %s using the active model roles', async destination => {
+    const { host, state, frame } = setup();
+    state.videoFrameRoles = [destination];
+    const assign = vi.spyOn(host, 'assignVideoFrame');
+    expect(await frame({ atSeconds: 3, destination })).toMatchObject({
+      result: { newItemId: 'clip-frame', assignedRole: destination, atSeconds: 3 },
+      card: { kind: 'canvasEdit', action: 'captureFrame' },
+    });
+    expect(assign).toHaveBeenCalledWith(destination, expect.objectContaining({ id: 'clip-frame' }), 'clip');
+    expect(state.items.map(item => item.id)).toEqual(['clip', 'photo', 'clip-frame']);
+  });
+
+  it('does not add frames when a role is unavailable or rejected', async () => {
+    const { host, state, frame } = setup();
+    const prepare = vi.spyOn(host, 'prepareVideoFrame');
+    expect(await errorOf(() => frame({ destination: 'end' }))).toMatchObject({ code: 'unsupported_frame_role' });
+    expect(prepare).not.toHaveBeenCalled();
+    state.videoFrameRoles = ['reference'];
+    vi.spyOn(host, 'assignVideoFrame').mockReturnValue(false);
+    expect(await errorOf(() => frame({ destination: 'reference' }))).toMatchObject({ code: 'frame_assignment_rejected' });
+    expect(state.items).toHaveLength(2);
+  });
+
+  it('downloads a frame without placing it on the canvas', async () => {
+    const { state, frame } = setup();
+    expect((await frame({ destination: 'download', atSeconds: 4 })).result).toMatchObject({
+      sourceId: 'clip', atSeconds: 4, fileName: 'clip-frame.png', downloadStarted: true,
+    });
+    expect(state.downloads).toEqual([['clip-frame']]);
+    expect(state.items).toHaveLength(2);
+  });
+
+  it('downloads a trimmed copy without changing the original, and refuses invalid ranges', async () => {
+    const { state, frame } = setup();
+    const original = state.items;
+    expect((await frame({ action: 'trim', startSeconds: 2, endSeconds: 6 })).result).toEqual({
+      sourceId: 'clip', startSeconds: 2, endSeconds: 6, fileName: 'clip-trimmed.mp4', downloadStarted: true,
+    });
+    expect(await errorOf(() => frame({ action: 'trim', startSeconds: 2, endSeconds: 2 }))).toMatchObject({ code: 'invalid_range' });
+    expect(await errorOf(() => frame({ action: 'trim', startSeconds: 2, endSeconds: 12 }))).toMatchObject({ code: 'past_end' });
+    expect(state.trimDownloads).toEqual([{ id: 'clip', start: 2, end: 6 }]);
+    expect(state.items).toBe(original);
   });
 
   it('explains items without frames and frames that cannot be read', async () => {

@@ -11,6 +11,7 @@ import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
 import type { AgentToolContext } from '../services/canvasAgent/tools/defineTool';
 import { createCsvAttachmentStore } from '../services/canvasAgent/csvAttachment';
 import type { VideoAreaState } from '../utils/videoPromptAreaEdits';
+import type { VideoFrameRole } from '../utils/videoFrameRoles';
 
 const FAKE_MIN_SCALE = 0.1;
 const FAKE_MAX_SCALE = 5;
@@ -72,6 +73,8 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   uploadPicker: 'opened' | 'needs_user_click';
   playback: Record<string, AgentPlayback>;
   playbackBlocked: boolean;
+  videoFrameRoles: VideoFrameRole[];
+  trimDownloads: Array<{ id: string; start: number; end: number }>;
   lastFrameOutcomes: Record<string, LastFrameOutcome>;
   lastFrameVanishes: boolean;
   awaitingPlacement: string[];
@@ -179,6 +182,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     uploadPicker: 'opened',
     playback: {},
     playbackBlocked: false,
+    videoFrameRoles: [],
+    trimDownloads: [],
     lastFrameOutcomes: {},
     lastFrameVanishes: false,
     awaitingPlacement: [],
@@ -349,6 +354,20 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       const { atSeconds, durationSeconds } = host.getPlayback(id) as AgentPlayback;
       const resolved = position === 'current' ? atSeconds : position === 'first' ? 0 : position === 'last' ? durationSeconds ?? 0 : position;
       return { atSeconds: resolved, image: fakeCanvasItem(`${id}-frame`, { file: new File(['f'], `${id}-frame.png`), x: video.x + video.width + 20 }) };
+    },
+    getVideoFrameRoles: () => state.videoFrameRoles,
+    assignVideoFrame: (role, image) => {
+      if (!state.videoFrameRoles.includes(role)) return false;
+      if (role === 'start') state.selection.primaryId = image.id;
+      else if (role === 'end') state.selection.tailFrameId = image.id;
+      else state.selection.referenceIds.push(image.id);
+      return true;
+    },
+    downloadFrame: async image => { state.downloads.push([image.id]); },
+    downloadVideoTrim: async (id, start, end, signal) => {
+      signal.throwIfAborted();
+      state.trimDownloads.push({ id, start, end });
+      return `${id}-trimmed.mp4`;
     },
     retryLastFrame: async id => {
       const outcome = state.lastFrameOutcomes[id] ?? { status: 'nothing_to_retry' as const };

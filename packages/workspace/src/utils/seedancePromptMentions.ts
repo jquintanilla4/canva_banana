@@ -37,6 +37,9 @@ export const normalizeSeedanceReferencePromptMentions = (prompt: string): string
   )) // Canonicalize typed mention aliases before they hit the provider.
 );
 
+export const hasImageOrVideoPromptMentions = (prompt: string): boolean =>
+  /(?<![A-Za-z0-9_@])@(Image|Video)\d+(?![A-Za-z0-9_])/.test(normalizeSeedanceReferencePromptMentions(prompt));
+
 export const convertReferencePromptMentionsToOrderedLabels = (prompt: string): string => (
   normalizeSeedanceReferencePromptMentions(prompt)
     .replace(SEEDANCE_REFERENCE_MENTION_REGEX, (_, mediaKind: 'Image' | 'Video' | 'Audio', indexText: string) => (

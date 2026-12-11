@@ -87,6 +87,20 @@ describe('HappyWan video references', () => {
 });
 
 describe('useSelectionState (seedance 2 reference)', () => {
+  it.each(['edit', 'extend'] as const)('preserves the required source clip when assigning a frame in Seedance 2.5 %s', variant => {
+    const video = buildCanvasMedia('source', 'video');
+    const frame = buildCanvasMedia('captured', 'image');
+    const images = [video, frame];
+    const { result } = renderHook(() => useSelectionState({
+      images, apiProvider: 'fal', onError: vi.fn(), onReferenceLimit: vi.fn(),
+      fal: { ...createFalStub(), seedance2Variant: variant, seedance2VolcengineModel: 'seedance25' },
+    }));
+    act(() => result.current.handleImageSelection(video.id));
+    act(() => { expect(result.current.assignVideoFrame('reference', frame, video.id)).toEqual([video.id]); });
+    expect(result.current.selectedImageIds).toEqual([video.id]);
+    expect(result.current.referenceImageIds).toEqual([frame.id]);
+  });
+
   it('allows up to 9 image references', () => {
     const images = Array.from({ length: 10 }, (_, index) => buildCanvasMedia(`image-${index + 1}`, 'image'));
     const fal = createFalStub();

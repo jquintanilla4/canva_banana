@@ -1,3 +1,4 @@
+import { getVideoScrubFrame } from './videoScrub';
 import { isVideoPlaybackUnavailable } from '../../../services/mediaService';
 import { formatDuration } from '../../../services/audioService';
 import { getBlindTestModelLabel, type BlindTestMapping } from '../../../services/blindTestService';
@@ -662,14 +663,14 @@ export function drawCanvas({
       }
     }
 
-    const isVideoWaitingForFrame = isVideoImage(image)
-      && image.element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA;
-    if (isVideoWaitingForFrame) {
-      drawVideoPlaceholder(ctx, baseX, baseY, image.width, image.height, scale, isVideoImage(image) && isVideoPlaybackUnavailable(image.element));
+    const waitingVideo = isVideoImage(image) && image.element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ? image.element : null;
+    const scrubFrame = waitingVideo ? getVideoScrubFrame(waitingVideo) : undefined;
+    if (waitingVideo && !scrubFrame) {
+      drawVideoPlaceholder(ctx, baseX, baseY, image.width, image.height, scale, isVideoPlaybackUnavailable(waitingVideo));
     } else {
       // Zoomed out, the LOD cache substitutes a pre-downscaled bitmap so drawImage isn't
       // resampling the full-resolution source per item per frame.
-      const drawSource = gifPlayback?.getSource(image) ?? (imageLodCache
+      const drawSource = scrubFrame ?? gifPlayback?.getSource(image) ?? (imageLodCache
         ? getLodDrawSource(imageLodCache, image, scale)
         : image.element);
       ctx.drawImage(drawSource, baseX, baseY, image.width, image.height);

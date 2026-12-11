@@ -36,10 +36,42 @@ describe('seekClip', () => {
     expect(await seekClip(media, Infinity)).toBeCloseTo(9.99);
   });
 
+  it('can seek more precisely than the normal clip-position tolerance', async () => {
+    const media = createClip();
+    expect(await seekClip(media, 2)).toBe(2);
+    expect(await seekClip(media, 2.0005)).toBe(2);
+    expect(await seekClip(media, 2.0005, { sameTimeToleranceSeconds: 0.000001 })).toBe(2.0005);
+  });
+
+  it('clears the event timeout when assigning a seek position throws', async () => {
+    const media = document.createElement('video');
+    Object.defineProperties(media, {
+      duration: { value: 10 },
+      readyState: { value: 2 },
+      currentTime: { get: () => 0, set: () => { throw new Error('Cannot seek'); } },
+    });
+    vi.useFakeTimers();
+    try {
+      await expect(seekClip(media, 3)).rejects.toThrow('Cannot seek');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('loads a clip that was never played', async () => {
     const media = createClip({ ready: false, kind: 'audio' });
     expect(await seekClip(media, 2)).toBe(2);
     expect(media.load).toHaveBeenCalledOnce();
+  });
+
+  it('does not seek after the caller cancels while media is loading', async () => {
+    const media = createClip({ ready: false });
+    const controller = new AbortController();
+    const pending = seekClip(media, 2, { signal: controller.signal });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(media.currentTime).toBe(0);
   });
 
   it('explains that a clip of unknown length has no known end', async () => {

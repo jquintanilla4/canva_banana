@@ -10,6 +10,7 @@ import type { GenerationRunObserver } from '../../hooks/useGeneration';
 import type { DebugLogEntry } from '../debugLog';
 import type { HappyWanSettings } from '../happyWanConfig';
 import type { FramePosition } from '../videoFrame';
+import type { VideoFrameRole } from '../../utils/videoFrameRoles';
 import type { LastFrameOutcome } from '../../hooks/useSeedanceDraftFinalization';
 
 export const AGENT_PANELS = ['notes', 'queue', 'backups', 'debug_log', 'manage_keys', 'app_icon', 'jimeng_setup'] as const;
@@ -201,6 +202,10 @@ export type CanvasAgentHost = {
   prepareCrop: (id: string, rect: CanvasRect) => Promise<{ image: CanvasImage; asCopy: boolean }>;
   prepareResize: (id: string, width: number, height: number) => Promise<CanvasImage | null>;
   prepareVideoFrame: (id: string, position: FramePosition) => Promise<{ image: CanvasImage; atSeconds: number }>;
+  getVideoFrameRoles: () => readonly VideoFrameRole[];
+  assignVideoFrame: (role: VideoFrameRole, image: CanvasImage, videoId: string) => boolean;
+  downloadFrame: (image: CanvasImage) => Promise<void>;
+  downloadVideoTrim: (id: string, start: number, end: number, signal: AbortSignal) => Promise<string>;
   retryLastFrame: (id: string) => Promise<LastFrameOutcome>;
   getPlayback: (id: string) => AgentPlayback | null;
   setPlaying: (id: string, playing: boolean) => Promise<boolean>;

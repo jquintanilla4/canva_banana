@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useKlingReferenceHelpers } from './useKlingReferenceHelpers';
 import type { ModelUiSelectionFlags } from '../services/modelCapabilities';
-import { normalizeSeedanceReferencePromptMentions } from '../utils/seedancePromptMentions';
+import { hasImageOrVideoPromptMentions } from '../utils/seedancePromptMentions';
 
 type UseCanvasReferenceLabelsArgs = {
   capabilitySelection: ModelUiSelectionFlags;
@@ -59,7 +59,7 @@ export function useCanvasReferenceLabels({
   const hasKlingV4ReferenceInputs = capabilitySelection.klingV4GenerateMode && (
     referenceImageIds.length > 0 || referenceVideoIds.length > 0
     || effectiveSeedanceReferenceImageIds.length > 1 || effectiveSeedanceReferenceVideoIds.length > 0
-    || /(?<![A-Za-z0-9_@])@(Image|Video)\d+(?![A-Za-z0-9_])/.test(normalizeSeedanceReferencePromptMentions(prompt))
+    || hasImageOrVideoPromptMentions(prompt)
   ); // A lone still is a first frame until references or prompt mentions select reference generation.
   const {
     referenceOrderLabels: klingReferenceOrderLabels,

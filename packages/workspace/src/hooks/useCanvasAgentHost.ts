@@ -37,6 +37,10 @@ import { EMPTY_CAMERA_SELECTION, type CameraSettingsSelection } from '../utils/c
 import type { CanvasDownloadOutcome } from './useCanvasMediaActions';
 import type { LastFrameOutcome } from './useSeedanceDraftFinalization';
 import { captureVideoFrame, placeFrameBeside } from '../services/videoFrame';
+import { downloadCanvasMedia } from '../services/canvasMediaDownloadService';
+import { exportTrimmedVideo } from '../services/videoTrimExport';
+import type { VideoFrameRole } from '../utils/videoFrameRoles';
+import { getVideoScrubTime } from '../components/canvas/render/videoScrub';
 import { getClipDuration, getClipElement } from '../services/mediaPosition';
 import { isGifImage } from '../services/gifMedia';
 import { preservesOriginalImage } from '../services/stillImagePolicy';
@@ -74,7 +78,7 @@ type AgentFalSettings = ModelPickerTarget & Pick<ReturnType<typeof useFalSetting
 type AgentSelection = Pick<ReturnType<typeof useSelectionState>,
   'selectedImageIds' | 'primaryImageId' | 'referenceImageIds' | 'referenceVideoIds' | 'referenceAudioIds'
   | 'videoLastFrameImageId' | 'elementImageIds' | 'sourceVideoId' | 'sourceAudioId' | 'replaceCanvasSelection'
-  | 'setVideoLastFrameImageId' | 'setSeedanceReferenceOrderIds' | 'handleImageSelection'>;
+  | 'setVideoLastFrameImageId' | 'setSeedanceReferenceOrderIds' | 'handleImageSelection' | 'assignVideoFrame'>;
 
 const CROP_COPY_GAP = 32;
 
@@ -114,6 +118,7 @@ export type CanvasAgentHostInput = {
   apiProvider: ApiProviderId;
   fal: AgentFalSettings;
   selection: AgentSelection;
+  videoFrameRoles?: readonly VideoFrameRole[];
   falJobs: readonly FalQueueJob[];
   selectedModelId: string;
   modelControls: ReadonlyArray<PromptBarControl>;
@@ -528,8 +533,25 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     prepareVideoFrame: async (id, position) => {
       const video = findCommittedImage(id);
+      if (position === 'current' && video.element instanceof HTMLVideoElement
+        && (video.element.seeking || getVideoScrubTime(video.element) !== undefined)) {
+        throw new Error('Wait for the video to finish seeking.');
+      }
       const { frame, atSeconds } = await captureVideoFrame(video, position);
       return { image: placeFrameBeside(frame, video, latest.current.getCanvasDocument().state.images), atSeconds };
+    },
+    getVideoFrameRoles: () => latest.current.videoFrameRoles ?? [],
+    assignVideoFrame: (role, image, videoId) => {
+      const { selection, videoFrameRoles } = latest.current;
+      return Boolean(videoFrameRoles?.includes(role) && selection.assignVideoFrame(role, image, videoId) !== null);
+    },
+    downloadFrame: downloadCanvasMedia,
+    downloadVideoTrim: async (id, start, end, signal) => {
+      const video = findCommittedImage(id);
+      const file = await exportTrimmedVideo({ source: video.file, start, end, signal });
+      signal.throwIfAborted();
+      await downloadCanvasMedia({ ...video, file });
+      return file.name;
     },
     retryLastFrame: async id => {
       const outcome = await latest.current.retryLastFrame?.(id) ?? { status: 'nothing_to_retry' as const };

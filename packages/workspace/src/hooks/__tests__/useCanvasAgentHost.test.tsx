@@ -7,6 +7,8 @@ import { createIdentityTokens } from '../../services/canvasAgent/runInputsDigest
 import type { CanvasImage } from '../../types';
 import { useCanvasHistory, type AppState } from '../useCanvasHistory';
 import type { CanvasAgentHost } from '../../services/canvasAgent/types';
+import * as videoTrimExport from '../../services/videoTrimExport';
+import * as canvasMediaDownload from '../../services/canvasMediaDownloadService';
 
 const englishT: Translate = (key, values) => formatMessage('en', key, values);
 
@@ -180,6 +182,35 @@ describe('useCanvasAgentHost', () => {
     const bare = renderHook(() => useCanvasAgentHost(hostInput()));
     await expect(bare.result.current.setPlaying('sound', true)).resolves.toBe(false);
     await expect(bare.result.current.seekMedia('sound', 1)).resolves.toBeNull();
+  });
+
+  it('uses the current frame roles and shared trim and download services', async () => {
+    const video = { id: 'clip', mediaType: 'video', file: new File(['v'], 'clip.mp4') } as CanvasImage;
+    const frame = { id: 'frame', mediaType: 'image', file: new File(['f'], 'frame.png') } as CanvasImage;
+    const assignVideoFrame = vi.fn(() => [frame.id]);
+    const input = hostInput({ videoFrameRoles: ['start'], getCanvasDocument: () => ({
+      version: 1, images: [video], state: { images: [video], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] },
+    }) });
+    input.selection.assignVideoFrame = assignVideoFrame;
+    const { result, rerender } = renderHook((value: CanvasAgentHostInput) => useCanvasAgentHost(value), { initialProps: input });
+    expect(result.current.assignVideoFrame('end', frame, 'clip')).toBe(false);
+    expect(assignVideoFrame).not.toHaveBeenCalled();
+    rerender({ ...input, videoFrameRoles: ['end'] });
+    expect(result.current.assignVideoFrame('end', frame, 'clip')).toBe(true);
+    expect(assignVideoFrame).toHaveBeenCalledWith('end', frame, 'clip');
+
+    const trimmed = new File(['trim'], 'clip-trimmed.mp4');
+    const trim = vi.spyOn(videoTrimExport, 'exportTrimmedVideo').mockResolvedValue(trimmed);
+    const download = vi.spyOn(canvasMediaDownload, 'downloadCanvasMedia').mockResolvedValue(undefined);
+    const signal = new AbortController().signal;
+    try {
+      await expect(result.current.downloadVideoTrim('clip', 1, 4, signal)).resolves.toBe(trimmed.name);
+      expect(trim).toHaveBeenCalledWith({ source: video.file, start: 1, end: 4, signal });
+      expect(download).toHaveBeenCalledWith({ ...video, file: trimmed });
+    } finally {
+      trim.mockRestore();
+      download.mockRestore();
+    }
   });
 
   it('has no view or negative prompt when the app does not provide them', () => {

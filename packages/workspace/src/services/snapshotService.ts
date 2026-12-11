@@ -2487,6 +2487,7 @@ export const normalizeSnapshotImageMetadata = (
     : undefined;
   const generation = normalizeGenerationInputs((rawMetadata as { generation?: unknown }).generation);
   const transcript = normalizeTranscript((rawMetadata as { transcript?: unknown }).transcript);
+  const videoFrame = rawMetadata.videoFrame;
 
   const metadata: CanvasImage['metadata'] = {
     source,
@@ -2496,6 +2497,10 @@ export const normalizeSnapshotImageMetadata = (
     ...(normalizedNoiseScale !== undefined ? { noiseScale: normalizedNoiseScale } : {}),
     ...(normalizedCreativity !== undefined ? { creativity: normalizedCreativity } : {}),
     ...(generation ? { generation } : {}),
+    ...(source === 'derived' && typeof videoFrame?.sourceVideoId === 'string' && videoFrame.sourceVideoId
+      && Number.isFinite(videoFrame.time) && videoFrame.time >= 0
+      ? { videoFrame: { sourceVideoId: videoFrame.sourceVideoId, time: videoFrame.time } }
+      : {}),
     ...(source === 'generated' && isArkIdentifier(rawMetadata.volcengineLastFrameTaskId)
       ? { volcengineLastFrameTaskId: rawMetadata.volcengineLastFrameTaskId }
       : {}),
