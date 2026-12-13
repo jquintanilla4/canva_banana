@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { formatMessage, type Translate } from '../../../../../localization/index.mjs';
+import { getToolLabel } from '../../../components/chat/agentToolLabels';
 import type { CanvasImage, GenerationInputs } from '../../../types';
 import { createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../../test/fakeAgentHost';
 import { describeCanvasItems, filterCanvasItems } from '../canvasItems';
@@ -91,6 +93,38 @@ describe('video_frame', () => {
     expect(state.items).toBe(original);
   });
 
+  it('removes an assigned frame input without disturbing other roles', async () => {
+    const { state, frame } = setup();
+    state.selection = {
+      ...state.selection,
+      selectedIds: ['photo'],
+      primaryId: 'photo',
+      tailFrameId: 'end-frame',
+      referenceIds: ['ref-1', 'ref-2'],
+    };
+    expect(await errorOf(() => frame({ action: 'remove', itemId: 'end-frame' }))).toMatchObject({ code: 'missing_role' });
+    expect((await frame({ action: 'remove', itemId: 'end-frame', role: 'end' })).result).toMatchObject({
+      removed: true,
+      itemId: 'end-frame',
+      role: 'end',
+      selection: { primaryId: 'photo', tailFrameId: null, referenceIds: ['ref-1', 'ref-2'] },
+    });
+    expect((await frame({ action: 'remove', itemId: 'ref-1', role: 'reference' })).result).toMatchObject({
+      removed: true,
+      selection: { primaryId: 'photo', referenceIds: ['ref-2'] },
+    });
+    expect((await frame({ action: 'remove', itemId: 'photo', role: 'start' })).result).toMatchObject({
+      removed: true,
+      selection: { primaryId: null, selectedIds: [], referenceIds: ['ref-2'] },
+    });
+    expect((await frame({ action: 'remove', itemId: 'photo', role: 'start' })).result).toMatchObject({
+      removed: false,
+      note: expect.stringContaining('not assigned'),
+    });
+    state.canvasBusy = true;
+    expect(await errorOf(() => frame({ action: 'remove', itemId: 'ref-2', role: 'reference' }))).toMatchObject({ code: 'canvas_busy' });
+  });
+
   it('explains items without frames and frames that cannot be read', async () => {
     const { state, frame } = setup();
     expect(await errorOf(() => frame({ itemId: 'photo' }))).toMatchObject({ code: 'not_a_video' });
@@ -132,6 +166,10 @@ describe('media_playback', () => {
     expect(await errorOf(() => play({ action: 'seek' }))).toMatchObject({ code: 'missing_time' });
     state.playbackBlocked = true;
     expect(await errorOf(() => play({}))).toMatchObject({ code: 'playback_blocked', message: expect.stringContaining('press Play') });
+    state.canvasBusy = true;
+    expect(await errorOf(() => play({ action: 'seek', atSeconds: 2 }))).toMatchObject({ code: 'canvas_busy' });
+    const t: Translate = (key, values) => formatMessage('en', key, values);
+    expect(getToolLabel('media_playback', t, 'running')).toBe('Controlling playback');
   });
 });
 

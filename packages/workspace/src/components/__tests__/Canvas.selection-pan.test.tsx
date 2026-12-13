@@ -1297,4 +1297,21 @@ describe('Canvas selection temporary pan', () => {
     widthSpy.mockRestore();
     heightSpy.mockRestore();
   });
+
+  it('reports when the video timeline modal opens and closes', () => {
+    const video = { ...buildVideo(), isPlaying: false, videoDuration: 12 };
+    const onTimelineOpenChange = vi.fn();
+    render(<Canvas {...buildCanvasProps({
+      images: [video],
+      selectedImageIds: [video.id],
+      onTimelineOpenChange,
+    })} />);
+    expect(onTimelineOpenChange).toHaveBeenLastCalledWith(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Capture frame or trim video' }));
+    expect(onTimelineOpenChange).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close video timeline' }));
+    expect(onTimelineOpenChange).toHaveBeenLastCalledWith(false);
+  });
 });

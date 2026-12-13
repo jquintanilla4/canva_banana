@@ -25,7 +25,7 @@ const MAX_EDIT_IDS = 100;
 
 export const assertCanvasIdle = (host: CanvasAgentHost) => {
   if (host.isCanvasBusy()) {
-    throw new AgentToolError('canvas_busy', 'The user is in the middle of changing the canvas (dragging, cropping, transforming or resizing). Wait for them to finish, then try again.');
+    throw new AgentToolError('canvas_busy', 'The user is in the middle of changing the canvas (dragging, cropping, transforming, resizing or using the video timeline). Wait for them to finish, then try again.');
   }
 };
 

@@ -91,6 +91,7 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   app_chrome: 'agent.tool.running.app_chrome',
   view_grid: 'agent.tool.running.view_items',
   video_frame: 'agent.tool.running.video_frame',
+  media_playback: 'agent.tool.running.media_playback',
   draw_strokes: 'agent.tool.running.draw_strokes',
   bounding_boxes: 'agent.tool.running.bounding_boxes',
   snapshot_file: 'agent.tool.running.snapshot_file',

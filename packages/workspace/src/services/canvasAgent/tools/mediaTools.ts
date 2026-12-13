@@ -1,7 +1,7 @@
 import { Type } from 'typebox';
 import type { CanvasImage } from '../../../types';
 import type { FramePosition } from '../../videoFrame';
-import type { VideoFrameAction } from '../../../utils/videoFrameRoles';
+import type { VideoFrameAction, VideoFrameRole } from '../../../utils/videoFrameRoles';
 import { isLastFrameMissing } from '../canvasItems';
 import type { AgentPlayback, CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
@@ -108,20 +108,39 @@ const retryLastFrame = async (host: CanvasAgentHost, itemId: string) => {
   return { result: { newItemId: outcome.frameId, sourceId: itemId } };
 };
 
+const removeFrameInput = async (host: CanvasAgentHost, itemId: string, role: VideoFrameRole | undefined) => {
+  if (!role) throw new AgentToolError('missing_role', 'Pass role: "start", "end", or "reference" to remove that frame input.');
+  assertCanvasIdle(host);
+  const removed = host.removeVideoFrame(role, itemId);
+  if (removed) await host.waitForRender();
+  const { selection } = host.getSnapshot();
+  return {
+    result: {
+      removed,
+      itemId,
+      role,
+      selection,
+      ...(removed ? {} : { note: 'That item was not assigned to that role.' }),
+    },
+  };
+};
+
 export const videoFrameTool = defineTool({
   name: 'video_frame',
   toolClass: 'free',
-  description: 'Get a picture from a video or download a trimmed copy. "capture" reads frame "first", "last" or "current" (what the canvas shows now), or atSeconds for a time. destination defaults to "canvas"; use "start", "end" or "reference" to add the picture and assign it to the active video model, or "download" to save the picture without adding it. It does not move or stop the video. "trim" downloads a copy between startSeconds and endSeconds without changing the original. "retry_last_frame" fetches the model\'s own last frame again for a video that list_items marks lastFrameMissing. Free.',
+  description: 'Get a picture from a video, remove an assigned frame input, or download a trimmed copy. "capture" reads frame "first", "last" or "current" (what the canvas shows now), or atSeconds for a time. destination defaults to "canvas"; use "start", "end" or "reference" to add the picture and assign it to the active video model, or "download" to save the picture without adding it. It does not move or stop the video. "remove" clears itemId from role ("start", "end" or "reference") in the prompt bar without deleting the picture or changing other roles. "trim" downloads a copy between startSeconds and endSeconds without changing the original. "retry_last_frame" fetches the model\'s own last frame again for a video that list_items marks lastFrameMissing. Free.',
   parameters: Type.Object({
-    action: Type.Union([Type.Literal('capture'), Type.Literal('retry_last_frame'), Type.Literal('trim')]),
+    action: Type.Union([Type.Literal('capture'), Type.Literal('remove'), Type.Literal('retry_last_frame'), Type.Literal('trim')]),
     itemId: Type.String({ maxLength: 128 }),
     frame: Type.Optional(Type.Union([Type.Literal('first'), Type.Literal('last'), Type.Literal('current')])),
     atSeconds: Type.Optional(Type.Number({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
     destination: Type.Optional(Type.Union([Type.Literal('canvas'), Type.Literal('start'), Type.Literal('end'), Type.Literal('reference'), Type.Literal('download')])),
+    role: Type.Optional(Type.Union([Type.Literal('start'), Type.Literal('end'), Type.Literal('reference')])),
     startSeconds: Type.Optional(Type.Number({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
     endSeconds: Type.Optional(Type.Number({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
   }),
-  run: async ({ action, itemId, frame, atSeconds, destination, startSeconds, endSeconds }, { host, signal }) => {
+  run: async ({ action, itemId, frame, atSeconds, destination, role, startSeconds, endSeconds }, { host, signal }) => {
+    if (action === 'remove') return removeFrameInput(host, itemId, role);
     if (action === 'retry_last_frame') return retryLastFrame(host, itemId);
     if (action === 'trim') return trimVideo(host, itemId, startSeconds, endSeconds, signal ?? new AbortController().signal);
     if (frame && atSeconds !== undefined) throw new AgentToolError('two_positions', 'Pass either frame or atSeconds, not both.');
@@ -142,6 +161,7 @@ const describePlayback = (host: CanvasAgentHost, itemId: string) => {
 };
 
 const jumpTo = async (host: CanvasAgentHost, itemId: string, seconds: number) => {
+  assertCanvasIdle(host);
   assertInsideClip(seconds, requirePlayback(host, itemId).durationSeconds);
   const reached = await host.seekMedia(itemId, seconds).catch((error: unknown) => {
     throw new AgentToolError('seek_failed', `Could not jump to that time: ${readError(error)}`);

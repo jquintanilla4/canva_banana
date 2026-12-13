@@ -139,6 +139,7 @@ interface CanvasProps {
   onImageSelect: (id: string | null, options?: { multi?: boolean; reference?: boolean; lastFrame?: boolean; element?: boolean }) => void;
   videoFrameRoles?: readonly VideoFrameRole[];
   onVideoFrameAssign?: (role: VideoFrameRole, image: CanvasImage, videoId: string) => string[] | null;
+  onTimelineOpenChange?: (open: boolean) => void;
   onSelectionReplace: (imageIds: string[]) => void;
   zoomToFitTrigger: number;
   zoomToSelectionTrigger: number;
@@ -253,6 +254,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   onImageSelect,
   videoFrameRoles,
   onVideoFrameAssign,
+  onTimelineOpenChange,
   onSelectionReplace,
   onCommit,
   zoomToFitTrigger,
@@ -399,11 +401,17 @@ export const Canvas: React.FC<CanvasProps> = ({
   const timelineVideo = timelineSource && isVideoImage(timelineSource) && !getVideoDraft(timelineSource) ? timelineSource : null;
   const isTimelineOpen = Boolean(timelineVideo && !isPresentationMode && !cropMode && !transformMode);
   const timelineOpenRef = useRef(isTimelineOpen);
+  const onTimelineOpenChangeRef = useRef(onTimelineOpenChange);
+  onTimelineOpenChangeRef.current = onTimelineOpenChange;
   useLayoutEffect(() => {
     const wasOpen = timelineOpenRef.current;
     timelineOpenRef.current = isTimelineOpen;
     if (wasOpen && !isTimelineOpen) containerRef.current?.focus({ preventScroll: true });
   }, [isTimelineOpen]);
+  useEffect(() => {
+    onTimelineOpenChangeRef.current?.(isTimelineOpen);
+  }, [isTimelineOpen]);
+  useEffect(() => () => onTimelineOpenChangeRef.current?.(false), []);
   const isAreaSelectionTool = tool === Tool.SELECTION || tool === Tool.FREE_SELECTION;
   const areaLabelFontSize = Math.max(11, Math.min(16, 11 / Math.max(scale, 0.7))); // Keep area titles readable even when the canvas is zoomed far out.
   const effectiveTool = isPresentationMode ? Tool.PAN : tool; // Presentation mode keeps the canvas navigable only.

@@ -1217,6 +1217,7 @@
   "agent.tool.video_frame": "Worked with a video",
   "agent.tool.running.video_frame": "Processing a video",
   "agent.tool.media_playback": "Controlled playback",
+  "agent.tool.running.media_playback": "Controlling playback",
   "agent.result.edit.captureFrame.one": "Saved 1 video frame",
   "agent.result.edit.captureFrame.other": "Saved {count} video frames",
   "agent.result.edit.favorite.one": "Changed 1 favorite",

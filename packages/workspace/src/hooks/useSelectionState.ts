@@ -114,6 +114,7 @@ const NO_REFERENCE_LIMIT = 0; // Non-reference modes should not keep video/audio
 
 export const useSelectionState = (options: SelectionOptions): SelectionStateResult & {
   assignVideoFrame: (role: VideoFrameRole, image: CanvasImage, videoId: string) => string[] | null;
+  removeVideoFrame: (role: VideoFrameRole, id: string) => boolean;
 } => {
   const { images, apiProvider, fal, tool = Tool.SELECTION, onError, onReferenceLimit } = options;
   const {
@@ -449,6 +450,25 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     isMultimodalReferenceMode, isSeedance2EditMode, isSeedance2ExtendMode, isVideoInputMode, isWan27SmartMode, multimodalReferenceLimits, multimodalReferenceTotalLimit,
     onReferenceLimit, referenceAudioIds, referenceImageIds, referenceLimits.images, referenceVideoIds,
     seedanceReferenceOrderIds, selectedImageIds, sourceVideoId]);
+
+  const removeVideoFrame = useCallback((role: VideoFrameRole, id: string): boolean => {
+    if (role === 'start') {
+      if (primaryImageId !== id) return false;
+      setSelectedImageIds(ids => ids.filter(frameId => frameId !== id));
+      return true;
+    }
+    if (role === 'end') {
+      if (videoLastFrameImageId !== id) return false;
+      setVideoLastFrameImageId(null);
+      return true;
+    }
+    const inReferences = referenceImageIds.includes(id);
+    const inSelection = isMultimodalReferenceMode && selectedImageIds.includes(id);
+    if (!inReferences && !inSelection) return false;
+    if (inReferences) setReferenceImageIds(ids => ids.filter(frameId => frameId !== id));
+    if (inSelection) setSelectedImageIds(ids => ids.filter(frameId => frameId !== id));
+    return true;
+  }, [isMultimodalReferenceMode, primaryImageId, referenceImageIds, selectedImageIds, videoLastFrameImageId]);
 
   useEffect(() => {
     if (referenceVideoIds.length > referenceLimits.videos) {
@@ -1047,6 +1067,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     setSourceAudioId,
     handleImageSelection,
     assignVideoFrame,
+    removeVideoFrame,
     replaceCanvasSelection,
   };
 };

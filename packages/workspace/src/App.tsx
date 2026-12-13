@@ -448,6 +448,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     onReferenceLimit: showReferenceLimitToast,
   });
 
+  const [isVideoTimelineOpen, setIsVideoTimelineOpen] = useState(false);
   const {
     selectedImageIds,
     referenceImageIds,
@@ -473,6 +474,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setSourceAudioId,
     handleImageSelection,
     assignVideoFrame,
+    removeVideoFrame,
     replaceCanvasSelection,
   } = selection;
 
@@ -1604,7 +1606,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     camera: agentCamera,
     downloadItems,
     openUploadPicker,
-    canvasBusy: cropMode !== null || transformMode !== null || isResizing || displayedImages !== images || displayedPaths !== paths
+    canvasBusy: cropMode !== null || transformMode !== null || isResizing || isVideoTimelineOpen || displayedImages !== images || displayedPaths !== paths
       || displayedVideoPromptAreas !== videoPromptAreas || displayedVideoPromptBars !== videoPromptBars,
     videoBars: agentVideoBars,
     runSavedGeneration: submitEmbeddedVideoRun,
@@ -1829,6 +1831,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           onImageSelect={handleImageSelection}
           videoFrameRoles={videoFrameRoles}
           onVideoFrameAssign={assignVideoFrame}
+          onTimelineOpenChange={setIsVideoTimelineOpen}
           onSelectionReplace={replaceCanvasSelection}
           onCommit={handleCommit}
           onFilesDrop={handleFilesDrop}
@@ -2026,14 +2029,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
             referenceIds={videoFrameRoles.includes('reference') ? (isMultimodalReferenceMode ? effectiveSeedanceReferenceImageIds : referenceImageIds)
               .filter(id => !videoFrameRoles.includes('start') || id !== activePrimaryImage?.id) : []}
             referenceLabels={klingReferenceOrderLabels}
-            onRemove={(role, id) => {
-              if (role === 'start') setSelectedImageIds(ids => ids.filter(frameId => frameId !== id));
-              if (role === 'end') setVideoLastFrameImageId(null);
-              if (role === 'reference') {
-                setReferenceImageIds(ids => ids.filter(frameId => frameId !== id));
-                setSelectedImageIds(ids => ids.filter(frameId => frameId !== id));
-              }
-            }}
+            onRemove={removeVideoFrame}
           />
         ) : undefined}
         onSubmit={handlePromptSubmit}

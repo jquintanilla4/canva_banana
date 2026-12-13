@@ -204,6 +204,7 @@ export type CanvasAgentHost = {
   prepareVideoFrame: (id: string, position: FramePosition) => Promise<{ image: CanvasImage; atSeconds: number }>;
   getVideoFrameRoles: () => readonly VideoFrameRole[];
   assignVideoFrame: (role: VideoFrameRole, image: CanvasImage, videoId: string) => boolean;
+  removeVideoFrame: (role: VideoFrameRole, id: string) => boolean;
   downloadFrame: (image: CanvasImage) => Promise<void>;
   downloadVideoTrim: (id: string, start: number, end: number, signal: AbortSignal) => Promise<string>;
   retryLastFrame: (id: string) => Promise<LastFrameOutcome>;

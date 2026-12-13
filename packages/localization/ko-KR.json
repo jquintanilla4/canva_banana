@@ -1217,6 +1217,7 @@
   "agent.tool.video_frame": "동영상을 처리했습니다",
   "agent.tool.running.video_frame": "동영상을 처리하는 중",
   "agent.tool.media_playback": "재생을 제어했습니다",
+  "agent.tool.running.media_playback": "재생을 제어하는 중",
   "agent.result.edit.captureFrame.one": "동영상 프레임 1개를 저장했습니다",
   "agent.result.edit.captureFrame.other": "동영상 프레임 {count}개를 저장했습니다",
   "agent.result.edit.favorite.one": "즐겨찾기 1개를 변경했습니다",

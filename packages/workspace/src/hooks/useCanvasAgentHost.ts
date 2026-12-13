@@ -78,7 +78,7 @@ type AgentFalSettings = ModelPickerTarget & Pick<ReturnType<typeof useFalSetting
 type AgentSelection = Pick<ReturnType<typeof useSelectionState>,
   'selectedImageIds' | 'primaryImageId' | 'referenceImageIds' | 'referenceVideoIds' | 'referenceAudioIds'
   | 'videoLastFrameImageId' | 'elementImageIds' | 'sourceVideoId' | 'sourceAudioId' | 'replaceCanvasSelection'
-  | 'setVideoLastFrameImageId' | 'setSeedanceReferenceOrderIds' | 'handleImageSelection' | 'assignVideoFrame'>;
+  | 'setVideoLastFrameImageId' | 'setSeedanceReferenceOrderIds' | 'handleImageSelection' | 'assignVideoFrame' | 'removeVideoFrame'>;
 
 const CROP_COPY_GAP = 32;
 
@@ -545,6 +545,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       const { selection, videoFrameRoles } = latest.current;
       return Boolean(videoFrameRoles?.includes(role) && selection.assignVideoFrame(role, image, videoId) !== null);
     },
+    removeVideoFrame: (role, id) => latest.current.selection.removeVideoFrame(role, id),
     downloadFrame: downloadCanvasMedia,
     downloadVideoTrim: async (id, start, end, signal) => {
       const video = findCommittedImage(id);

@@ -363,6 +363,22 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       else state.selection.referenceIds.push(image.id);
       return true;
     },
+    removeVideoFrame: (role, id) => {
+      if (role === 'start') {
+        if (state.selection.primaryId !== id && !state.selection.selectedIds.includes(id)) return false;
+        state.selection.selectedIds = state.selection.selectedIds.filter(itemId => itemId !== id);
+        if (state.selection.primaryId === id) state.selection.primaryId = state.selection.selectedIds[0] ?? null;
+        return true;
+      }
+      if (role === 'end') {
+        if (state.selection.tailFrameId !== id) return false;
+        state.selection.tailFrameId = null;
+        return true;
+      }
+      if (!state.selection.referenceIds.includes(id)) return false;
+      state.selection.referenceIds = state.selection.referenceIds.filter(itemId => itemId !== id);
+      return true;
+    },
     downloadFrame: async image => { state.downloads.push([image.id]); },
     downloadVideoTrim: async (id, start, end, signal) => {
       signal.throwIfAborted();

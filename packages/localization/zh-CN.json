@@ -1217,6 +1217,7 @@
   "agent.tool.video_frame": "已处理视频",
   "agent.tool.running.video_frame": "正在处理视频",
   "agent.tool.media_playback": "已控制播放",
+  "agent.tool.running.media_playback": "正在控制播放",
   "agent.result.edit.captureFrame.one": "已保存 1 个视频帧",
   "agent.result.edit.captureFrame.other": "已保存 {count} 个视频帧",
   "agent.result.edit.favorite.one": "已更改 1 个收藏",

@@ -188,16 +188,20 @@ describe('useCanvasAgentHost', () => {
     const video = { id: 'clip', mediaType: 'video', file: new File(['v'], 'clip.mp4') } as CanvasImage;
     const frame = { id: 'frame', mediaType: 'image', file: new File(['f'], 'frame.png') } as CanvasImage;
     const assignVideoFrame = vi.fn(() => [frame.id]);
+    const removeVideoFrame = vi.fn(() => true);
     const input = hostInput({ videoFrameRoles: ['start'], getCanvasDocument: () => ({
       version: 1, images: [video], state: { images: [video], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] },
     }) });
     input.selection.assignVideoFrame = assignVideoFrame;
+    input.selection.removeVideoFrame = removeVideoFrame;
     const { result, rerender } = renderHook((value: CanvasAgentHostInput) => useCanvasAgentHost(value), { initialProps: input });
     expect(result.current.assignVideoFrame('end', frame, 'clip')).toBe(false);
     expect(assignVideoFrame).not.toHaveBeenCalled();
     rerender({ ...input, videoFrameRoles: ['end'] });
     expect(result.current.assignVideoFrame('end', frame, 'clip')).toBe(true);
     expect(assignVideoFrame).toHaveBeenCalledWith('end', frame, 'clip');
+    expect(result.current.removeVideoFrame('end', frame.id)).toBe(true);
+    expect(removeVideoFrame).toHaveBeenCalledWith('end', frame.id);
 
     const trimmed = new File(['trim'], 'clip-trimmed.mp4');
     const trim = vi.spyOn(videoTrimExport, 'exportTrimmedVideo').mockResolvedValue(trimmed);
