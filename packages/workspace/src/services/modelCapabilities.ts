@@ -34,6 +34,7 @@ import {
   getMaxReferenceImages,
   isGptImage25Model,
   isIdeogram46Model,
+  isNanoBanana3Model,
   isKlingO3VideoModelId,
   isNanoBananaEditModelId,
   type FalModelId,
@@ -52,6 +53,7 @@ import type {
 } from '../types';
 import { getFlux3ModePolicy } from '../utils/flux3';
 import { getHappyWanReferenceLimits, HAPPY_WAN_PLACEHOLDERS, isHappyWanVideoModel, type HappyWanSettings } from './happyWanConfig';
+import type { NanoBanana3Mode } from './nanoBanana3Config';
 import { isKlingV4VideoModel } from './klingV4Config';
 import { Tool } from '../types';
 import { getModelReferenceCapabilities } from './modelReferenceCapabilities';
@@ -96,6 +98,7 @@ export type ModelUiCapabilityContext = {
   seedance2Variant?: Seedance2Variant;
   seedance25Variant?: Seedance25Variant;
   seedance2VolcengineModel?: Seedance2VolcengineModel;
+  nanoBanana3Mode?: NanoBanana3Mode;
   hasActivePrimaryImage?: boolean;
   hasPrimarySelection?: boolean; // A primary selection exists (any media type), even if it is not a usable start image.
 };
@@ -216,6 +219,18 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
   {
     matches: (modelId) => isNanoBananaEditModelId(modelId),
     base: { supportsCameraSettings: true },
+  },
+  {
+    matches: (modelId) => isNanoBanana3Model(modelId),
+    resolve: (ctx, modelId) => {
+      const mode = ctx.nanoBanana3Mode ?? 'create';
+      return {
+        supportsCameraSettings: mode === 'create',
+        supportsAnnotate: mode === 'create' || mode === 'segment',
+        maxReferenceImages: getModelReferenceCapabilities(modelId).referenceCapacity,
+        referenceLimitToast: annotationReferenceToast(modelId, 'NanoBanana 3'),
+      };
+    },
   },
   {
     matches: [GROK_IMAGINE_IMAGE_MODEL_ID],

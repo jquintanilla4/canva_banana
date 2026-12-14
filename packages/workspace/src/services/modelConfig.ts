@@ -5,6 +5,8 @@ export { isSeedance2VolcengineModel, SEEDANCE2_VOLCENGINE_MODEL_OPTIONS } from '
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_MAX_OUTPUT_IMAGES, GPT_IMAGE_26_NUM_IMAGE_OPTIONS, isGptImage26Model } from './gptImage26Config';
 export { GPT_IMAGE_26_MODEL_ID, isGptImage26Model } from './gptImage26Config';
 import { NANO_BANANA_PRO_EDIT_MODEL_ID, NANO_BANANA_21_EDIT_MODEL_ID, getNanoBananaSelectorModelId, NANO_BANANA_MAX_OUTPUT_IMAGES, NANO_BANANA_21_ASPECT_RATIO_OPTIONS, FAL_RESOLUTION_OPTIONS } from './nanoBananaConfig';
+import { NANO_BANANA_3_MODEL_ID, NANO_BANANA_3_MAX_INPUT_IMAGES, NANO_BANANA_3_MAX_OUTPUT_IMAGES, getNanoBanana3SelectorModelId, isNanoBanana3Model } from './nanoBanana3Config';
+export { NANO_BANANA_3_MODEL_ID, NANO_BANANA_3_ENDPOINTS, isNanoBanana3Model, getNanoBanana3SelectorModelId } from './nanoBanana3Config';
 export { NANO_BANANA_PRO_EDIT_MODEL_ID, NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID, NANO_BANANA_21_EDIT_MODEL_ID, NANO_BANANA_21_TEXT_TO_IMAGE_MODEL_ID, NANO_BANANA_EDIT_MODEL_IDS, NANO_BANANA_TEXT_TO_IMAGE_MAP, NANO_BANANA_TEXT_TO_IMAGE_MODEL_IDS, isNanoBananaEditModelId, isNanoBananaTextToImageModelId, getNanoBananaTextToImageModelId, FAL_NANO_BANANA_ASPECT_RATIO_OPTIONS } from './nanoBananaConfig';
 export type { NanoBananaEditModelId } from './nanoBananaConfig';
 export { FAL_RESOLUTION_OPTIONS } from './nanoBananaConfig';
@@ -151,8 +153,9 @@ const FAL_IMAGE_MODEL_OPTIONS_BASE = [
   { value: IDEOGRAM_46_MODEL_ID, label: 'Ideogram 4.6' },
   { value: GROK_IMAGINE_IMAGE_MODEL_ID, label: 'Grok Imagine 2.0' },
   { value: KREA_3_MODEL_ID, label: 'Krea 3' },
-  { value: NANO_BANANA_21_EDIT_MODEL_ID, label: 'NanoBanana 2.1' }, // Selector uses edit id.
+  { value: NANO_BANANA_21_EDIT_MODEL_ID, label: 'NanoBanana 2.1' },
   { value: TOKENHUB_NANO_BANANA_21_MODEL_ID, label: 'NanoBanana 2.1 (TokenHub)' },
+  { value: NANO_BANANA_3_MODEL_ID, label: 'NanoBanana 3' },
   { value: NANO_BANANA_PRO_EDIT_MODEL_ID, label: 'NanoBanana Pro' },
   { value: RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, label: 'Recraft v4.1 Pro' }, // Direct text-to-image endpoint.
   { value: SEEDREAM_55_MODEL_ID, label: 'Seedream 5.5' },
@@ -1099,6 +1102,8 @@ export const normalizeFalModelId = (value: string | undefined): FalModelId | und
   if (grokImageModelId) return grokImageModelId;
   const flux3ImageModelId = getFlux3ImageSelectorModelId(value);
   if (flux3ImageModelId) return flux3ImageModelId;
+  const nanoBanana3ModelId = getNanoBanana3SelectorModelId(value);
+  if (nanoBanana3ModelId) return nanoBanana3ModelId;
   const nanoBananaModelId = getNanoBananaSelectorModelId(value);
   if (nanoBananaModelId) return nanoBananaModelId;
   if (isSeedream55Model(value)) return SEEDREAM_55_MODEL_ID;
@@ -1170,6 +1175,7 @@ const IDEOGRAM_46_NUM_IMAGE_OPTIONS = Array.from({ length: IDEOGRAM_46_MAX_OUTPU
 export const getFalNumImageMaxForModel = (modelId: string | undefined): number =>
   modelId === SEEDREAM_55_VOLCENGINE_MODEL_ID || getFlux3ImageSelectorModelId(modelId) || getKrea3SelectorModelId(modelId) ? 1
     : getGrokImageSelectorModelId(modelId) ? GROK_IMAGE_MAX_OUTPUT_IMAGES
+    : getNanoBanana3SelectorModelId(modelId) ? NANO_BANANA_3_MAX_OUTPUT_IMAGES
     : getNanoBananaSelectorModelId(modelId) ? NANO_BANANA_MAX_OUTPUT_IMAGES
     : isIdeogram46Model(modelId) ? IDEOGRAM_46_MAX_OUTPUT_IMAGES
     : isSeedream55Model(modelId) ? SEEDREAM_55_MAX_OUTPUT_IMAGES
@@ -1214,7 +1220,8 @@ export const FAL_IMAGE_SIZE_DEFAULT_OPTION = 'default';
 export const DEFAULT_MAX_REFERENCE_IMAGES = 13;
 export const MODEL_REFERENCE_IMAGE_LIMITS: Partial<Record<FalModelId | typeof KLING_O3_VIDEO_EDIT_MODEL_ID | typeof SEEDANCE_15_VIDEO_MODEL_ID, number>> = {
   [NANO_BANANA_PRO_EDIT_MODEL_ID]: 14,
-  [NANO_BANANA_21_EDIT_MODEL_ID]: 14, // Preserve the family reference cap.
+  [NANO_BANANA_21_EDIT_MODEL_ID]: 14,
+  [NANO_BANANA_3_MODEL_ID]: NANO_BANANA_3_MAX_INPUT_IMAGES - 1,
   [TOKENHUB_NANO_BANANA_21_MODEL_ID]: 14,
   [SEEDREAM_55_MODEL_ID]: 9,
   [SEEDREAM_55_VOLCENGINE_MODEL_ID]: 9,

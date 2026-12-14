@@ -6,15 +6,17 @@ import type {
   PromptBarKeyframesControl,
   PromptBarRegionControl,
   PromptBarSelectControl,
+  PromptBarSettingsPopoverControl,
   PromptBarVolcengineControl,
 } from '../../components/promptBarControls';
-import type { UiMessage } from '../../localization/uiMessage';
+import { englishMessage, renderUiMessage, type UiMessage } from '../../localization/uiMessage';
 import type { VolcengineSettings } from '../volcengineSettings';
 
 export type SettingControl = {
   id: string;
   label: UiMessage;
   value: string;
+  defaultValue?: string;
   options: ReadonlyArray<PromptBarControlOption>;
   disabled: boolean;
   accepts?: string;
@@ -162,6 +164,20 @@ const expandRegion = (control: PromptBarRegionControl): SettingControl => ({
   apply: control.onChange,
 });
 
+const expandSettingsPopover = (control: PromptBarSettingsPopoverControl): SettingControl[] =>
+  control.fields.map(field => ({
+    id: field.id,
+    label: field.label,
+    value: field.value,
+    defaultValue: field.defaultValue,
+    options: field.options ?? [],
+    disabled: control.disabled || Boolean(field.disabled),
+    ...(field.accepts ? { accepts: field.accepts } : {}),
+    ...(field.error ? { problem: renderUiMessage(field.error, englishMessage) } : {}),
+    parse: field.parse,
+    apply: field.onChange,
+  }));
+
 const unsupportedControl = (control: never): never => {
   throw new Error(`The assistant cannot use this control: ${JSON.stringify(control)}`);
 };
@@ -175,6 +191,7 @@ const expandControl = (control: PromptBarControl): SettingControl[] => {
     case 'keyframes': return expandKeyframes(control);
     case 'region': return [expandRegion(control)];
     case 'volcengine-settings': return expandVolcengine(control);
+    case 'settings-popover': return expandSettingsPopover(control);
     default: return unsupportedControl(control);
   }
 };

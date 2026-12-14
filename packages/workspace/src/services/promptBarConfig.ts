@@ -71,6 +71,8 @@ import type { NanoBananaThinkingLevel, GptImage25Variant, GptImage25Background, 
 import { isIdeogram46Model } from './ideogram46Config';
 import { buildIdeogram46Controls } from './promptBar/ideogram46Controls';
 import { buildNanoBananaControls } from './promptBar/nanoBananaControls';
+import { buildNanoBanana3Controls } from './promptBar/nanoBanana3Controls';
+import { isNanoBanana3Model, NANO_BANANA_3_DEFAULTS, type NanoBanana3Settings } from './nanoBanana3Config';
 import { buildGptImage25Controls } from './promptBar/gptImage25Controls';
 import { isGptImage25Model } from './gptImage25Config';
 import { buildTokenHubGptImage25Controls } from './promptBar/tokenHubGptImage25Controls';
@@ -906,6 +908,9 @@ export type PromptBarControlsInput = {
   recraftColors: RecraftRgbColor[];
   nanoBananaWebSearch?: boolean;
   nanoBananaThinkingLevel?: NanoBananaThinkingLevel;
+  nanoBanana3?: NanoBanana3Settings;
+  nanoBanana3IsEditing?: boolean;
+  nanoBanana3HasCanvasVideo?: boolean;
   seedream55Background?: Seedream55Background;
   seedream55OutputFormat?: Seedream55OutputFormat;
   gptImage26Quality?: GptImage26Quality;
@@ -1036,6 +1041,7 @@ export type PromptBarControlsInput = {
   onRecraftColorsChange: (values: string[]) => void;
   onNanoBananaWebSearchChange?: (value: string) => void;
   onNanoBananaThinkingLevelChange?: (value: string) => void;
+  onNanoBanana3Change?: (next: NanoBanana3Settings) => void;
   onSeedream55BackgroundChange?: (value: string) => void;
   onSeedream55OutputFormatChange?: (value: string) => void;
   onGptImage26QualityChange?: (value: string) => void;
@@ -1197,6 +1203,7 @@ export const buildPromptBarModelControls = (
     recraftBackgroundColor,
     recraftColors,
     nanoBananaWebSearch, nanoBananaThinkingLevel, onNanoBananaWebSearchChange, onNanoBananaThinkingLevelChange,
+    nanoBanana3, nanoBanana3IsEditing = false, nanoBanana3HasCanvasVideo = false, onNanoBanana3Change,
     seedream55Background,
     seedream55OutputFormat,
     gptImage26Quality,
@@ -2178,6 +2185,18 @@ export const buildPromptBarModelControls = (
     onThinkingLevelChange: onNanoBananaThinkingLevelChange ?? (() => {}),
   }));
 
+  const isNanoBanana3 = !isVideoMode && isNanoBanana3Model(falModelId);
+  const nanoBanana3Mode = nanoBanana3?.mode ?? NANO_BANANA_3_DEFAULTS.mode;
+  if (apiProvider === 'fal' && isNanoBanana3) {
+    controls.push(...buildNanoBanana3Controls({
+      settings: nanoBanana3 ?? NANO_BANANA_3_DEFAULTS,
+      isEditing: nanoBanana3IsEditing,
+      hasCanvasVideo: nanoBanana3HasCanvasVideo,
+      isLoading,
+      onSettingsChange: onNanoBanana3Change ?? (() => {}),
+    }));
+  }
+
   if (isNanoBananaModel && apiProvider !== 'fal' && !isVideoMode) {
     const aspectRatioOptions = getNanoBananaAspectRatioOptionsForProvider(falModelId, apiProvider);
     controls.push({
@@ -2192,7 +2211,7 @@ export const buildPromptBarModelControls = (
 
   const shouldShowNumImagesControl = apiProvider === 'fal'
     && !isVideoMode
-    && (isNanoBananaModel || showTokenHubNanoBananaControls || isGptImage25 || isTokenHubGptImage25 || isGptImage26 || isIdeogram46 || isFalSeedream55 || isJimengSeedream55);
+    && (isNanoBananaModel || (isNanoBanana3 && nanoBanana3Mode === 'create') || showTokenHubNanoBananaControls || isGptImage25 || isTokenHubGptImage25 || isGptImage26 || isIdeogram46 || isFalSeedream55 || isJimengSeedream55);
   if (shouldShowNumImagesControl) {
     const falNumImageMax = getFalNumImageMaxForModel(falModelId); // Match validation text to model limits.
     const falNumImageOptions = getFalNumImageOptionsForModel(falModelId); // Match picker values to model limits.

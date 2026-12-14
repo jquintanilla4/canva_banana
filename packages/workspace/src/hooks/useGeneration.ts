@@ -23,6 +23,8 @@ import { resolveKrea3RunSettings, serializeKrea3GenerationOptions, type Krea3Run
 import { isRetiredImageModelId } from '../services/fal/models';
 import { resolveFlux3ImageRunSettings, serializeFlux3ImageGenerationOptions, type Flux3ImageRunSettings } from '../services/flux3ImageRunSettings';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions, type NanoBananaRunSettings } from '../services/nanoBananaRunSettings';
+import { isNanoBanana3Model } from '../services/nanoBanana3Config';
+import { resolveNanoBanana3Operation } from '../services/nanoBanana3Operation';
 import { getGenerationTransferOptionDefaults } from '../utils/generationTransferSettings';
 import { toPicturePaths } from '../utils/annotationPaths';
 import { getGoogleImageAspectRatio } from '../services/nanoBananaAspectRatioPolicy';
@@ -636,6 +638,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     recraftColors,
     nanoBananaWebSearch,
     nanoBananaThinkingLevel,
+    nanoBanana3,
     seedream55Background, seedream55OutputFormat,
     gptImage26Quality, gptImage26Background, gptImage26ReasoningEffort, gptImage26OutputFormat, gptImage26FrameDurationMs, gptImage26FrameCount,
     gptImage25Quality,
@@ -834,7 +837,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return;
     }
     const falModelModeForRun = requestedProviderForRun === 'qianwen' ? 'video'
-      : isSavedTokenHubImage ? 'image'
+      : isSavedTokenHubImage || isNanoBanana3Model(overrideModelId) ? 'image'
       : isFalModelMode(generationOverride?.modelMode) ? generationOverride.modelMode
       : isKlingV4VideoModel(rawOverrideModelId) || isHappyWanVideoModel(rawOverrideModelId) ? 'video' : falModelMode;
     const falImageModelIdForRun = isFalImageModelId(overrideModelId) ? overrideModelId : falImageModelId;
@@ -881,6 +884,51 @@ export const useGeneration = (args: UseGenerationArgs) => {
         onGenerationComplete?.();
       } catch (error) {
         reportImageFailure(error, generationOverride.provider === 'fal', job);
+      } finally {
+        removeStaleImageJob(job);
+      }
+      return;
+    }
+    if (apiProviderForRun === 'fal' && !isVideoRun && isNanoBanana3Model(falModelIdForRun)) {
+      let job: ReturnType<typeof startImageJob> | undefined;
+      try {
+        const operation = resolveNanoBanana3Operation({
+          request: generationOverride,
+          rawOverrideModelId,
+          prompt: trimmedPrompt,
+          userPrompt: trimmedUserPrompt,
+          settings: nanoBanana3,
+          numImages: falNumImages,
+          images,
+          primaryImageId,
+          selectedImageIds,
+          referenceImageIds,
+          sourceVideoId,
+          paths,
+          editAppMode: editAppModeForRun,
+          editTool: editToolForRun,
+          renderMessage: message => renderUiMessage(message, t),
+        });
+        if (operation.rasterInputsToConfirm.length > 0 && !confirmRasterCopies([...operation.rasterInputsToConfirm], operation.confirmLabel)) return;
+        const { generation } = operation;
+        const runningJob = startImageJob(generation, operation.jobPromptDescription);
+        job = runningJob;
+        setError(null);
+        const result = await awaitActive(() => operation.execute({
+          jobId: runningJob.id,
+          abortSignal: workspaceSignal,
+          onPhaseUpdate: runningJob.onPhaseUpdate,
+          onQueueUpdate: update => runningJob.onQueueUpdate(update.status === 'COMPLETED' ? { ...update, status: 'IN_PROGRESS' } : update),
+        }));
+        if (!commitImagePlacement({
+          images: result.images,
+          placeOn: result.placeOn,
+          context: { source: generation.provider, modelLabel: generation.modelLabel, jobId: runningJob.id, requestId: result.requestId },
+        })) return;
+        runningJob.complete(result.requestId, operation.phaseCompleteMessage, result.description);
+        onGenerationComplete?.();
+      } catch (error) {
+        reportImageFailure(error, Boolean(job), job);
       } finally {
         removeStaleImageJob(job);
       }
@@ -1464,14 +1512,20 @@ export const useGeneration = (args: UseGenerationArgs) => {
     }
     const isTextToImage = (tokenHubOperation?.kind ?? requestedImageKind) === 'text_to_image';
     const isWanPromptOptional = usingFal && isVideoMode && (isWanVisionEnhancerVideoModel || isWanAnimateVideoModel || (isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun && Boolean(activePrimary)));
-    const isKlingV3ControlPromptOptional = usingFal && isVideoMode && isKlingV3ControlVideoModel; // Kling Control v3 prompt is optional.
+    const isKlingV3ControlPromptOptional = usingFal && isVideoMode && isKlingV3ControlVideoModel;
     const requiresAudioInput = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel;
     const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || requiresAudioInput))
-      && !(usingJimeng && isMultimodalReferenceModeForRun); // Dreamina multimodal prompts are optional.
+      && !(usingJimeng && isMultimodalReferenceModeForRun);
     const requiresVideoSourceImage = usingFal && isVideoMode && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV3VideoModel && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !isAnySeedance2VideoModelForRun && !isFalSeedance25VideoModelForRun && !isWan27VideoModelForRun && !isKlingO3VideoInputMode && !isFalVideoInputMode
       && !(isGrokImagineVideoModel && isGrokImagineVideoEditMode);
     const generationKind: GenerationKind = overrideKind
-      ?? (isVideoMode ? 'video' : isTextToImage ? 'text_to_image' : isUpscaleModel ? 'upscale' : 'image_edit');
+      ?? (isVideoMode
+        ? 'video'
+        : isTextToImage
+          ? 'text_to_image'
+          : isUpscaleModel
+            ? 'upscale'
+            : 'image_edit');
 
     if (isUnsupportedLegacyKlingO1RefV2VRerun) {
       setError({ key: 'generation.videoModelRetired' });
@@ -3531,7 +3585,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const resolvedImageSettings = krea3SettingsForRun ?? nanoBananaSettingsForRun ?? ideogram46SettingsForRun ?? gptImage25SettingsForRun ?? tokenHubOperation ?? gptImage26SettingsForRun ?? grokImageSettingsForRun
       ?? seedream55SettingsForRun ?? flux3ImageSettingsForRun;
     const numImagesForValidation = generationOverride && resolvedImageSettings
-      ? resolvedImageSettings.numImages ?? 1 : falNumImagesForRun;
+      ? (resolvedImageSettings.numImages ?? 1)
+      : falNumImagesForRun;
     const isNumImagesInvalid =
       !Number.isFinite(numImagesForValidation) ||
       numImagesForValidation < 1 ||
@@ -3569,7 +3624,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
         .map(id => images.find(image => image.id === id)).filter(isImageCanvasMedia)
         .slice(0, getModelReferenceCapabilities(falModelIdForRun, editToolForRun).availableReferenceSlots)
       : [];
-    if (!resumeJimengImageJobId && !isTextToImage && activePrimary && !confirmRasterCopies([activePrimary, ...referenceCanvasImages], isUpscaleModel ? 'Upscale image' : 'Edit image')) return;
+    const rasterInputsToConfirm = !isTextToImage && activePrimary ? [activePrimary, ...referenceCanvasImages] : [];
+    if (!resumeJimengImageJobId && rasterInputsToConfirm.length > 0 && !confirmRasterCopies(rasterInputsToConfirm, isUpscaleModel ? 'Upscale image' : 'Edit image')) return;
 
     const jobModelLabel = getFalModelLabel(falModelIdForRun);
     const upscaleDetails = usingFal && isUpscaleModel
@@ -3902,9 +3958,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
       const preparedImages = await awaitActive(prepareGeneratedImages);
       if (!commitImagePlacement({
         images: preparedImages, isCurrent: isCurrentImageRun,
-        placeOn: canvasImages => placeImagesAfterCanvasTail(canvasImages, usingJimengCanvasImage
-          ? preparedImages.filter(image => !canvasImages.some(existing => existing.id === image.id)) : preparedImages,
-        isOriginatingDocumentOpen() ? fluxImagePlacementAnchor : undefined),
+        placeOn: canvasImages => placeImagesAfterCanvasTail(
+          canvasImages,
+          usingJimengCanvasImage
+            ? preparedImages.filter(image => !canvasImages.some(existing => existing.id === image.id))
+            : preparedImages,
+          isOriginatingDocumentOpen() ? fluxImagePlacementAnchor : undefined,
+        ),
         context: { source: generationProviderForRun, modelLabel: generationModelLabel, jobId: falJobId, requestId: generationResult.requestId },
       })) return;
       if (imageJob && missingTokenHubImages > 0) {
@@ -4038,6 +4098,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     recraftColors,
     nanoBananaWebSearch,
     nanoBananaThinkingLevel,
+    nanoBanana3,
     seedream55Background, seedream55OutputFormat,
     gptImage26Quality, gptImage26Background, gptImage26ReasoningEffort, gptImage26OutputFormat, gptImage26FrameDurationMs, gptImage26FrameCount,
     gptImage25Quality,

@@ -16,7 +16,7 @@ import {
   type Ideogram46RunSettings,
   type Ideogram46TextRunSettings,
 } from '../ideogram46RunSettings';
-import { drawStrokes } from './media';
+import { buildBinaryMaskCanvas, hasAnnotationPaths } from './media';
 import type { GenerateImageEditOptions, GenerateImageOptions } from './types';
 
 interface Ideogram46RequestBase {
@@ -171,86 +171,14 @@ export const hasIdeogram46MaskPaths = (
   tool: Tool,
   paths: readonly Path[],
   annotationMode: Ideogram46EditRunSettings['annotationMode'],
-): boolean => tool === Tool.ANNOTATE
-  && annotationMode === 'mask'
-  && paths.some(path => path.tool !== Tool.ERASE && path.points.length > 0);
+): boolean => annotationMode === 'mask' && hasAnnotationPaths(tool, paths);
 
 export const buildIdeogram46MaskCanvas = (
   baseImage: HTMLImageElement,
   paths: readonly Path[],
   dimensions: ImageDimensions,
   contextWindowBox?: Ideogram46ContextWindowBox,
-): HTMLCanvasElement => {
-  const width = Math.max(1, Math.floor(baseImage.naturalWidth || baseImage.width || dimensions.width || 1));
-  const height = Math.max(1, Math.floor(baseImage.naturalHeight || baseImage.height || dimensions.height || 1));
-  const strokeCanvas = document.createElement('canvas');
-  strokeCanvas.width = width;
-  strokeCanvas.height = height;
-  const strokeCtx = strokeCanvas.getContext('2d');
-  if (!strokeCtx) {
-    throw new Error('Unable to create mask canvas context');
-  }
-  const sourceWidth = dimensions.width || width;
-  const sourceHeight = dimensions.height || height;
-  const maskPaths = paths.map(path => (path.tool === Tool.ERASE ? path : { ...path, color: '#000000' }));
-  strokeCtx.save();
-  if (contextWindowBox) {
-    strokeCtx.beginPath();
-    strokeCtx.rect(
-      contextWindowBox.xMin,
-      contextWindowBox.yMin,
-      contextWindowBox.xMax - contextWindowBox.xMin,
-      contextWindowBox.yMax - contextWindowBox.yMin,
-    );
-    strokeCtx.clip();
-  }
-  strokeCtx.scale(width / sourceWidth, height / sourceHeight);
-  drawStrokes(strokeCtx, maskPaths);
-  strokeCtx.restore();
-
-  const maskCanvas = document.createElement('canvas');
-  maskCanvas.width = width;
-  maskCanvas.height = height;
-  const maskCtx = maskCanvas.getContext('2d');
-  if (!maskCtx) {
-    throw new Error('Unable to create mask canvas context');
-  }
-
-  if (
-    typeof strokeCtx.getImageData === 'function'
-    && typeof maskCtx.createImageData === 'function'
-    && typeof maskCtx.putImageData === 'function'
-  ) {
-    const strokeImageData = strokeCtx.getImageData(0, 0, width, height);
-    const maskImageData = maskCtx.createImageData(width, height);
-    const sourcePixels = strokeImageData.data;
-    const targetPixels = maskImageData.data;
-    let editedPixels = 0;
-    let preservedPixels = 0;
-    for (let index = 0; index < sourcePixels.length; index += 4) {
-      const isEdited = sourcePixels[index + 3] > 0;
-      const channel = isEdited ? 0 : 255;
-      targetPixels[index] = channel;
-      targetPixels[index + 1] = channel;
-      targetPixels[index + 2] = channel;
-      targetPixels[index + 3] = 255;
-      if (isEdited) editedPixels += 1;
-      else preservedPixels += 1;
-    }
-    if (editedPixels === 0) {
-      throw new Error(englishMessage(
-        contextWindowBox ? 'model.status.ideogramMaskOutsideBox' : 'model.status.ideogramMaskEmpty',
-      ));
-    }
-    if (preservedPixels === 0) {
-      throw new Error(englishMessage('model.status.ideogramMaskFull'));
-    }
-    maskCtx.putImageData(maskImageData, 0, 0);
-    return maskCanvas;
-  }
-
-  maskCtx.fillStyle = '#ffffff';
-  maskCtx.fillRect(0, 0, width, height);
-  maskCtx.drawImage(strokeCanvas, 0, 0, width, height);
-  return maskCanvas;
-};
+): HTMLCanvasElement => buildBinaryMaskCanvas(baseImage, paths, dimensions, {
+  polarity: 'black-edit',
+  clipBox: contextWindowBox,
+});

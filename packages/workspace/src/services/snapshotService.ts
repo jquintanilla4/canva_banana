@@ -22,6 +22,7 @@ import {
   isIdeogram46Quality,
   normalizeIdeogram46ContextWindowBox,
 } from './ideogram46Config';
+import { resolveNanoBanana3Settings } from './nanoBanana3Config';
 import { isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat } from './grokImageConfig';
 import { getHappyWanProvider, HAPPY_WAN_ENDPOINTS, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from './happyWanConfig';
 import { isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from './klingV4Config';
@@ -1902,6 +1903,9 @@ export const normalizeSnapshotImageMetadata = (
       if (isGrokImageOutputFormat(typed.grokImageOutputFormat)) normalizedOptions.grokImageOutputFormat = typed.grokImageOutputFormat;
       if (typeof typed.grokImagePassthrough === 'boolean') normalizedOptions.grokImagePassthrough = typed.grokImagePassthrough;
       if (typeof typed.grokImageEnableSafetyChecker === 'boolean') normalizedOptions.grokImageEnableSafetyChecker = typed.grokImageEnableSafetyChecker;
+      if (typed?.nanoBanana3 && typeof typed.nanoBanana3 === 'object') {
+        normalizedOptions.nanoBanana3 = resolveNanoBanana3Settings(typed.nanoBanana3, modelId);
+      }
       if (isIdeogram46Quality(typed?.ideogram45Quality)) {
         normalizedOptions.ideogram45Quality = typed.ideogram45Quality;
       }

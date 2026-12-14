@@ -6,6 +6,7 @@ import {
   normalizeFalModelId,
 } from './modelConfig';
 import { isIdeogram46Model } from './ideogram46Config';
+import { isNanoBanana3Model } from './nanoBanana3Config';
 import { GROK_IMAGINE_IMAGE_MODEL_ID } from './grokImageConfig';
 import { isKrea3Model } from './krea3Config';
 
@@ -25,6 +26,7 @@ export const getModelReferenceCapabilities = (
     || isGptImage25Model(normalizedModelId)
     || isKrea3Model(normalizedModelId)
     || isIdeogram46Model(normalizedModelId)
+    || isNanoBanana3Model(normalizedModelId)
     || normalizedModelId === GROK_IMAGINE_IMAGE_MODEL_ID;
   const annotationSlots = annotationUsesReferenceSlot && tool === Tool.ANNOTATE ? 1 : 0;
   return {

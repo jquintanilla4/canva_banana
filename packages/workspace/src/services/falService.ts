@@ -29,3 +29,4 @@ export { upscaleCrystalImage, upscaleSeedvrImage } from './fal/upscale'; // Re-e
 export { removeBackground } from './fal/background'; // Re-export background removal.
 
 export { layerizeSeedream55Image } from './fal/seedream55';
+export { runNanoBanana3 } from './fal/nanoBanana3';

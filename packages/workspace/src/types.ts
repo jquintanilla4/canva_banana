@@ -188,6 +188,7 @@ export type GenerationFalOptions = Partial<{
   krea3ReasoningLevel: import('./services/krea3Config').Krea3ReasoningLevel;
   nanoBananaWebSearch: boolean;
   nanoBananaThinkingLevel: NanoBananaThinkingLevel;
+  nanoBanana3: import('./services/nanoBanana3Config').NanoBanana3Settings;
   flux2MaxImageSize: Flux2MaxImageSizeOption; // Legacy Flux 2 Max size, migrated to a Flux 3 aspect ratio.
   flux3ImageAspectRatio: Flux3ImageAspectRatio;
   flux3ImageResolution: Flux3ImageResolution;

@@ -183,12 +183,17 @@ export const describeSettingsForDisplay = (controls: ReadonlyArray<PromptBarCont
     value: control.entries.map(entry => optionText(`${formatSeconds(entry.timestampSeconds)}s`)).join(', '),
   }] : []));
   const advanced = controls.filter(control => control.kind === 'volcengine-settings');
-  const standard = controls.filter(control => control.kind !== 'keyframes' && control.kind !== 'volcengine-settings');
+  const popovers = controls.filter(control => control.kind === 'settings-popover');
+  const standard = controls.filter(control => control.kind !== 'keyframes' && control.kind !== 'volcengine-settings' && control.kind !== 'settings-popover');
   const visible = (control: SettingControl) => !control.disabled;
+  const isNonDefaultPopoverField = (control: SettingControl) => (
+    visible(control) && control.value.trim() !== (control.defaultValue ?? '')
+  );
   return [
     ...expandSettingControls(standard).filter(visible).map(describe),
     ...keyframes,
     ...expandSettingControls(advanced).filter(control => visible(control) && control.value === 'true').map(describe),
+    ...expandSettingControls(popovers).filter(isNonDefaultPopoverField).map(describe),
   ];
 };
 

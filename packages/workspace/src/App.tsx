@@ -64,6 +64,8 @@ import {
   validateIdeogram46ContextWindowBox,
 } from './services/ideogram46Config';
 import { hasIdeogram46MaskPaths } from './services/fal/ideogram46';
+import { hasAnnotationPaths } from './services/fal/media';
+import { getNanoBanana3StillInputs } from './services/nanoBanana3Config';
 import { getSeedream55ModelProvider, SEEDREAM_55_JIMENG_CANVAS_MODEL_ID } from './services/seedream55Config';
 import { buildFooterPromptBarControlsInput } from './services/promptBarSettingsView';
 import { useBlindTestMode } from './hooks/useBlindTestMode';
@@ -522,6 +524,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     seedance2Variant: fal.seedance2Variant,
     seedance25Variant: fal.seedance25Variant,
     seedance2VolcengineModel: fal.seedance2VolcengineModel,
+    nanoBanana3Mode: fal.nanoBanana3?.mode,
     hasActivePrimaryImage: Boolean(activePrimaryImage),
     hasPrimarySelection: primarySelectionMediaType !== null,
   }), [
@@ -532,6 +535,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     fal.klingV4Variant,
     fal.klingVariant,
     fal.miniMaxH3Variant,
+    fal.nanoBanana3?.mode,
     fal.seedance25Variant,
     fal.seedance2Variant,
     fal.seedance2VolcengineModel,
@@ -1453,6 +1457,15 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     isIdeogram46ImageModelActive,
   ]);
 
+  const nanoBanana3HasStrokes = useMemo(
+    () => hasAnnotationPaths(appMode === 'ANNOTATE' ? Tool.ANNOTATE : tool, displayedPaths),
+    [appMode, displayedPaths, tool],
+  );
+  const nanoBanana3StillInputs = useMemo(
+    () => getNanoBanana3StillInputs([...selectedImageIds, ...referenceImageIds], displayedImages),
+    [displayedImages, referenceImageIds, selectedImageIds],
+  );
+
   const {
     submitDisabled,
     submitDisabledReason,
@@ -1482,6 +1495,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     selectedStillImageCount,
     ideogram46HasMask,
     ideogram46SourceDimensions,
+    nanoBanana3HasStrokes,
+    nanoBanana3StillInputs,
   }),
     happyWanInputConflict: happyWanAction ? getHappyWanInputConflict(happyWanAction, {
       hasSource: Boolean(sourceVideoId),
@@ -1503,6 +1518,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       onFlux3KeyframeTimingChange: handleFlux3KeyframeTimingChange,
     },
     hasFirstFrameImage: Boolean(activePrimaryImage),
+    nanoBanana3HasCanvasVideo: hasSourceVideoSelected,
     ideogram46HasMask,
     ideogram46SourceDimensions,
     onIdeogram46ContextWindowBoxReset: handleResetIdeogram46ContextWindowBox,

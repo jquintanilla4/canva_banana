@@ -50,6 +50,8 @@ import { IDEOGRAM_46_DEFAULTS, IDEOGRAM_46_LEGACY_MODEL_IDS, isIdeogram46Model }
 import { resolveIdeogram46RunSettings, serializeIdeogram46GenerationOptions } from '../services/ideogram46RunSettings';
 import { NANO_BANANA_DEFAULTS } from '../services/nanoBananaConfig';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions } from '../services/nanoBananaRunSettings';
+import { isNanoBanana3Model, resolveNanoBanana3Settings } from '../services/nanoBanana3Config';
+import { resolveNanoBanana3RunSettings, serializeNanoBanana3GenerationOptions } from '../services/nanoBanana3RunSettings';
 import { GPT_IMAGE_25_DEFAULTS } from '../services/gptImage25Config';
 import { getHappyWanAction, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, isKlingV4VideoModel, isKlingV4Duration, isKlingV4Variant } from '../services/klingV4Config';
@@ -195,7 +197,7 @@ const IMAGE_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
     matches: (modelId) => isRecraftV4ProModel(modelId),
     defaults: () => serializeRecraftGenerationOptions(resolveRecraftRunSettings({}, 'restore')),
   },
-  { matches: (modelId) => isNanoBananaEditModelId(modelId), defaults: NANO_BANANA_DEFAULTS }, // Nano Banana defaults.
+  { matches: (modelId) => isNanoBananaEditModelId(modelId), defaults: NANO_BANANA_DEFAULTS },
   { matches: [GROK_IMAGINE_IMAGE_MODEL_ID], defaults: () => serializeGrokImageGenerationOptions(resolveGrokImageRunSettings({ kind: 'text_to_image' }, 'restore')) },
 ];
 
@@ -295,6 +297,18 @@ export const resolveGenerationTransferOptions = (
       generation.kind === 'image_edit' ? 'image_edit' : 'text_to_image', resolvedOptions, 'restore',
     );
     return { ...resolvedOptions, ...serializeTokenHubNanoBananaGenerationOptions(settings) };
+  }
+  if (isNanoBanana3Model(normalizedModelId)) {
+    const resolvedSettings = resolveNanoBanana3Settings(savedOptions.nanoBanana3, generation.modelId);
+    const runSettings = resolveNanoBanana3RunSettings({
+      settings: resolvedSettings,
+      endpointModelId: generation.modelId,
+      prompt: generation.prompt,
+      hasSourceImage: Boolean(generation.primaryImageId),
+      hasSourceVideo: Boolean(generation.sourceVideoId),
+      numImages: resolvedOptions.numImages,
+    }, 'restore');
+    return { ...resolvedOptions, ...serializeNanoBanana3GenerationOptions(runSettings) };
   }
   if (isNanoBananaEditModelId(normalizedModelId)) {
     const settings = resolveNanoBananaRunSettings({

@@ -1,5 +1,6 @@
 import { Type } from '@earendil-works/pi-ai';
-import { CRYSTAL_UPSCALER_MODEL_ID, SEEDVR_UPSCALER_MODEL_ID } from '../../modelConfig';
+import { CRYSTAL_UPSCALER_MODEL_ID, NANO_BANANA_3_MODEL_ID, SEEDVR_UPSCALER_MODEL_ID } from '../../modelConfig';
+import { NANO_BANANA_3_MAX_INPUT_IMAGES } from '../../nanoBanana3Config';
 import { AgentToolError, defineTool } from './defineTool';
 import { applySettingChanges, settingChangesParameter } from './settingsTools';
 import { MAX_PROMPT_CHARS } from './promptTools';
@@ -8,7 +9,7 @@ import { assertFal, assertKnownIds, preparePromptBarRun, runPaidTool, setUpPromp
 const MAX_REFERENCES = 10;
 const MAX_VARIATIONS = 4;
 const IMAGE_COUNT_CONTROL = 'fal-num-images-select';
-const UPSCALE_MODEL_IDS: readonly string[] = [CRYSTAL_UPSCALER_MODEL_ID, SEEDVR_UPSCALER_MODEL_ID];
+const UPSCALE_MODEL_IDS: readonly string[] = [CRYSTAL_UPSCALER_MODEL_ID, SEEDVR_UPSCALER_MODEL_ID, NANO_BANANA_3_MODEL_ID];
 
 const promptParameter = Type.String({ minLength: 1, maxLength: MAX_PROMPT_CHARS });
 const modelParameter = Type.Optional(Type.String({ maxLength: 160 }));
@@ -27,7 +28,7 @@ export const generateImageTool = defineTool({
     settings: settingChangesParameter,
   }),
   run: ({ prompt, modelId, settings }, context) => runPaidTool(async () => {
-    const outcome = await setUpPromptBar(context.host, { mode: 'image', modelId, selectIds: [], prompt, settings });
+    const outcome = await setUpPromptBar(context.host, { mode: 'image', modelId, selectIds: [], prompt, settings, imageToolMode: 'create' });
     return preparePromptBarRun(context.host, 'generate_image', 'placed', outcome);
   }, context),
 });
@@ -39,13 +40,13 @@ export const editImageTool = defineTool({
   parameters: Type.Object({
     sourceId: idParameter,
     prompt: promptParameter,
-    referenceIds: idListParameter,
+    referenceIds: Type.Optional(Type.Array(idParameter, { maxItems: NANO_BANANA_3_MAX_INPUT_IMAGES - 1 })),
     modelId: modelParameter,
     settings: settingChangesParameter,
   }),
   run: ({ sourceId, prompt, referenceIds = [], modelId, settings }, context) => runPaidTool(async () => {
     const selectIds = [sourceId, ...withoutId(referenceIds, sourceId)];
-    const outcome = await setUpPromptBar(context.host, { mode: 'image', modelId, selectIds, prompt, settings, matchSizeOf: sourceId });
+    const outcome = await setUpPromptBar(context.host, { mode: 'image', modelId, selectIds, prompt, settings, imageToolMode: 'edit', matchSizeOf: sourceId });
     return preparePromptBarRun(context.host, 'edit_image', 'placed', outcome);
   }, context),
 });
@@ -66,7 +67,7 @@ export const upscaleImageTool = defineTool({
     if (!chosen || !available.includes(chosen)) {
       throw new AgentToolError('not_an_upscaler', 'That model does not upscale images.', { upscaleModels: available });
     }
-    const outcome = await setUpPromptBar(host, { mode: 'image', modelId: chosen, selectIds: [sourceId], settings });
+    const outcome = await setUpPromptBar(host, { mode: 'image', modelId: chosen, selectIds: [sourceId], settings, imageToolMode: 'upsample' });
     return preparePromptBarRun(host, 'upscale_image', 'placed', outcome, { includePrompt: false });
   }, context),
 });
@@ -102,7 +103,7 @@ export const createVariationsTool = defineTool({
     if (prompt === undefined) {
       throw new AgentToolError('no_saved_settings', 'This item has no saved generation settings. Pass a prompt to make variations as an edit.');
     }
-    const outcome = await setUpPromptBar(host, { mode: 'image', selectIds: [sourceId], prompt, settings: countSetting, matchSizeOf: sourceId });
+    const outcome = await setUpPromptBar(host, { mode: 'image', selectIds: [sourceId], prompt, settings: countSetting, imageToolMode: 'create', matchSizeOf: sourceId });
     const prepared = preparePromptBarRun(host, 'create_variations', 'placed', outcome);
     return { ...prepared, extras: { ...prepared.extras, loadedSavedSettings: false } };
   }, context),

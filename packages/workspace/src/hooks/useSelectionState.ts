@@ -32,6 +32,7 @@ import { getFlux3ModePolicy } from '../utils/flux3';
 import type { VideoFrameRole } from '../utils/videoFrameRoles';
 import { useLocale } from '../localization/LocaleProvider';
 import { getHappyWanReferenceLimits, isHappyWanVideoModel } from '../services/happyWanConfig';
+import { isNanoBanana3Model, type NanoBanana3Settings } from '../services/nanoBanana3Config';
 import { isKlingV4VideoModel, KLING_V4_REFERENCE_IMAGE_LIMIT, KLING_V4_REFERENCE_VIDEO_LIMIT, KLING_V4_REFERENCE_TOTAL_LIMIT } from '../services/klingV4Config';
 
 type SelectionFalSettings = Pick<
@@ -63,7 +64,8 @@ type SelectionFalSettings = Pick<
   klingV4Variant?: 'generate' | 'edit';
   isSeedance25VideoModel?: UseFalSettingsResult['isSeedance25VideoModel']; // Seedance 2.5 is optional for older test stubs.
   seedance25Variant?: UseFalSettingsResult['seedance25Variant']; // Missing 2.5 state defaults to Reference elsewhere.
-  seedance2VolcengineModel?: UseFalSettingsResult['seedance2VolcengineModel']; // Missing Volcengine sub-model state defaults to the 2.0 limits.
+  seedance2VolcengineModel?: UseFalSettingsResult['seedance2VolcengineModel'];
+  nanoBanana3?: NanoBanana3Settings;
 };
 
 type SelectionOptions = {
@@ -144,10 +146,12 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     seedance2VolcengineModel = 'standard',
     isVeo31VideoModel,
     veo31Variant,
+    nanoBanana3,
   } = fal;
   const isFalProvider = apiProvider === 'fal'; // Fal-only caps should not affect Google selection.
   const { t } = useLocale();
   const isHappyWan = isFalProvider && falModelMode === 'video' && isHappyWanVideoModel(falVideoModelId);
+  const isNanoBanana3CreateMode = isFalProvider && falModelMode === 'image' && isNanoBanana3Model(falModelId) && (nanoBanana3?.mode ?? 'create') === 'create';
   const isKlingV4 = isFalProvider && falModelMode === 'video' && isKlingV4VideoModel(falVideoModelId);
   const isKlingV4GenerateMode = isKlingV4 && klingV4Variant === 'generate';
   const isKlingV4EditMode = isKlingV4 && klingV4Variant === 'edit';
@@ -205,6 +209,9 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
   const [selectedImageIds, setSelectedImageIds] = useState<string[]>([]);
   const happyWanSourceVideoId = isHappyWan && selectedImageIds.length === 1
     && images.some(image => image.id === selectedImageIds[0] && image.mediaType === 'video') ? selectedImageIds[0] : null;
+  const nanoBanana3SourceVideoId = isNanoBanana3CreateMode
+    ? selectedImageIds.find(id => images.some(image => image.id === id && image.mediaType === 'video')) ?? null
+    : null;
   const happyWanUsesSource = happyWanSourceVideoId !== null;
   const happyWanAction = isHappyWan ? happyWanUsesSource ? 'edit' : 'generate' : undefined;
   const isMultimodalReferenceMode = isHappyWan || isKlingV4GenerateMode || isSeedance2ReferenceMode || isSeedance2EditMode || isSeedance2ExtendMode || isSeedance25ReferenceMode || isMiniMaxH3ReferenceMode || isFlux3KeyframesMode;
@@ -273,7 +280,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
   const [elementImageIds, setElementImageIds] = useState<string[]>([]);
   const [videoLastFrameImageId, setVideoLastFrameImageId] = useState<string | null>(null);
   const [storedSourceVideoId, setSourceVideoId] = useState<string | null>(null);
-  const sourceVideoId = isHappyWan ? happyWanSourceVideoId : storedSourceVideoId;
+  const sourceVideoId = isHappyWan ? happyWanSourceVideoId : isNanoBanana3CreateMode ? nanoBanana3SourceVideoId : storedSourceVideoId;
   const [sourceAudioId, setSourceAudioId] = useState<string | null>(null);
   const externalSelectionRevision = useRef(0);
   const keyframesSelectionRevision = useRef(0);

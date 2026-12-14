@@ -144,7 +144,7 @@ const PROMPT_BAR_VALUE_KEYS = [
   'tokenHubGptImage25Variant', 'tokenHubGptImage25Background', 'tokenHubGptImage25Quality',
   'tokenHubNanoBananaThinkingLevel',
   'krea3Variant', 'krea3ReasoningLevel',
-  'nanoBananaWebSearch', 'nanoBananaThinkingLevel',
+  'nanoBananaWebSearch', 'nanoBananaThinkingLevel', 'nanoBanana3',
   'ideogram46Quality', 'ideogram46EditPrecision', 'ideogram46Background', 'ideogram46PromptExpansion',
   'ideogram46AnnotationMode', 'ideogram46ContextWindow', 'ideogram46ContextWindowBox',
   'falScaleFactor', 'falCreativity', 'falNoiseScale',
@@ -262,6 +262,7 @@ const buildEmbeddedPromptBarValues = (
     recraftColors: fal.recraftColors,
     nanoBananaWebSearch: fal.nanoBananaWebSearch,
     nanoBananaThinkingLevel: fal.nanoBananaThinkingLevel,
+    nanoBanana3: fal.nanoBanana3,
     seedream55Background: fal.seedream55Background,
     seedream55OutputFormat: fal.seedream55OutputFormat,
     gptImage26Quality: fal.gptImage26Quality,
@@ -401,6 +402,7 @@ const createFooterPromptBarHandlers = (
   onRecraftColorsChange: fal.handleRecraftColorsChange,
   onNanoBananaWebSearchChange: fal.handleNanoBananaWebSearchChange,
   onNanoBananaThinkingLevelChange: fal.handleNanoBananaThinkingLevelChange,
+  onNanoBanana3Change: fal.handleNanoBanana3Change,
   onSeedream55BackgroundChange: fal.handleSeedream55BackgroundChange,
   onSeedream55OutputFormatChange: fal.handleSeedream55OutputFormatChange,
   onGptImage26QualityChange: fal.handleGptImage26QualityChange,
@@ -622,6 +624,7 @@ const createEmbeddedPromptBarHandlers = (
     onRecraftColorsChange: NOOP,
     onNanoBananaWebSearchChange: NOOP,
     onNanoBananaThinkingLevelChange: NOOP,
+    onNanoBanana3Change: NOOP,
     onGptImage26QualityChange: NOOP,
     onGptImage26BackgroundChange: NOOP,
     onGptImage26ReasoningEffortChange: NOOP,
@@ -689,6 +692,7 @@ export type FooterPromptBarInputParams = {
   fal: UseFalSettingsResult;
   flux3: FooterFlux3Handlers & { keyframeError?: string };
   hasFirstFrameImage: boolean;
+  nanoBanana3HasCanvasVideo?: boolean;
   ideogram46HasMask?: boolean;
   ideogram46SourceDimensions?: ImageDimensions;
   onIdeogram46ContextWindowBoxReset?: () => void;
@@ -704,6 +708,7 @@ export const buildFooterPromptBarControlsInput = ({
   fal,
   flux3,
   hasFirstFrameImage,
+  nanoBanana3HasCanvasVideo,
   ideogram46HasMask,
   ideogram46SourceDimensions,
   onIdeogram46ContextWindowBoxReset,
@@ -725,6 +730,8 @@ export const buildFooterPromptBarControlsInput = ({
     ...deriveFirstFrameFlags('footer', fal.falModelId, flags, values, hasFirstFrameImage),
     gptImage26IsEditing: hasFirstFrameImage,
     ideogram46IsEditing: hasFirstFrameImage,
+    nanoBanana3IsEditing: hasFirstFrameImage,
+    nanoBanana3HasCanvasVideo: Boolean(nanoBanana3HasCanvasVideo),
     ideogram46HasMask,
     ideogram46SourceDimensions,
     krea3IsEditing: hasFirstFrameImage,

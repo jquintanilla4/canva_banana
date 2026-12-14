@@ -3,6 +3,7 @@ import type { MessageKey } from '../../../localization/index.mjs';
 import type { Flux3KeyframeTiming } from '../types';
 import type { VolcengineAssetMention, VolcengineSettings } from '../services/volcengineSettings';
 import { VolcengineSettingsPopover } from './VolcengineSettingsPopover';
+import { PromptBarSettingsPopover } from './PromptBarSettingsPopover';
 import { Flux3KeyframesPopover } from './Flux3KeyframesPopover';
 import { PromptBarPicker } from './PromptBarPicker';
 import { useLocale } from '../localization/LocaleProvider';
@@ -104,7 +105,36 @@ export interface PromptBarRegionControl {
   errorMessage?: string;
 }
 
-export type PromptBarControl = PromptBarSelectControl | PromptBarColorControl | PromptBarActionControl | PromptBarKeyframesControl | PromptBarVolcengineControl | PromptBarRegionControl;
+export type PromptBarPopoverField = {
+  kind: 'segmented' | 'toggle' | 'text' | 'textarea';
+  id: string;
+  label: UiMessage;
+  hint?: UiMessage;
+  placeholder?: UiMessage;
+  value: string;
+  defaultValue: string;
+  options?: ReadonlyArray<PromptBarControlOption>;
+  disabled?: boolean;
+  error?: UiMessage;
+  accepts?: string;
+  rows?: number;
+  inputType?: 'text' | 'url';
+  parse: (value: string) => string | null;
+  onChange: (value: string) => void;
+};
+
+export interface PromptBarSettingsPopoverControl {
+  kind: 'settings-popover';
+  id: string;
+  label: UiMessage;
+  ariaLabel: UiMessage;
+  fields: ReadonlyArray<PromptBarPopoverField>;
+  onReset?: () => void;
+  disabled: boolean;
+  errorMessage?: string;
+}
+
+export type PromptBarControl = PromptBarSelectControl | PromptBarColorControl | PromptBarActionControl | PromptBarKeyframesControl | PromptBarVolcengineControl | PromptBarRegionControl | PromptBarSettingsPopoverControl;
 
 const scrubText = <T,>(value: T, scrub: (text: string) => string): T => (typeof value === 'string' ? scrub(value) as T : value);
 
@@ -112,6 +142,22 @@ export const scrubPromptBarControl = (control: PromptBarControl, scrub: (text: s
   const errorMessage = scrubText(control.kind === 'volcengine-settings' ? undefined : control.errorMessage, scrub);
   switch (control.kind) {
     case 'volcengine-settings': return { ...control, ariaLabel: scrubText(control.ariaLabel, scrub) };
+    case 'settings-popover': return {
+      ...control,
+      label: scrubText(control.label, scrub),
+      ariaLabel: scrubText(control.ariaLabel, scrub),
+      errorMessage,
+      fields: control.fields.map(field => ({
+        ...field,
+        label: scrubText(field.label, scrub),
+        hint: scrubText(field.hint, scrub),
+        placeholder: scrubText(field.placeholder, scrub),
+        accepts: scrubText(field.accepts, scrub),
+        ...(field.options ? {
+          options: field.options.map(option => ({ ...option, label: scrub(option.label), tooltip: scrubText(option.tooltip, scrub) })),
+        } : {}),
+      })),
+    };
     case 'region': return {
       ...control,
       prefixLabel: scrubText(control.prefixLabel, scrub),
@@ -136,6 +182,10 @@ export const scrubPromptBarControl = (control: PromptBarControl, scrub: (text: s
 
 export const getPromptBarControlSignature = (control: PromptBarControl): string => {
   if (control.kind === 'volcengine-settings') return `${control.id}-${JSON.stringify(control.settings)}-${control.supportsDraft}-${control.disabled}`;
+  if (control.kind === 'settings-popover') {
+    const fieldSig = control.fields.map(field => `${field.id}:${field.value}:${field.disabled ? 1 : 0}`).join('~');
+    return `${control.id}-${fieldSig}-${control.disabled}-${control.errorMessage ?? ''}`;
+  }
   if (control.kind === 'region') return `${control.id}-${control.value}-${control.disabled}-${control.errorMessage ?? ''}`;
   if (control.kind === 'action') return `${control.id}-${control.disabled}-${control.label}`;
   if (control.kind === 'color') return `${control.id}-${control.value}-${control.disabled}`;
@@ -161,6 +211,9 @@ export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<Prom
     {controls?.map(control => {
       if (control.kind === 'volcengine-settings') {
         return <VolcengineSettingsPopover key={control.id} {...control} />;
+      }
+      if (control.kind === 'settings-popover') {
+        return <PromptBarSettingsPopover key={control.id} {...control} />;
       }
       if (control.kind === 'region') {
         const prefixLabel = typeof control.prefixLabel === 'string' ? modelText(control.prefixLabel) : renderUiMessage(control.prefixLabel, t);

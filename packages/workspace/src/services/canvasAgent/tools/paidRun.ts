@@ -3,7 +3,7 @@ import type { GenerationRunObserver } from '../../../hooks/useGeneration';
 import type { GenerationPlacedPayload } from '../../../types';
 import { findUnknownIds } from '../canvasItems';
 import type { ApprovalSummary, ResultCard } from '../transcriptTypes';
-import type { AgentMode, CanvasAgentHost, CanvasAgentSnapshot } from '../types';
+import type { AgentMode, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../types';
 import { AgentToolError, type AgentToolContext, type AgentToolOutcome } from './defineTool';
 import { getEditSizeChanges } from '../editOutputSize';
 import { IDEOGRAM_46_MAX_2K_AREA } from '../../ideogram46Config';
@@ -80,6 +80,8 @@ export const assertReady = (host: CanvasAgentHost, details: Record<string, unkno
   return snapshot;
 };
 
+export type ImageToolMode = 'create' | 'edit' | 'upsample';
+
 export type PromptBarSetup = {
   mode: AgentMode;
   modelId?: string;
@@ -88,7 +90,42 @@ export type PromptBarSetup = {
   prompt?: string;
   settings?: SettingChange[];
   videoInputs?: VideoInputs;
+  imageToolMode?: ImageToolMode;
   matchSizeOf?: string;
+};
+
+const CREATE_MODE_NAMES = ['create', 'create / edit'];
+const UPSAMPLE_MODE_NAMES = ['upsample'];
+
+const findOptionByNames = (control: AgentSettingsControl, names: readonly string[]) => control.options.find(option => (
+  !option.disabled && (names.includes(option.value.toLowerCase()) || names.includes(option.label.toLowerCase()))
+))?.value;
+
+const applyImageToolMode = async (host: CanvasAgentHost, { imageToolMode, settings = [] }: PromptBarSetup) => {
+  if (!imageToolMode) return { applied: [], unsupported: [], remaining: settings };
+  const snapshot = host.getSnapshot();
+  const modeControl = snapshot.settings.find(control => (
+    findOptionByNames(control, CREATE_MODE_NAMES) !== undefined
+    && findOptionByNames(control, UPSAMPLE_MODE_NAMES) !== undefined
+  ));
+  if (!modeControl) return { applied: [], unsupported: [], remaining: settings };
+  const requested = settings.filter(change => change.control === modeControl.id);
+  if (requested.length > 0) {
+    const outcome = await applySettingChanges(host, requested);
+    return { ...outcome, remaining: settings.filter(candidate => !requested.includes(candidate)) };
+  }
+  const createValue = findOptionByNames(modeControl, CREATE_MODE_NAMES);
+  const upsampleValue = findOptionByNames(modeControl, UPSAMPLE_MODE_NAMES);
+  const targetValue = imageToolMode === 'upsample'
+    ? upsampleValue
+    : imageToolMode === 'edit'
+      ? (modeControl.value === upsampleValue ? createValue : modeControl.value)
+      : createValue;
+  if (!targetValue || targetValue === modeControl.value) {
+    return { applied: [], unsupported: [], remaining: settings };
+  }
+  const outcome = await applySettingChanges(host, [{ control: modeControl.id, value: targetValue }]);
+  return { ...outcome, remaining: settings };
 };
 
 const applyInputMode = async (host: CanvasAgentHost, { videoInputs, settings = [] }: PromptBarSetup) => {
@@ -147,6 +184,7 @@ export const setUpPromptBar = async (host: CanvasAgentHost, setup: PromptBarSetu
   assertFal(host);
   await applyModelAndMode(host, { mode: setup.mode, modelId: setup.modelId });
   const inputMode = await applyInputMode(host, setup);
+  const imageMode = await applyImageToolMode(host, { ...setup, settings: inputMode.remaining });
   await waitUntilSettled(host);
   host.select(setup.selectIds);
   await host.waitForRender();
@@ -159,10 +197,13 @@ export const setUpPromptBar = async (host: CanvasAgentHost, setup: PromptBarSetu
   }
   if (setup.prompt !== undefined) host.setPrompt(setup.prompt);
   await host.waitForRender();
-  const { applied, unsupported } = await applySettingChanges(host, inputMode.remaining);
+  const { applied, unsupported } = await applySettingChanges(host, imageMode.remaining);
   const sizeChanges = await matchOutputSizeToSource(host, setup);
   await waitUntilSettled(host);
-  return { applied: [...inputMode.applied, ...applied, ...sizeChanges], unsupported: [...inputMode.unsupported, ...unsupported] };
+  return {
+    applied: [...inputMode.applied, ...imageMode.applied, ...applied, ...sizeChanges],
+    unsupported: [...inputMode.unsupported, ...imageMode.unsupported, ...unsupported],
+  };
 };
 
 export const preparePromptBarRun = (host: CanvasAgentHost, toolName: string, waitFor: WaitFor, outcome: SettingOutcome, options: { includePrompt?: boolean } = {}): PreparedPaidRun => {

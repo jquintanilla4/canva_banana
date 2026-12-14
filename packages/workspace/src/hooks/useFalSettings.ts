@@ -17,6 +17,7 @@ import {
   normalizeIdeogram46Quality,
 } from '../services/ideogram46Config';
 import { NANO_BANANA_DEFAULTS, isNanoBananaThinkingLevel } from '../services/nanoBananaConfig';
+import { NANO_BANANA_3_DEFAULTS, resolveNanoBanana3Settings, type NanoBanana3Settings } from '../services/nanoBanana3Config';
 import { getNanoBananaAspectRatioOptionsForProvider } from '../services/nanoBananaAspectRatioPolicy';
 import { GPT_IMAGE_25_IMAGE_SIZE_OPTIONS } from '../services/gptImage25Config';
 import { TOKENHUB_GPT_IMAGE_25_DEFAULTS, TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS, isTokenHubGptImage25Model, isTokenHubGptImage25Variant, isTokenHubGptImage25Background, isTokenHubGptImage25Quality, type TokenHubGptImage25Variant, type TokenHubGptImage25Background, type TokenHubGptImage25Quality } from '../services/tokenHubGptImage25Config';
@@ -328,6 +329,7 @@ type FalHandlers = {
   handleRecraftColorsChange: (values: string[]) => void;
   handleNanoBananaWebSearchChange: (value: string) => void;
   handleNanoBananaThinkingLevelChange: (value: string) => void;
+  handleNanoBanana3Change: (next: NanoBanana3Settings) => void;
   handleSeedream55BackgroundChange: (value: string) => void;
   handleSeedream55OutputFormatChange: (value: string) => void;
   handleGptImage26QualityChange: (value: string) => void;
@@ -465,6 +467,7 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   recraftColors: RecraftRgbColor[];
   nanoBananaWebSearch: boolean;
   nanoBananaThinkingLevel: NanoBananaThinkingLevel;
+  nanoBanana3: NanoBanana3Settings;
   seedream55Background: Seedream55Background;
   seedream55OutputFormat: Seedream55OutputFormat;
   gptImage26Quality: GptImage26Quality;
@@ -707,6 +710,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const [recraftColors, setRecraftColors] = useState<RecraftRgbColor[]>([]);
   const [nanoBananaWebSearch, setNanoBananaWebSearch] = useState<boolean>(NANO_BANANA_DEFAULTS.nanoBananaWebSearch);
   const [nanoBananaThinkingLevel, setNanoBananaThinkingLevel] = useState<NanoBananaThinkingLevel>(NANO_BANANA_DEFAULTS.nanoBananaThinkingLevel);
+  const [nanoBanana3, setNanoBanana3] = useState<NanoBanana3Settings>(() => resolveNanoBanana3Settings(NANO_BANANA_3_DEFAULTS));
   const [seedream55Background, setSeedream55Background] = useState<Seedream55Background>(SEEDREAM_55_DEFAULTS.seedream55Background);
   const [seedream55OutputFormat, setSeedream55OutputFormat] = useState<Seedream55OutputFormat>(SEEDREAM_55_DEFAULTS.seedream55OutputFormat);
   const [gptImage26Quality, setGptImage26Quality] = useState<GptImage26Quality>(GPT_IMAGE_26_DEFAULTS.gptImage26Quality);
@@ -1555,6 +1559,9 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const handleNanoBananaThinkingLevelChange = useCallback((value: string) => {
     if (isNanoBananaThinkingLevel(value)) setNanoBananaThinkingLevel(value);
   }, []);
+  const handleNanoBanana3Change = useCallback((next: NanoBanana3Settings) => {
+    setNanoBanana3(resolveNanoBanana3Settings(next));
+  }, []);
 
   const handleFalImageSizeChange = useCallback((value: string) => {
     setFalImageSizeSelection(value as FalImageSizeSelectionValue);
@@ -1656,6 +1663,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       flux3ImageResolution: setFlux3ImageResolution,
       nanoBananaWebSearch: setNanoBananaWebSearch,
       nanoBananaThinkingLevel: setNanoBananaThinkingLevel,
+      nanoBanana3: value => setNanoBanana3(resolveNanoBanana3Settings(value)),
       seedream55Background: setSeedream55Background,
       seedream55OutputFormat: setSeedream55OutputFormat,
       gptImage26Quality: setGptImage26Quality,
@@ -1884,6 +1892,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     recraftColors,
     nanoBananaWebSearch,
     nanoBananaThinkingLevel,
+    nanoBanana3,
     seedream55Background,
     seedream55OutputFormat,
     gptImage26Quality,
@@ -2027,6 +2036,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     handleRecraftColorsChange,
     handleNanoBananaWebSearchChange,
     handleNanoBananaThinkingLevelChange,
+    handleNanoBanana3Change,
     handleSeedream55BackgroundChange,
     handleSeedream55OutputFormatChange,
     handleGptImage26QualityChange,

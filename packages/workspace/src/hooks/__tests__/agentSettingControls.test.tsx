@@ -7,9 +7,10 @@ import { buildPromptBarModelControls } from '../../services/promptBarConfig';
 import { buildEmbeddedPromptBarControlsInput, buildFooterPromptBarControlsInput } from '../../services/promptBarSettingsView';
 import { RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID } from '../../services/recraftConfig';
 import { IDEOGRAM_46_MODEL_ID } from '../../services/ideogram46Config';
+import { NANO_BANANA_3_MODEL_ID } from '../../services/nanoBanana3Config';
 import { getSeedance2VolcengineModelCapabilities } from '../../services/volcengineModels';
 import { expandSettingControls } from '../../services/canvasAgent/settingControls';
-import { editImageTool, generateImageTool, generateVideoTool } from '../../services/canvasAgent/tools/generationTools';
+import { createVariationsTool, editImageTool, generateImageTool, generateVideoTool, upscaleImageTool } from '../../services/canvasAgent/tools/generationTools';
 import { listModelsTool } from '../../services/canvasAgent/tools/inspectTools';
 import { setGenerationSettingsTool } from '../../services/canvasAgent/tools/settingsTools';
 import { createToolContext } from '../../test/fakeAgentHost';
@@ -30,7 +31,7 @@ const item = (id: string, mediaType: 'image' | 'video' = 'image') => ({
 const ITEMS = [item('a'), item('b'), item('c'), item('clip', 'video')];
 const DOCUMENT = { version: 1, images: ITEMS, state: { paths: [] } };
 const NOOP = () => {};
-const MODELS = { image: [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, IDEOGRAM_46_MODEL_ID], video: [FLUX_3_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID] };
+const MODELS = { image: [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, IDEOGRAM_46_MODEL_ID, NANO_BANANA_3_MODEL_ID], video: [FLUX_3_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID] };
 const DRAFT_VERSION = SEEDANCE2_VOLCENGINE_MODEL_OPTIONS.find(option => getSeedance2VolcengineModelCapabilities(option.value).supportsDraft)?.value ?? '';
 
 const setup = ({ locale = 'en', blind = false }: { locale?: Locale; blind?: boolean } = {}) => {
@@ -75,6 +76,29 @@ const setup = ({ locale = 'en', blind = false }: { locale?: Locale; blind?: bool
 };
 
 const settingOf = (host: ReturnType<typeof useCanvasAgentHost>, id: string) => host.getSnapshot().settings.find(control => control.id === id);
+
+describe('NanoBanana 3 SVG through the assistant', () => {
+  it('includes SVG mode and system instructions on the approval card with and without references', async () => {
+    const { run, host, current } = setup();
+    const { context, approvals } = createToolContext(host(), 'denied');
+    const input = {
+      prompt: 'A layered poster', modelId: NANO_BANANA_3_MODEL_ID,
+      settings: [
+        { control: 'fal-nano-banana-3-mode-select', value: 'svg' },
+        { control: 'fal-nano-banana-3-system-prompt', value: 'Keep text editable' },
+      ],
+    };
+    await run(() => generateImageTool.run(input, context));
+    await run(() => editImageTool.run({ ...input, sourceId: 'a', referenceIds: ['b'] }, context));
+    expect(current().fal.nanoBanana3.mode).toBe('svg');
+    expect(approvals.map(approval => approval.inputIds)).toEqual([[], ['a', 'b']]);
+    for (const approval of approvals) {
+      expect(approval.details).toEqual(expect.arrayContaining([
+        { key: 'Mode', value: 'SVG Layers' }, { key: 'System prompt', value: 'Keep text editable' },
+      ]));
+    }
+  });
+});
 
 describe('Recraft colours through the assistant', () => {
   it('sets, replaces and clears the colours the way the pickers do', async () => {
@@ -286,7 +310,68 @@ describe('model notes for the assistant', () => {
     expect(current().fal.ideogram46ContextWindowBox).toEqual({ xMin: 100, yMin: 100, xMax: 700, yMax: 700 });
     expect(host().getSettingsDisplay()).toContainEqual({ key: 'Region', value: '100, 100, 700, 700' });
 
+    const nb3Note = await noteOf('image', NANO_BANANA_3_MODEL_ID);
+    const nb3ControlsInNote = [...new Set(nb3Note.match(/fal-nano-banana-3-[a-z0-9-]+/g))];
+    expect(nb3ControlsInNote.length).toBeGreaterThanOrEqual(5);
+    await change(NANO_BANANA_3_MODEL_ID, [
+      { control: 'fal-nano-banana-3-mode-select', value: 'create' },
+      { control: 'fal-nano-banana-3-web-search', value: 'true' },
+      { control: 'fal-nano-banana-3-image-search', value: 'true' },
+      { control: 'fal-nano-banana-3-output-format', value: 'jpeg' },
+      { control: 'fal-nano-banana-3-system-prompt', value: 'Editorial macro' },
+    ]);
+    expect(current().fal.nanoBanana3).toMatchObject({
+      mode: 'create',
+      webSearch: true,
+      imageSearch: true,
+      outputFormat: 'jpeg',
+      systemPrompt: 'Editorial macro',
+    });
+    expect(host().getSettingsDisplay()).toEqual(expect.arrayContaining([
+      { key: 'Format', value: 'JPEG' },
+      { key: 'Web search', value: 'ON' },
+      { key: 'Image search', value: 'ON' },
+      { key: 'System prompt', value: 'Editorial macro' },
+    ]));
+    await change(NANO_BANANA_3_MODEL_ID, [
+      { control: 'fal-nano-banana-3-mode-select', value: 'segment' },
+      { control: 'fal-nano-banana-3-segment-objects', value: 'red mug, wooden spoon' },
+    ]);
+    expect(current().fal.nanoBanana3).toMatchObject({ mode: 'segment', segmentObjects: 'red mug, wooden spoon' });
+    await change(NANO_BANANA_3_MODEL_ID, [
+      { control: 'fal-nano-banana-3-mode-select', value: 'layers' },
+      { control: 'fal-nano-banana-3-layer-descriptions', value: 'clean room, desk, mug' },
+    ]);
+    expect(current().fal.nanoBanana3).toMatchObject({ mode: 'layers', layerDescriptions: 'clean room, desk, mug' });
+    await change(NANO_BANANA_3_MODEL_ID, [
+      { control: 'fal-nano-banana-3-mode-select', value: 'perception' },
+      { control: 'fal-nano-banana-3-perception-task-select', value: 'instance_segmentation' },
+      { control: 'fal-nano-banana-3-perception-target', value: 'car' },
+    ]);
+    expect(current().fal.nanoBanana3).toMatchObject({ mode: 'perception', perceptionTask: 'instance_segmentation', perceptionTarget: 'car' });
+    await run(() => upscaleImageTool.run({ sourceId: 'a', modelId: NANO_BANANA_3_MODEL_ID, settings: [{ control: 'fal-nano-banana-3-resolution-select', value: '4K' }] }, createToolContext(host(), 'denied').context));
+    expect(current().fal.nanoBanana3).toMatchObject({ mode: 'upsample', resolution: '4K' });
+    await run(() => editImageTool.run({ sourceId: 'a', prompt: 'Add warm light', modelId: NANO_BANANA_3_MODEL_ID }, createToolContext(host(), 'denied').context));
+    expect(current().fal.nanoBanana3).toMatchObject({ mode: 'create' });
+    await change(NANO_BANANA_3_MODEL_ID, [{ control: 'fal-nano-banana-3-mode-select', value: 'layers' }]);
+    await run(() => editImageTool.run({ sourceId: 'a', prompt: 'Split foreground and background', modelId: NANO_BANANA_3_MODEL_ID }, createToolContext(host(), 'denied').context));
+    expect(current().fal.nanoBanana3).toMatchObject({ mode: 'layers' });
+    await run(() => createVariationsTool.run({ sourceId: 'a', count: 2, prompt: 'Warmer light' }, createToolContext(host(), 'denied').context));
+    expect(current().fal.nanoBanana3).toMatchObject({ mode: 'create' });
+    const longSystemPrompt = 'Editorial studio lighting with soft diffused shadows, natural skin texture, crisp micro-contrast, and subtle 35mm film grain across the frame.';
+    expect(longSystemPrompt.length).toBeGreaterThan(120);
+    await change(NANO_BANANA_3_MODEL_ID, [{ control: 'fal-nano-banana-3-system-prompt', value: longSystemPrompt }]);
+    expect(current().fal.nanoBanana3.systemPrompt).toBe(longSystemPrompt);
+
     const blind = setup({ blind: true });
+    await blind.run(() => {
+      blind.current().fal.handleFalModelChange(NANO_BANANA_3_MODEL_ID);
+      blind.current().fal.handleNanoBanana3Change({ ...blind.current().fal.nanoBanana3, mode: 'upsample', resolution: '4K' });
+    });
+    const blindNb3Settings = JSON.stringify(blind.host().getSnapshot().settings);
+    expect(blindNb3Settings).not.toMatch(/google|nanobanana|nano banana/i);
+    await blind.run(() => generateImageTool.run({ prompt: 'A glass teacup' }, createToolContext(blind.host(), 'denied').context));
+    expect(blind.current().fal.nanoBanana3).toMatchObject({ mode: 'create' });
     const listed = await listModelsTool.run({ mode: 'image' }, createToolContext(blind.host()).context);
     expect(JSON.stringify(listed.result)).not.toContain('note');
   });

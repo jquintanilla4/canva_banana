@@ -132,7 +132,7 @@ export const applySettingChanges = async (host: CanvasAgentHost, settings: reado
 
 export const settingChangesParameter = Type.Optional(Type.Array(Type.Object({
   control: Type.String({ maxLength: 120 }),
-  value: Type.String({ maxLength: 120 }),
+  value: Type.String({ maxLength: 2000 }),
 }), { maxItems: MAX_SETTING_CHANGES }));
 
 export const getGenerationSettingsTool = defineTool({
