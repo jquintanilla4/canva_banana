@@ -84,6 +84,9 @@ export type FalImageSizePreset =
   | '1152x2048'
   | '2560x1440'
   | '1440x2560'
+  | '4096x4096'
+  | '4096x2304'
+  | '2304x4096'
   | '2688x1152'
   | '2016x864'
   | '1344x576'
@@ -125,8 +128,17 @@ export type FalResolutionOption = '1K' | '2K' | '4K';
 export type GptImage25Variant = 'flare' | 'sunburst';
 export type GptImage25Background = 'auto' | 'transparent' | 'opaque';
 export type GptImage25Quality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-export type Ideogram45Quality = 'very_low' | 'low' | 'medium' | 'high';
-export type Ideogram45EditPrecision = 'regular' | 'high';
+export type Ideogram46Quality = 'very_low' | 'low' | 'medium' | 'high';
+export type Ideogram46EditPrecision = 'regular' | 'high';
+export type Ideogram46Background = 'auto' | 'transparent' | 'opaque';
+export type Ideogram46AnnotationMode = 'mask' | 'reference';
+export type Ideogram46ContextWindow = 'none' | 'auto' | 'box';
+export interface Ideogram46ContextWindowBox {
+  xMin: number;
+  yMin: number;
+  xMax: number;
+  yMax: number;
+}
 export type Flux2MaxImageSizeOption = Extract<FalImageSizePreset, 'landscape_4_3' | 'landscape_16_9' | 'portrait_4_3' | 'portrait_16_9' | 'square' | 'square_hd'>;
 export type Flux3ImageAspectRatio = 'auto' | '21:9' | '2:1' | '16:9' | '3:2' | '7:5' | '4:3' | '5:4' | '1:1' | '4:5' | '3:4' | '5:7' | '2:3' | '9:16' | '1:2';
 export type Flux3ImageResolution = '1k' | '2k' | '4k';
@@ -200,8 +212,15 @@ export type GenerationFalOptions = Partial<{
   grokImageOutputFormat: GrokImageOutputFormat;
   grokImagePassthrough: boolean;
   grokImageEnableSafetyChecker: boolean;
-  ideogram45Quality: Ideogram45Quality;
-  ideogram45EditPrecision: Ideogram45EditPrecision;
+  ideogram45Quality: Ideogram46Quality;
+  ideogram45EditPrecision: Ideogram46EditPrecision;
+  ideogram46Quality: Ideogram46Quality;
+  ideogram46EditPrecision: Ideogram46EditPrecision;
+  ideogram46Background: Ideogram46Background;
+  ideogram46PromptExpansion: boolean;
+  ideogram46AnnotationMode: Ideogram46AnnotationMode;
+  ideogram46ContextWindow: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox: Ideogram46ContextWindowBox;
   numImages: number;
   scaleFactor: number;
   noiseScale: number;

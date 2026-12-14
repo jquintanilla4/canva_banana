@@ -39,6 +39,8 @@ describe('edit output size on the real image model controls', () => {
     ['NanoBanana 2.1 (TokenHub)', 4096, 4096, { 'tokenhub-nano-banana-aspect-ratio-select': 'default', 'tokenhub-nano-banana-resolution-select': '4K' }],
     ['FLUX 3.1', 3072, 1728, { 'flux3-image-aspect-ratio-select': 'auto', 'flux3-image-resolution-select': '2k' }],
     ['Grok Imagine 2.0', 1500, 1500, { 'grok-image-aspect-ratio-select': 'auto', 'grok-image-resolution-select': '1.5k' }],
+    ['Ideogram 4.6', 2560, 1440, { 'fal-ideogram-46-size-select': '2560x1440' }],
+    ['Ideogram 4.6', 4096, 2304, { 'fal-ideogram-46-size-select': '4096x2304' }],
     ['Krea 3', 3072, 1728, { 'fal-krea-3-size-select': 'auto' }],
   ])('%s edits a %sx%s picture at the closest size', (label, width, height, expected) => {
     expect(pickSizes(label, width, height)).toMatchObject(expected);

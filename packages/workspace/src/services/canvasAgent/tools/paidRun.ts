@@ -6,6 +6,7 @@ import type { ApprovalSummary, ResultCard } from '../transcriptTypes';
 import type { AgentMode, CanvasAgentHost, CanvasAgentSnapshot } from '../types';
 import { AgentToolError, type AgentToolContext, type AgentToolOutcome } from './defineTool';
 import { getEditSizeChanges } from '../editOutputSize';
+import { IDEOGRAM_46_MAX_2K_AREA } from '../../ideogram46Config';
 import { findInputModeControl, getInputModeChange, turnsStartFrameIntoReference, type VideoInputs } from '../videoInputMode';
 import { applyModelAndMode, applySettingChanges, type SettingChange } from './settingsTools';
 
@@ -103,12 +104,28 @@ const applyInputMode = async (host: CanvasAgentHost, { videoInputs, settings = [
   return { ...outcome, remaining: settings.filter(candidate => !requested.includes(candidate)) };
 };
 
+const OPTION_PIXELS = /(\d{3,5})\s*[x×]\s*(\d{3,5})/;
+
+const isOver2kSizeLabel = (label: string | undefined) => {
+  const match = label ? OPTION_PIXELS.exec(label) : null;
+  return match ? Number(match[1]) * Number(match[2]) > IDEOGRAM_46_MAX_2K_AREA : false;
+};
+
 const matchOutputSizeToSource = async (host: CanvasAgentHost, { matchSizeOf, settings = [] }: PromptBarSetup) => {
   const snapshot = host.getSnapshot();
   const source = snapshot.items.find(item => item.id === matchSizeOf);
   if (!source) return [];
   const size = { width: source.naturalWidth, height: source.naturalHeight };
-  const changes = getEditSizeChanges(snapshot.settings, size).filter(({ control }) => !settings.some(change => change.control === control));
+  const hasVeryLowQuality = snapshot.settings.some(control => (
+    control.options.find(option => option.value === control.value)?.label.toLowerCase() === 'very low'
+  ));
+  const changes = getEditSizeChanges(snapshot.settings, size).filter(({ control, value }) => {
+    if (settings.some(change => change.control === control)) return false;
+    if (!hasVeryLowQuality) return true;
+    const optionLabel = snapshot.settings.find(candidate => candidate.id === control)
+      ?.options.find(option => option.value === value)?.label;
+    return !isOver2kSizeLabel(optionLabel);
+  });
   return (await applySettingChanges(host, changes)).applied;
 };
 
@@ -142,10 +159,10 @@ export const setUpPromptBar = async (host: CanvasAgentHost, setup: PromptBarSetu
   }
   if (setup.prompt !== undefined) host.setPrompt(setup.prompt);
   await host.waitForRender();
-  const sizeChanges = await matchOutputSizeToSource(host, setup);
   const { applied, unsupported } = await applySettingChanges(host, inputMode.remaining);
+  const sizeChanges = await matchOutputSizeToSource(host, setup);
   await waitUntilSettled(host);
-  return { applied: [...inputMode.applied, ...sizeChanges, ...applied], unsupported: [...inputMode.unsupported, ...unsupported] };
+  return { applied: [...inputMode.applied, ...applied, ...sizeChanges], unsupported: [...inputMode.unsupported, ...unsupported] };
 };
 
 export const preparePromptBarRun = (host: CanvasAgentHost, toolName: string, waitFor: WaitFor, outcome: SettingOutcome, options: { includePrompt?: boolean } = {}): PreparedPaidRun => {

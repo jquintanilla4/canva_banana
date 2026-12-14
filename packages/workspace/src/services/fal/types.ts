@@ -17,8 +17,12 @@ import type {
   GptImage25Variant,
   GptImage25Background,
   GptImage25Quality,
-  Ideogram45Quality,
-  Ideogram45EditPrecision,
+  Ideogram46Quality,
+  Ideogram46EditPrecision,
+  Ideogram46Background,
+  Ideogram46AnnotationMode,
+  Ideogram46ContextWindow,
+  Ideogram46ContextWindowBox,
   FalImageSizeOption,
   FalAspectRatioOption,
   FalResolutionOption,
@@ -56,7 +60,7 @@ import type {
   Wan27VideoResolutionSelectionValue,
   Wan27VideoVariant,
 } from '../modelConfig'; // Model-specific option types.
-import type { Ideogram45EditRunSettings, Ideogram45TextRunSettings } from '../ideogram45RunSettings';
+import type { Ideogram46EditRunSettings, Ideogram46TextRunSettings } from '../ideogram46RunSettings';
 import type { NanoBananaRunSettings } from '../nanoBananaRunSettings';
 import type { GptImage25RunSettings } from '../gptImage25RunSettings';
 import type { RecraftRunSettings } from '../recraftRunSettings';
@@ -153,9 +157,15 @@ export interface GenerateImageEditOptions extends FalPhaseOptions, Pick<Generati
   krea3RunSettings?: Krea3RunSettings<'image_edit'>;
   grokImageRunSettings?: GrokImageRunSettings<'image_edit'>;
   flux3ImageRunSettings?: Flux3ImageRunSettings<'image_edit'>;
-  ideogram45Quality?: Ideogram45Quality;
-  ideogram45EditPrecision?: Ideogram45EditPrecision;
-  ideogram45RunSettings?: Ideogram45EditRunSettings; // Resolved settings take precedence over raw picker options.
+  seed?: number;
+  ideogram46Quality?: Ideogram46Quality;
+  ideogram46EditPrecision?: Ideogram46EditPrecision;
+  ideogram46Background?: Ideogram46Background;
+  ideogram46PromptExpansion?: boolean;
+  ideogram46AnnotationMode?: Ideogram46AnnotationMode;
+  ideogram46ContextWindow?: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox?: Ideogram46ContextWindowBox;
+  ideogram46RunSettings?: Ideogram46EditRunSettings;
 } // Optional controls for image edits.
 
 export interface GenerateImageOptions extends FalPhaseOptions, Pick<GenerationFalOptions,
@@ -193,9 +203,14 @@ export interface GenerateImageOptions extends FalPhaseOptions, Pick<GenerationFa
   grokImageRunSettings?: GrokImageRunSettings<'text_to_image'>;
   flux3ImageRunSettings?: Flux3ImageRunSettings<'text_to_image'>;
   recraftRunSettings?: RecraftRunSettings;
-  ideogram45Quality?: Ideogram45Quality;
-  ideogram45EditPrecision?: Ideogram45EditPrecision;
-  ideogram45RunSettings?: Ideogram45TextRunSettings;
+  ideogram46Quality?: Ideogram46Quality;
+  ideogram46EditPrecision?: Ideogram46EditPrecision;
+  ideogram46Background?: Ideogram46Background;
+  ideogram46PromptExpansion?: boolean;
+  ideogram46AnnotationMode?: Ideogram46AnnotationMode;
+  ideogram46ContextWindow?: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox?: Ideogram46ContextWindowBox;
+  ideogram46RunSettings?: Ideogram46TextRunSettings;
   flux2MaxImageSize?: string;
   flux3ImageAspectRatio?: Flux3ImageAspectRatio;
   flux3ImageResolution?: Flux3ImageResolution;

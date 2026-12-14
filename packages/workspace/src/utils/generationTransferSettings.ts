@@ -46,8 +46,8 @@ import {
 } from '../services/modelConfig';
 import { resolveFlux3Settings } from './flux3';
 import { resolveFlux3ImageRunSettings, serializeFlux3ImageGenerationOptions } from '../services/flux3ImageRunSettings';
-import { IDEOGRAM_45_DEFAULTS, isIdeogram45Model } from '../services/ideogram45Config';
-import { resolveIdeogram45RunSettings, serializeIdeogram45GenerationOptions } from '../services/ideogram45RunSettings';
+import { IDEOGRAM_46_DEFAULTS, IDEOGRAM_46_LEGACY_MODEL_IDS, isIdeogram46Model } from '../services/ideogram46Config';
+import { resolveIdeogram46RunSettings, serializeIdeogram46GenerationOptions } from '../services/ideogram46RunSettings';
 import { NANO_BANANA_DEFAULTS } from '../services/nanoBananaConfig';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions } from '../services/nanoBananaRunSettings';
 import { GPT_IMAGE_25_DEFAULTS } from '../services/gptImage25Config';
@@ -190,7 +190,7 @@ const IMAGE_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
   { matches: (modelId) => isTokenHubGptImage25Model(modelId), defaults: TOKENHUB_GPT_IMAGE_25_DEFAULTS },
   { matches: (modelId) => isGptImage25Model(modelId), defaults: GPT_IMAGE_25_DEFAULTS },
   { matches: (modelId) => isKrea3Model(modelId), defaults: KREA_3_DEFAULTS },
-  { matches: (modelId) => isIdeogram45Model(modelId), defaults: IDEOGRAM_45_DEFAULTS },
+  { matches: (modelId) => isIdeogram46Model(modelId), defaults: IDEOGRAM_46_DEFAULTS },
   {
     matches: (modelId) => isRecraftV4ProModel(modelId),
     defaults: () => serializeRecraftGenerationOptions(resolveRecraftRunSettings({}, 'restore')),
@@ -354,17 +354,25 @@ export const resolveGenerationTransferOptions = (
       ...serializeGptImage25GenerationOptions(settings),
     }; // Restoring settings and retrying share the same defaults for missing or malformed controls.
   }
-  if (isIdeogram45Model(normalizedModelId)) {
-    const settings = resolveIdeogram45RunSettings({
+  if (isIdeogram46Model(normalizedModelId)) {
+    const rawOptions = generation.falOptions;
+    const isLegacyIdeogram45 = typeof generation.modelId === 'string'
+      && (IDEOGRAM_46_LEGACY_MODEL_IDS as readonly string[]).includes(generation.modelId);
+    const settings = resolveIdeogram46RunSettings({
       kind: generation.kind === 'image_edit' ? 'image_edit' : 'text_to_image',
-      quality: resolvedOptions.ideogram45Quality,
-      editPrecision: resolvedOptions.ideogram45EditPrecision,
+      quality: rawOptions?.ideogram46Quality ?? rawOptions?.ideogram45Quality ?? resolvedOptions.ideogram46Quality,
+      editPrecision: rawOptions?.ideogram46EditPrecision ?? rawOptions?.ideogram45EditPrecision ?? resolvedOptions.ideogram46EditPrecision,
+      background: resolvedOptions.ideogram46Background,
+      enablePromptExpansion: resolvedOptions.ideogram46PromptExpansion,
+      annotationMode: rawOptions?.ideogram46AnnotationMode ?? (isLegacyIdeogram45 ? 'reference' : resolvedOptions.ideogram46AnnotationMode),
+      contextWindow: resolvedOptions.ideogram46ContextWindow,
+      contextWindowBox: resolvedOptions.ideogram46ContextWindowBox,
       imageSizeSelection: resolvedOptions.imageSizeSelection,
       numImages: resolvedOptions.numImages,
     }, 'restore');
     return {
       ...resolvedOptions,
-      ...serializeIdeogram45GenerationOptions(settings),
+      ...serializeIdeogram46GenerationOptions(settings),
     };
   }
   return normalizedModelId === FLUX_3_VIDEO_MODEL_ID

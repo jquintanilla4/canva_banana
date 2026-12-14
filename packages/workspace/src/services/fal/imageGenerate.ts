@@ -7,8 +7,8 @@ import { resolveKrea3SettingsForRequest, serializeKrea3Input } from './krea3';
 import { getNanoBananaSelectorModelId } from '../nanoBananaConfig';
 import { resolveNanoBananaSettingsForRequest, serializeNanoBananaInput } from './nanoBanana';
 import { resolveFlux3ImageSettingsForRequest, serializeFlux3ImageInput } from './flux3Image';
-import { IDEOGRAM_45_MODEL_ID, isIdeogram45Model } from '../ideogram45Config';
-import { resolveIdeogram45TextInput, type Ideogram45TextRequest } from './ideogram45';
+import { isIdeogram46Model } from '../ideogram46Config';
+import { resolveIdeogram46SettingsForRequest, serializeIdeogram46TextInput, type Ideogram46TextRequest } from './ideogram46';
 import {
   resolveGptImage25SettingsForRequest, resolveGptImage26SettingsForRequest,
   serializeGptImage25Input, serializeGptImage26Input,
@@ -54,11 +54,13 @@ export const generateImage = async (
   const krea3Settings = isKrea3Model(selectedModelId) ? resolveKrea3SettingsForRequest('text_to_image', options) : undefined;
   const flux3Settings = selectedModelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID
     ? resolveFlux3ImageSettingsForRequest('text_to_image', options) : undefined;
+  const ideogram46Settings = isIdeogram46Model(selectedModelId)
+    ? resolveIdeogram46SettingsForRequest('text_to_image', options) : undefined;
   const modelId = (seedream55Settings && SEEDREAM_55_ENDPOINTS[seedream55Settings.kind]) ?? krea3Settings?.endpoint ?? nanoBananaSettings?.endpoint ?? gptImage25Settings?.endpoint ?? gptImage26Settings?.endpoint
-    ?? flux3Settings?.endpoint ?? (isIdeogram45Model(selectedModelId) ? IDEOGRAM_45_MODEL_ID : selectedModelId);
+    ?? flux3Settings?.endpoint ?? ideogram46Settings?.endpoint ?? selectedModelId;
   const gptImageInput = gptImage25Settings ? serializeGptImage25Input(gptImage25Settings)
     : gptImage26Settings ? serializeGptImage26Input(gptImage26Settings) : undefined;
-  const ideogram45Input = isIdeogram45Model(modelId) ? resolveIdeogram45TextInput(options) : undefined;
+  const ideogram46Input = ideogram46Settings ? serializeIdeogram46TextInput(ideogram46Settings) : undefined;
   const isGptImage25 = isGptImage25Model(modelId);
   const isNanoBananaTextToImage = isNanoBananaTextToImageModelId(modelId);
   const isRecraftV4ProTextToImage = isRecraftV4ProModel(modelId);
@@ -100,7 +102,7 @@ export const generateImage = async (
   if (seedream55Settings) Object.assign(body, serializeSeedream55Input(seedream55Settings));
   if (grokSettings) Object.assign(body, serializeGrokImageInput(grokSettings));
 
-  if (!seedream55Settings && !krea3Settings && !grokSettings && !nanoBananaSettings && !ideogram45Input && !gptImageInput && !flux3Settings && !isRecraftV4ProTextToImage && typeof numImagesOption === 'number' && Number.isFinite(numImagesOption)) {
+  if (!seedream55Settings && !krea3Settings && !grokSettings && !nanoBananaSettings && !ideogram46Input && !gptImageInput && !flux3Settings && !isRecraftV4ProTextToImage && typeof numImagesOption === 'number' && Number.isFinite(numImagesOption)) {
     const maxNumImages = getFalNumImageMaxForModel(modelId); // Read max outputs from model capability.
     const normalized = Math.min(maxNumImages, Math.max(1, Math.floor(numImagesOption))); // Clamp request into supported range.
     if (normalized >= 1) {
@@ -108,10 +110,10 @@ export const generateImage = async (
     }
   }
 
-  const requestBody = flux3Settings ? serializeFlux3ImageInput(prompt, flux3Settings) : ideogram45Input ? {
+  const requestBody = flux3Settings ? serializeFlux3ImageInput(prompt, flux3Settings) : ideogram46Input ? {
     prompt,
-    ...ideogram45Input,
-  } satisfies Ideogram45TextRequest : body;
+    ...ideogram46Input,
+  } satisfies Ideogram46TextRequest : body;
   const result = await subscribeFalImage(modelId, requestBody, options);
 
   const data = result?.data as { description?: string; generated_text?: string | null } | undefined;

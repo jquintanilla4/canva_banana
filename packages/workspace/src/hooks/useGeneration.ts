@@ -26,8 +26,9 @@ import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions, typ
 import { getGenerationTransferOptionDefaults } from '../utils/generationTransferSettings';
 import { toPicturePaths } from '../utils/annotationPaths';
 import { getGoogleImageAspectRatio } from '../services/nanoBananaAspectRatioPolicy';
-import { IDEOGRAM_45_DEFAULTS, isIdeogram45Model } from '../services/ideogram45Config';
-import { resolveIdeogram45RunSettings, serializeIdeogram45GenerationOptions, type Ideogram45RunSettings } from '../services/ideogram45RunSettings';
+import { IDEOGRAM_46_LEGACY_MODEL_IDS, isIdeogram46Model } from '../services/ideogram46Config';
+import { resolveIdeogram46RunSettings, serializeIdeogram46GenerationOptions, type Ideogram46RunSettings } from '../services/ideogram46RunSettings';
+import { hasIdeogram46MaskPaths } from '../services/fal/ideogram46';
 import { getModelReferenceCapabilities } from '../services/modelReferenceCapabilities';
 import { HappyWanInputError } from '../services/fal/happyWan';
 import {
@@ -638,8 +639,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
     seedream55Background, seedream55OutputFormat,
     gptImage26Quality, gptImage26Background, gptImage26ReasoningEffort, gptImage26OutputFormat, gptImage26FrameDurationMs, gptImage26FrameCount,
     gptImage25Quality,
-    ideogram45Quality,
-    ideogram45EditPrecision,
+    ideogram46Quality,
+    ideogram46EditPrecision,
+    ideogram46Background,
+    ideogram46PromptExpansion,
+    ideogram46AnnotationMode,
+    ideogram46ContextWindow,
+    ideogram46ContextWindowBox,
     gptImage25Background,
     gptImage25Variant,
     tokenHubGptImage25Quality,
@@ -881,7 +887,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return;
     }
     const tokenHubModelForRun = isTokenHubImageModel(falModelIdForRun) ? falModelIdForRun : undefined;
-    const falOptionsOverride = generationOverride && (isNanoBananaEditModelId(falModelIdForRun) || isIdeogram45Model(falModelIdForRun) || isGptImage25Model(falModelIdForRun) || tokenHubModelForRun || isGptImage26Model(falModelIdForRun) || getSeedream55ModelProvider(falModelIdForRun))
+    const falOptionsOverride = generationOverride && (isNanoBananaEditModelId(falModelIdForRun) || isIdeogram46Model(falModelIdForRun) || isGptImage25Model(falModelIdForRun) || tokenHubModelForRun || isGptImage26Model(falModelIdForRun) || getSeedream55ModelProvider(falModelIdForRun))
       ? { ...getGenerationTransferOptionDefaults(falModelIdForRun, generationOverride.falOptions ?? {}), ...generationOverride.falOptions }
       : generationOverride?.falOptions ?? {};
     const rawFalImageSizeSelection = falOptionsOverride.imageSizeSelection ?? falImageSizeSelection;
@@ -1233,7 +1239,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isNanoBananaModel = !isVideoMode && isNanoBananaEditModelId(falModelIdForRun);
     const isGptImage26ModelForRun = !isVideoMode && isGptImage26Model(falModelIdForRun);
     const isGptImage25ModelForRun = !isVideoMode && isGptImage25Model(falModelIdForRun);
-    const isIdeogram45ModelForRun = !isVideoMode && isIdeogram45Model(falModelIdForRun);
+    const isIdeogram46ModelForRun = !isVideoMode && isIdeogram46Model(falModelIdForRun);
     const isKrea3ModelForRun = !isVideoMode && isKrea3Model(falModelIdForRun);
     const isGrokImagineModel = !isVideoMode && falModelIdForRun === GROK_IMAGINE_IMAGE_MODEL_ID; // Grok text-to-image.
     const isFlux3ImageModelForRun = !isVideoMode && falModelIdForRun === FLUX_3_TEXT_TO_IMAGE_MODEL_ID;
@@ -1312,7 +1318,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const requestedImageKind = (overrideKind ? overrideKind === 'text_to_image' : !activePrimary || isRecraftV4ProModelForRun)
       ? 'text_to_image' : 'image_edit';
     let nanoBananaSettingsForRun: NanoBananaRunSettings | undefined;
-    let ideogram45SettingsForRun: Ideogram45RunSettings | undefined;
+    let ideogram46SettingsForRun: Ideogram46RunSettings | undefined;
     let gptImage26SettingsForRun: GptImage26RunSettings | undefined;
     let seedream55SettingsForRun: Seedream55RunSettings | undefined;
     let gptImage25SettingsForRun: GptImage25RunSettings | undefined;
@@ -1332,7 +1338,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? layoutAnchor ?? retryAnchor
       : undefined;
     let recraftSettingsForRun: RecraftRunSettings | undefined;
-    if (isSeedream55ModelForRun || (usingFal && (isKrea3ModelForRun || isNanoBananaModel || isIdeogram45ModelForRun || isGptImage25ModelForRun || isGptImage26ModelForRun || isGrokImagineModel || isRecraftV4ProModelForRun))) {
+    if (isSeedream55ModelForRun || (usingFal && (isKrea3ModelForRun || isNanoBananaModel || isIdeogram46ModelForRun || isGptImage25ModelForRun || isGptImage26ModelForRun || isGrokImagineModel || isRecraftV4ProModelForRun))) {
       try {
         const commonRunInput = {
           kind: requestedImageKind,
@@ -1348,11 +1354,35 @@ export const useGeneration = (args: UseGenerationArgs) => {
             webSearch: generationOverride ? falOptionsOverride.nanoBananaWebSearch : nanoBananaWebSearch,
             thinkingLevel: generationOverride ? falOptionsOverride.nanoBananaThinkingLevel : nanoBananaThinkingLevel,
           }, validation);
-        } else if (isIdeogram45ModelForRun) {
-          ideogram45SettingsForRun = resolveIdeogram45RunSettings({
+        } else if (isIdeogram46ModelForRun) {
+          const isLegacyIdeogram45Run = typeof rawOverrideModelId === 'string'
+            && (IDEOGRAM_46_LEGACY_MODEL_IDS as readonly string[]).includes(rawOverrideModelId);
+          const ideogramAnnotationModeForRun = (generationOverride
+            ? (generationOverride.falOptions?.ideogram46AnnotationMode ?? (isLegacyIdeogram45Run ? 'reference' : falOptionsOverride.ideogram46AnnotationMode))
+            : ideogram46AnnotationMode) ?? 'mask';
+          const ideogramHasMaskForRun = requestedImageKind === 'image_edit'
+            && hasIdeogram46MaskPaths(editToolForRun, editPathsForRun, ideogramAnnotationModeForRun);
+          const ideogramSourceDimensions = activePrimary
+            ? {
+                width: activePrimary.naturalWidth || activePrimary.width,
+                height: activePrimary.naturalHeight || activePrimary.height,
+              }
+            : undefined;
+          ideogram46SettingsForRun = resolveIdeogram46RunSettings({
             ...commonRunInput,
-            quality: generationOverride ? falOptionsOverride.ideogram45Quality : ideogram45Quality,
-            editPrecision: generationOverride ? falOptionsOverride.ideogram45EditPrecision : ideogram45EditPrecision,
+            quality: generationOverride
+              ? (generationOverride.falOptions?.ideogram46Quality ?? generationOverride.falOptions?.ideogram45Quality ?? falOptionsOverride.ideogram46Quality)
+              : ideogram46Quality,
+            editPrecision: generationOverride
+              ? (generationOverride.falOptions?.ideogram46EditPrecision ?? generationOverride.falOptions?.ideogram45EditPrecision ?? falOptionsOverride.ideogram46EditPrecision)
+              : ideogram46EditPrecision,
+            background: generationOverride ? falOptionsOverride.ideogram46Background : ideogram46Background,
+            enablePromptExpansion: generationOverride ? falOptionsOverride.ideogram46PromptExpansion : ideogram46PromptExpansion,
+            annotationMode: ideogramAnnotationModeForRun,
+            contextWindow: generationOverride ? falOptionsOverride.ideogram46ContextWindow : ideogram46ContextWindow,
+            contextWindowBox: generationOverride ? falOptionsOverride.ideogram46ContextWindowBox : ideogram46ContextWindowBox,
+            hasMask: ideogramHasMaskForRun,
+            sourceDimensions: ideogramSourceDimensions,
           }, validation);
         } else if (isSeedream55ModelForRun) {
           seedream55SettingsForRun = resolveSeedream55RunSettings(requestedImageKind, generationOverride ? falOptionsOverride : {
@@ -3496,9 +3526,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const tracksImageJob = usingFal || usingTokenHub || usingVolcengineImage || usingJimengCanvasImage;
     const generationModelLabel = tracksImageJob ? getFalModelLabel(falModelIdForRun) : 'Google Gemini';
     const shouldValidateFalOptions = (usingFal || usingTokenHub)
-      && (isNanoBananaModel || isGrokImagineModel || isGptImage25ModelForRun || usingTokenHub || isGptImage26ModelForRun || isIdeogram45ModelForRun || isSeedream55ModelForRun);
-    const falNumImageMaxForRun = getFalNumImageMaxForModel(falModelIdForRun); // Read output cap from active model.
-    const resolvedImageSettings = krea3SettingsForRun ?? nanoBananaSettingsForRun ?? ideogram45SettingsForRun ?? gptImage25SettingsForRun ?? tokenHubOperation ?? gptImage26SettingsForRun ?? grokImageSettingsForRun
+      && (isNanoBananaModel || isGrokImagineModel || isGptImage25ModelForRun || usingTokenHub || isGptImage26ModelForRun || isIdeogram46ModelForRun || isSeedream55ModelForRun);
+    const falNumImageMaxForRun = getFalNumImageMaxForModel(falModelIdForRun);
+    const resolvedImageSettings = krea3SettingsForRun ?? nanoBananaSettingsForRun ?? ideogram46SettingsForRun ?? gptImage25SettingsForRun ?? tokenHubOperation ?? gptImage26SettingsForRun ?? grokImageSettingsForRun
       ?? seedream55SettingsForRun ?? flux3ImageSettingsForRun;
     const numImagesForValidation = generationOverride && resolvedImageSettings
       ? resolvedImageSettings.numImages ?? 1 : falNumImagesForRun;
@@ -3533,7 +3563,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return;
     }
 
-    const supportsEditReferenceImages = usingTokenHub || isKrea3ModelForRun || isNanoBananaModel || isGptImage25ModelForRun || isGptImage26ModelForRun || isSeedream55ModelForRun || isIdeogram45ModelForRun || isFlux3ImageModelForRun || isGrokImagineModel;
+    const supportsEditReferenceImages = usingTokenHub || isKrea3ModelForRun || isNanoBananaModel || isGptImage25ModelForRun || isGptImage26ModelForRun || isSeedream55ModelForRun || isIdeogram46ModelForRun || isFlux3ImageModelForRun || isGrokImagineModel;
     const referenceCanvasImages = !resumeJimengImageJobId && tracksImageJob && !isTextToImage && !isUpscaleModel && supportsEditReferenceImages
       ? referenceImageIdsForRun.filter(id => id !== primaryImageIdForRun)
         .map(id => images.find(image => image.id === id)).filter(isImageCanvasMedia)
@@ -3568,7 +3598,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         ...(krea3SettingsForRun ? serializeKrea3GenerationOptions(krea3SettingsForRun) : {}),
         ...(grokImageSettingsForRun ? serializeGrokImageGenerationOptions(grokImageSettingsForRun) : {}),
         ...(recraftSettingsForRun ? serializeRecraftGenerationOptions(recraftSettingsForRun) : {}),
-        ...(ideogram45SettingsForRun ? serializeIdeogram45GenerationOptions(ideogram45SettingsForRun) : {}),
+        ...(ideogram46SettingsForRun ? serializeIdeogram46GenerationOptions(ideogram46SettingsForRun) : {}),
         ...(generationKind === 'upscale' ? { scaleFactor: falScaleFactorForRun } : {}),
         ...(isSeedvrUpscaleModel ? { noiseScale: falNoiseScaleForRun } : {}),
         ...(isCrystalUpscaleModel ? { creativity: falCreativityForRun } : {}),
@@ -3704,8 +3734,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
 
         if (!editParams) {
           const fluxTextSettings = flux3ImageSettingsForRun?.kind === 'text_to_image' ? flux3ImageSettingsForRun : undefined;
-          const textToImageModelId = fluxTextSettings?.endpoint ?? krea3SettingsForRun?.endpoint ?? nanoBananaSettingsForRun?.endpoint ?? gptImage25SettingsForRun?.endpoint ?? gptImage26SettingsForRun?.endpoint ?? (seedream55SettingsForRun && SEEDREAM_55_ENDPOINTS.text_to_image) ?? grokImageSettingsForRun?.endpoint ?? recraftSettingsForRun?.endpoint ?? (isIdeogram45ModelForRun
-            ? falModelIdForRun
+          const textToImageModelId = fluxTextSettings?.endpoint ?? krea3SettingsForRun?.endpoint ?? nanoBananaSettingsForRun?.endpoint ?? gptImage25SettingsForRun?.endpoint ?? gptImage26SettingsForRun?.endpoint ?? (seedream55SettingsForRun && SEEDREAM_55_ENDPOINTS.text_to_image) ?? grokImageSettingsForRun?.endpoint ?? recraftSettingsForRun?.endpoint ?? (ideogram46SettingsForRun?.kind === 'text_to_image'
+            ? ideogram46SettingsForRun.endpoint
             : isGrokImagineModel
               ? GROK_IMAGINE_IMAGE_MODEL_ID
               : isRecraftV4ProModelForRun
@@ -3727,7 +3757,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             ...(krea3SettingsForRun?.kind === 'text_to_image' ? { krea3RunSettings: krea3SettingsForRun } : {}),
             ...(grokImageSettingsForRun?.kind === 'text_to_image' ? { grokImageRunSettings: grokImageSettingsForRun } : {}),
             ...(recraftSettingsForRun ? { recraftRunSettings: recraftSettingsForRun } : {}),
-            ...(ideogram45SettingsForRun?.kind === 'text_to_image' ? { ideogram45RunSettings: ideogram45SettingsForRun } : {}),
+            ...(ideogram46SettingsForRun?.kind === 'text_to_image' ? { ideogram46RunSettings: ideogram46SettingsForRun } : {}),
             ...(fluxTextSettings ? { flux3ImageRunSettings: fluxTextSettings } : {}),
             ...(!resolvedImageSettings ? { numImages: normalizedFalNumImages } : {}),
           }));
@@ -3763,7 +3793,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             ...(gptImage25SettingsForRun?.kind === 'image_edit' ? { gptImage25RunSettings: gptImage25SettingsForRun } : {}),
             ...(krea3SettingsForRun?.kind === 'image_edit' ? { krea3RunSettings: krea3SettingsForRun } : {}),
             ...(grokImageSettingsForRun?.kind === 'image_edit' ? { grokImageRunSettings: grokImageSettingsForRun } : {}),
-            ...(ideogram45SettingsForRun?.kind === 'image_edit' ? { ideogram45RunSettings: ideogram45SettingsForRun } : {}),
+            ...(ideogram46SettingsForRun?.kind === 'image_edit' ? { ideogram46RunSettings: ideogram46SettingsForRun } : {}),
             ...(flux3ImageSettingsForRun?.kind === 'image_edit' ? { flux3ImageRunSettings: flux3ImageSettingsForRun } : {}),
             ...(!resolvedImageSettings ? { numImages: normalizedFalNumImages } : {}),
             onQueueUpdate: handleImageQueueUpdate,
@@ -4011,8 +4041,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
     seedream55Background, seedream55OutputFormat,
     gptImage26Quality, gptImage26Background, gptImage26ReasoningEffort, gptImage26OutputFormat, gptImage26FrameDurationMs, gptImage26FrameCount,
     gptImage25Quality,
-    ideogram45Quality,
-    ideogram45EditPrecision,
+    ideogram46Quality,
+    ideogram46EditPrecision,
+    ideogram46Background,
+    ideogram46PromptExpansion,
+    ideogram46AnnotationMode,
+    ideogram46ContextWindow,
+    ideogram46ContextWindowBox,
     gptImage25Background,
     gptImage25Variant,
     tokenHubGptImage25Quality,

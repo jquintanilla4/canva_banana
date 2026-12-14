@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { useSelectionState } from '../useSelectionState';
 import {
   GPT_IMAGE_25_MODEL_ID,
-  IDEOGRAM_45_MODEL_ID,
+  IDEOGRAM_46_MODEL_ID,
   MINIMAX_H3_VIDEO_MODEL_ID,
   KREA_3_MODEL_ID,
 } from '../../services/modelConfig';
@@ -118,7 +118,7 @@ describe('useSelectionState (image references)', () => {
     expect(onReferenceLimit).toHaveBeenCalledWith(7);
   });
 
-  it.each([{ modelId: KREA_3_MODEL_ID, limit: 7 }, { modelId: GPT_IMAGE_25_MODEL_ID, limit: 15 }, { modelId: IDEOGRAM_45_MODEL_ID, limit: 4 }])('trims $modelId references when annotate reserves an input slot', ({ modelId, limit }) => {
+  it.each([{ modelId: KREA_3_MODEL_ID, limit: 7 }, { modelId: GPT_IMAGE_25_MODEL_ID, limit: 15 }, { modelId: IDEOGRAM_46_MODEL_ID, limit: 4 }])('trims $modelId references when annotate reserves an input slot', ({ modelId, limit }) => {
     const images = Array.from({ length: limit }, (_, index) => buildCanvasMedia(`ref-${index + 1}`));
     const onReferenceLimit = vi.fn();
     const { result, rerender } = renderHook(

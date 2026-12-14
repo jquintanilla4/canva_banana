@@ -2,6 +2,7 @@ import type { UiMessage } from '../localization/uiMessage';
 import { useLocale } from '../localization/LocaleProvider';
 import { localizeModelStatus } from '../localization/modelUiCopy';
 import { BoundingBoxesGuide, type BoundingBoxesControls } from './canvas/BoundingBoxesGuide';
+import { IdeogramContextWindowOverlay } from './canvas/IdeogramContextWindowOverlay';
 import { getBoundingBoxLayoutViewport } from './canvas/boundingBoxGeometry';
 import { CanvasActionButton as ActionButton } from './canvas/CanvasActionButton';
 import { TranscriptPopover } from './canvas/TranscriptPopover';
@@ -105,6 +106,12 @@ interface CanvasProps {
   videoPromptAreaProfiles?: Record<string, VideoModelCapabilityProfile>;
   tool: Tool;
   boundingBoxes?: BoundingBoxesControls;
+  ideogramContextWindow?: {
+    image: CanvasImage;
+    box: import('../types').Ideogram46ContextWindowBox;
+    onChange: (box: import('../types').Ideogram46ContextWindowBox) => void;
+    onReset: () => void;
+  };
   documentVersion?: number;
   promptFooterRef?: React.RefObject<HTMLElement | null>;
   canCreateVideoPromptAreas?: boolean;
@@ -220,6 +227,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   videoPromptAreaProfiles,
   tool,
   boundingBoxes,
+  ideogramContextWindow,
   documentVersion,
   promptFooterRef,
   canCreateVideoPromptAreas = true,
@@ -1640,6 +1648,17 @@ export const Canvas: React.FC<CanvasProps> = ({
           isToolActive={isBoundingBoxesToolActive && !isBoundingBoxInteractionSuspended}
           canDraw={currentTool === Tool.BOUNDING_BOXES && !isBoundingBoxInteractionSuspended}
           canDeleteLayout={!isBoundingBoxInteractionSuspended}
+        />
+      )}
+      {!isPresentationMode && !effectiveCropMode && !effectiveTransformMode && ideogramContextWindow && (
+        <IdeogramContextWindowOverlay
+          image={ideogramContextWindow.image}
+          box={ideogramContextWindow.box}
+          scale={scale}
+          pan={pan}
+          interactive={appMode === 'CANVAS'}
+          onChange={ideogramContextWindow.onChange}
+          onReset={ideogramContextWindow.onReset}
         />
       )}
       {perfHudEnabled && (

@@ -8,7 +8,7 @@ import {
   FLUX_3_VIDEO_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
   GPT_IMAGE_25_MODEL_ID,
-  IDEOGRAM_45_MODEL_ID,
+  IDEOGRAM_46_MODEL_ID,
   JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE_25_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
@@ -36,7 +36,7 @@ import type { UseFalSettingsResult } from '../useFalSettings';
 import type { AppState } from '../useCanvasHistory';
 import type { SelectionStateResult } from '../useSelectionState';
 import { useGeneration as useGenerationHook } from '../useGeneration';
-import { serializeIdeogram45GenerationOptions } from '../../services/ideogram45RunSettings';
+import { serializeIdeogram46GenerationOptions } from '../../services/ideogram46RunSettings';
 import { serializeGptImage25GenerationOptions } from '../../services/gptImage25RunSettings';
 import { HAPPY_WAN_ENDPOINTS, HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHappyWanSettings } from '../../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
@@ -3250,7 +3250,7 @@ describe('useGeneration (seedance 2)', () => {
     expect(vi.mocked(generateGoogleImage)).not.toHaveBeenCalled();
   });
 
-  it.each([{ modelId: KREA_3_MODEL_ID, limit: 6 }, { modelId: GPT_IMAGE_25_MODEL_ID, limit: 14 }, { modelId: IDEOGRAM_45_MODEL_ID, limit: 3 }])('caps $modelId annotate references at $limit', async ({ modelId, limit }) => {
+  it.each([{ modelId: KREA_3_MODEL_ID, limit: 6 }, { modelId: GPT_IMAGE_25_MODEL_ID, limit: 14 }, { modelId: IDEOGRAM_46_MODEL_ID, limit: 3 }])('caps $modelId annotate references at $limit', async ({ modelId, limit }) => {
     const primary = buildCanvasMedia('primary', 'image') as CanvasImage & { element: HTMLImageElement };
     const references = Array.from({ length: limit + 1 }, (_, index) => buildCanvasMedia(`ref-${index + 1}`, 'image'));
     const fal = createFalStub();
@@ -3358,14 +3358,16 @@ describe('useGeneration (seedance 2)', () => {
   });
   it.each((['text_to_image', 'image_edit'] as const).flatMap(kind =>
     (['live', 'saved', 'missing', 'malformed', 'undefined'] as const).map(settings => ({ kind, settings })),
-  ))('replays Ideogram 4.5 $kind with $settings settings instead of live picker values', async ({ kind, settings }) => {
+  ))('replays Ideogram 4.6 $kind with $settings settings instead of live picker values', async ({ kind, settings }) => {
     const primary = buildCanvasMedia('ideogram-primary', 'image') as CanvasImage & { element: HTMLImageElement };
     const reference = buildCanvasMedia('ideogram-reference', 'image') as CanvasImage & { element: HTMLImageElement };
     const fal = createFalStub();
     fal.falModelMode = 'image';
-    fal.falImageModelId = IDEOGRAM_45_MODEL_ID;
-    fal.ideogram45Quality = 'low';
-    fal.ideogram45EditPrecision = 'regular';
+    fal.falImageModelId = IDEOGRAM_46_MODEL_ID;
+    fal.ideogram46Quality = 'low';
+    fal.ideogram46EditPrecision = 'regular';
+    fal.ideogram46Background = 'opaque';
+    fal.ideogram46PromptExpansion = false;
     fal.falImageSizeSelection = '2560x1440';
     fal.falNumImages = 3;
     let queuedJobs: FalQueueJob[] = [];
@@ -3382,18 +3384,18 @@ describe('useGeneration (seedance 2)', () => {
       setError: vi.fn(), setIsLoading: vi.fn(), setFalJobs, setState: vi.fn(), setToastMessage: vi.fn(), setTool: vi.fn(),
     }));
     const expectedOptions = settings === 'live'
-      ? { ideogram45Quality: 'low' as const, ideogram45EditPrecision: 'regular' as const, imageSizeSelection: '2560x1440' as const, numImages: 3 }
+      ? { ideogram46Quality: 'low' as const, ideogram46EditPrecision: 'regular' as const, imageSizeSelection: '2560x1440' as const, numImages: 3 }
       : settings === 'saved'
-      ? { ideogram45Quality: 'high' as const, ideogram45EditPrecision: 'high' as const, imageSizeSelection: 'auto' as const, numImages: 8 }
-      : { ideogram45Quality: 'medium' as const, ideogram45EditPrecision: 'regular' as const, imageSizeSelection: 'auto' as const, numImages: 1 };
+      ? { ideogram46Quality: 'high' as const, ideogram46EditPrecision: 'high' as const, imageSizeSelection: 'auto' as const, numImages: 8 }
+      : { ideogram46Quality: 'medium' as const, ideogram46EditPrecision: 'regular' as const, imageSizeSelection: 'auto' as const, numImages: 1 };
     const falOptions = settings === 'saved' ? expectedOptions : settings === 'malformed'
-      ? { ideogram45Quality: 'bad', ideogram45EditPrecision: 'bad', imageSizeSelection: 'auto_2K', numImages: NaN } as unknown as typeof expectedOptions
+      ? { ideogram46Quality: 'bad', ideogram46EditPrecision: 'bad', imageSizeSelection: 'auto_2K', numImages: NaN } as unknown as typeof expectedOptions
       : settings === 'undefined'
-        ? { ideogram45Quality: undefined, ideogram45EditPrecision: undefined, imageSizeSelection: undefined, numImages: undefined }
+        ? { ideogram46Quality: undefined, ideogram46EditPrecision: undefined, imageSizeSelection: undefined, numImages: undefined }
         : undefined;
     await act(async () => {
       void result.current.handleGenerate(settings === 'live' ? undefined : {
-        kind, prompt: 'Replay image', provider: 'fal', modelId: IDEOGRAM_45_MODEL_ID, modelMode: 'image',
+        kind, prompt: 'Replay image', provider: 'fal', modelId: IDEOGRAM_46_MODEL_ID, modelMode: 'image',
         primaryImageId: kind === 'image_edit' ? primary.id : undefined,
         referenceImageIds: kind === 'image_edit' ? [reference.id] : [], falOptions,
       });
@@ -3401,18 +3403,18 @@ describe('useGeneration (seedance 2)', () => {
     });
     const request = kind === 'text_to_image' ? vi.mocked(generateFalImage).mock.calls[0]?.[1] : vi.mocked(generateFalImageEdit).mock.calls[0]?.[1];
     expect(request).toMatchObject({
-      modelId: IDEOGRAM_45_MODEL_ID,
-      ideogram45RunSettings: {
+      modelId: IDEOGRAM_46_MODEL_ID,
+      ideogram46RunSettings: {
         kind, imageSizeSelection: expectedOptions.imageSizeSelection,
-        numImages: expectedOptions.numImages, quality: expectedOptions.ideogram45Quality,
-        editPrecision: expectedOptions.ideogram45EditPrecision,
+        numImages: expectedOptions.numImages, quality: expectedOptions.ideogram46Quality,
+        editPrecision: expectedOptions.ideogram46EditPrecision,
       },
     });
-    const resolved = request?.ideogram45RunSettings;
+    const resolved = request?.ideogram46RunSettings;
     expect(resolved).toBeDefined();
-    expect(queuedJobs[0]?.retryInputs?.falOptions).toMatchObject(serializeIdeogram45GenerationOptions(resolved!));
-    expect(request).not.toHaveProperty('ideogram45Quality');
-    expect(request).not.toHaveProperty('ideogram45EditPrecision');
+    expect(queuedJobs[0]?.retryInputs?.falOptions).toMatchObject(serializeIdeogram46GenerationOptions(resolved!));
+    expect(request).not.toHaveProperty('ideogram46Quality');
+    expect(request).not.toHaveProperty('ideogram46EditPrecision');
     expect(request).not.toHaveProperty('imageSize');
     if (kind === 'image_edit') expect(vi.mocked(generateFalImageEdit).mock.calls[0]?.[0].referenceImages).toHaveLength(1);
     expect(queuedJobs[0]?.retryInputs?.falOptions).toMatchObject(expectedOptions);

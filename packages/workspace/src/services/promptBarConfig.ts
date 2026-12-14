@@ -67,9 +67,9 @@ import type {
   WanCreativity,
   WanTargetResolution,
 } from './modelConfig';
-import type { NanoBananaThinkingLevel, GptImage25Variant, GptImage25Background, GptImage25Quality, Ideogram45Quality, Ideogram45EditPrecision, Flux3AspectRatio, Flux3Duration, Flux3ImageAspectRatio, Flux3ImageResolution, Flux3KeyframeTiming, Flux3Resolution, Flux3Variant, KlingV4Variant, KlingV4Resolution, KlingV4AspectRatio, KlingV4Duration } from '../types';
-import { isIdeogram45Model } from './ideogram45Config';
-import { buildIdeogram45Controls } from './promptBar/ideogram45Controls';
+import type { NanoBananaThinkingLevel, GptImage25Variant, GptImage25Background, GptImage25Quality, Ideogram46Quality, Ideogram46EditPrecision, Ideogram46Background, Ideogram46AnnotationMode, Ideogram46ContextWindow, Ideogram46ContextWindowBox, ImageDimensions, Flux3AspectRatio, Flux3Duration, Flux3ImageAspectRatio, Flux3ImageResolution, Flux3KeyframeTiming, Flux3Resolution, Flux3Variant, KlingV4Variant, KlingV4Resolution, KlingV4AspectRatio, KlingV4Duration } from '../types';
+import { isIdeogram46Model } from './ideogram46Config';
+import { buildIdeogram46Controls } from './promptBar/ideogram46Controls';
 import { buildNanoBananaControls } from './promptBar/nanoBananaControls';
 import { buildGptImage25Controls } from './promptBar/gptImage25Controls';
 import { isGptImage25Model } from './gptImage25Config';
@@ -915,10 +915,17 @@ export type PromptBarControlsInput = {
   gptImage26FrameDurationMs?: number;
   gptImage26OutputFormat?: GptImage26OutputFormat;
   gptImage25Quality?: GptImage25Quality;
-  ideogram45Quality?: Ideogram45Quality;
-  ideogram45EditPrecision?: Ideogram45EditPrecision;
+  ideogram46Quality?: Ideogram46Quality;
+  ideogram46EditPrecision?: Ideogram46EditPrecision;
+  ideogram46Background?: Ideogram46Background;
+  ideogram46PromptExpansion?: boolean;
+  ideogram46AnnotationMode?: Ideogram46AnnotationMode;
+  ideogram46ContextWindow?: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox?: Ideogram46ContextWindowBox;
+  ideogram46HasMask?: boolean;
+  ideogram46SourceDimensions?: ImageDimensions;
   gptImage26IsEditing?: boolean;
-  ideogram45IsEditing?: boolean;
+  ideogram46IsEditing?: boolean;
   gptImage25Background?: GptImage25Background;
   gptImage25Variant?: GptImage25Variant;
   tokenHubGptImage25Quality?: TokenHubGptImage25Quality;
@@ -1038,8 +1045,14 @@ export type PromptBarControlsInput = {
   onGptImage26FrameDurationMsChange?: (value: string) => void;
   onGptImage26OutputFormatChange?: (value: string) => void;
   onGptImage25QualityChange?: (value: string) => void;
-  onIdeogram45QualityChange?: (value: string) => void;
-  onIdeogram45EditPrecisionChange?: (value: string) => void;
+  onIdeogram46QualityChange?: (value: string, preserveSourceSize?: boolean) => void;
+  onIdeogram46EditPrecisionChange?: (value: string) => void;
+  onIdeogram46BackgroundChange?: (value: string) => void;
+  onIdeogram46PromptExpansionChange?: (value: string) => void;
+  onIdeogram46AnnotationModeChange?: (value: string) => void;
+  onIdeogram46ContextWindowChange?: (value: string) => void;
+  onIdeogram46ContextWindowBoxChange?: (box: Ideogram46ContextWindowBox) => void;
+  onIdeogram46ContextWindowBoxReset?: () => void;
   onGptImage25BackgroundChange?: (value: string) => void;
   onGptImage25VariantChange?: (value: string) => void;
   onTokenHubGptImage25QualityChange?: (value: string) => void;
@@ -1193,10 +1206,17 @@ export const buildPromptBarModelControls = (
     gptImage26FrameDurationMs,
     gptImage26OutputFormat,
     gptImage25Quality,
-    ideogram45Quality,
-    ideogram45EditPrecision,
+    ideogram46Quality,
+    ideogram46EditPrecision,
+    ideogram46Background,
+    ideogram46PromptExpansion,
+    ideogram46AnnotationMode,
+    ideogram46ContextWindow,
+    ideogram46ContextWindowBox,
+    ideogram46HasMask = false,
+    ideogram46SourceDimensions,
     gptImage26IsEditing = false,
-    ideogram45IsEditing = false,
+    ideogram46IsEditing = false,
     gptImage25Background,
     gptImage25Variant,
     tokenHubGptImage25Quality,
@@ -1306,8 +1326,14 @@ export const buildPromptBarModelControls = (
     onGptImage26FrameDurationMsChange = () => undefined,
     onGptImage26OutputFormatChange = () => undefined,
     onGptImage25QualityChange = () => undefined,
-    onIdeogram45QualityChange = () => undefined,
-    onIdeogram45EditPrecisionChange = () => undefined,
+    onIdeogram46QualityChange = () => undefined,
+    onIdeogram46EditPrecisionChange = () => undefined,
+    onIdeogram46BackgroundChange = () => undefined,
+    onIdeogram46PromptExpansionChange = () => undefined,
+    onIdeogram46AnnotationModeChange = () => undefined,
+    onIdeogram46ContextWindowChange = () => undefined,
+    onIdeogram46ContextWindowBoxChange = () => undefined,
+    onIdeogram46ContextWindowBoxReset,
     onGptImage25BackgroundChange = () => undefined,
     onGptImage25VariantChange = () => undefined,
     onTokenHubGptImage25QualityChange = () => undefined,
@@ -2085,7 +2111,7 @@ export const buildPromptBarModelControls = (
   }
   const isGptImage25 = !isVideoMode && isGptImage25Model(falModelId);
   const isTokenHubGptImage25 = !isVideoMode && isTokenHubGptImage25Model(falModelId);
-  const isIdeogram45 = !isVideoMode && isIdeogram45Model(falModelId);
+  const isIdeogram46 = !isVideoMode && isIdeogram46Model(falModelId);
   if (apiProvider === 'fal' && !isVideoMode && isKrea3Model(falModelId)) {
     controls.push(...buildKrea3Controls({
       isLoading, isEditing: krea3IsEditing, variant: krea3Variant, reasoningLevel: krea3ReasoningLevel,
@@ -2093,12 +2119,29 @@ export const buildPromptBarModelControls = (
       onVariantChange: onKrea3VariantChange, onReasoningLevelChange: onKrea3ReasoningLevelChange,
     }));
   }
-  if (apiProvider === 'fal' && isIdeogram45) {
-    controls.push(...buildIdeogram45Controls({
-      isEditing: ideogram45IsEditing, isLoading,
-      quality: ideogram45Quality, editPrecision: ideogram45EditPrecision, imageSizeSelection: falImageSizeSelection,
-      onSizeChange: onFalImageSizeChange, onQualityChange: onIdeogram45QualityChange,
-      onEditPrecisionChange: onIdeogram45EditPrecisionChange,
+  if (apiProvider === 'fal' && isIdeogram46) {
+    controls.push(...buildIdeogram46Controls({
+      isEditing: ideogram46IsEditing,
+      isLoading,
+      hasMask: ideogram46HasMask,
+      sourceDimensions: ideogram46SourceDimensions,
+      quality: ideogram46Quality,
+      editPrecision: ideogram46EditPrecision,
+      background: ideogram46Background,
+      promptExpansion: ideogram46PromptExpansion,
+      annotationMode: ideogram46AnnotationMode,
+      contextWindow: ideogram46ContextWindow,
+      contextWindowBox: ideogram46ContextWindowBox,
+      imageSizeSelection: falImageSizeSelection,
+      onSizeChange: onFalImageSizeChange,
+      onQualityChange: onIdeogram46QualityChange,
+      onEditPrecisionChange: onIdeogram46EditPrecisionChange,
+      onBackgroundChange: onIdeogram46BackgroundChange,
+      onPromptExpansionChange: onIdeogram46PromptExpansionChange,
+      onAnnotationModeChange: onIdeogram46AnnotationModeChange,
+      onContextWindowChange: onIdeogram46ContextWindowChange,
+      onContextWindowBoxChange: onIdeogram46ContextWindowBoxChange,
+      onContextWindowBoxReset: onIdeogram46ContextWindowBoxReset,
     }));
   }
   if (apiProvider === 'fal' && isGptImage25) {
@@ -2149,7 +2192,7 @@ export const buildPromptBarModelControls = (
 
   const shouldShowNumImagesControl = apiProvider === 'fal'
     && !isVideoMode
-    && (isNanoBananaModel || showTokenHubNanoBananaControls || isGptImage25 || isTokenHubGptImage25 || isGptImage26 || isIdeogram45 || isFalSeedream55 || isJimengSeedream55);
+    && (isNanoBananaModel || showTokenHubNanoBananaControls || isGptImage25 || isTokenHubGptImage25 || isGptImage26 || isIdeogram46 || isFalSeedream55 || isJimengSeedream55);
   if (shouldShowNumImagesControl) {
     const falNumImageMax = getFalNumImageMaxForModel(falModelId); // Match validation text to model limits.
     const falNumImageOptions = getFalNumImageOptionsForModel(falModelId); // Match picker values to model limits.

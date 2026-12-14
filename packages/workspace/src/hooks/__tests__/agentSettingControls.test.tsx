@@ -6,9 +6,10 @@ import { FAL_SEEDANCE_25_VIDEO_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO
 import { buildPromptBarModelControls } from '../../services/promptBarConfig';
 import { buildEmbeddedPromptBarControlsInput, buildFooterPromptBarControlsInput } from '../../services/promptBarSettingsView';
 import { RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID } from '../../services/recraftConfig';
+import { IDEOGRAM_46_MODEL_ID } from '../../services/ideogram46Config';
 import { getSeedance2VolcengineModelCapabilities } from '../../services/volcengineModels';
 import { expandSettingControls } from '../../services/canvasAgent/settingControls';
-import { generateImageTool, generateVideoTool } from '../../services/canvasAgent/tools/generationTools';
+import { editImageTool, generateImageTool, generateVideoTool } from '../../services/canvasAgent/tools/generationTools';
 import { listModelsTool } from '../../services/canvasAgent/tools/inspectTools';
 import { setGenerationSettingsTool } from '../../services/canvasAgent/tools/settingsTools';
 import { createToolContext } from '../../test/fakeAgentHost';
@@ -29,7 +30,7 @@ const item = (id: string, mediaType: 'image' | 'video' = 'image') => ({
 const ITEMS = [item('a'), item('b'), item('c'), item('clip', 'video')];
 const DOCUMENT = { version: 1, images: ITEMS, state: { paths: [] } };
 const NOOP = () => {};
-const MODELS = { image: [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID], video: [FLUX_3_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID] };
+const MODELS = { image: [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, IDEOGRAM_46_MODEL_ID], video: [FLUX_3_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID] };
 const DRAFT_VERSION = SEEDANCE2_VOLCENGINE_MODEL_OPTIONS.find(option => getSeedance2VolcengineModelCapabilities(option.value).supportsDraft)?.value ?? '';
 
 const setup = ({ locale = 'en', blind = false }: { locale?: Locale; blind?: boolean } = {}) => {
@@ -45,7 +46,9 @@ const setup = ({ locale = 'en', blind = false }: { locale?: Locale; blind?: bool
     const modelControls = buildPromptBarModelControls(buildFooterPromptBarControlsInput({
       apiProvider: 'fal', fal,
       flux3: { keyframeError: flux3.keyframeError ?? undefined, onFlux3DurationChange: flux3.handleDurationChange, onFlux3KeyframeTimingChange: flux3.handleKeyframeTimingChange },
-      hasFirstFrameImage: false, isLoading: false, shouldValidateFalOptions: false, isNumImagesInvalid: false,
+      hasFirstFrameImage: Boolean(selection.activePrimaryImage),
+      ideogram46SourceDimensions: selection.activePrimaryImage ? { width: selection.activePrimaryImage.naturalWidth, height: selection.activePrimaryImage.naturalHeight } : undefined,
+      isLoading: false, shouldValidateFalOptions: false, isNumImagesInvalid: false,
     })) ?? [];
     const host = useCanvasAgentHost({
       getCanvasDocument: () => DOCUMENT, prompt, setPrompt, apiProvider: 'fal', fal, selection, falJobs: [], selectedModelId: fal.falModelId, modelControls, blindTestMapping,
@@ -252,12 +255,12 @@ describe('Seedance advanced settings on Volcengine through the assistant', () =>
 
 describe('model notes for the assistant', () => {
   it('name controls that exist on the real models, and stay away during a blind test', async () => {
-    const { run, host, change } = setup();
+    const { run, host, change, current } = setup();
     const noteOf = async (mode: 'image' | 'video', id: string) => {
       const { result } = await listModelsTool.run({ mode }, createToolContext(host()).context);
       return (result as { models: Array<{ id: string; note?: string }> }).models.find(model => model.id === id)?.note ?? '';
     };
-    const controlsIn = (note: string) => [...new Set(note.match(/(?:recraft|flux3)-[a-z0-9-]+/g))];
+    const controlsIn = (note: string) => [...new Set(note.match(/(?:recraft|flux3|fal-ideogram-46)-[a-z0-9-]+/g))];
     const unknownControls = (note: string) => controlsIn(note).filter(id => !settingOf(host(), id));
     await change(RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, []);
     const recraftNote = await noteOf('image', RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID);
@@ -267,6 +270,21 @@ describe('model notes for the assistant', () => {
     const fluxNote = await noteOf('video', FLUX_3_VIDEO_MODEL_ID);
     expect(controlsIn(fluxNote)).toHaveLength(2);
     expect(unknownControls(fluxNote)).toEqual([]);
+    await run(() => editImageTool.run({
+      sourceId: 'a',
+      prompt: 'Change the sign',
+      modelId: IDEOGRAM_46_MODEL_ID,
+      settings: [
+        { control: 'fal-ideogram-46-context-window-box', value: '100, 100, 700, 700' },
+        { control: 'fal-ideogram-46-context-window-select', value: 'box' },
+        { control: 'fal-ideogram-46-edit-precision-select', value: 'high' },
+      ],
+    }, createToolContext(host(), 'denied').context));
+    const ideogramNote = await noteOf('image', IDEOGRAM_46_MODEL_ID);
+    expect(controlsIn(ideogramNote)).toHaveLength(4);
+    expect(unknownControls(ideogramNote)).toEqual([]);
+    expect(current().fal.ideogram46ContextWindowBox).toEqual({ xMin: 100, yMin: 100, xMax: 700, yMax: 700 });
+    expect(host().getSettingsDisplay()).toContainEqual({ key: 'Region', value: '100, 100, 700, 700' });
 
     const blind = setup({ blind: true });
     const listed = await listModelsTool.run({ mode: 'image' }, createToolContext(blind.host()).context);
@@ -283,6 +301,18 @@ describe('the same settings elsewhere', () => {
     const colors = settings.find(control => control.label === 'Preferred colors');
     expect(await run(() => host().setControl(colors?.id ?? '', '#abcdef'))).toBe(true);
     await vi.waitFor(() => expect(current().fal.recraftColors).toEqual([{ r: 171, g: 205, b: 239 }]));
+
+    await run(() => {
+      current().selection.replaceCanvasSelection(['a']);
+      current().fal.handleFalModelChange(IDEOGRAM_46_MODEL_ID);
+      current().fal.handleIdeogram46EditPrecisionChange('high');
+      current().fal.handleIdeogram46ContextWindowChange('box');
+    });
+    const ideogramSettings = host().getSnapshot().settings;
+    expect(JSON.stringify(ideogramSettings)).not.toMatch(/ideogram/i);
+    const region = ideogramSettings.find(control => control.label === 'Region');
+    expect(await run(() => host().setControl(region?.id ?? '', '120, 120, 620, 620'))).toBe(true);
+    expect(current().fal.ideogram46ContextWindowBox).toEqual({ xMin: 120, yMin: 120, xMax: 620, yMax: 620 });
   });
 
   it.each(['ja', 'ko-KR', 'zh-CN'] as const)('translates the approval details in %s', async locale => {

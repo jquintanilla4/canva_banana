@@ -25,7 +25,7 @@ import type {
   JimengSeedance2ModelVersion,
   Seedance2VolcengineModel,
 } from '../types';
-import { IDEOGRAM_45_MODEL_ID, IDEOGRAM_45_EDIT_MODEL_ID, IDEOGRAM_45_MAX_OUTPUT_IMAGES, isIdeogram45Model } from './ideogram45Config';
+import { IDEOGRAM_46_MODEL_ID, IDEOGRAM_46_IMAGE_SIZE_OPTIONS, IDEOGRAM_46_MAX_OUTPUT_IMAGES, getIdeogram46SelectorModelId, isIdeogram46Model } from './ideogram46Config';
 import { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_25_IMAGE_SIZE_OPTIONS, GPT_IMAGE_25_MAX_OUTPUT_IMAGES, GPT_IMAGE_25_NUM_IMAGE_OPTIONS, isGptImage25Model } from './gptImage25Config';
 import { TOKENHUB_GPT_IMAGE_25_MODEL_ID, TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS, TOKENHUB_GPT_IMAGE_25_MAX_OUTPUT_IMAGES, TOKENHUB_GPT_IMAGE_25_NUM_IMAGE_OPTIONS, isTokenHubGptImage25Model } from './tokenHubGptImage25Config';
 import { TOKENHUB_NANO_BANANA_21_MODEL_ID, TOKENHUB_NANO_BANANA_MAX_OUTPUT_IMAGES, TOKENHUB_NANO_BANANA_NUM_IMAGE_OPTIONS, isTokenHubNanoBananaModel } from './tokenHubNanoBananaConfig';
@@ -41,7 +41,7 @@ import { FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX3_IMAGE_MAX_INPUTS, getFlux3ImageSel
 export { FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX_3_EDIT_IMAGE_MODEL_ID, FLUX3_IMAGE_ASPECT_RATIO_OPTIONS, FLUX3_IMAGE_RESOLUTION_OPTIONS, isFlux3ImageAspectRatio, isFlux3ImageResolution } from './flux3ImageConfig';
 export { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_25_IMAGE_SIZE_OPTIONS, GPT_IMAGE_25_DEFAULTS, GPT_IMAGE_25_VARIANT_OPTIONS, GPT_IMAGE_25_BACKGROUND_OPTIONS, GPT_IMAGE_25_QUALITY_OPTIONS, isGptImage25Model, isGptImage25Variant, isGptImage25Background, isGptImage25Quality, getGptImage25Endpoint } from './gptImage25Config';
 export { KLING_V4_VIDEO_MODEL_ID, KLING_V4_TEXT_TO_VIDEO_MODEL_ID, KLING_V4_IMAGE_TO_VIDEO_MODEL_ID, KLING_V4_REFERENCE_TO_VIDEO_MODEL_ID, KLING_V4_EDIT_VIDEO_MODEL_ID, isKlingV4VideoModel } from './klingV4Config';
-export * from './ideogram45Config';
+export * from './ideogram46Config';
 
 // Central registry of supported model IDs plus helpers for validation/labeling in the UI.
 export const GROK_IMAGINE_VIDEO_MODEL_ID = 'xai/grok-imagine-video/image-to-video' as const; // Grok Imagine image-to-video endpoint id.
@@ -148,7 +148,7 @@ const FAL_IMAGE_MODEL_OPTIONS_BASE = [
   { value: GPT_IMAGE_26_MODEL_ID, label: 'GPT Image 2.6 Sunburst' },
   { value: GPT_IMAGE_25_MODEL_ID, label: 'GPT Image 2.5' },
   { value: TOKENHUB_GPT_IMAGE_25_MODEL_ID, label: 'GPT Image 2.5 (TokenHub)' },
-  { value: IDEOGRAM_45_MODEL_ID, label: 'Ideogram 4.5' },
+  { value: IDEOGRAM_46_MODEL_ID, label: 'Ideogram 4.6' },
   { value: GROK_IMAGINE_IMAGE_MODEL_ID, label: 'Grok Imagine 2.0' },
   { value: KREA_3_MODEL_ID, label: 'Krea 3' },
   { value: NANO_BANANA_21_EDIT_MODEL_ID, label: 'NanoBanana 2.1' }, // Selector uses edit id.
@@ -976,6 +976,7 @@ export const isFalImageSizeSelectionValue = (value: unknown): value is FalImageS
     || SEEDREAM_55_IMAGE_SIZE_OPTIONS.some(option => option.value === value)
     || GPT_IMAGE_25_IMAGE_SIZE_OPTIONS.some(option => option.value === value)
     || TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS.some(option => option.value === value)
+    || IDEOGRAM_46_IMAGE_SIZE_OPTIONS.some(option => option.value === value)
   );
 
 export const isFalAspectRatioSelectionValue = (value: unknown): value is FalAspectRatioSelectionValue =>
@@ -1106,8 +1107,9 @@ export const normalizeFalModelId = (value: string | undefined): FalModelId | und
   if (isKlingV4VideoModel(value)) return KLING_V4_VIDEO_MODEL_ID;
   if (value === QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID) return QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID;
   if (isHappyWanVideoModel(value)) return HAPPY_WAN_VIDEO_MODEL_ID;
-  if (value === IDEOGRAM_45_EDIT_MODEL_ID) {
-    return IDEOGRAM_45_MODEL_ID;
+  const ideogram46ModelId = getIdeogram46SelectorModelId(value);
+  if (ideogram46ModelId) {
+    return ideogram46ModelId;
   }
   if (value === LEGACY_SYNC_LIPSYNC_REACT_MODEL_ID) {
     return SYNC_LIPSYNC_MODEL_ID;
@@ -1164,12 +1166,12 @@ export const FAL_IMAGE_SIZE_OPTIONS: ReadonlyArray<{ value: FalImageSizeSelectio
   { value: 'auto_4K', label: 'Auto 4K' },
 ] as const;
 export const FAL_NUM_IMAGE_OPTIONS = [1, 2, 3, 4] as const;
-const IDEOGRAM_45_NUM_IMAGE_OPTIONS = Array.from({ length: IDEOGRAM_45_MAX_OUTPUT_IMAGES }, (_, index) => index + 1);
+const IDEOGRAM_46_NUM_IMAGE_OPTIONS = Array.from({ length: IDEOGRAM_46_MAX_OUTPUT_IMAGES }, (_, index) => index + 1);
 export const getFalNumImageMaxForModel = (modelId: string | undefined): number =>
   modelId === SEEDREAM_55_VOLCENGINE_MODEL_ID || getFlux3ImageSelectorModelId(modelId) || getKrea3SelectorModelId(modelId) ? 1
     : getGrokImageSelectorModelId(modelId) ? GROK_IMAGE_MAX_OUTPUT_IMAGES
     : getNanoBananaSelectorModelId(modelId) ? NANO_BANANA_MAX_OUTPUT_IMAGES
-    : isIdeogram45Model(modelId) ? IDEOGRAM_45_MAX_OUTPUT_IMAGES
+    : isIdeogram46Model(modelId) ? IDEOGRAM_46_MAX_OUTPUT_IMAGES
     : isSeedream55Model(modelId) ? SEEDREAM_55_MAX_OUTPUT_IMAGES
     : modelId === SEEDREAM_55_JIMENG_CANVAS_MODEL_ID ? SEEDREAM_55_JIMENG_CANVAS_OUTPUT_COUNTS.length
     : isGptImage26Model(modelId) ? GPT_IMAGE_26_MAX_OUTPUT_IMAGES
@@ -1180,7 +1182,7 @@ export const getFalNumImageMaxForModel = (modelId: string | undefined): number =
 export const getFalNumImageOptionsForModel = (modelId: string | undefined): ReadonlyArray<number> =>
   modelId === SEEDREAM_55_VOLCENGINE_MODEL_ID || getFlux3ImageSelectorModelId(modelId) || getKrea3SelectorModelId(modelId) ? [1]
     : getGrokImageSelectorModelId(modelId) ? GROK_IMAGE_NUM_IMAGE_OPTIONS
-    : isIdeogram45Model(modelId) ? IDEOGRAM_45_NUM_IMAGE_OPTIONS
+    : isIdeogram46Model(modelId) ? IDEOGRAM_46_NUM_IMAGE_OPTIONS
     : isSeedream55Model(modelId) ? SEEDREAM_55_NUM_IMAGE_OPTIONS
     : modelId === SEEDREAM_55_JIMENG_CANVAS_MODEL_ID ? SEEDREAM_55_JIMENG_CANVAS_OUTPUT_COUNTS
     : isGptImage26Model(modelId) ? GPT_IMAGE_26_NUM_IMAGE_OPTIONS
@@ -1220,7 +1222,7 @@ export const MODEL_REFERENCE_IMAGE_LIMITS: Partial<Record<FalModelId | typeof KL
   [GPT_IMAGE_26_MODEL_ID]: 15,
   [GPT_IMAGE_25_MODEL_ID]: 15, // Primary plus references must fit 16 total inputs.
   [TOKENHUB_GPT_IMAGE_25_MODEL_ID]: 15,
-  [IDEOGRAM_45_MODEL_ID]: 4, // Primary source plus four references.
+  [IDEOGRAM_46_MODEL_ID]: 4,
   [KREA_3_MODEL_ID]: KREA_3_MAX_INPUTS - 1, // Primary plus references must fit eight total inputs.
   [FLUX_3_TEXT_TO_IMAGE_MODEL_ID]: FLUX3_IMAGE_MAX_INPUTS - 1, // One primary image plus nine references.
   [GROK_IMAGINE_IMAGE_MODEL_ID]: GROK_IMAGE_MAX_INPUTS - 1, // Source image plus four references.

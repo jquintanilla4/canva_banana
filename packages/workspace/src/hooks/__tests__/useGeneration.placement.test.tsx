@@ -16,7 +16,7 @@ import {
   FAL_SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
   FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
-  IDEOGRAM_45_MODEL_ID,
+  IDEOGRAM_46_MODEL_ID,
   GPT_IMAGE_25_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
   RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID,
@@ -34,8 +34,8 @@ import type { AppState } from '../useCanvasHistory';
 import type { UseFalSettingsResult } from '../useFalSettings';
 import type { SelectionStateResult } from '../useSelectionState';
 import { useGeneration } from '../useGeneration';
-import * as ideogramPolicy from '../../services/ideogram45RunSettings';
-import { serializeIdeogram45EditInput, serializeIdeogram45TextInput } from '../../services/fal/ideogram45';
+import * as ideogramPolicy from '../../services/ideogram46RunSettings';
+import { serializeIdeogram46EditInput, serializeIdeogram46TextInput } from '../../services/fal/ideogram46';
 import * as gptImage25Policy from '../../services/gptImage25RunSettings';
 import { serializeGptImage25Input } from '../../services/fal/gptImage';
 import { TOKENHUB_GPT_IMAGE_25_MODEL_ID } from '../../services/tokenHubGptImage25Config';
@@ -942,10 +942,11 @@ describe('useGeneration placement notifications', () => {
     const primary = buildCanvasImage('ideogram-source');
     const stateHarness = createStateHarness();
     const fal = createFalStub({
-      falImageModelId: IDEOGRAM_45_MODEL_ID, ideogram45Quality: 'very_low', ideogram45EditPrecision: 'high',
+      falImageModelId: IDEOGRAM_46_MODEL_ID, ideogram46Quality: 'very_low', ideogram46EditPrecision: 'high',
+      ideogram46Background: 'transparent', ideogram46PromptExpansion: false,
       falImageSizeSelection: '2560x1440', falNumImages: 3,
     });
-    const resolver = vi.spyOn(ideogramPolicy, 'resolveIdeogram45RunSettings');
+    const resolver = vi.spyOn(ideogramPolicy, 'resolveIdeogram46RunSettings');
     const setError = vi.fn();
     let jobs: FalQueueJob[] = [];
     const setFalJobs = vi.fn((value: FalQueueJob[] | ((prev: FalQueueJob[]) => FalQueueJob[])) => {
@@ -966,18 +967,18 @@ describe('useGeneration placement notifications', () => {
     expect(setError).toHaveBeenLastCalledWith(null);
     expect(resolver).toHaveBeenCalledTimes(1);
     const resolved = kind === 'text_to_image'
-      ? vi.mocked(generateFalImage).mock.calls[0]?.[1]?.ideogram45RunSettings
-      : vi.mocked(generateFalImageEdit).mock.calls[0]?.[1]?.ideogram45RunSettings;
+      ? vi.mocked(generateFalImage).mock.calls[0]?.[1]?.ideogram46RunSettings
+      : vi.mocked(generateFalImageEdit).mock.calls[0]?.[1]?.ideogram46RunSettings;
     expect(resolved).toBe(resolver.mock.results[0]?.value);
-    expect(resolved).toMatchObject({ kind, quality: 'medium', numImages: 3 });
-    const expected = ideogramPolicy.serializeIdeogram45GenerationOptions(resolved!);
+    expect(resolved).toMatchObject({ kind, quality: 'very_low', numImages: 3 });
+    const expected = ideogramPolicy.serializeIdeogram46GenerationOptions(resolved!);
     const retryOptions = jobs[0]?.retryInputs?.falOptions;
     const metadata = stateHarness.state.images[0]?.metadata?.generation?.falOptions;
     expect(metadata).toEqual(retryOptions);
     expect(metadata).toMatchObject(expected);
-    const wire = resolved!.kind === 'text_to_image' ? serializeIdeogram45TextInput(resolved!) : serializeIdeogram45EditInput(resolved!);
+    const wire = resolved!.kind === 'text_to_image' ? serializeIdeogram46TextInput(resolved!) : serializeIdeogram46EditInput(resolved!);
     expect(wire).toMatchObject({
-      quality: expected.ideogram45Quality, num_images: expected.numImages,
+      quality: expected.ideogram46Quality, num_images: expected.numImages,
       image_size: kind === 'image_edit' ? 'auto' : { width: 2560, height: 1440 },
     });
     expect(jobs[0]?.status).toBe('COMPLETED');

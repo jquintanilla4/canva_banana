@@ -3,7 +3,19 @@ import { SEEDREAM_55_DEFAULTS, getSeedream55ImageSizeOptions, getSeedream55Model
 import { GPT_IMAGE_26_DEFAULTS, GPT_IMAGE_26_IMAGE_SIZE_OPTIONS, isGptImage26Model, isGptImage26Quality, isGptImage26Background, isGptImage26ReasoningEffort, isGptImage26OutputFormat, type GptImage26Quality, type GptImage26Background, type GptImage26ReasoningEffort, type GptImage26OutputFormat } from '../services/gptImage26Config';
 import { getRuntimeConfig } from '../services/runtimeConfig';
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { IDEOGRAM_45_DEFAULTS, IDEOGRAM_45_IMAGE_SIZE_OPTIONS, isIdeogram45Model, isIdeogram45Quality, isIdeogram45EditPrecision, normalizeIdeogram45Quality } from '../services/ideogram45Config';
+import {
+  IDEOGRAM_46_DEFAULTS,
+  IDEOGRAM_46_IMAGE_SIZE_OPTIONS,
+  isIdeogram46AnnotationMode,
+  isIdeogram46Background,
+  isIdeogram46ContextWindow,
+  isIdeogram46EditPrecision,
+  isIdeogram46Model,
+  isIdeogram46Over2kSize,
+  isIdeogram46Quality,
+  normalizeIdeogram46ContextWindowBox,
+  normalizeIdeogram46Quality,
+} from '../services/ideogram46Config';
 import { NANO_BANANA_DEFAULTS, isNanoBananaThinkingLevel } from '../services/nanoBananaConfig';
 import { getNanoBananaAspectRatioOptionsForProvider } from '../services/nanoBananaAspectRatioPolicy';
 import { GPT_IMAGE_25_IMAGE_SIZE_OPTIONS } from '../services/gptImage25Config';
@@ -20,8 +32,12 @@ import type {
   KlingV4Duration,
   NanoBananaThinkingLevel,
   ApiProviderId,
-  Ideogram45Quality,
-  Ideogram45EditPrecision,
+  Ideogram46Quality,
+  Ideogram46EditPrecision,
+  Ideogram46Background,
+  Ideogram46AnnotationMode,
+  Ideogram46ContextWindow,
+  Ideogram46ContextWindowBox,
   GptImage25Variant,
   GptImage25Background,
   GptImage25Quality,
@@ -321,8 +337,13 @@ type FalHandlers = {
   handleGptImage26FrameDurationMsChange: (value: string) => void;
   handleGptImage26OutputFormatChange: (value: string) => void;
   handleGptImage25QualityChange: (value: string) => void;
-  handleIdeogram45QualityChange: (value: string) => void;
-  handleIdeogram45EditPrecisionChange: (value: string) => void;
+  handleIdeogram46QualityChange: (value: string, preserveSourceSize?: boolean) => void;
+  handleIdeogram46EditPrecisionChange: (value: string) => void;
+  handleIdeogram46BackgroundChange: (value: string) => void;
+  handleIdeogram46PromptExpansionChange: (value: string) => void;
+  handleIdeogram46AnnotationModeChange: (value: string) => void;
+  handleIdeogram46ContextWindowChange: (value: string) => void;
+  handleIdeogram46ContextWindowBoxChange: (box: Ideogram46ContextWindowBox | undefined) => void;
   handleGptImage25BackgroundChange: (value: string) => void;
   handleGptImage25VariantChange: (value: string) => void;
   handleTokenHubGptImage25QualityChange: (value: string) => void;
@@ -453,8 +474,13 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   gptImage26FrameDurationMs: number;
   gptImage26OutputFormat: GptImage26OutputFormat;
   gptImage25Quality: GptImage25Quality;
-  ideogram45Quality: Ideogram45Quality;
-  ideogram45EditPrecision: Ideogram45EditPrecision;
+  ideogram46Quality: Ideogram46Quality;
+  ideogram46EditPrecision: Ideogram46EditPrecision;
+  ideogram46Background: Ideogram46Background;
+  ideogram46PromptExpansion: boolean;
+  ideogram46AnnotationMode: Ideogram46AnnotationMode;
+  ideogram46ContextWindow: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox: Ideogram46ContextWindowBox | undefined;
   gptImage25Background: GptImage25Background;
   gptImage25Variant: GptImage25Variant;
   tokenHubGptImage25Quality: TokenHubGptImage25Quality;
@@ -690,11 +716,13 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const [gptImage26FrameDurationMs, setGptImage26FrameDurationMs] = useState<number>(GPT_IMAGE_26_DEFAULTS.gptImage26FrameDurationMs);
   const [gptImage26OutputFormat, setGptImage26OutputFormat] = useState<GptImage26OutputFormat>(GPT_IMAGE_26_DEFAULTS.gptImage26OutputFormat);
   const [gptImage25Quality, setGptImage25Quality] = useState<GptImage25Quality>(GPT_IMAGE_25_DEFAULTS.gptImage25Quality);
-  const [ideogram45Settings, setIdeogram45Settings] = useState<{ quality: Ideogram45Quality; editPrecision: Ideogram45EditPrecision }>({
-    quality: IDEOGRAM_45_DEFAULTS.ideogram45Quality,
-    editPrecision: IDEOGRAM_45_DEFAULTS.ideogram45EditPrecision,
-  }); // Precision and its compatible quality change together.
-  const { quality: ideogram45Quality, editPrecision: ideogram45EditPrecision } = ideogram45Settings;
+  const [ideogram46Quality, setIdeogram46Quality] = useState<Ideogram46Quality>(IDEOGRAM_46_DEFAULTS.ideogram46Quality);
+  const [ideogram46EditPrecision, setIdeogram46EditPrecision] = useState<Ideogram46EditPrecision>(IDEOGRAM_46_DEFAULTS.ideogram46EditPrecision);
+  const [ideogram46Background, setIdeogram46Background] = useState<Ideogram46Background>(IDEOGRAM_46_DEFAULTS.ideogram46Background);
+  const [ideogram46PromptExpansion, setIdeogram46PromptExpansion] = useState<boolean>(IDEOGRAM_46_DEFAULTS.ideogram46PromptExpansion);
+  const [ideogram46AnnotationMode, setIdeogram46AnnotationMode] = useState<Ideogram46AnnotationMode>(IDEOGRAM_46_DEFAULTS.ideogram46AnnotationMode);
+  const [ideogram46ContextWindow, setIdeogram46ContextWindow] = useState<Ideogram46ContextWindow>(IDEOGRAM_46_DEFAULTS.ideogram46ContextWindow);
+  const [ideogram46ContextWindowBox, setIdeogram46ContextWindowBox] = useState<Ideogram46ContextWindowBox | undefined>(undefined);
   const [gptImage25Background, setGptImage25Background] = useState<GptImage25Background>(GPT_IMAGE_25_DEFAULTS.gptImage25Background);
   const [gptImage25Variant, setGptImage25Variant] = useState<GptImage25Variant>(GPT_IMAGE_25_DEFAULTS.gptImage25Variant);
   const [tokenHubGptImage25Quality, setTokenHubGptImage25Quality] = useState<TokenHubGptImage25Quality>(TOKENHUB_GPT_IMAGE_25_DEFAULTS.tokenHubGptImage25Quality);
@@ -939,8 +967,8 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       }
       return;
     }
-    if (isIdeogram45Model(falModelId)) {
-      if (!IDEOGRAM_45_IMAGE_SIZE_OPTIONS.some(option => option.value === falImageSizeSelection)) {
+    if (isIdeogram46Model(falModelId)) {
+      if (!IDEOGRAM_46_IMAGE_SIZE_OPTIONS.some(option => option.value === falImageSizeSelection)) {
         setFalImageSizeSelection('auto');
       }
     }
@@ -1496,15 +1524,29 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const handleGrokImageOutputFormatChange = useCallback((value: string) => {
     if (isGrokImageOutputFormat(value)) setGrokImageOutputFormat(value);
   }, []);
-  const handleIdeogram45QualityChange = useCallback((value: string) => {
-    if (isIdeogram45Quality(value)) {
-      setIdeogram45Settings(prev => ({ ...prev, quality: normalizeIdeogram45Quality(value, true, prev.editPrecision) }));
+  const handleIdeogram46QualityChange = useCallback((value: string, preserveSourceSize = false) => {
+    if (isIdeogram46Quality(value)) {
+      const isOver2k = isIdeogram46Model(falModelId) && !preserveSourceSize && isIdeogram46Over2kSize(falImageSizeSelection);
+      setIdeogram46Quality(normalizeIdeogram46Quality(value, isOver2k));
     }
+  }, [falModelId, falImageSizeSelection]);
+  const handleIdeogram46EditPrecisionChange = useCallback((value: string) => {
+    if (isIdeogram46EditPrecision(value)) setIdeogram46EditPrecision(value);
   }, []);
-  const handleIdeogram45EditPrecisionChange = useCallback((value: string) => {
-    if (isIdeogram45EditPrecision(value)) {
-      setIdeogram45Settings(prev => ({ editPrecision: value, quality: normalizeIdeogram45Quality(prev.quality, true, value) }));
-    }
+  const handleIdeogram46BackgroundChange = useCallback((value: string) => {
+    if (isIdeogram46Background(value)) setIdeogram46Background(value);
+  }, []);
+  const handleIdeogram46PromptExpansionChange = useCallback((value: string) => {
+    if (value === 'true' || value === 'false') setIdeogram46PromptExpansion(value === 'true');
+  }, []);
+  const handleIdeogram46AnnotationModeChange = useCallback((value: string) => {
+    if (isIdeogram46AnnotationMode(value)) setIdeogram46AnnotationMode(value);
+  }, []);
+  const handleIdeogram46ContextWindowChange = useCallback((value: string) => {
+    if (isIdeogram46ContextWindow(value)) setIdeogram46ContextWindow(value);
+  }, []);
+  const handleIdeogram46ContextWindowBoxChange = useCallback((box: Ideogram46ContextWindowBox | undefined) => {
+    setIdeogram46ContextWindowBox(box ? normalizeIdeogram46ContextWindowBox(box) : undefined);
   }, []);
 
   const handleNanoBananaWebSearchChange = useCallback((value: string) => {
@@ -1516,7 +1558,10 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
 
   const handleFalImageSizeChange = useCallback((value: string) => {
     setFalImageSizeSelection(value as FalImageSizeSelectionValue);
-  }, []);
+    if (isIdeogram46Model(falModelId) && isIdeogram46Over2kSize(value)) {
+      setIdeogram46Quality(prev => normalizeIdeogram46Quality(prev, true));
+    }
+  }, [falModelId]);
 
   const handleFalAspectRatioChange = useCallback((value: string) => {
     setFalAspectRatioSelection(value as FalAspectRatioSelectionValue);
@@ -1600,6 +1645,9 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       setGptImage26FrameCount(GPT_IMAGE_26_DEFAULTS.gptImage26FrameCount);
       setGptImage26FrameDurationMs(GPT_IMAGE_26_DEFAULTS.gptImage26FrameDurationMs);
     }
+    if (isIdeogram46Model(normalizedModelId) && !options.ideogram46ContextWindowBox) {
+      setIdeogram46ContextWindowBox(undefined);
+    }
     applyGenerationTransferOptions(options, {
       imageSizeSelection: setFalImageSizeSelection,
       aspectRatioSelection: setFalAspectRatioSelection,
@@ -1617,8 +1665,13 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       gptImage26FrameDurationMs: setGptImage26FrameDurationMs,
       gptImage26OutputFormat: setGptImage26OutputFormat,
       gptImage25Quality: setGptImage25Quality,
-      ideogram45Quality: value => setIdeogram45Settings(prev => ({ ...prev, quality: value })),
-      ideogram45EditPrecision: value => setIdeogram45Settings(prev => ({ ...prev, editPrecision: value })),
+      ideogram46Quality: setIdeogram46Quality,
+      ideogram46EditPrecision: setIdeogram46EditPrecision,
+      ideogram46Background: setIdeogram46Background,
+      ideogram46PromptExpansion: setIdeogram46PromptExpansion,
+      ideogram46AnnotationMode: setIdeogram46AnnotationMode,
+      ideogram46ContextWindow: setIdeogram46ContextWindow,
+      ideogram46ContextWindowBox: value => setIdeogram46ContextWindowBox(normalizeIdeogram46ContextWindowBox(value)),
       gptImage25Background: setGptImage25Background,
       gptImage25Variant: setGptImage25Variant,
       tokenHubGptImage25Quality: setTokenHubGptImage25Quality,
@@ -1840,8 +1893,13 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     gptImage26FrameDurationMs,
     gptImage26OutputFormat,
     gptImage25Quality,
-    ideogram45Quality,
-    ideogram45EditPrecision,
+    ideogram46Quality,
+    ideogram46EditPrecision,
+    ideogram46Background,
+    ideogram46PromptExpansion,
+    ideogram46AnnotationMode,
+    ideogram46ContextWindow,
+    ideogram46ContextWindowBox,
     gptImage25Background,
     gptImage25Variant,
     tokenHubGptImage25Quality,
@@ -1978,8 +2036,13 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     handleGptImage26FrameDurationMsChange,
     handleGptImage26OutputFormatChange,
     handleGptImage25QualityChange,
-    handleIdeogram45QualityChange,
-    handleIdeogram45EditPrecisionChange,
+    handleIdeogram46QualityChange,
+    handleIdeogram46EditPrecisionChange,
+    handleIdeogram46BackgroundChange,
+    handleIdeogram46PromptExpansionChange,
+    handleIdeogram46AnnotationModeChange,
+    handleIdeogram46ContextWindowChange,
+    handleIdeogram46ContextWindowBoxChange,
     handleGptImage25BackgroundChange,
     handleGptImage25VariantChange,
     handleTokenHubGptImage25QualityChange,

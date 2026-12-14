@@ -208,6 +208,7 @@ const exposeSettingsControls = (names: ModelNames, controls: AgentSettingsContro
       id: `setting-${index + 1}`,
       label: names.scrub(control.label),
       value: choiceIndex < 0 ? names.scrub(control.value) : `choice-${choiceIndex + 1}`,
+      ...(control.accepts ? { accepts: names.scrub(control.accepts) } : {}),
       ...(control.problem ? { problem: names.scrub(control.problem) } : {}),
       options: control.options.map((option, optionIndex) => ({ ...option, value: `choice-${optionIndex + 1}`, label: names.scrub(option.label) })),
     };

@@ -6,8 +6,8 @@ import {
   GPT_IMAGE_25_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
   GROK_IMAGINE_IMAGE_EDIT_MODEL_ID,
-  IDEOGRAM_45_MODEL_ID,
-  IDEOGRAM_45_EDIT_MODEL_ID,
+  IDEOGRAM_46_MODEL_ID,
+  IDEOGRAM_46_EDIT_MODEL_ID,
   GPT_IMAGE_26_MODEL_ID,
   MINIMAX_H3_VIDEO_MODEL_ID,
   getGptImage25Endpoint,
@@ -16,8 +16,10 @@ import {
 
 describe('model annotation reference capabilities', () => {
   it.each([
-    { modelId: IDEOGRAM_45_MODEL_ID, capacity: 4 },
-    { modelId: IDEOGRAM_45_EDIT_MODEL_ID, capacity: 4 },
+    { modelId: IDEOGRAM_46_MODEL_ID, capacity: 4 },
+    { modelId: IDEOGRAM_46_EDIT_MODEL_ID, capacity: 4 },
+    { modelId: 'ideogram/v4.5', capacity: 4 },
+    { modelId: 'ideogram/v4.5/edit', capacity: 4 },
     { modelId: GROK_IMAGINE_IMAGE_MODEL_ID, capacity: 4 },
     { modelId: GROK_IMAGINE_IMAGE_EDIT_MODEL_ID, capacity: 4 },
     { modelId: GPT_IMAGE_25_MODEL_ID, capacity: 15 },

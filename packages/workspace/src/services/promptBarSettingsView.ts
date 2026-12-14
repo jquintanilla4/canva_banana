@@ -31,7 +31,7 @@ import {
   type FalModelMode,
 } from './modelConfig';
 import type { UseFalSettingsResult } from '../hooks/useFalSettings';
-import type { CanvasVideoPromptBar, VideoPromptAreaMembership } from '../types';
+import type { CanvasVideoPromptBar, ImageDimensions, VideoPromptAreaMembership } from '../types';
 import {
   buildEmbeddedFlux3PromptState,
   updateEmbeddedFlux3Duration,
@@ -145,7 +145,8 @@ const PROMPT_BAR_VALUE_KEYS = [
   'tokenHubNanoBananaThinkingLevel',
   'krea3Variant', 'krea3ReasoningLevel',
   'nanoBananaWebSearch', 'nanoBananaThinkingLevel',
-  'ideogram45Quality', 'ideogram45EditPrecision',
+  'ideogram46Quality', 'ideogram46EditPrecision', 'ideogram46Background', 'ideogram46PromptExpansion',
+  'ideogram46AnnotationMode', 'ideogram46ContextWindow', 'ideogram46ContextWindowBox',
   'falScaleFactor', 'falCreativity', 'falNoiseScale',
   'falImageSizeSelection', 'falAspectRatioSelection', 'falResolutionSelection', 'falNumImages',
 ] as const;
@@ -270,8 +271,13 @@ const buildEmbeddedPromptBarValues = (
     gptImage26FrameDurationMs: fal.gptImage26FrameDurationMs,
     gptImage26OutputFormat: fal.gptImage26OutputFormat,
     gptImage25Quality: fal.gptImage25Quality,
-    ideogram45Quality: fal.ideogram45Quality,
-    ideogram45EditPrecision: fal.ideogram45EditPrecision,
+    ideogram46Quality: fal.ideogram46Quality,
+    ideogram46EditPrecision: fal.ideogram46EditPrecision,
+    ideogram46Background: fal.ideogram46Background,
+    ideogram46PromptExpansion: fal.ideogram46PromptExpansion,
+    ideogram46AnnotationMode: fal.ideogram46AnnotationMode,
+    ideogram46ContextWindow: fal.ideogram46ContextWindow,
+    ideogram46ContextWindowBox: fal.ideogram46ContextWindowBox,
     gptImage25Background: fal.gptImage25Background,
     gptImage25Variant: fal.gptImage25Variant,
     tokenHubGptImage25Quality: fal.tokenHubGptImage25Quality,
@@ -404,8 +410,13 @@ const createFooterPromptBarHandlers = (
   onGptImage26FrameDurationMsChange: fal.handleGptImage26FrameDurationMsChange,
   onGptImage26OutputFormatChange: fal.handleGptImage26OutputFormatChange,
   onGptImage25QualityChange: fal.handleGptImage25QualityChange,
-  onIdeogram45QualityChange: fal.handleIdeogram45QualityChange,
-  onIdeogram45EditPrecisionChange: fal.handleIdeogram45EditPrecisionChange,
+  onIdeogram46QualityChange: fal.handleIdeogram46QualityChange,
+  onIdeogram46EditPrecisionChange: fal.handleIdeogram46EditPrecisionChange,
+  onIdeogram46BackgroundChange: fal.handleIdeogram46BackgroundChange,
+  onIdeogram46PromptExpansionChange: fal.handleIdeogram46PromptExpansionChange,
+  onIdeogram46AnnotationModeChange: fal.handleIdeogram46AnnotationModeChange,
+  onIdeogram46ContextWindowChange: fal.handleIdeogram46ContextWindowChange,
+  onIdeogram46ContextWindowBoxChange: fal.handleIdeogram46ContextWindowBoxChange,
   onGptImage25BackgroundChange: fal.handleGptImage25BackgroundChange,
   onGptImage25VariantChange: fal.handleGptImage25VariantChange,
   onTokenHubGptImage25QualityChange: fal.handleTokenHubGptImage25QualityChange,
@@ -618,8 +629,13 @@ const createEmbeddedPromptBarHandlers = (
     onGptImage26FrameDurationMsChange: value => updateFalOption('gptImage26FrameDurationMs', Number(value)),
     onGptImage26OutputFormatChange: NOOP,
     onGptImage25QualityChange: NOOP,
-    onIdeogram45QualityChange: NOOP,
-    onIdeogram45EditPrecisionChange: NOOP,
+    onIdeogram46QualityChange: NOOP,
+    onIdeogram46EditPrecisionChange: NOOP,
+    onIdeogram46BackgroundChange: NOOP,
+    onIdeogram46PromptExpansionChange: NOOP,
+    onIdeogram46AnnotationModeChange: NOOP,
+    onIdeogram46ContextWindowChange: NOOP,
+    onIdeogram46ContextWindowBoxChange: NOOP,
     onGptImage25BackgroundChange: NOOP,
     onGptImage25VariantChange: NOOP,
     onTokenHubGptImage25QualityChange: NOOP,
@@ -673,6 +689,9 @@ export type FooterPromptBarInputParams = {
   fal: UseFalSettingsResult;
   flux3: FooterFlux3Handlers & { keyframeError?: string };
   hasFirstFrameImage: boolean;
+  ideogram46HasMask?: boolean;
+  ideogram46SourceDimensions?: ImageDimensions;
+  onIdeogram46ContextWindowBoxReset?: () => void;
   happyWanAction?: HappyWanSettings['action'];
   isLoading: boolean;
   shouldValidateFalOptions: boolean;
@@ -685,6 +704,9 @@ export const buildFooterPromptBarControlsInput = ({
   fal,
   flux3,
   hasFirstFrameImage,
+  ideogram46HasMask,
+  ideogram46SourceDimensions,
+  onIdeogram46ContextWindowBoxReset,
   happyWanAction,
   isLoading,
   shouldValidateFalOptions,
@@ -702,11 +724,14 @@ export const buildFooterPromptBarControlsInput = ({
     ...(happyWanAction ? { happyWan: { ...resolveHappyWanSettings(fal.happyWan), action: happyWanAction } } : {}),
     ...deriveFirstFrameFlags('footer', fal.falModelId, flags, values, hasFirstFrameImage),
     gptImage26IsEditing: hasFirstFrameImage,
-    ideogram45IsEditing: hasFirstFrameImage,
+    ideogram46IsEditing: hasFirstFrameImage,
+    ideogram46HasMask,
+    ideogram46SourceDimensions,
     krea3IsEditing: hasFirstFrameImage,
     flux3KeyframeError: flux3.keyframeError,
     isLoading,
     ...createFooterPromptBarHandlers(fal, flux3),
+    ...(onIdeogram46ContextWindowBoxReset ? { onIdeogram46ContextWindowBoxReset } : {}),
     shouldValidateFalOptions,
     isNumImagesInvalid,
   };

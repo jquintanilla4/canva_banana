@@ -9,8 +9,14 @@ import { getNanoBananaSelectorModelId } from '../nanoBananaConfig';
 import { resolveNanoBananaSettingsForRequest, serializeNanoBananaInput } from './nanoBanana';
 import { FLUX3_IMAGE_MAX_INPUTS } from '../flux3ImageConfig';
 import { englishMessage } from '../../localization/uiMessage';
-import { IDEOGRAM_45_EDIT_MODEL_ID, isIdeogram45Model } from '../ideogram45Config';
-import { resolveIdeogram45EditInput, type Ideogram45EditRequest } from './ideogram45';
+import { IDEOGRAM_46_DEFAULTS, isIdeogram46AnnotationMode, isIdeogram46Model } from '../ideogram46Config';
+import {
+  buildIdeogram46MaskCanvas,
+  hasIdeogram46MaskPaths,
+  resolveIdeogram46SettingsForRequest,
+  serializeIdeogram46EditInput,
+  type Ideogram46EditRequest,
+} from './ideogram46';
 import {
   resolveGptImage25SettingsForRequest, resolveGptImage26SettingsForRequest,
   serializeGptImage25Input, serializeGptImage26Input,
@@ -71,38 +77,76 @@ export const generateImageEdit = async (
   const krea3Settings = isKrea3Model(selectedModelId) ? resolveKrea3SettingsForRequest('image_edit', options) : undefined;
   const flux3Settings = selectedModelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID
     ? resolveFlux3ImageSettingsForRequest('image_edit', options) : undefined;
+  const isIdeogram46 = isIdeogram46Model(selectedModelId);
+  const ideogram46AnnotationMode = options.ideogram46RunSettings?.annotationMode
+    ?? (isIdeogram46AnnotationMode(options.ideogram46AnnotationMode)
+      ? options.ideogram46AnnotationMode
+      : IDEOGRAM_46_DEFAULTS.ideogram46AnnotationMode);
+  const ideogram46UsesMask = isIdeogram46 && hasIdeogram46MaskPaths(tool, paths, ideogram46AnnotationMode);
+  const ideogram46SourceDimensions = {
+    width: image.naturalWidth || image.width || imageDimensions.width,
+    height: image.naturalHeight || image.height || imageDimensions.height,
+  };
+  const ideogram46Settings = isIdeogram46
+    ? resolveIdeogram46SettingsForRequest('image_edit', options, {
+        hasMask: ideogram46UsesMask,
+        sourceDimensions: ideogram46SourceDimensions,
+      })
+    : undefined;
   const modelId = (seedream55Settings && SEEDREAM_55_ENDPOINTS[seedream55Settings.kind]) ?? krea3Settings?.endpoint ?? nanoBananaSettings?.endpoint ?? gptImage25Settings?.endpoint ?? gptImage26Settings?.endpoint
-    ?? flux3Settings?.endpoint ?? (isIdeogram45Model(selectedModelId) ? IDEOGRAM_45_EDIT_MODEL_ID : selectedModelId);
+    ?? flux3Settings?.endpoint ?? ideogram46Settings?.endpoint ?? selectedModelId;
   const gptImageInput = gptImage25Settings ? serializeGptImage25Input(gptImage25Settings)
     : gptImage26Settings ? serializeGptImage26Input(gptImage26Settings) : undefined;
-  const isIdeogram45 = isIdeogram45Model(modelId);
-  const ideogram45Input = isIdeogram45 ? resolveIdeogram45EditInput(options) : undefined;
+  const ideogram46Input = ideogram46Settings ? serializeIdeogram46EditInput(ideogram46Settings) : undefined;
   const isGptImage25 = isGptImage25Model(modelId);
   const grokSettings = modelId === GROK_IMAGINE_IMAGE_MODEL_ID ? resolveGrokImageSettingsForRequest('image_edit', options) : undefined;
-  if (seedream55Settings || krea3Settings || isIdeogram45 || isGptImage25 || gptImage26Settings || grokSettings) {
+  if (seedream55Settings || krea3Settings || isIdeogram46 || isGptImage25 || gptImage26Settings || grokSettings) {
     const { referenceCapacity, availableReferenceSlots } = getModelReferenceCapabilities(modelId, tool);
     if ((referenceImages?.length ?? 0) > availableReferenceSlots) {
-      throw new Error(isIdeogram45
-        ? `Ideogram 4.5 supports up to ${referenceCapacity} reference images. The annotation image also counts as a reference.`
+      throw new Error(isIdeogram46
+        ? englishMessage(
+            ideogram46Settings?.annotationMode === 'mask'
+              ? 'model.status.ideogramReferenceLimitMask'
+              : 'model.status.ideogramReferenceLimitAnnotation',
+            { max: referenceCapacity },
+          )
         : `${seedream55Settings ? 'Seedream 5.5' : krea3Settings ? 'Krea 3' : grokSettings ? 'Grok Imagine 2.0' : gptImage26Settings ? 'GPT Image 2.6' : 'GPT Image 2.5'} supports up to ${referenceCapacity + 1} total input images. Please reduce the number of selected images.`);
     }
   }
+  const ideogram46MaskCanvas = ideogram46UsesMask
+    ? buildIdeogram46MaskCanvas(
+        image,
+        paths,
+        imageDimensions,
+        ideogram46Settings?.editPrecision === 'high' && ideogram46Settings.contextWindow === 'box'
+          ? ideogram46Settings.contextWindowBox
+          : undefined,
+      )
+    : undefined;
   if (flux3Settings && (referenceImages?.length ?? 0) + 1 > FLUX3_IMAGE_MAX_INPUTS) {
     throw new Error(englishMessage('model.status.flux31ImageInputLimit', { max: FLUX3_IMAGE_MAX_INPUTS }));
   }
   const imageUrls: string[] = [];
   let annotationImageUrl: string | undefined;
+  let ideogram46MaskUrl: string | undefined;
 
   const baseImageUrl = await uploadImageElementToFal(image, {
     jobId: options.jobId,
     onPhaseUpdate: options.onPhaseUpdate,
-      abortSignal: options.abortSignal,
+    abortSignal: options.abortSignal,
     label: 'source image',
   });
 
   imageUrls.push(baseImageUrl);
 
-  if (tool === Tool.ANNOTATE) {
+  if (ideogram46MaskCanvas) {
+    ideogram46MaskUrl = await uploadCanvasToFal(ideogram46MaskCanvas, {
+      jobId: options.jobId,
+      onPhaseUpdate: options.onPhaseUpdate,
+      abortSignal: options.abortSignal,
+      label: 'mask image',
+    });
+  } else if (tool === Tool.ANNOTATE && !(isIdeogram46 && ideogram46Settings?.annotationMode === 'mask')) {
     const annotationCanvas = buildAnnotationCanvas(image, paths, imageDimensions, gptImage26Settings ? 'transparent' : 'composite');
     annotationImageUrl = await uploadCanvasToFal(annotationCanvas, {
       jobId: options.jobId,
@@ -250,7 +294,7 @@ export const generateImageEdit = async (
   if (gptImageInput) Object.assign(body, gptImageInput);
   if (krea3Settings) Object.assign(body, serializeKrea3Input(krea3Settings));
   if (seedream55Settings) Object.assign(body, serializeSeedream55Input(seedream55Settings));
-  if (!seedream55Settings && !krea3Settings && !nanoBananaSettings && !ideogram45Input && !gptImageInput && typeof numImagesOption === 'number' && Number.isFinite(numImagesOption)) {
+  if (!seedream55Settings && !krea3Settings && !nanoBananaSettings && !ideogram46Input && !gptImageInput && typeof numImagesOption === 'number' && Number.isFinite(numImagesOption)) {
     const maxNumImages = getFalNumImageMaxForModel(modelId); // Read max outputs from model capability.
     const normalized = Math.min(maxNumImages, Math.max(1, Math.floor(numImagesOption))); // Clamp request into supported range.
     if (normalized >= 1) {
@@ -258,12 +302,13 @@ export const generateImageEdit = async (
     }
   }
 
-  const requestBody = ideogram45Input ? {
+  const requestBody = ideogram46Input ? {
     prompt,
-    ...ideogram45Input,
+    ...ideogram46Input,
     image_url: baseImageUrl,
+    ...(ideogram46MaskUrl ? { mask_url: ideogram46MaskUrl } : {}),
     ...(imageUrls.length > 1 ? { reference_image_urls: imageUrls.slice(1) } : {}),
-  } satisfies Ideogram45EditRequest : body;
+  } satisfies Ideogram46EditRequest : body;
   const result = await subscribeFalImage(modelId, requestBody, options);
 
   const data = result?.data as { description?: string } | undefined;

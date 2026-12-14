@@ -102,17 +102,27 @@ const applyOption = async (host: CanvasAgentHost, control: AgentSettingsControl,
 export const applySettingChanges = async (host: CanvasAgentHost, settings: readonly SettingChange[]) => {
   const applied: SettingChange[] = [];
   const unsupported: Unsupported[] = [];
-  const deferred: SettingChange[] = [];
+  let pending: SettingChange[] = [...settings];
   const report = (outcome: SettingChange | Unsupported) => {
     if ('reason' in outcome) unsupported.push(outcome);
     else applied.push(outcome);
   };
-  for (const change of settings) {
-    const control = findControl(host, change.control);
-    if (control && !control.accepts) report(await applyOption(host, control, change));
-    else deferred.push(change);
+  for (let pass = 0; pending.length > 0 && pass <= settings.length; pass += 1) {
+    const nextPending: SettingChange[] = [];
+    let progressed = false;
+    for (const change of pending) {
+      const control = findControl(host, change.control);
+      if (control && !control.accepts) {
+        report(await applyOption(host, control, change));
+        progressed = true;
+      } else {
+        nextPending.push(change);
+      }
+    }
+    pending = nextPending;
+    if (!progressed) break;
   }
-  for (const change of deferred) {
+  for (const change of pending) {
     const control = await findControlOnceSettled(host, change.control);
     if (!control) report({ ...change, reason: 'not_available_for_model' });
     else report(await (control.accepts ? applyFreeValue : applyOption)(host, control, change));

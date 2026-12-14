@@ -795,7 +795,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
                     <PromptBarModelControlList controls={modelControls} />
                   </div>
                 </div>
-                <PromptBarModelControlErrors controls={modelControls} />
+                <PromptBarModelControlErrors controls={modelControls} ignoredMessage={submitDisabledReason} />
               </div>
             )}
           </div>

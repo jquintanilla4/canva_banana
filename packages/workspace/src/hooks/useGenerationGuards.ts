@@ -4,7 +4,15 @@ import type { Translate } from '../../../localization/index.mjs';
 import { getSeedream55ModelProvider } from '../services/seedream55Config';
 import { isGptImage26Model } from '../services/gptImage26Config';
 import { isTokenHubNanoBananaModel } from '../services/tokenHubNanoBananaConfig';
-import { Tool, type Seedance2Variant, type Seedance2VolcengineModel } from '../types';
+import {
+  Tool,
+  type Ideogram46ContextWindow,
+  type Ideogram46ContextWindowBox,
+  type Ideogram46EditPrecision,
+  type ImageDimensions,
+  type Seedance2Variant,
+  type Seedance2VolcengineModel,
+} from '../types';
 import type { Flux3InputKind } from '../utils/flux3';
 import type { UseFalSettingsResult } from './useFalSettings';
 import type { ModelUiCapabilities } from '../services/modelCapabilities';
@@ -12,8 +20,9 @@ import {
   FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
   isGptImage25Model,
-  isIdeogram45Model,
+  isIdeogram46Model,
   isNanoBananaEditModelId,
+  validateIdeogram46ContextWindowBox,
 } from '../services/modelConfig';
 import {
   getFalModelLabel,
@@ -94,6 +103,11 @@ type Args = {
   hasSelectedStillImage: boolean;
   selectedMediaCount: number;
   selectedStillImageCount: number;
+  ideogram46EditPrecision?: Ideogram46EditPrecision;
+  ideogram46ContextWindow?: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox?: Ideogram46ContextWindowBox;
+  ideogram46HasMask?: boolean;
+  ideogram46SourceDimensions?: ImageDimensions;
 };
 
 export type GenerationGuardsArgs = Args;
@@ -117,6 +131,8 @@ type BuildGenerationGuardArgsParams = {
   hasSelectedStillImage: boolean;
   selectedMediaCount: number;
   selectedStillImageCount: number;
+  ideogram46HasMask?: boolean;
+  ideogram46SourceDimensions?: ImageDimensions;
 };
 
 // Assembles the guards' argument bag from live settings plus the capability
@@ -141,6 +157,8 @@ export const buildGenerationGuardArgs = ({
   hasSelectedStillImage,
   selectedMediaCount,
   selectedStillImageCount,
+  ideogram46HasMask,
+  ideogram46SourceDimensions,
 }: BuildGenerationGuardArgsParams): GenerationGuardsArgs => ({
   apiProvider,
   appMode,
@@ -186,6 +204,11 @@ export const buildGenerationGuardArgs = ({
   hasSelectedStillImage,
   selectedMediaCount,
   selectedStillImageCount,
+  ideogram46EditPrecision: fal.ideogram46EditPrecision,
+  ideogram46ContextWindow: fal.ideogram46ContextWindow,
+  ideogram46ContextWindowBox: fal.ideogram46ContextWindowBox,
+  ideogram46HasMask,
+  ideogram46SourceDimensions,
 });
 
 export type GenerationGuardsResult = {
@@ -245,6 +268,11 @@ export function useGenerationGuards({
   hasSelectedStillImage,
   selectedMediaCount,
   selectedStillImageCount,
+  ideogram46EditPrecision,
+  ideogram46ContextWindow,
+  ideogram46ContextWindowBox,
+  ideogram46HasMask = false,
+  ideogram46SourceDimensions,
 }: Args, t: Translate = englishMessage): GenerationGuardsResult {
   const isKlingO3VideoInputMode = isKlingO3EditMode;
   const isHappyWan = isVideoMode && isHappyWanVideoModel(falModelId);
@@ -349,10 +377,22 @@ export function useGenerationGuards({
     ));
     const isSeedream55 = usingFal && !isVideoMode && Boolean(getSeedream55ModelProvider(falModelId));
     const promptEmpty = prompt.trim().length === 0;
+    const isIdeogram46 = usingFal && !isVideoMode && isIdeogram46Model(falModelId);
     const shouldValidateFalOptions = usingFal
       && !isVideoMode
-      && (isNanoBananaModel || isGrokModel || isGptImageModel || isIdeogram45Model(falModelId)
+      && (isNanoBananaModel || isGrokModel || isGptImageModel || isIdeogram46
         || isTokenHubNanoBananaModel(falModelId) || isSeedream55);
+    const ideogram46ValidationError = (() => {
+      if (!isIdeogram46 || isTextToImage || ideogram46EditPrecision !== 'high') return null;
+      if (ideogram46ContextWindow === 'auto' && !ideogram46HasMask) {
+        return t('model.status.ideogramAutoContextRequiresMask');
+      }
+      if (ideogram46ContextWindow === 'box') {
+        const boxCheck = validateIdeogram46ContextWindowBox(ideogram46ContextWindowBox, ideogram46SourceDimensions);
+        if (boxCheck.valid === false) return t(boxCheck.reasonKey);
+      }
+      return null;
+    })();
     const falNumImageMax = getFalNumImageMaxForModel(falModelId); // Read output cap from active model.
     const isNumImagesInvalid =
       !Number.isFinite(falNumImages) ||
@@ -381,6 +421,7 @@ export function useGenerationGuards({
     const retiredModelReason = usingFal && falModelId === INFINITALK_VIDEO_MODEL_ID ? t('generation.videoModelRetired') : null;
     const submitDisabled = retiredModelReason !== null || isPromptMissing ||
       (shouldValidateFalOptions && isNumImagesInvalid) ||
+      ideogram46ValidationError !== null ||
       (usingFal && isMiniMaxH3ReferenceMode && miniMaxH3ReferenceAssetCount === 0) ||
       (usingFal && isSeedance2ReferenceMode && seedance2ReferenceAssetCount === 0) ||
       (usingFal && isSeedance2EditMode && seedance2ReferenceVideoCount === 0) ||
@@ -583,7 +624,7 @@ export function useGenerationGuards({
 
     return {
       submitDisabled,
-      submitDisabledReason: retiredModelReason ?? flux3SmartUnsupportedSelectionReason
+      submitDisabledReason: retiredModelReason ?? ideogram46ValidationError ?? flux3SmartUnsupportedSelectionReason
         ?? (usingFal && isHappyWan && happyWanInputConflict ? t(happyWanInputConflict) : null)
         ?? (usingFal && isKlingV4EditMode && !hasSourceVideo ? t('prompt.klingSourceRequired') : null)
         ?? (usingFal && isFlux3VideoModel ? flux3ValidationError : null)

@@ -14,7 +14,14 @@ import { isTokenHubNanoBananaThinkingLevel } from './tokenHubNanoBananaConfig';
 import { normalizeStoryboardSnapshot } from './storyboardSnapshot';
 import { normalizeTranscript } from './transcript';
 import { isKrea3Variant, isKrea3ReasoningLevel } from './krea3Config';
-import { isIdeogram45Quality, isIdeogram45EditPrecision } from './ideogram45Config';
+import {
+  isIdeogram46AnnotationMode,
+  isIdeogram46Background,
+  isIdeogram46ContextWindow,
+  isIdeogram46EditPrecision,
+  isIdeogram46Quality,
+  normalizeIdeogram46ContextWindowBox,
+} from './ideogram46Config';
 import { isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat } from './grokImageConfig';
 import { getHappyWanProvider, HAPPY_WAN_ENDPOINTS, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from './happyWanConfig';
 import { isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from './klingV4Config';
@@ -1895,11 +1902,33 @@ export const normalizeSnapshotImageMetadata = (
       if (isGrokImageOutputFormat(typed.grokImageOutputFormat)) normalizedOptions.grokImageOutputFormat = typed.grokImageOutputFormat;
       if (typeof typed.grokImagePassthrough === 'boolean') normalizedOptions.grokImagePassthrough = typed.grokImagePassthrough;
       if (typeof typed.grokImageEnableSafetyChecker === 'boolean') normalizedOptions.grokImageEnableSafetyChecker = typed.grokImageEnableSafetyChecker;
-      if (isIdeogram45Quality(typed?.ideogram45Quality)) {
+      if (isIdeogram46Quality(typed?.ideogram45Quality)) {
         normalizedOptions.ideogram45Quality = typed.ideogram45Quality;
       }
-      if (isIdeogram45EditPrecision(typed?.ideogram45EditPrecision)) {
+      if (isIdeogram46EditPrecision(typed?.ideogram45EditPrecision)) {
         normalizedOptions.ideogram45EditPrecision = typed.ideogram45EditPrecision;
+      }
+      if (isIdeogram46Quality(typed?.ideogram46Quality)) {
+        normalizedOptions.ideogram46Quality = typed.ideogram46Quality;
+      }
+      if (isIdeogram46EditPrecision(typed?.ideogram46EditPrecision)) {
+        normalizedOptions.ideogram46EditPrecision = typed.ideogram46EditPrecision;
+      }
+      if (isIdeogram46Background(typed?.ideogram46Background)) {
+        normalizedOptions.ideogram46Background = typed.ideogram46Background;
+      }
+      if (typeof typed?.ideogram46PromptExpansion === 'boolean') {
+        normalizedOptions.ideogram46PromptExpansion = typed.ideogram46PromptExpansion;
+      }
+      if (isIdeogram46AnnotationMode(typed?.ideogram46AnnotationMode)) {
+        normalizedOptions.ideogram46AnnotationMode = typed.ideogram46AnnotationMode;
+      }
+      if (isIdeogram46ContextWindow(typed?.ideogram46ContextWindow)) {
+        normalizedOptions.ideogram46ContextWindow = typed.ideogram46ContextWindow;
+      }
+      const normalizedIdeogramBox = normalizeIdeogram46ContextWindowBox(typed?.ideogram46ContextWindowBox);
+      if (normalizedIdeogramBox) {
+        normalizedOptions.ideogram46ContextWindowBox = normalizedIdeogramBox;
       }
       const normalizeNumberOption = (value: unknown, min: number, max: number) => {
         const parsed = typeof value === 'number' ? value : Number(value);

@@ -4,6 +4,7 @@ import type {
   PromptBarControl,
   PromptBarControlOption,
   PromptBarKeyframesControl,
+  PromptBarRegionControl,
   PromptBarSelectControl,
   PromptBarVolcengineControl,
 } from '../../components/promptBarControls';
@@ -149,6 +150,18 @@ const expandVolcengine = (control: PromptBarVolcengineControl): SettingControl[]
   ];
 };
 
+const expandRegion = (control: PromptBarRegionControl): SettingControl => ({
+  id: control.id,
+  label: control.prefixLabel,
+  value: control.value,
+  options: [],
+  disabled: control.disabled,
+  accepts: control.accepts,
+  ...(control.errorMessage ? { problem: control.errorMessage } : {}),
+  parse: control.parse,
+  apply: control.onChange,
+});
+
 const unsupportedControl = (control: never): never => {
   throw new Error(`The assistant cannot use this control: ${JSON.stringify(control)}`);
 };
@@ -160,6 +173,7 @@ const expandControl = (control: PromptBarControl): SettingControl[] => {
     case 'color': return [control.colorList ? expandColorList(control.colorList, control.disabled) : expandColor(control)];
     case 'action': return [expandColorList(control.colorList, control.disabled)];
     case 'keyframes': return expandKeyframes(control);
+    case 'region': return [expandRegion(control)];
     case 'volcengine-settings': return expandVolcengine(control);
     default: return unsupportedControl(control);
   }

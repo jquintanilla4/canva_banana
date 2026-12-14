@@ -33,7 +33,7 @@ import {
   WAN_VISION_ENHANCER_MODEL_ID,
   getMaxReferenceImages,
   isGptImage25Model,
-  isIdeogram45Model,
+  isIdeogram46Model,
   isKlingO3VideoModelId,
   isNanoBananaEditModelId,
   type FalModelId,
@@ -206,10 +206,10 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
     }),
   },
   {
-    matches: (modelId) => isIdeogram45Model(modelId),
+    matches: (modelId) => isIdeogram46Model(modelId),
     resolve: (_ctx, modelId) => ({
       maxReferenceImages: getModelReferenceCapabilities(modelId).referenceCapacity,
-      referenceLimitToast: annotationReferenceToast(modelId, 'Ideogram 4.5', true),
+      referenceLimitToast: annotationReferenceToast(modelId, 'Ideogram 4.6', true),
     }),
   },
   // ---- Image models -------------------------------------------------------------

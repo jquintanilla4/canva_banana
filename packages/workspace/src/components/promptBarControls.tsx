@@ -29,7 +29,7 @@ export interface PromptBarSelectControl {
   onChange: (value: string) => void;
   disabled: boolean;
   errorMessage?: string;
-  tooltip?: string;
+  tooltip?: UiMessage;
   draftModeActive?: boolean;
 }
 
@@ -87,7 +87,24 @@ export interface PromptBarVolcengineControl {
   disabled: boolean;
 }
 
-export type PromptBarControl = PromptBarSelectControl | PromptBarColorControl | PromptBarActionControl | PromptBarKeyframesControl | PromptBarVolcengineControl;
+export interface PromptBarRegionControl {
+  kind: 'region';
+  id: string;
+  prefixLabel: UiMessage;
+  ariaLabel: UiMessage;
+  value: string;
+  displayLabel: UiMessage;
+  accepts: string;
+  parse: (value: string) => string | null;
+  onChange: (value: string) => void;
+  onReset?: () => void;
+  resetLabel?: UiMessage;
+  disabled: boolean;
+  tooltip?: UiMessage;
+  errorMessage?: string;
+}
+
+export type PromptBarControl = PromptBarSelectControl | PromptBarColorControl | PromptBarActionControl | PromptBarKeyframesControl | PromptBarVolcengineControl | PromptBarRegionControl;
 
 const scrubText = <T,>(value: T, scrub: (text: string) => string): T => (typeof value === 'string' ? scrub(value) as T : value);
 
@@ -95,6 +112,14 @@ export const scrubPromptBarControl = (control: PromptBarControl, scrub: (text: s
   const errorMessage = scrubText(control.kind === 'volcengine-settings' ? undefined : control.errorMessage, scrub);
   switch (control.kind) {
     case 'volcengine-settings': return { ...control, ariaLabel: scrubText(control.ariaLabel, scrub) };
+    case 'region': return {
+      ...control,
+      prefixLabel: scrubText(control.prefixLabel, scrub),
+      ariaLabel: scrubText(control.ariaLabel, scrub),
+      displayLabel: scrubText(control.displayLabel, scrub),
+      tooltip: scrubText(control.tooltip, scrub),
+      errorMessage,
+    };
     case 'color': return { ...control, prefixLabel: scrub(control.prefixLabel), ariaLabel: scrub(control.ariaLabel), errorMessage };
     case 'action':
     case 'keyframes': return { ...control, label: scrub(control.label), ariaLabel: scrub(control.ariaLabel), errorMessage };
@@ -111,6 +136,7 @@ export const scrubPromptBarControl = (control: PromptBarControl, scrub: (text: s
 
 export const getPromptBarControlSignature = (control: PromptBarControl): string => {
   if (control.kind === 'volcengine-settings') return `${control.id}-${JSON.stringify(control.settings)}-${control.supportsDraft}-${control.disabled}`;
+  if (control.kind === 'region') return `${control.id}-${control.value}-${control.disabled}-${control.errorMessage ?? ''}`;
   if (control.kind === 'action') return `${control.id}-${control.disabled}-${control.label}`;
   if (control.kind === 'color') return `${control.id}-${control.value}-${control.disabled}`;
   if (control.kind === 'keyframes') {
@@ -124,8 +150,8 @@ export const isDraftModePromptBarControl = (control: PromptBarControl): boolean 
   return 'draftModeActive' in control && control.draftModeActive === true;
 };
 
-const getControlTooltip = (control: PromptBarSelectControl): string | undefined =>
-  control.tooltip ?? control.options.find(option => option.value === control.value)?.tooltip; // Prefer selected option guidance.
+const getControlTooltip = (control: PromptBarSelectControl): UiMessage | undefined =>
+  control.tooltip ?? control.options.find(option => option.value === control.value)?.tooltip;
 
 export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<PromptBarControl> }> = ({ controls }) => {
   const { t, locale } = useLocale();
@@ -135,6 +161,40 @@ export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<Prom
     {controls?.map(control => {
       if (control.kind === 'volcengine-settings') {
         return <VolcengineSettingsPopover key={control.id} {...control} />;
+      }
+      if (control.kind === 'region') {
+        const prefixLabel = typeof control.prefixLabel === 'string' ? modelText(control.prefixLabel) : renderUiMessage(control.prefixLabel, t);
+        const ariaLabel = typeof control.ariaLabel === 'string' ? modelText(control.ariaLabel) : renderUiMessage(control.ariaLabel, t);
+        const displayLabel = typeof control.displayLabel === 'string' ? modelText(control.displayLabel) : renderUiMessage(control.displayLabel, t);
+        const tooltip = control.tooltip
+          ? (typeof control.tooltip === 'string' ? modelText(control.tooltip) : renderUiMessage(control.tooltip, t))
+          : undefined;
+        const resetText = control.resetLabel
+          ? (typeof control.resetLabel === 'string' ? modelText(control.resetLabel) : renderUiMessage(control.resetLabel, t))
+          : t('model.label.reset');
+        return (
+          <div className="relative flex shrink-0 items-center gap-1.5 whitespace-nowrap" key={control.id} title={tooltip}>
+            <span className="text-sm text-gray-200">{prefixLabel}</span>
+            <span
+              id={control.id}
+              role="status"
+              aria-label={ariaLabel}
+              className={`rounded-md border px-2 py-0.5 font-mono text-xs whitespace-nowrap ${control.errorMessage ? 'border-red-400/60 bg-red-500/15 text-red-200' : 'border-sky-400/40 bg-sky-500/15 text-sky-100'} ${control.disabled ? 'opacity-60' : ''}`}
+            >
+              {displayLabel}
+            </span>
+            {control.onReset && (
+              <button
+                type="button"
+                onClick={control.onReset}
+                disabled={control.disabled}
+                className="rounded-md border border-white/15 bg-white/5 px-1.5 py-0.5 text-xs text-gray-200 hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {resetText}
+              </button>
+            )}
+          </div>
+        );
       }
       if (control.kind === 'keyframes') {
         return <Flux3KeyframesPopover key={control.id} {...control} label={modelText(control.label)}
@@ -175,7 +235,9 @@ export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<Prom
       }
 
       const tooltip = getControlTooltip(control);
-      const controlTooltip = tooltip ? modelText(tooltip) : undefined;
+      const controlTooltip = tooltip
+        ? (typeof tooltip === 'string' ? modelText(tooltip) : renderUiMessage(tooltip, t))
+        : undefined;
       const ariaLabel = typeof control.ariaLabel === 'string' ? modelText(control.ariaLabel) : renderUiMessage(control.ariaLabel, t);
       const prefixLabel = typeof control.prefixLabel === 'string' ? modelText(control.prefixLabel)
         : control.prefixLabel ? renderUiMessage(control.prefixLabel, t) : undefined;
@@ -220,15 +282,26 @@ export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<Prom
   );
 };
 
-export const PromptBarModelControlErrors: React.FC<{ controls?: ReadonlyArray<PromptBarControl> }> = ({ controls }) => {
+export const PromptBarModelControlErrors: React.FC<{
+  controls?: ReadonlyArray<PromptBarControl>;
+  ignoredMessage?: string | null;
+}> = ({ controls, ignoredMessage }) => {
   const { locale, t } = useLocale();
+  const normalizedIgnored = ignoredMessage
+    ? (locale === 'en' ? ignoredMessage : localizeModelStatus(ignoredMessage, t))
+    : null;
   return (
     <>
-      {controls?.map(control => 'errorMessage' in control && control.errorMessage ? (
-        <p key={`${control.id}-error`} className="text-xs text-red-400">
-          {locale === 'en' ? control.errorMessage : localizeModelStatus(control.errorMessage, t)}
-        </p>
-      ) : null)}
+      {controls?.map(control => {
+        if (!('errorMessage' in control) || !control.errorMessage) return null;
+        const rendered = locale === 'en' ? control.errorMessage : localizeModelStatus(control.errorMessage, t);
+        if (normalizedIgnored && rendered === normalizedIgnored) return null;
+        return (
+          <p key={`${control.id}-error`} className="text-xs text-red-400">
+            {rendered}
+          </p>
+        );
+      })}
     </>
   );
 };

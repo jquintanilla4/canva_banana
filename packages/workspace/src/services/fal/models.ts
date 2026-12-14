@@ -1,5 +1,6 @@
 import { normalizeNanoBananaEndpoint } from '../nanoBananaConfig';
 import { getFlux3ImageSelectorModelId } from '../flux3ImageConfig';
+import { getIdeogram46SelectorModelId } from '../ideogram46Config';
 import { getKrea3SelectorModelId } from '../krea3Config';
 import {
   GROK_IMAGINE_IMAGE_MODEL_ID,
@@ -47,7 +48,7 @@ export const normalizeModelId = (modelId: string | undefined): string | undefine
   }
   if (modelId === 'fal-ai/recraft/v4/pro/text-to-image') return RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID; // Upgrade legacy generation requests.
   if (normalizeFalModelId(modelId) === GROK_IMAGINE_IMAGE_MODEL_ID) return GROK_IMAGINE_IMAGE_MODEL_ID; // Share Grok selector aliases with the picker.
-  return getKrea3SelectorModelId(modelId) ?? getFlux3ImageSelectorModelId(modelId) ?? normalizeNanoBananaEndpoint(modelId);
+  return getIdeogram46SelectorModelId(modelId) ?? getKrea3SelectorModelId(modelId) ?? getFlux3ImageSelectorModelId(modelId) ?? normalizeNanoBananaEndpoint(modelId);
 };
 
 export const getDefaultFalModelId = (): string => normalizeModelId(getRuntimeConfig().falModelId) || NANO_BANANA_PRO_EDIT_MODEL_ID; // Default edit model.

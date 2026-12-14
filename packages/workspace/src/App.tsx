@@ -57,6 +57,13 @@ import { getVideoFrameRoles } from './utils/videoFrameRoles';
 import { hasImageOrVideoPromptMentions } from './utils/seedancePromptMentions';
 import { PromptFrameInputs } from './components/app/PromptFrameInputs';
 import { getFlux3ImageLayoutWidthLimit } from './services/flux3ImageConfig';
+import {
+  getDefaultIdeogram46ContextWindowBox,
+  isIdeogram46Model,
+  isIdeogram46Over2kSize,
+  validateIdeogram46ContextWindowBox,
+} from './services/ideogram46Config';
+import { hasIdeogram46MaskPaths } from './services/fal/ideogram46';
 import { getSeedream55ModelProvider, SEEDREAM_55_JIMENG_CANVAS_MODEL_ID } from './services/seedream55Config';
 import { buildFooterPromptBarControlsInput } from './services/promptBarSettingsView';
 import { useBlindTestMode } from './hooks/useBlindTestMode';
@@ -1341,6 +1348,111 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   });
 
   // Validation layer for prompt submission that enforces provider/model-specific rules.
+  const ideogram46PrimaryImage = useMemo(
+    () => (activePrimaryImage && activePrimaryImage.mediaType === 'image' ? activePrimaryImage : null),
+    [activePrimaryImage],
+  );
+  const ideogram46SourceDimensions = useMemo(
+    () => (ideogram46PrimaryImage
+      ? {
+          width: ideogram46PrimaryImage.naturalWidth || ideogram46PrimaryImage.width,
+          height: ideogram46PrimaryImage.naturalHeight || ideogram46PrimaryImage.height,
+        }
+      : undefined),
+    [ideogram46PrimaryImage],
+  );
+  const isIdeogram46ImageModelActive = apiProvider === 'fal' && !fal.isVideoMode && isIdeogram46Model(fal.falModelId);
+  const ideogram46HasMask = useMemo(
+    () => isIdeogram46ImageModelActive
+      && Boolean(ideogram46PrimaryImage)
+      && hasIdeogram46MaskPaths(appMode === 'ANNOTATE' ? Tool.ANNOTATE : tool, displayedPaths, fal.ideogram46AnnotationMode),
+    [appMode, displayedPaths, fal.ideogram46AnnotationMode, ideogram46PrimaryImage, isIdeogram46ImageModelActive, tool],
+  );
+  const ideogram46BoxImageIdRef = useRef<string | null>(null);
+  const ideogram46PrevBoxRef = useRef(fal.ideogram46ContextWindowBox);
+  const { handleIdeogram46ContextWindowBoxChange, handleIdeogram46QualityChange } = fal;
+  const ideogram46PreserveSourceSize = Boolean(ideogram46PrimaryImage)
+    && (fal.ideogram46EditPrecision === 'high' || ideogram46HasMask);
+
+  useEffect(() => {
+    if (
+      isIdeogram46ImageModelActive
+      && !ideogram46PreserveSourceSize
+      && isIdeogram46Over2kSize(fal.falImageSizeSelection)
+      && fal.ideogram46Quality === 'very_low'
+    ) {
+      handleIdeogram46QualityChange('medium');
+    }
+  }, [
+    fal.falImageSizeSelection,
+    fal.ideogram46Quality,
+    handleIdeogram46QualityChange,
+    ideogram46PreserveSourceSize,
+    isIdeogram46ImageModelActive,
+  ]);
+  const handleResetIdeogram46ContextWindowBox = useCallback(() => {
+    if (!ideogram46SourceDimensions) {
+      handleIdeogram46ContextWindowBoxChange(undefined);
+      return;
+    }
+    handleIdeogram46ContextWindowBoxChange(getDefaultIdeogram46ContextWindowBox(ideogram46SourceDimensions));
+  }, [handleIdeogram46ContextWindowBoxChange, ideogram46SourceDimensions]);
+
+  useEffect(() => {
+    const prevBox = ideogram46PrevBoxRef.current;
+    ideogram46PrevBoxRef.current = fal.ideogram46ContextWindowBox;
+    if (!isIdeogram46ImageModelActive || !ideogram46PrimaryImage || !ideogram46SourceDimensions) {
+      return;
+    }
+    const imageChanged = ideogram46BoxImageIdRef.current !== null && ideogram46BoxImageIdRef.current !== ideogram46PrimaryImage.id;
+    ideogram46BoxImageIdRef.current = ideogram46PrimaryImage.id;
+    const boxChangedThisRender = fal.ideogram46ContextWindowBox !== prevBox;
+    if (fal.ideogram46EditPrecision !== 'high' || fal.ideogram46ContextWindow !== 'box') {
+      if (imageChanged && !boxChangedThisRender && fal.ideogram46ContextWindowBox) {
+        handleIdeogram46ContextWindowBoxChange(undefined);
+      }
+      return;
+    }
+    const boxCheck = validateIdeogram46ContextWindowBox(fal.ideogram46ContextWindowBox, ideogram46SourceDimensions);
+    if ((imageChanged && !boxChangedThisRender) || !boxCheck.valid) {
+      const defaultBox = getDefaultIdeogram46ContextWindowBox(ideogram46SourceDimensions);
+      if (defaultBox) {
+        handleIdeogram46ContextWindowBoxChange(defaultBox);
+      } else if (fal.ideogram46ContextWindowBox) {
+        handleIdeogram46ContextWindowBoxChange(undefined);
+      }
+    }
+  }, [
+    fal.ideogram46ContextWindow,
+    fal.ideogram46ContextWindowBox,
+    fal.ideogram46EditPrecision,
+    handleIdeogram46ContextWindowBoxChange,
+    ideogram46PrimaryImage,
+    ideogram46SourceDimensions,
+    isIdeogram46ImageModelActive,
+  ]);
+
+  const ideogram46OverlayBox = useMemo(() => {
+    if (
+      !isIdeogram46ImageModelActive
+      || !ideogram46PrimaryImage
+      || !ideogram46SourceDimensions
+      || fal.ideogram46EditPrecision !== 'high'
+      || fal.ideogram46ContextWindow !== 'box'
+    ) {
+      return undefined;
+    }
+    const check = validateIdeogram46ContextWindowBox(fal.ideogram46ContextWindowBox, ideogram46SourceDimensions);
+    return check.valid ? check.box : undefined;
+  }, [
+    fal.ideogram46ContextWindow,
+    fal.ideogram46ContextWindowBox,
+    fal.ideogram46EditPrecision,
+    ideogram46PrimaryImage,
+    ideogram46SourceDimensions,
+    isIdeogram46ImageModelActive,
+  ]);
+
   const {
     submitDisabled,
     submitDisabledReason,
@@ -1368,6 +1480,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     hasSelectedStillImage,
     selectedMediaCount: selectedImageIds.length,
     selectedStillImageCount,
+    ideogram46HasMask,
+    ideogram46SourceDimensions,
   }),
     happyWanInputConflict: happyWanAction ? getHappyWanInputConflict(happyWanAction, {
       hasSource: Boolean(sourceVideoId),
@@ -1389,6 +1503,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       onFlux3KeyframeTimingChange: handleFlux3KeyframeTimingChange,
     },
     hasFirstFrameImage: Boolean(activePrimaryImage),
+    ideogram46HasMask,
+    ideogram46SourceDimensions,
+    onIdeogram46ContextWindowBoxReset: handleResetIdeogram46ContextWindowBox,
     happyWanAction,
     isLoading,
     shouldValidateFalOptions,
@@ -1801,6 +1918,12 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           videoPromptAreaProfiles={videoPromptAreaProfiles}
           tool={tool}
           boundingBoxes={boundingBoxesControls}
+          ideogramContextWindow={ideogram46PrimaryImage && ideogram46OverlayBox ? {
+            image: ideogram46PrimaryImage,
+            box: ideogram46OverlayBox,
+            onChange: fal.handleIdeogram46ContextWindowBoxChange,
+            onReset: handleResetIdeogram46ContextWindowBox,
+          } : undefined}
           canCreateVideoPromptAreas={canCreateVideoPromptAreas}
           appMode={appMode}
           paths={displayedPaths}
