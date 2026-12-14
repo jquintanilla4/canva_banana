@@ -124,6 +124,52 @@ export type FalAspectRatioPreset =
 export type FalAspectRatioOption = 'default' | FalAspectRatioPreset;
 
 export type NanoBananaThinkingLevel = 'minimal' | 'medium' | 'high';
+export type NanoBanana3Mode = 'create' | 'upsample' | 'segment' | 'layers' | 'perception' | 'svg';
+export type NanoBanana3Resolution = '1K' | '2K' | '4K' | '8K';
+export type NanoBanana3UpsampleResolution = '2K' | '4K' | '8K';
+export type NanoBanana3AspectRatio =
+  | 'auto'
+  | '21:9'
+  | '16:9'
+  | '3:2'
+  | '4:3'
+  | '5:4'
+  | '1:1'
+  | '4:5'
+  | '3:4'
+  | '2:3'
+  | '9:16'
+  | '4:1'
+  | '1:4'
+  | '8:1'
+  | '1:8';
+export type NanoBanana3Background = 'auto' | 'transparent' | 'opaque';
+export type NanoBanana3OutputFormat = 'png' | 'jpeg' | 'webp';
+export type NanoBanana3AnnotationMode = 'mask' | 'reference';
+export type NanoBanana3SegmentPlacement = 'original' | 'centered';
+export type NanoBanana3PerceptionTask = 'instance_segmentation' | 'metric_depth' | 'surface_normals';
+export type NanoBanana3LayerCount = 3 | 4 | 5 | 6;
+
+export interface NanoBanana3Settings {
+  mode: NanoBanana3Mode;
+  aspectRatio: NanoBanana3AspectRatio;
+  resolution: NanoBanana3Resolution;
+  thinkingLevel: NanoBananaThinkingLevel;
+  background: NanoBanana3Background;
+  outputFormat: NanoBanana3OutputFormat;
+  webSearch: boolean;
+  imageSearch: boolean;
+  annotationMode: NanoBanana3AnnotationMode;
+  systemPrompt: string;
+  videoUrl: string;
+  segmentPlacement: NanoBanana3SegmentPlacement;
+  segmentObjects: string;
+  numLayers: NanoBanana3LayerCount;
+  layerDescriptions: string;
+  perceptionTask: NanoBanana3PerceptionTask;
+  perceptionTarget: string;
+}
+
 export type FalResolutionOption = '1K' | '2K' | '4K';
 export type GptImage25Variant = 'flare' | 'sunburst';
 export type GptImage25Background = 'auto' | 'transparent' | 'opaque';
@@ -188,7 +234,7 @@ export type GenerationFalOptions = Partial<{
   krea3ReasoningLevel: import('./services/krea3Config').Krea3ReasoningLevel;
   nanoBananaWebSearch: boolean;
   nanoBananaThinkingLevel: NanoBananaThinkingLevel;
-  nanoBanana3: import('./services/nanoBanana3Config').NanoBanana3Settings;
+  nanoBanana3: NanoBanana3Settings;
   flux2MaxImageSize: Flux2MaxImageSizeOption; // Legacy Flux 2 Max size, migrated to a Flux 3 aspect ratio.
   flux3ImageAspectRatio: Flux3ImageAspectRatio;
   flux3ImageResolution: Flux3ImageResolution;

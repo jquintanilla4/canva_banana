@@ -1,6 +1,34 @@
 import type { MessageKey } from '../../../localization/index.mjs';
 import type { UiMessage } from '../localization/uiMessage';
-import type { CanvasImage, NanoBananaThinkingLevel } from '../types';
+import type {
+  CanvasImage,
+  NanoBanana3AnnotationMode,
+  NanoBanana3AspectRatio,
+  NanoBanana3Background,
+  NanoBanana3LayerCount,
+  NanoBanana3Mode,
+  NanoBanana3OutputFormat,
+  NanoBanana3PerceptionTask,
+  NanoBanana3Resolution,
+  NanoBanana3SegmentPlacement,
+  NanoBanana3Settings,
+  NanoBanana3UpsampleResolution,
+  NanoBananaThinkingLevel,
+} from '../types';
+
+export type {
+  NanoBanana3AnnotationMode,
+  NanoBanana3AspectRatio,
+  NanoBanana3Background,
+  NanoBanana3LayerCount,
+  NanoBanana3Mode,
+  NanoBanana3OutputFormat,
+  NanoBanana3PerceptionTask,
+  NanoBanana3Resolution,
+  NanoBanana3SegmentPlacement,
+  NanoBanana3Settings,
+  NanoBanana3UpsampleResolution,
+} from '../types';
 
 export const NANO_BANANA_3_MODEL_ID = 'google/nano-banana-3' as const;
 
@@ -25,52 +53,6 @@ export const NANO_BANANA_3_MAX_VIDEO_BYTES = 15 * 1024 * 1024;
 export const NANO_BANANA_3_MAX_SEGMENT_OBJECTS = 10;
 export const NANO_BANANA_3_MIN_LAYERS = 3;
 export const NANO_BANANA_3_MAX_LAYERS = 6;
-
-export type NanoBanana3Mode = 'create' | 'upsample' | 'segment' | 'layers' | 'perception' | 'svg';
-export type NanoBanana3Resolution = '1K' | '2K' | '4K' | '8K';
-export type NanoBanana3UpsampleResolution = '2K' | '4K' | '8K';
-export type NanoBanana3AspectRatio =
-  | 'auto'
-  | '21:9'
-  | '16:9'
-  | '3:2'
-  | '4:3'
-  | '5:4'
-  | '1:1'
-  | '4:5'
-  | '3:4'
-  | '2:3'
-  | '9:16'
-  | '4:1'
-  | '1:4'
-  | '8:1'
-  | '1:8';
-export type NanoBanana3Background = 'auto' | 'transparent' | 'opaque';
-export type NanoBanana3OutputFormat = 'png' | 'jpeg' | 'webp';
-export type NanoBanana3AnnotationMode = 'mask' | 'reference';
-export type NanoBanana3SegmentPlacement = 'original' | 'centered';
-export type NanoBanana3PerceptionTask = 'instance_segmentation' | 'metric_depth' | 'surface_normals';
-export type NanoBanana3LayerCount = 3 | 4 | 5 | 6;
-
-export interface NanoBanana3Settings {
-  mode: NanoBanana3Mode;
-  aspectRatio: NanoBanana3AspectRatio;
-  resolution: NanoBanana3Resolution;
-  thinkingLevel: NanoBananaThinkingLevel;
-  background: NanoBanana3Background;
-  outputFormat: NanoBanana3OutputFormat;
-  webSearch: boolean;
-  imageSearch: boolean;
-  annotationMode: NanoBanana3AnnotationMode;
-  systemPrompt: string;
-  videoUrl: string;
-  segmentPlacement: NanoBanana3SegmentPlacement;
-  segmentObjects: string;
-  numLayers: NanoBanana3LayerCount;
-  layerDescriptions: string;
-  perceptionTask: NanoBanana3PerceptionTask;
-  perceptionTarget: string;
-}
 
 export const NANO_BANANA_3_DEFAULTS: NanoBanana3Settings = {
   mode: 'create',
