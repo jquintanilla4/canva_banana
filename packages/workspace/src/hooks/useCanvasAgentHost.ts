@@ -613,7 +613,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     },
     describeVideoBar: bar => {
       const context = videoBarContext(latest.current, bar);
-      const view = describeEmbeddedVideoPromptBar(bar, context.membership, context.images);
+      const view = describeEmbeddedVideoPromptBar(bar, context.membership, context.images, latest.current.t);
       const names = modelNamesOf(latest.current);
       const optionLabel = videoBarsOf(latest.current).modelOptions.find(option => option.value === view.selectedPickerId)?.label;
       const submitError = videoBarsOf(latest.current).getSubmitError(bar, context.membership);
@@ -621,7 +621,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       return {
         model: {
           id: names.exposeId(view.selectedPickerId),
-          label: names.hidden ? names.exposeId(view.selectedPickerId) : view.removedEmbeddedModelLabel ?? optionLabel ?? view.selectedPickerId,
+          label: names.hidden ? names.exposeId(view.selectedPickerId) : view.removedEmbeddedModelOption?.label ?? optionLabel ?? view.selectedPickerId,
         },
         controls: exposeSettingsControls(names, agentControls),
         usesNegativePrompt: view.showEmbeddedNegativePrompt,

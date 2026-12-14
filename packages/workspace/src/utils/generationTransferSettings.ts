@@ -16,7 +16,6 @@ import {
   GROK_IMAGINE_IMAGE_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
-  INFINITALK_VIDEO_MODEL_ID,
   FAL_SEEDANCE_25_VIDEO_MODEL_ID,
   JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE_25_VIDEO_MODEL_ID,
@@ -39,14 +38,10 @@ import {
   WAN_ANIMATE_MODEL_ID,
   WAN_VISION_ENHANCER_MODEL_ID,
   isFalImageModelId,
-  isGptImage2Model,
   isGptImage25Model,
   isNanoBananaEditModelId,
   isRecraftV4ProModel,
   isSeedance2VideoModel as isSeedance2VideoModelId,
-  isSeedreamModelId,
-  isSeedreamV5LiteModelId,
-  isSeedreamV5ProModelId,
   type FalModelId,
 } from '../services/modelConfig';
 import { resolveFlux3Settings } from './flux3';
@@ -55,12 +50,10 @@ import { IDEOGRAM_45_DEFAULTS, isIdeogram45Model } from '../services/ideogram45C
 import { resolveIdeogram45RunSettings, serializeIdeogram45GenerationOptions } from '../services/ideogram45RunSettings';
 import { NANO_BANANA_DEFAULTS } from '../services/nanoBananaConfig';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions } from '../services/nanoBananaRunSettings';
-import { GPT_IMAGE_2_DEFAULTS } from '../services/gptImage2Config';
 import { GPT_IMAGE_25_DEFAULTS } from '../services/gptImage25Config';
 import { getHappyWanAction, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, isKlingV4VideoModel, isKlingV4Duration, isKlingV4Variant } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings, serializeKlingV4GenerationOptions } from '../services/klingV4RunSettings';
-import { resolveGptImage2RunSettings, serializeGptImage2GenerationOptions } from '../services/gptImage2RunSettings';
 import { resolveGptImage25RunSettings, serializeGptImage25GenerationOptions } from '../services/gptImage25RunSettings';
 import { TOKENHUB_GPT_IMAGE_25_DEFAULTS, isTokenHubGptImage25Model } from '../services/tokenHubGptImage25Config';
 import { resolveTokenHubGptImage25RunSettingsFromOptions, serializeTokenHubGptImage25GenerationOptions } from '../services/tokenHubGptImage25RunSettings';
@@ -128,7 +121,6 @@ const VIDEO_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
       heygenEnableSpeechEnhancement: false,
     }, // HeyGen defaults.
   },
-  { matches: [INFINITALK_VIDEO_MODEL_ID], defaults: { infinitalkResolution: '480p', infinitalkSeed: '42', infinitalkAcceleration: 'regular', infinitalkDuration: '5s' } }, // Infinitalk defaults.
   { matches: [GROK_IMAGINE_VIDEO_MODEL_ID], defaults: { grokImagineVideoDuration: '6', grokImagineVideoResolution: '720p', grokImagineVideoAspectRatio: 'auto' } }, // Grok video defaults.
   { matches: [VEO_31_IMAGE_TO_VIDEO_MODEL_ID], defaults: { veo31Variant: 'i2v-fflf', veo31Duration: '8s', veo31Resolution: '720p', veo31AspectRatio: 'auto', veo31GenerateAudio: true } }, // Veo defaults.
   {
@@ -199,14 +191,9 @@ const IMAGE_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
   { matches: (modelId) => isGptImage25Model(modelId), defaults: GPT_IMAGE_25_DEFAULTS },
   { matches: (modelId) => isKrea3Model(modelId), defaults: KREA_3_DEFAULTS },
   { matches: (modelId) => isIdeogram45Model(modelId), defaults: IDEOGRAM_45_DEFAULTS },
-  { matches: (modelId) => isGptImage2Model(modelId), defaults: GPT_IMAGE_2_DEFAULTS },
   {
     matches: (modelId) => isRecraftV4ProModel(modelId),
     defaults: () => serializeRecraftGenerationOptions(resolveRecraftRunSettings({}, 'restore')),
-  },
-  {
-    matches: (modelId) => isSeedreamModelId(modelId),
-    defaults: (_restoredOptions, modelId) => ({ imageSizeSelection: isSeedreamV5LiteModelId(modelId) || isSeedreamV5ProModelId(modelId) ? 'auto_2K' : 'default' }), // Seedream defaults vary by generation.
   },
   { matches: (modelId) => isNanoBananaEditModelId(modelId), defaults: NANO_BANANA_DEFAULTS }, // Nano Banana defaults.
   { matches: [GROK_IMAGINE_IMAGE_MODEL_ID], defaults: () => serializeGrokImageGenerationOptions(resolveGrokImageRunSettings({ kind: 'text_to_image' }, 'restore')) },
@@ -366,15 +353,6 @@ export const resolveGenerationTransferOptions = (
       ...resolvedOptions,
       ...serializeGptImage25GenerationOptions(settings),
     }; // Restoring settings and retrying share the same defaults for missing or malformed controls.
-  }
-  if (isGptImage2Model(normalizedModelId)) {
-    const settings = resolveGptImage2RunSettings({
-      kind: generation.kind === 'image_edit' ? 'image_edit' : 'text_to_image',
-      quality: resolvedOptions.gptImage2Quality,
-      imageSizeSelection: resolvedOptions.imageSizeSelection,
-      numImages: resolvedOptions.numImages,
-    }, 'restore');
-    return { ...resolvedOptions, ...serializeGptImage2GenerationOptions(settings) };
   }
   if (isIdeogram45Model(normalizedModelId)) {
     const settings = resolveIdeogram45RunSettings({

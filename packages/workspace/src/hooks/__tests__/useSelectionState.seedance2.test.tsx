@@ -4,7 +4,7 @@ import { useSelectionState } from '../useSelectionState';
 import { HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID } from '../../services/happyWanConfig';
 import { FAL_SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, JIMENG_SEEDANCE_2_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID } from '../../services/modelConfig';
 import type { CanvasImage } from '../../types';
-import type { UseFalSettingsResult } from '../useFalSettings';
+import { useFalSettings, type UseFalSettingsResult } from '../useFalSettings';
 
 type TestFalSettings = Pick<
   UseFalSettingsResult,
@@ -19,7 +19,6 @@ type TestFalSettings = Pick<
   | 'isKlingO3EditMode'
   | 'isLipsyncVideoModel'
   | 'isHeygenV3LipsyncVideoModel'
-  | 'isInfinitalkVideoModel'
   | 'isKlingV3ControlVideoModel'
   | 'isWan27VideoModel'
   | 'isSeedance15VideoModel'
@@ -59,7 +58,6 @@ const createFalStub = (): TestFalSettings => ({
   isKlingO3EditMode: false,
     isLipsyncVideoModel: false,
   isHeygenV3LipsyncVideoModel: false,
-  isInfinitalkVideoModel: false,
   isKlingV3ControlVideoModel: false,
   isWan27VideoModel: false,
   isSeedance15VideoModel: false,
@@ -68,6 +66,23 @@ const createFalStub = (): TestFalSettings => ({
   seedance2VolcengineModel: 'standard',
   isVeo31VideoModel: false,
   veo31Variant: 'i2v-fflf',
+});
+
+it('keeps the saved Infinitalk source video when switching to Sync 3', () => {
+  const images = [buildCanvasMedia('clip', 'video')];
+  const { result } = renderHook(() => {
+    const fal = useFalSettings({ apiProvider: 'fal' });
+    const selection = useSelectionState({ images, apiProvider: 'fal', fal, onError: vi.fn(), onReferenceLimit: vi.fn() });
+    return { fal, selection };
+  });
+  act(() => {
+    result.current.fal.setFalModelMode('video');
+    result.current.fal.setFalVideoModelId('fal-ai/infinitalk/video-to-video');
+    result.current.selection.setSourceVideoId('clip');
+  });
+  expect(result.current.selection.sourceVideoId).toBe('clip');
+  act(() => result.current.fal.handleFalModelChange('fal-ai/sync-lipsync/v3'));
+  expect(result.current.selection.sourceVideoId).toBe('clip');
 });
 
 describe('HappyWan video references', () => {

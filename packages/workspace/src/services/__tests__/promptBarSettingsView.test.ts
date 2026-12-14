@@ -12,7 +12,7 @@ import {
   KLING_V3_VIDEO_MODEL_ID,
   MINIMAX_H3_VIDEO_MODEL_ID,
   SEEDANCE_2_VIDEO_MODEL_ID,
-  SEEDREAM_V5_LITE_MODEL_ID,
+  NANO_BANANA_PRO_EDIT_MODEL_ID,
 } from '../modelConfig';
 import type { UseFalSettingsResult } from '../../hooks/useFalSettings';
 import type { CanvasVideoPromptBar, VideoPromptAreaMembership } from '../../types';
@@ -108,12 +108,11 @@ describe('derivePromptBarModelFlags', () => {
     expect(flags.isVideoMode).toBe(true);
     expect(flags.usingFal).toBe(true);
     expect(flags.isKlingVideoModel).toBe(false);
-    expect(flags.isSeedreamModel).toBe(false);
   });
 
   it('keeps a stale video selection from leaking into image mode', () => {
-    const flags = derivePromptBarModelFlags('fal', SEEDREAM_V5_LITE_MODEL_ID, 'image');
-    expect(flags.isSeedreamModel).toBe(true);
+    const flags = derivePromptBarModelFlags('fal', NANO_BANANA_PRO_EDIT_MODEL_ID, 'image');
+    expect(flags.isNanoBananaModel).toBe(true);
     expect(flags.isJimengMultiframeVideoModel).toBe(false);
     expect(flags.isKlingV3VideoModel).toBe(false);
   });

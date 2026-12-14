@@ -480,7 +480,7 @@ describe('video prompt area helpers', () => {
     expect(membership.ignoredMediaIds).toEqual([]);
   });
 
-  it('assigns video and audio input models to source roles', () => {
+  it.each(['fal-ai/sync-lipsync/v3', 'fal-ai/infinitalk/video-to-video'])('keeps video and audio source roles for %s', modelId => {
     const area: CanvasVideoPromptArea = {
       id: 'area-1',
       sequence: 1,
@@ -495,7 +495,7 @@ describe('video prompt area helpers', () => {
     const video = buildCanvasMedia('video-1', 'video');
     const audio = buildCanvasMedia('audio-1', 'audio');
     audio.x = 120;
-    const profile = getVideoPromptAreaCapabilityProfile('fal-ai/sync-lipsync/v3');
+    const profile = getVideoPromptAreaCapabilityProfile(modelId);
 
     const [syncedArea] = syncVideoPromptAreaMembership([area], [video, audio], {
       profileByAreaId: { 'area-1': profile },

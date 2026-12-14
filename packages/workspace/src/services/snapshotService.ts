@@ -4,6 +4,7 @@ import { isSeedanceFinalResolution, normalizeSeedanceDraft, normalizeSeedanceFin
 import { getSeedance2VolcengineModelCapabilities } from './volcengineModels';
 import { isGifImage } from './gifMedia';
 import { isSvgFile, isSvgImage, normalizeImageFile } from './svgMedia';
+import { RETIRED_SEEDREAM_5_MODEL_IDS } from './fal/models';
 import { isSeedream55Background, isSeedream55OutputFormat } from './seedream55Config';
 import { isJimengCanvasVideoModelId } from './jimengCanvasVideoModels';
 import { resolveGptImage26RunSettings, serializeGptImage26GenerationOptions } from './gptImage26RunSettings';
@@ -54,17 +55,12 @@ import {
   isJimengMultiframeResolutionSelectionValue,
   isJimengMultiframeVideoModel,
   isJimengSeedance2ModelVersion,
-  isGptImage2QualitySelectionValue,
   isGptImage25Quality,
   isGptImage25Background,
   isGptImage25Variant,
   isGrokImagineVideoAspectRatioSelectionValue,
   isGrokImagineVideoDurationSelectionValue,
   isGrokImagineVideoResolutionSelectionValue,
-  isInfinitalkAccelerationSelectionValue,
-  isInfinitalkDurationSelectionValue,
-  isInfinitalkResolutionSelectionValue,
-  isInfinitalkSeedSelectionValue,
   isKlingO3DurationSelectionValue,
   isKlingV3CfgScaleSelectionValue,
   isKlingV3DurationSelectionValue,
@@ -225,9 +221,6 @@ export type SnapshotManifestV2 = {
         heygenEnableSpeechEnhancement?: boolean;
         heygenStartTime?: number;
         heygenEndTime?: number;
-        infinitalkResolution?: string;
-        infinitalkSeed?: string;
-        infinitalkAcceleration?: string;
         grokImagineVideoDuration?: string;
         grokImagineVideoResolution?: string;
         grokImagineVideoAspectRatio?: string;
@@ -417,9 +410,6 @@ export type SnapshotMetaState = {
   heygenEnableSpeechEnhancement?: boolean;
   heygenStartTime?: number;
   heygenEndTime?: number;
-  infinitalkResolution?: string;
-  infinitalkSeed?: string;
-  infinitalkAcceleration?: string;
   grokImagineVideoDuration?: string;
   grokImagineVideoResolution?: string;
   grokImagineVideoAspectRatio?: string;
@@ -1911,9 +1901,6 @@ export const normalizeSnapshotImageMetadata = (
       if (isIdeogram45EditPrecision(typed?.ideogram45EditPrecision)) {
         normalizedOptions.ideogram45EditPrecision = typed.ideogram45EditPrecision;
       }
-      if (isGptImage2QualitySelectionValue((typed as { gptImage2Quality?: unknown }).gptImage2Quality)) {
-        normalizedOptions.gptImage2Quality = typed.gptImage2Quality;
-      }
       const normalizeNumberOption = (value: unknown, min: number, max: number) => {
         const parsed = typeof value === 'number' ? value : Number(value);
         if (!Number.isFinite(parsed)) {
@@ -1921,7 +1908,7 @@ export const normalizeSnapshotImageMetadata = (
         }
         return Math.min(max, Math.max(min, parsed));
       };
-      const maxFalNumImages = getFalNumImageMaxForModel(modelId); // Resolve output cap from stored model id.
+      const maxFalNumImages = modelId && RETIRED_SEEDREAM_5_MODEL_IDS.has(modelId) ? 6 : getFalNumImageMaxForModel(modelId);
       const numImages = normalizeNumberOption((typed as { numImages?: unknown }).numImages, 1, maxFalNumImages);
       if (numImages !== undefined) {
         normalizedOptions.numImages = Math.floor(numImages);
@@ -2157,26 +2144,6 @@ export const normalizeSnapshotImageMetadata = (
           : undefined;
       if (normalizedLipsyncSyncMode) {
         normalizedOptions.lipsyncSyncMode = normalizedLipsyncSyncMode;
-      }
-
-      const infinitalkResolutionValue = (typed as { infinitalkResolution?: unknown }).infinitalkResolution;
-      if (isInfinitalkResolutionSelectionValue(infinitalkResolutionValue)) {
-        normalizedOptions.infinitalkResolution = infinitalkResolutionValue;
-      }
-
-      const infinitalkSeedValue = (typed as { infinitalkSeed?: unknown }).infinitalkSeed;
-      if (isInfinitalkSeedSelectionValue(infinitalkSeedValue)) {
-        normalizedOptions.infinitalkSeed = infinitalkSeedValue;
-      }
-
-      const infinitalkAccelerationValue = (typed as { infinitalkAcceleration?: unknown }).infinitalkAcceleration;
-      if (isInfinitalkAccelerationSelectionValue(infinitalkAccelerationValue)) {
-        normalizedOptions.infinitalkAcceleration = infinitalkAccelerationValue;
-      }
-
-      const infinitalkDurationValue = (typed as { infinitalkDuration?: unknown }).infinitalkDuration;
-      if (isInfinitalkDurationSelectionValue(infinitalkDurationValue)) {
-        normalizedOptions.infinitalkDuration = infinitalkDurationValue;
       }
 
       const klingV3ControlKeepSoundValue = (typed as { klingV3ControlKeepSound?: unknown }).klingV3ControlKeepSound;

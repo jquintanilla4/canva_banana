@@ -43,7 +43,9 @@ import { resolveKlingV4RunSettings } from '../services/klingV4RunSettings';
 import { persistAutosaveSnapshot } from '../services/autosavePersistence';
 import { enqueueSnapshotAutosave } from '../services/snapshotAutosaveQueue';
 import { getAutosaveApprovedFileHandle, isFileSystemFileHandle } from '../services/fileSystemHandlePermissions';
+import { isRetiredImageModelId } from '../services/fal/models';
 import {
+  DEFAULT_FAL_IMAGE_MODEL_ID,
   getFalNumImageMaxForModel,
   isFalAspectRatioSelectionValue,
   isFalImageModelId,
@@ -53,9 +55,6 @@ import {
   isFlux3Duration,
   isFlux3Resolution,
   isFlux3Variant,
-  isInfinitalkAccelerationSelectionValue,
-  isInfinitalkResolutionSelectionValue,
-  isInfinitalkSeedSelectionValue,
   isKlingV3CfgScaleSelectionValue,
   isKlingV3DurationSelectionValue,
   isKlingV3ShotDurationSelectionValue,
@@ -382,9 +381,6 @@ export function useSnapshotIO({
     heygenEnableDynamicDuration,
     heygenDisableMusicTrack,
     heygenEnableSpeechEnhancement,
-    infinitalkResolution,
-    infinitalkSeed,
-    infinitalkAcceleration,
     grokImagineVideoDuration,
     grokImagineVideoResolution,
     grokImagineVideoAspectRatio,
@@ -460,9 +456,6 @@ export function useSnapshotIO({
     setHeygenEnableDynamicDuration,
     setHeygenDisableMusicTrack,
     setHeygenEnableSpeechEnhancement,
-    setInfinitalkResolution,
-    setInfinitalkSeed,
-    setInfinitalkAcceleration,
     setGrokImagineVideoDuration,
     setGrokImagineVideoResolution,
     setGrokImagineVideoAspectRatio,
@@ -576,9 +569,6 @@ export function useSnapshotIO({
       heygenEnableDynamicDuration,
       heygenDisableMusicTrack,
       heygenEnableSpeechEnhancement,
-      infinitalkResolution,
-      infinitalkSeed,
-      infinitalkAcceleration,
       grokImagineVideoDuration,
       grokImagineVideoResolution,
       grokImagineVideoAspectRatio,
@@ -674,9 +664,6 @@ export function useSnapshotIO({
     heygenEnableDynamicDuration,
     heygenDisableMusicTrack,
     heygenEnableSpeechEnhancement,
-    infinitalkResolution,
-    infinitalkSeed,
-    infinitalkAcceleration,
     grokImagineVideoDuration,
     grokImagineVideoResolution,
     grokImagineVideoAspectRatio,
@@ -1256,7 +1243,9 @@ export function useSnapshotIO({
             setApiProvider(availableProviders[0]);
           }
         }
-        const normalizedFalModelId = normalizeFalModelId(meta.falModelId);
+        const normalizedFalModelId = validAppMode === 'ANNOTATE' && isRetiredImageModelId(meta.falModelId)
+          ? DEFAULT_FAL_IMAGE_MODEL_ID
+          : normalizeFalModelId(meta.falModelId);
         if (normalizedFalModelId) {
           if (isFalVideoModelId(normalizedFalModelId)) {
             setFalModelMode('video');
@@ -1331,15 +1320,6 @@ export function useSnapshotIO({
         }
         if (typeof meta.heygenEnableSpeechEnhancement === 'boolean') {
           setHeygenEnableSpeechEnhancement(meta.heygenEnableSpeechEnhancement);
-        }
-        if (isInfinitalkResolutionSelectionValue(meta.infinitalkResolution)) {
-          setInfinitalkResolution(meta.infinitalkResolution);
-        }
-        if (isInfinitalkSeedSelectionValue(meta.infinitalkSeed)) {
-          setInfinitalkSeed(meta.infinitalkSeed);
-        }
-        if (isInfinitalkAccelerationSelectionValue(meta.infinitalkAcceleration)) {
-          setInfinitalkAcceleration(meta.infinitalkAcceleration);
         }
         if (isGrokImagineVideoDurationSelectionValue(meta.grokImagineVideoDuration)) {
           setGrokImagineVideoDuration(meta.grokImagineVideoDuration);
@@ -1562,9 +1542,6 @@ export function useSnapshotIO({
     setWanAnimateShift,
     setWanAnimateQuality,
     setWanAnimateUseTurbo,
-    setInfinitalkResolution,
-    setInfinitalkSeed,
-    setInfinitalkAcceleration,
     setGrokImagineVideoDuration,
     setGrokImagineVideoResolution,
     setGrokImagineVideoAspectRatio,

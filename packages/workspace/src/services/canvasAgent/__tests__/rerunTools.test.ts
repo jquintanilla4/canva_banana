@@ -34,6 +34,13 @@ describe('rerun_item', () => {
     expect(outcome.result).toMatchObject({ status: 'placed', mediaIds: ['again'] });
   });
 
+  it.each(['openai/gpt-image-2/edit', 'fal-ai/infinitalk/video-to-video'])('rejects %s before asking for approval', async modelId => {
+    const fake = createFakeAgentHost({ items: [fakeCanvasItem('source'), generated('result', saved({ modelId }))] });
+    const { context, approvals } = createToolContext(fake.host);
+    await expect(rerunItemTool.run({ id: 'result' }, context)).rejects.toMatchObject({ code: 'model_retired' });
+    expect(approvals).toHaveLength(0);
+  });
+
   it('refuses items without saved settings or whose inputs are gone', async () => {
     const fake = createFakeAgentHost({ items: [fakeCanvasItem('plain'), generated('orphan', saved())] });
     const { context, approvals } = createToolContext(fake.host);

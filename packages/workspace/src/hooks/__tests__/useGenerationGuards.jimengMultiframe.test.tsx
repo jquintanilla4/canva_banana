@@ -20,7 +20,6 @@ const buildGuardArgs = (
   hasSourceAudio: false,
   isVideoMode: true,
   isUpscaleModel: false,
-  isSeedreamModel: false,
   isNanoBananaModel: false,
   isGrokModel: false,
   isGrokImagineVideoModel: false,

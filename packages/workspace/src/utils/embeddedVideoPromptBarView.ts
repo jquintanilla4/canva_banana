@@ -1,14 +1,18 @@
+import type { Translate } from '../../../localization/index.mjs';
+import { englishMessage } from '../localization/uiMessage';
 import type { CanvasImage, CanvasVideoPromptBar, GenerationInputs, VideoPromptAreaMembership } from '../types';
 import {
   FAL_SEEDANCE_2_VIDEO_MODEL_ID,
   FLUX_3_VIDEO_MODEL_ID,
   FAL_SEEDANCE_25_VIDEO_MODEL_ID,
+  INFINITALK_VIDEO_MODEL_ID,
   JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE_25_VIDEO_MODEL_ID,
   KLING_V3_VIDEO_MODEL_ID,
   MINIMAX_H3_VIDEO_MODEL_ID,
   SEEDANCE_2_VIDEO_MODEL_ID,
+  getFalModelLabel,
   getProviderSafeSeedance2Variant,
   isRemovedHailuoModelId,
   isRemovedOneToAllAnimateModelId,
@@ -108,22 +112,24 @@ export const normalizeEmbeddedPromptBarForModel = (bar: CanvasVideoPromptBar, mo
   };
 };
 
+export const getUnavailableVideoModelOption = (modelId: string, t: Translate) => {
+  const model = modelId === INFINITALK_VIDEO_MODEL_ID || modelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID
+    ? getFalModelLabel(modelId)
+    : isRemovedOneToAllAnimateModelId(modelId) ? '1-to-All Animate'
+      : isRemovedHailuoModelId(modelId) ? 'Hailuo 2.3' : null;
+  return model ? { value: modelId, label: t('prompt.unavailableModel', { model }), disabled: true } : null;
+};
+
 export const describeEmbeddedVideoPromptBar = (
   bar: CanvasVideoPromptBar,
   barMembership: VideoPromptAreaMembership | null | undefined,
   images: readonly CanvasImage[],
+  t: Translate = englishMessage,
 ) => {
   const selectedEmbeddedModelId = bar.modelId ?? SEEDANCE_2_VIDEO_MODEL_ID;
   const selectedSeedanceModel = getEmbeddedSeedanceModel(bar);
   const selectedPickerId = getSeedanceVideoPickerModelId(selectedEmbeddedModelId, selectedSeedanceModel);
-  const removedEmbeddedModelLabel = isRemovedOneToAllAnimateModelId(selectedEmbeddedModelId)
-    ? '1-to-All Animate (Unavailable)'
-    : isRemovedHailuoModelId(selectedEmbeddedModelId)
-      ? 'Hailuo 2.3 (Unavailable)'
-      : selectedEmbeddedModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID
-        ? 'Jimeng Multi-frame (Unavailable)'
-        : null;
-  const isRemovedEmbeddedModel = removedEmbeddedModelLabel !== null;
+  const removedEmbeddedModelOption = getUnavailableVideoModelOption(selectedEmbeddedModelId, t);
   const arkAssets = selectedEmbeddedModelId === SEEDANCE_2_VIDEO_MODEL_ID
     ? getActiveVolcengineSettings(selectedSeedanceModel, bar.seedance2Variant, bar.seedanceArkSettings ?? bar.falOptions?.seedanceArkSettings).assets
     : undefined;
@@ -168,8 +174,7 @@ export const describeEmbeddedVideoPromptBar = (
     selectedEmbeddedModelId,
     selectedSeedanceModel,
     selectedPickerId,
-    removedEmbeddedModelLabel,
-    isRemovedEmbeddedModel,
+    removedEmbeddedModelOption,
     arkAssetCounts,
     arkAssetMentions,
     usableEmbeddedMediaCount,
@@ -187,10 +192,10 @@ export const isEmbeddedVideoPromptBarSubmitBlocked = (
   videoPromptBarSubmitError: string | null,
 ): boolean => {
   const {
-    isRemovedEmbeddedModel, jimengMultiframeDisabledReason, selectedEmbeddedModelId, arkAssetCounts,
+    removedEmbeddedModelOption, jimengMultiframeDisabledReason, selectedEmbeddedModelId, arkAssetCounts,
     usableEmbeddedMediaCount, arkAssetMentions, isKlingV3EmbeddedModel,
   } = describeEmbeddedVideoPromptBar(bar, barMembership, images);
-  return isRemovedEmbeddedModel || !barMembership || videoPromptBarSubmitError !== null || jimengMultiframeDisabledReason !== null || (
+  return Boolean(removedEmbeddedModelOption) || !barMembership || videoPromptBarSubmitError !== null || jimengMultiframeDisabledReason !== null || (
     isEmbeddedSeedanceEditMode(bar, selectedEmbeddedModelId)
       ? barMembership.acceptedVideoIds.length + arkAssetCounts.video === 0
       : isEmbeddedSeedanceReferenceMode(bar, selectedEmbeddedModelId) && usableEmbeddedMediaCount + arkAssetMentions.length === 0

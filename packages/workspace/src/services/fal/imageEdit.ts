@@ -12,16 +12,15 @@ import { englishMessage } from '../../localization/uiMessage';
 import { IDEOGRAM_45_EDIT_MODEL_ID, isIdeogram45Model } from '../ideogram45Config';
 import { resolveIdeogram45EditInput, type Ideogram45EditRequest } from './ideogram45';
 import {
-  resolveGptImage2SettingsForRequest, resolveGptImage25SettingsForRequest, resolveGptImage26SettingsForRequest,
-  serializeGptImage2Input, serializeGptImage25Input, serializeGptImage26Input,
+  resolveGptImage25SettingsForRequest, resolveGptImage26SettingsForRequest,
+  serializeGptImage25Input, serializeGptImage26Input,
 } from './gptImage';
 import { resolveGrokImageSettingsForRequest, serializeGrokImageInput } from './grokImage';
 import { getModelReferenceCapabilities } from '../modelReferenceCapabilities';
-import { Tool, type FalAspectRatioOption, type FalImageSizeOption, type FalResolutionOption, type GptImage25Quality, type GptImage25Background } from '../../types';
+import { Tool, type FalResolutionOption, type GptImage25Quality, type GptImage25Background } from '../../types';
 import type { FalImageGenerationResult, GenerateImageEditOptions, GenerateImageEditParams } from './types'; // Fal request types.
 import { ensureFalClientConfigured } from './client'; // Client configuration helper.
 import { subscribeFalImage } from './queue';
-import { logFalEvent } from './logging';
 import { emitFalPhase } from './phase'; // Phase update helper.
 import {
   buildAnnotationCanvas,
@@ -33,9 +32,7 @@ import { extractInlineData, normalizeFalImageMetadata, runFalDownloadStep } from
 import {
   assertSupportedImageModelId,
   getDefaultFalModelId,
-  isSeedreamEditModelId,
   normalizeModelId,
-  resolveSeedreamCustomSizeForModel,
 } from './models'; // Model helpers.
 import {
   isGptImage25Model,
@@ -43,10 +40,7 @@ import {
   GROK_IMAGINE_IMAGE_EDIT_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
   getFalNumImageMaxForModel,
-  isGptImage2EditModelId,
-  isGptImage2TextToImageModelId,
   isNanoBananaEditModelId,
-  isSeedreamV5ProModelId,
 } from '../modelConfig'; // Canonical model IDs.
 
 export const generateImageEdit = async (
@@ -66,8 +60,6 @@ export const generateImageEdit = async (
   options.abortSignal?.throwIfAborted();
   ensureFalClientConfigured();
 
-  const gptImage2Settings = isGptImage2EditModelId(selectedModelId) || isGptImage2TextToImageModelId(selectedModelId)
-    ? resolveGptImage2SettingsForRequest('image_edit', options) : undefined;
   const seedream55Settings = isSeedream55Model(selectedModelId)
     ? resolveSeedream55SettingsForRequest('image_edit', options) : undefined;
   const gptImage26Settings = isGptImage26Model(selectedModelId)
@@ -79,24 +71,22 @@ export const generateImageEdit = async (
   const krea3Settings = isKrea3Model(selectedModelId) ? resolveKrea3SettingsForRequest('image_edit', options) : undefined;
   const flux3Settings = selectedModelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID
     ? resolveFlux3ImageSettingsForRequest('image_edit', options) : undefined;
-  const modelId = (seedream55Settings && SEEDREAM_55_ENDPOINTS[seedream55Settings.kind]) ?? krea3Settings?.endpoint ?? nanoBananaSettings?.endpoint ?? gptImage2Settings?.endpoint ?? gptImage25Settings?.endpoint ?? gptImage26Settings?.endpoint
+  const modelId = (seedream55Settings && SEEDREAM_55_ENDPOINTS[seedream55Settings.kind]) ?? krea3Settings?.endpoint ?? nanoBananaSettings?.endpoint ?? gptImage25Settings?.endpoint ?? gptImage26Settings?.endpoint
     ?? flux3Settings?.endpoint ?? (isIdeogram45Model(selectedModelId) ? IDEOGRAM_45_EDIT_MODEL_ID : selectedModelId);
-  const gptImageInput = gptImage2Settings ? serializeGptImage2Input(gptImage2Settings)
-    : gptImage25Settings ? serializeGptImage25Input(gptImage25Settings)
+  const gptImageInput = gptImage25Settings ? serializeGptImage25Input(gptImage25Settings)
     : gptImage26Settings ? serializeGptImage26Input(gptImage26Settings) : undefined;
   const isIdeogram45 = isIdeogram45Model(modelId);
   const ideogram45Input = isIdeogram45 ? resolveIdeogram45EditInput(options) : undefined;
   const isGptImage25 = isGptImage25Model(modelId);
   const grokSettings = modelId === GROK_IMAGINE_IMAGE_MODEL_ID ? resolveGrokImageSettingsForRequest('image_edit', options) : undefined;
-  if (seedream55Settings || krea3Settings || isIdeogram45 || isGptImage25 || gptImage26Settings || isGptImage2EditModelId(modelId) || grokSettings) {
+  if (seedream55Settings || krea3Settings || isIdeogram45 || isGptImage25 || gptImage26Settings || grokSettings) {
     const { referenceCapacity, availableReferenceSlots } = getModelReferenceCapabilities(modelId, tool);
     if ((referenceImages?.length ?? 0) > availableReferenceSlots) {
       throw new Error(isIdeogram45
         ? `Ideogram 4.5 supports up to ${referenceCapacity} reference images. The annotation image also counts as a reference.`
-        : `${seedream55Settings ? 'Seedream 5.5' : krea3Settings ? 'Krea 3' : grokSettings ? 'Grok Imagine 2.0' : gptImage26Settings ? 'GPT Image 2.6' : isGptImage25 ? 'GPT Image 2.5' : 'GPT Image 2'} supports up to ${referenceCapacity + 1} total input images. Please reduce the number of selected images.`);
+        : `${seedream55Settings ? 'Seedream 5.5' : krea3Settings ? 'Krea 3' : grokSettings ? 'Grok Imagine 2.0' : gptImage26Settings ? 'GPT Image 2.6' : 'GPT Image 2.5'} supports up to ${referenceCapacity + 1} total input images. Please reduce the number of selected images.`);
     }
   }
-  const isSeedreamAnnotateSingle = tool === Tool.ANNOTATE && isSeedreamEditModelId(modelId);
   if (flux3Settings && (referenceImages?.length ?? 0) + 1 > FLUX3_IMAGE_MAX_INPUTS) {
     throw new Error(englishMessage('model.status.flux31ImageInputLimit', { max: FLUX3_IMAGE_MAX_INPUTS }));
   }
@@ -110,9 +100,7 @@ export const generateImageEdit = async (
     label: 'source image',
   });
 
-  if (!isSeedreamAnnotateSingle) {
-    imageUrls.push(baseImageUrl);
-  }
+  imageUrls.push(baseImageUrl);
 
   if (tool === Tool.ANNOTATE) {
     const annotationCanvas = buildAnnotationCanvas(image, paths, imageDimensions, gptImage26Settings ? 'transparent' : 'composite');
@@ -232,36 +220,8 @@ export const generateImageEdit = async (
     return { imageBase64: primaryBase64, imagesBase64: base64List, imageDataUrls: inlineDataList, text: '', requestId };
   }
 
-  const isSeedreamModel = isSeedreamEditModelId(modelId);
-  const isSeedreamV5ProModel = isSeedreamV5ProModelId(modelId);
-  const referenceImageCount = referenceImages?.length ?? 0;
-  if (isSeedreamModel && referenceImageCount > 0) {
-    const auxiliaryImageCount = tool === Tool.ANNOTATE ? 1 : 0;
-    const baseImageCount = isSeedreamAnnotateSingle ? 0 : 1;
-    const expectedImageCount = baseImageCount + auxiliaryImageCount + referenceImageCount;
-    if (imageUrls.length < expectedImageCount) {
-      options.abortSignal?.throwIfAborted();
-      logFalEvent('error', modelId, 'Seedream edit missing reference images', {
-        expectedImageCount,
-        actualImageCount: imageUrls.length,
-      });
-      throw new Error('Seedream edit expected reference images to be included in image_urls.');
-    }
-  }
-  const rawImageSizeOption: FalImageSizeOption = options.imageSize ?? 'default';
-  const imageSizeOption: FalImageSizeOption = rawImageSizeOption;
-  const aspectRatioOption: FalAspectRatioOption = options.aspectRatio ?? 'default';
-  const seedreamCustomSize = isSeedreamModel
-    ? (resolveSeedreamCustomSizeForModel(modelId, imageSizeOption)
-      ?? resolveSeedreamCustomSizeForModel(modelId, aspectRatioOption))
-    : undefined;
   const numImagesOption = options.numImages;
   const isNanoBananaModel = isNanoBananaEditModelId(modelId);
-  const isGptImage2Model = isGptImage2EditModelId(modelId);
-
-  if (isSeedreamV5ProModel && imageUrls.length > 10) {
-    throw new Error('Seedream 5 Pro supports up to 10 total input images. Please reduce the number of selected images.');
-  }
 
   const orderedImageUrls = isNanoBananaModel ? [...imageUrls].reverse() : imageUrls; // Nano labels inputs from the end of the array.
 
@@ -281,32 +241,10 @@ export const generateImageEdit = async (
   } = {
     prompt,
     image_urls: orderedImageUrls,
+    output_format: 'png',
     ...(gptImage26Settings && annotationImageUrl ? { markup_image_url: annotationImageUrl } : {}),
-    sync_mode: !isSeedreamModel && !isNanoBananaModel && !isGptImage2Model && !isGptImage25 && !gptImage26Settings, // Keep queue history visible for async models.
+    sync_mode: !isNanoBananaModel && !isGptImage25 && !gptImage26Settings, // Keep queue history visible for async models.
   };
-
-  if (!isSeedreamModel) {
-    body.output_format = 'png';
-  }
-  if (isSeedreamV5ProModel) {
-    body.output_format = 'png';
-    body.enable_safety_checker = false;
-  }
-
-  if (isSeedreamModel) {
-    if (seedreamCustomSize) {
-      body.image_size = seedreamCustomSize;
-    } else if (isSeedreamV5ProModel && imageSizeOption === 'default') {
-      body.image_size = 'auto_2K';
-    } else if (imageSizeOption === 'default') {
-      body.image_size = {
-        width: imageDimensions.width,
-        height: imageDimensions.height,
-      };
-    } else {
-      body.image_size = imageSizeOption;
-    }
-  }
 
   if (nanoBananaSettings) Object.assign(body, serializeNanoBananaInput(nanoBananaSettings));
   if (gptImageInput) Object.assign(body, gptImageInput);

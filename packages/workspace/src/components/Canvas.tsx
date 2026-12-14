@@ -1734,12 +1734,9 @@ export const Canvas: React.FC<CanvasProps> = ({
             height: bar.height,
           };
         const {
-          selectedEmbeddedModelId, selectedPickerId, removedEmbeddedModelLabel, arkAssetMentions,
+          selectedEmbeddedModelId, selectedPickerId, removedEmbeddedModelOption, arkAssetMentions,
           happyWanAction, isKlingV3EmbeddedModel, showEmbeddedNegativePrompt, jimengMultiframeDisabledReason,
-        } = describeEmbeddedVideoPromptBar(bar, barMembership, images);
-        const removedEmbeddedModelOption = removedEmbeddedModelLabel
-          ? { value: selectedEmbeddedModelId, label: removedEmbeddedModelLabel, disabled: true }
-          : null; // Keep the retired choice visible while supported choices remain selectable.
+        } = describeEmbeddedVideoPromptBar(bar, barMembership, images, t);
         const embeddedModelOptionsForBar = applyBlindTestMode(removedEmbeddedModelOption
           ? [removedEmbeddedModelOption, ...embeddedVideoPromptBarModelOptions]
           : withSelectedSeedanceVideoPickerOption(embeddedVideoPromptBarModelOptions, selectedPickerId), blindTestMapping ?? new Map(), Boolean(blindTestMapping));

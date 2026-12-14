@@ -49,7 +49,6 @@ import {
 } from '../services/qianwenHappyWan';
 import { KLING_V4_REFERENCE_IMAGE_LIMIT, KLING_V4_REFERENCE_VIDEO_LIMIT, isKlingV4Variant, isKlingV4VideoModel } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings, serializeKlingV4GenerationOptions } from '../services/klingV4RunSettings';
-import { resolveGptImage2RunSettings, serializeGptImage2GenerationOptions, type GptImage2RunSettings } from '../services/gptImage2RunSettings';
 import { resolveGptImage25RunSettings, serializeGptImage25GenerationOptions, type GptImage25RunSettings } from '../services/gptImage25RunSettings';
 import { TokenHubImageRequestError } from '../services/tokenHubImageService';
 import { isTokenHubImageModel, resolveTokenHubImageOperation, type TokenHubImageOperation } from '../services/tokenHubImageOperation';
@@ -64,7 +63,6 @@ import {
   GROK_IMAGINE_VIDEO_EDIT_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
-  INFINITALK_VIDEO_MODEL_ID,
   KLING_V3_CONTROL_VIDEO_MODEL_ID,
   KLING_V3_VIDEO_MODEL_ID,
   KLING_O3_VIDEO_EDIT_MODEL_ID,
@@ -101,7 +99,6 @@ import {
   isGrokImagineVideoAspectRatioSelectionValue,
   isGrokImagineVideoDurationSelectionValue,
   isGrokImagineVideoResolutionSelectionValue,
-  isGptImage2EditModelId,
   isGptImage25Model,
   isKlingO3AspectRatioSelectionValue,
   isKlingO3DurationSelectionValue,
@@ -147,17 +144,12 @@ import {
   normalizeJimengSeedance25AspectRatio,
   normalizeJimengSeedance25Duration,
   normalizeJimengSeedance25Resolution,
-  getSeedreamTextToImageModelId,
   isFalImageModelId,
   isFalModelMode,
   isFalVideoModelId,
-  isSeedreamModelId,
-  isSeedreamV5LiteModelId,
-  isSeedreamV5ProModelId,
   normalizeKlingO3Variant as normalizeLegacyKlingO3Variant,
   normalizeFalModelId,
   type FalAspectRatioSelectionValue,
-  type FalGptImage2QualitySelectionValue,
   type FalImageModelId,
   type FalImageSizeSelectionValue,
   type FalModelId,
@@ -589,10 +581,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     heygenEnableDynamicDuration,
     heygenDisableMusicTrack,
     heygenEnableSpeechEnhancement,
-    infinitalkResolution,
-    infinitalkSeed,
-    infinitalkAcceleration,
-    infinitalkDuration,
     grokImagineVideoDuration,
     grokImagineVideoResolution,
     grokImagineVideoAspectRatio,
@@ -647,7 +635,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     recraftColors,
     nanoBananaWebSearch,
     nanoBananaThinkingLevel,
-    gptImage2Quality,
     seedream55Background, seedream55OutputFormat,
     gptImage26Quality, gptImage26Background, gptImage26ReasoningEffort, gptImage26OutputFormat, gptImage26FrameDurationMs, gptImage26FrameCount,
     gptImage25Quality,
@@ -894,7 +881,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return;
     }
     const tokenHubModelForRun = isTokenHubImageModel(falModelIdForRun) ? falModelIdForRun : undefined;
-    const falOptionsOverride = generationOverride && (isNanoBananaEditModelId(falModelIdForRun) || isIdeogram45Model(falModelIdForRun) || isGptImage2EditModelId(falModelIdForRun) || isGptImage25Model(falModelIdForRun) || tokenHubModelForRun || isGptImage26Model(falModelIdForRun) || getSeedream55ModelProvider(falModelIdForRun))
+    const falOptionsOverride = generationOverride && (isNanoBananaEditModelId(falModelIdForRun) || isIdeogram45Model(falModelIdForRun) || isGptImage25Model(falModelIdForRun) || tokenHubModelForRun || isGptImage26Model(falModelIdForRun) || getSeedream55ModelProvider(falModelIdForRun))
       ? { ...getGenerationTransferOptionDefaults(falModelIdForRun, generationOverride.falOptions ?? {}), ...generationOverride.falOptions }
       : generationOverride?.falOptions ?? {};
     const rawFalImageSizeSelection = falOptionsOverride.imageSizeSelection ?? falImageSizeSelection;
@@ -1038,10 +1025,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const heygenEndTimeOverride = typeof falOptionsOverride.heygenEndTime === 'number' && Number.isFinite(falOptionsOverride.heygenEndTime)
       ? Math.max(0, falOptionsOverride.heygenEndTime)
       : undefined;
-    const infinitalkResolutionForRun = falOptionsOverride.infinitalkResolution ?? infinitalkResolution;
-    const infinitalkSeedForRun = falOptionsOverride.infinitalkSeed ?? infinitalkSeed;
-    const infinitalkAccelerationForRun = falOptionsOverride.infinitalkAcceleration ?? infinitalkAcceleration;
-    const infinitalkDurationForRun = falOptionsOverride.infinitalkDuration ?? infinitalkDuration;
     const grokImagineVideoDurationForRun = isGrokImagineVideoDurationSelectionValue(falOptionsOverride.grokImagineVideoDuration)
       ? falOptionsOverride.grokImagineVideoDuration
       : grokImagineVideoDuration;
@@ -1149,9 +1132,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
         || isKlingV4GenerateModeForRun
       )
       && !generationOverride; // Multimodal reference models merge selected media into ordered labels.
-    const infinitalkSeedValue = infinitalkSeedForRun === 'random'
-      ? undefined
-      : Number.isFinite(Number(infinitalkSeedForRun)) ? Number(infinitalkSeedForRun) : undefined;
     const basePrimaryImageIdForRun = generationOverride ? generationOverride.primaryImageId ?? null : primaryImageId;
     const shouldPreferSelectedStillImage = apiProviderForRun === 'fal'
       && falModelModeForRun === 'video'
@@ -1250,12 +1230,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const usesGlobalLoadingLock = generationProviderForRun === 'google';
     const isVideoMode = generationProviderForRun !== 'google' && falModelModeForRun === 'video';
     const isSeedream55ModelForRun = (usingFal || usingVolcengineImage || usingJimengCanvasImage) && !isVideoMode && Boolean(getSeedream55ModelProvider(falModelIdForRun));
-    const isSeedreamModel = !isVideoMode && isSeedreamModelId(falModelIdForRun);
-    const normalizedFalImageSizeSelectionForRun = (isSeedreamV5LiteModelId(falModelIdForRun) || isSeedreamV5ProModelId(falModelIdForRun)) && falImageSizeSelectionForRun === 'default'
-      ? 'auto_2K'
-      : falImageSizeSelectionForRun; // Seedream 5 defaults to auto_2K instead of source-matching.
     const isNanoBananaModel = !isVideoMode && isNanoBananaEditModelId(falModelIdForRun);
-    const isGptImage2ModelForRun = !isVideoMode && isGptImage2EditModelId(falModelIdForRun);
     const isGptImage26ModelForRun = !isVideoMode && isGptImage26Model(falModelIdForRun);
     const isGptImage25ModelForRun = !isVideoMode && isGptImage25Model(falModelIdForRun);
     const isIdeogram45ModelForRun = !isVideoMode && isIdeogram45Model(falModelIdForRun);
@@ -1278,7 +1253,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isScailVideoModel = isVideoMode && falVideoModelIdForRun === SCAIL_VIDEO_MODEL_ID;
     const isLipsyncVideoModel = isVideoMode && falVideoModelIdForRun === SYNC_LIPSYNC_MODEL_ID;
     const isHeygenV3LipsyncVideoModel = isVideoMode && falVideoModelIdForRun === HEYGEN_V3_LIPSYNC_MODEL_ID;
-    const isInfinitalkVideoModel = isVideoMode && falVideoModelIdForRun === INFINITALK_VIDEO_MODEL_ID;
     const isGrokImagineVideoModel = isVideoMode && falVideoModelIdForRun === GROK_IMAGINE_VIDEO_MODEL_ID;
     const isGrokImagineVideoEditMode = isGrokImagineVideoModel && primaryImageForRun?.mediaType === 'video';
     const isVeo31VideoModelForRun = isVideoMode && falVideoModelIdForRun === VEO_31_IMAGE_TO_VIDEO_MODEL_ID;
@@ -1300,7 +1274,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isFalVideoInputMode = isWanVideoInputMode
       || isLipsyncVideoModel
       || isHeygenV3LipsyncVideoModel
-      || isInfinitalkVideoModel
       || isKlingV3ControlVideoModel
       || isVeo31ExtendMode
       || isScailVideoModel
@@ -1340,7 +1313,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? 'text_to_image' : 'image_edit';
     let nanoBananaSettingsForRun: NanoBananaRunSettings | undefined;
     let ideogram45SettingsForRun: Ideogram45RunSettings | undefined;
-    let gptImage2SettingsForRun: GptImage2RunSettings | undefined;
     let gptImage26SettingsForRun: GptImage26RunSettings | undefined;
     let seedream55SettingsForRun: Seedream55RunSettings | undefined;
     let gptImage25SettingsForRun: GptImage25RunSettings | undefined;
@@ -1360,11 +1332,11 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? layoutAnchor ?? retryAnchor
       : undefined;
     let recraftSettingsForRun: RecraftRunSettings | undefined;
-    if (isSeedream55ModelForRun || (usingFal && (isKrea3ModelForRun || isNanoBananaModel || isIdeogram45ModelForRun || isGptImage2ModelForRun || isGptImage25ModelForRun || isGptImage26ModelForRun || isGrokImagineModel || isRecraftV4ProModelForRun))) {
+    if (isSeedream55ModelForRun || (usingFal && (isKrea3ModelForRun || isNanoBananaModel || isIdeogram45ModelForRun || isGptImage25ModelForRun || isGptImage26ModelForRun || isGrokImagineModel || isRecraftV4ProModelForRun))) {
       try {
         const commonRunInput = {
           kind: requestedImageKind,
-          imageSizeSelection: generationOverride ? falOptionsOverride.imageSizeSelection : normalizedFalImageSizeSelectionForRun,
+          imageSizeSelection: generationOverride ? falOptionsOverride.imageSizeSelection : falImageSizeSelectionForRun,
           numImages: generationOverride ? falOptionsOverride.numImages : falNumImagesForRun,
         } as const;
         const validation = generationOverride ? 'restore' : 'strict';
@@ -1382,13 +1354,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
             quality: generationOverride ? falOptionsOverride.ideogram45Quality : ideogram45Quality,
             editPrecision: generationOverride ? falOptionsOverride.ideogram45EditPrecision : ideogram45EditPrecision,
           }, validation);
-        } else if (isGptImage2ModelForRun) {
-          gptImage2SettingsForRun = resolveGptImage2RunSettings({
-            ...commonRunInput, quality: generationOverride ? falOptionsOverride.gptImage2Quality : gptImage2Quality,
-          }, validation);
         } else if (isSeedream55ModelForRun) {
           seedream55SettingsForRun = resolveSeedream55RunSettings(requestedImageKind, generationOverride ? falOptionsOverride : {
-            imageSizeSelection: normalizedFalImageSizeSelectionForRun,
+            imageSizeSelection: falImageSizeSelectionForRun,
             numImages: falNumImagesForRun,
             seedream55Background,
             seedream55OutputFormat,
@@ -1451,7 +1419,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             numImages: falNumImagesForRun,
             aspectRatioSelection: falAspectRatioSelectionForRun,
             resolutionSelection: falResolutionSelectionForRun,
-            imageSizeSelection: normalizedFalImageSizeSelectionForRun,
+            imageSizeSelection: falImageSizeSelectionForRun,
             tokenHubNanoBananaWebSearch,
             tokenHubNanoBananaThinkingLevel,
             tokenHubGptImage25Variant,
@@ -1467,8 +1435,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isTextToImage = (tokenHubOperation?.kind ?? requestedImageKind) === 'text_to_image';
     const isWanPromptOptional = usingFal && isVideoMode && (isWanVisionEnhancerVideoModel || isWanAnimateVideoModel || (isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun && Boolean(activePrimary)));
     const isKlingV3ControlPromptOptional = usingFal && isVideoMode && isKlingV3ControlVideoModel; // Kling Control v3 prompt is optional.
-    const isLipsyncPromptOptional = usingFal && isVideoMode && (isLipsyncVideoModel || isHeygenV3LipsyncVideoModel);
-    const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || isLipsyncPromptOptional))
+    const requiresAudioInput = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel;
+    const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || requiresAudioInput))
       && !(usingJimeng && isMultimodalReferenceModeForRun); // Dreamina multimodal prompts are optional.
     const requiresVideoSourceImage = usingFal && isVideoMode && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV3VideoModel && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !isAnySeedance2VideoModelForRun && !isFalSeedance25VideoModelForRun && !isWan27VideoModelForRun && !isKlingO3VideoInputMode && !isFalVideoInputMode
       && !(isGrokImagineVideoModel && isGrokImagineVideoEditMode);
@@ -1634,19 +1602,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return;
     }
 
-    const requiresAudioInput = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel || isInfinitalkVideoModel;
-
     if (usingFal && isVideoMode && requiresAudioInput) {
       if (!sourceVideoIdForRun) {
-        setError(isInfinitalkVideoModel
-          ? 'Select a video on the canvas to drive Infinitalk.'
-          : 'Select a video on the canvas to lip sync.');
+        setError({ key: 'model.status.lipsyncVideo' });
         return;
       }
       if (!sourceAudioIdForRun) {
-        setError(isInfinitalkVideoModel
-          ? 'Select an audio clip on the canvas for Infinitalk.'
-          : 'Select an audio clip on the canvas for lip sync audio.');
+        setError({ key: 'model.status.lipsyncAudio' });
         return;
       }
     }
@@ -2400,12 +2362,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
           ...(heygenStartTimeForRequest !== undefined ? { heygenStartTime: heygenStartTimeForRequest } : {}),
           ...(heygenEndTimeForRequest !== undefined ? { heygenEndTime: heygenEndTimeForRequest } : {}),
         } : {}),
-        ...(isInfinitalkVideoModel ? {
-          infinitalkResolution: infinitalkResolutionForRun,
-          infinitalkSeed: infinitalkSeedForRun,
-          infinitalkAcceleration: infinitalkAccelerationForRun,
-          infinitalkDuration: infinitalkDurationForRun,
-        } : {}),
         ...(isGrokImagineVideoModel ? {
           grokImagineVideoDuration: grokImagineVideoDurationForRun,
           grokImagineVideoResolution: grokImagineVideoResolutionForRun,
@@ -2927,15 +2883,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
                   ? 'Select a video on the canvas to drive Scail.'
                   : isKlingV3ControlVideoModel
                     ? 'Select a motion driver video on the canvas.'
-                    : isWan27EditModeForRun
-                      ? 'Select a video on the canvas to edit.'
-                      : isLipsyncVideoModel || isHeygenV3LipsyncVideoModel
-                        ? 'Select a video on the canvas to lip sync.'
-                        : isInfinitalkVideoModel
-                          ? 'Select a video on the canvas to drive Infinitalk.'
-                          : isGrokImagineVideoEditMode
-                            ? 'Select a video on the canvas to edit.'
-                            : 'Select a video on the canvas to edit.');
+                    : requiresAudioInput
+                      ? t('model.status.lipsyncVideo')
+                      : 'Select a video on the canvas to edit.');
           }
           if (sourceVideo && isWanVisionEnhancerVideoModel) {
             const durationSeconds = await awaitActive(async () => resolveOptionalCanvasMediaDurationSeconds(sourceVideo));
@@ -2976,9 +2926,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           if (!sourceAudio) {
             throw new Error(isWan27VideoModelForRun
               ? 'Select an audio clip on the canvas for Wan 2.7.'
-              : isInfinitalkVideoModel
-                ? 'Select an audio clip on the canvas for Infinitalk.'
-                : 'Select an audio clip on the canvas for lip sync.');
+              : t('model.status.lipsyncAudio'));
           }
           if (!sourceAudio.file) {
             throw new Error('The selected audio does not have a file to upload.');
@@ -3199,14 +3147,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
             heygenEnableSpeechEnhancement: heygenEnableSpeechEnhancementForRun,
             ...(heygenStartTimeForRequest !== undefined ? { heygenStartTime: heygenStartTimeForRequest } : {}),
             ...(heygenEndTimeForRequest !== undefined ? { heygenEndTime: heygenEndTimeForRequest } : {}),
-          } : {}),
-          ...(isInfinitalkVideoModel ? {
-            sourceVideoUrl: sourceVideoUrlForRequest,
-            sourceAudioUrl: sourceAudioUrlForRequest,
-            resolution: infinitalkResolutionForRun,
-            ...(infinitalkSeedValue !== undefined ? { seed: infinitalkSeedValue } : {}),
-            acceleration: infinitalkAccelerationForRun,
-            infinitalkDuration: infinitalkDurationForRun,
           } : {}),
           ...(isGrokImagineVideoModel ? {
             grokImagineVideoDuration: grokImagineVideoDurationForRun,
@@ -3556,9 +3496,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const tracksImageJob = usingFal || usingTokenHub || usingVolcengineImage || usingJimengCanvasImage;
     const generationModelLabel = tracksImageJob ? getFalModelLabel(falModelIdForRun) : 'Google Gemini';
     const shouldValidateFalOptions = (usingFal || usingTokenHub)
-      && (isSeedreamModel || isNanoBananaModel || isGrokImagineModel || isGptImage2ModelForRun || isGptImage25ModelForRun || usingTokenHub || isGptImage26ModelForRun || isIdeogram45ModelForRun || isSeedream55ModelForRun);
+      && (isNanoBananaModel || isGrokImagineModel || isGptImage25ModelForRun || usingTokenHub || isGptImage26ModelForRun || isIdeogram45ModelForRun || isSeedream55ModelForRun);
     const falNumImageMaxForRun = getFalNumImageMaxForModel(falModelIdForRun); // Read output cap from active model.
-    const resolvedImageSettings = krea3SettingsForRun ?? nanoBananaSettingsForRun ?? ideogram45SettingsForRun ?? gptImage2SettingsForRun ?? gptImage25SettingsForRun ?? tokenHubOperation ?? gptImage26SettingsForRun ?? grokImageSettingsForRun
+    const resolvedImageSettings = krea3SettingsForRun ?? nanoBananaSettingsForRun ?? ideogram45SettingsForRun ?? gptImage25SettingsForRun ?? tokenHubOperation ?? gptImage26SettingsForRun ?? grokImageSettingsForRun
       ?? seedream55SettingsForRun ?? flux3ImageSettingsForRun;
     const numImagesForValidation = generationOverride && resolvedImageSettings
       ? resolvedImageSettings.numImages ?? 1 : falNumImagesForRun;
@@ -3593,7 +3533,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return;
     }
 
-    const supportsEditReferenceImages = usingTokenHub || isKrea3ModelForRun || isNanoBananaModel || isSeedreamModel || isGptImage2ModelForRun || isGptImage25ModelForRun || isGptImage26ModelForRun || isSeedream55ModelForRun || isIdeogram45ModelForRun || isFlux3ImageModelForRun || isGrokImagineModel;
+    const supportsEditReferenceImages = usingTokenHub || isKrea3ModelForRun || isNanoBananaModel || isGptImage25ModelForRun || isGptImage26ModelForRun || isSeedream55ModelForRun || isIdeogram45ModelForRun || isFlux3ImageModelForRun || isGrokImagineModel;
     const referenceCanvasImages = !resumeJimengImageJobId && tracksImageJob && !isTextToImage && !isUpscaleModel && supportsEditReferenceImages
       ? referenceImageIdsForRun.filter(id => id !== primaryImageIdForRun)
         .map(id => images.find(image => image.id === id)).filter(isImageCanvasMedia)
@@ -3618,11 +3558,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? { ...serializeSeedream55GenerationOptions(seedream55SettingsForRun), ...(usingJimengCanvasImage && jimengImageRatio ? { aspectRatioSelection: jimengImageRatio } : {}) }
       : {
         ...(falAspectRatioSelectionForRun ? { aspectRatioSelection: falAspectRatioSelectionForRun } : {}),
-        ...(normalizedFalImageSizeSelectionForRun ? { imageSizeSelection: normalizedFalImageSizeSelectionForRun } : {}),
+        ...(falImageSizeSelectionForRun ? { imageSizeSelection: falImageSizeSelectionForRun } : {}),
         ...(falResolutionSelectionForRun ? { resolutionSelection: falResolutionSelectionForRun } : {}),
         ...(flux3ImageSettingsForRun ? serializeFlux3ImageGenerationOptions(flux3ImageSettingsForRun) : {}),
         ...(nanoBananaSettingsForRun ? serializeNanoBananaGenerationOptions(nanoBananaSettingsForRun) : {}),
-        ...(gptImage2SettingsForRun ? serializeGptImage2GenerationOptions(gptImage2SettingsForRun) : {}),
         ...(gptImage26SettingsForRun ? serializeGptImage26GenerationOptions(gptImage26SettingsForRun) : {}),
         ...(gptImage25SettingsForRun ? serializeGptImage25GenerationOptions(gptImage25SettingsForRun) : {}),
         ...tokenHubOperation?.savedOptions,
@@ -3671,7 +3610,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     setError(null);
 
     if (rawFalImageSizeSelection === 'placeholder' && !falOptionsOverride.imageSizeSelection) {
-      setFalImageSizeSelection(isSeedreamV5LiteModelId(falModelIdForRun) || isSeedreamV5ProModelId(falModelIdForRun) ? 'auto_2K' : 'default');
+      setFalImageSizeSelection('default');
     }
     if (rawFalAspectRatioSelection === 'placeholder' && !falOptionsOverride.aspectRatioSelection) {
       setFalAspectRatioSelection(isGrokImagineModel ? '1:1' : 'default'); // Grok uses 1:1 default.
@@ -3765,15 +3704,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
 
         if (!editParams) {
           const fluxTextSettings = flux3ImageSettingsForRun?.kind === 'text_to_image' ? flux3ImageSettingsForRun : undefined;
-          const textToImageModelId = fluxTextSettings?.endpoint ?? krea3SettingsForRun?.endpoint ?? nanoBananaSettingsForRun?.endpoint ?? gptImage2SettingsForRun?.endpoint ?? gptImage25SettingsForRun?.endpoint ?? gptImage26SettingsForRun?.endpoint ?? (seedream55SettingsForRun && SEEDREAM_55_ENDPOINTS.text_to_image) ?? grokImageSettingsForRun?.endpoint ?? recraftSettingsForRun?.endpoint ?? (isIdeogram45ModelForRun
+          const textToImageModelId = fluxTextSettings?.endpoint ?? krea3SettingsForRun?.endpoint ?? nanoBananaSettingsForRun?.endpoint ?? gptImage25SettingsForRun?.endpoint ?? gptImage26SettingsForRun?.endpoint ?? (seedream55SettingsForRun && SEEDREAM_55_ENDPOINTS.text_to_image) ?? grokImageSettingsForRun?.endpoint ?? recraftSettingsForRun?.endpoint ?? (isIdeogram45ModelForRun
             ? falModelIdForRun
-            : isSeedreamModel
-              ? getSeedreamTextToImageModelId(falModelIdForRun)
-              : isGrokImagineModel
-                ? GROK_IMAGINE_IMAGE_MODEL_ID // Grok text-to-image endpoint.
-                : isRecraftV4ProModelForRun
-                  ? RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID
-                  : NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID);
+            : isGrokImagineModel
+              ? GROK_IMAGINE_IMAGE_MODEL_ID
+              : isRecraftV4ProModelForRun
+                ? RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID
+                : NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID);
 
           generationResult = await awaitActive(() => generateFalImage(trimmedPrompt, {
             modelLabel: generationModelLabel,
@@ -3781,12 +3718,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
             onPhaseUpdate: handleFalPhaseUpdate,
             onQueueUpdate: handleImageQueueUpdate,
             modelId: textToImageModelId,
-            aspectRatio: (isNanoBananaModel || isSeedreamModel)
-              ? falAspectRatioSelectionForRun
-              : 'default',
+            aspectRatio: isNanoBananaModel ? falAspectRatioSelectionForRun : 'default',
             ...(isNanoBananaModel ? { resolution: falResolutionSelectionForRun } : {}),
             ...(nanoBananaSettingsForRun?.kind === 'text_to_image' ? { nanoBananaRunSettings: nanoBananaSettingsForRun } : {}),
-            ...(gptImage2SettingsForRun?.kind === 'text_to_image' ? { gptImage2RunSettings: gptImage2SettingsForRun } : {}),
             ...(gptImage26SettingsForRun?.kind === 'text_to_image' ? { gptImage26RunSettings: gptImage26SettingsForRun } : {}),
             ...(seedream55SettingsForRun?.kind === 'text_to_image' ? { seedream55RunSettings: seedream55SettingsForRun } : {}),
             ...(gptImage25SettingsForRun?.kind === 'text_to_image' ? { gptImage25RunSettings: gptImage25SettingsForRun } : {}),
@@ -3794,7 +3728,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
             ...(grokImageSettingsForRun?.kind === 'text_to_image' ? { grokImageRunSettings: grokImageSettingsForRun } : {}),
             ...(recraftSettingsForRun ? { recraftRunSettings: recraftSettingsForRun } : {}),
             ...(ideogram45SettingsForRun?.kind === 'text_to_image' ? { ideogram45RunSettings: ideogram45SettingsForRun } : {}),
-            ...(isSeedreamModel ? { imageSize: normalizedFalImageSizeSelectionForRun } : {}),
             ...(fluxTextSettings ? { flux3ImageRunSettings: fluxTextSettings } : {}),
             ...(!resolvedImageSettings ? { numImages: normalizedFalNumImages } : {}),
           }));
@@ -3822,10 +3755,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
             onPhaseUpdate: handleFalPhaseUpdate,
             modelId: falModelIdForRun,
             ...(falAspectRatioSelectionForRun ? { aspectRatio: falAspectRatioSelectionForRun } : {}),
-            ...(!resolvedImageSettings && normalizedFalImageSizeSelectionForRun ? { imageSize: normalizedFalImageSizeSelectionForRun } : {}),
+            ...(!resolvedImageSettings && falImageSizeSelectionForRun ? { imageSize: falImageSizeSelectionForRun } : {}),
             ...(falResolutionSelectionForRun ? { resolution: falResolutionSelectionForRun } : {}),
             ...(nanoBananaSettingsForRun?.kind === 'image_edit' ? { nanoBananaRunSettings: nanoBananaSettingsForRun } : {}),
-            ...(gptImage2SettingsForRun?.kind === 'image_edit' ? { gptImage2RunSettings: gptImage2SettingsForRun } : {}),
             ...(gptImage26SettingsForRun?.kind === 'image_edit' ? { gptImage26RunSettings: gptImage26SettingsForRun } : {}),
             ...(seedream55SettingsForRun?.kind === 'image_edit' ? { seedream55RunSettings: seedream55SettingsForRun } : {}),
             ...(gptImage25SettingsForRun?.kind === 'image_edit' ? { gptImage25RunSettings: gptImage25SettingsForRun } : {}),
@@ -4026,10 +3958,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     heygenEnableDynamicDuration,
     heygenDisableMusicTrack,
     heygenEnableSpeechEnhancement,
-    infinitalkResolution,
-    infinitalkSeed,
-    infinitalkAcceleration,
-    infinitalkDuration,
     veo31Variant,
     veo31Duration,
     veo31Resolution,
@@ -4080,7 +4008,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     recraftColors,
     nanoBananaWebSearch,
     nanoBananaThinkingLevel,
-    gptImage2Quality,
     seedream55Background, seedream55OutputFormat,
     gptImage26Quality, gptImage26Background, gptImage26ReasoningEffort, gptImage26OutputFormat, gptImage26FrameDurationMs, gptImage26FrameCount,
     gptImage25Quality,

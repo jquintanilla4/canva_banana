@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { GenerationInputs } from '../../types';
 import { useFalSettings } from '../../hooks/useFalSettings';
 import { resolveGenerationTransferOptions } from '../../utils/generationTransferSettings';
-import { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_2_EDIT_MODEL_ID } from '../modelConfig';
+import { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_26_MODEL_ID } from '../modelConfig';
 import { buildPromptBarModelControls, getPromptBarModelOptions, type PromptBarControlsInput } from '../promptBarConfig';
 import { buildSnapshotBinaryFromState, normalizeSnapshotImageMetadata, restoreSnapshotFromFile, snapshotBinaryToBlob, type SnapshotMetaState } from '../snapshotService';
 import { TOKENHUB_GPT_IMAGE_25_MODEL_ID } from '../tokenHubGptImage25Config';
@@ -37,7 +37,7 @@ describe('TokenHub GPT Image 2.5 controls and saved settings', () => {
     expect(controls.some(control => control.id === 'fal-num-images-select')).toBe(true);
     if ('onChange' in selects[0]) selects[0].onChange('flare');
     expect(onVariant).toHaveBeenCalledWith('flare');
-    for (const falModelId of [GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_2_EDIT_MODEL_ID]) {
+    for (const falModelId of [GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_26_MODEL_ID]) {
       expect((buildPromptBarModelControls({ ...input, falModelId }) ?? []).some(control => control.id.startsWith('tokenhub-gpt-image-25-'))).toBe(false);
     }
   });

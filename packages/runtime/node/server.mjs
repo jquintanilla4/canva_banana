@@ -325,6 +325,7 @@ const isAllowedFalTarget = (url) => (
 );
 
 const RETIRED_FAL_VIDEO_PATHS = [
+  /^\/fal-ai\/infinitalk\/(?:video-to-video|requests)(?:\/|$)/,
   /^\/fal-ai\/kling-video\/(?:v2\.5-turbo|v2\.6|v3|o1|o3)(?:\/|$)/,
   /^\/fal-ai\/scail(?:\/|$)/,
   /^\/fal-ai\/wan\/v2\.7(?:\/?$|\/(?:text-to-video|image-to-video|reference-to-video|edit-video)(?:\/|$))/,
@@ -336,10 +337,13 @@ const RETIRED_FAL_VIDEO_PATHS = [
 ]; // Retire video endpoints without blocking unrelated image models or saved media downloads.
 
 const RETIRED_FAL_IMAGE_PATHS = [
+  /^\/openai\/gpt-image-2(?:\/|$)/,
+  /^\/fal-ai\/bytedance\/seedream\/v5\/lite(?:\/|$)/,
+  /^\/bytedance\/seedream\/v5\/pro(?:\/|$)/,
   /^\/fal-ai\/bytedance\/seedream\/(?:v4|v4\.5)(?:\/|$)/,
   /^\/fal-ai\/wan\/v2\.7\/pro\/(?:text-to-image|edit)(?:\/|$)/,
   /^\/wan\/v2\.6\/(?:text-to-image|image-to-image)(?:\/|$)/,
-]; // Match retired image endpoints and their queue request paths, not Seedream 5.
+];
 
 const copyRequestHeaders = (requestHeaders) => {
   const headers = new Headers();
@@ -560,11 +564,11 @@ const handleFalProxy = async (request, response, env, fetchImpl, corsHeaders) =>
     sendJson(response, 400, { detail: 'Fal target URL is not allowed.' }, corsHeaders);
     return;
   }
-  if (RETIRED_FAL_VIDEO_PATHS.some(pattern => pattern.test(targetPath))) {
+  const isMediaTarget = targetUrl.hostname === 'fal.media' || targetUrl.hostname.endsWith('.fal.media');
+  if (!isMediaTarget && RETIRED_FAL_VIDEO_PATHS.some(pattern => pattern.test(targetPath))) {
     sendJson(response, 410, { detail: 'This video model is no longer supported. Select a supported video model and create a new generation.' }, corsHeaders);
     return; // Reject direct proxy requests before attaching the server key or contacting Fal.
   }
-  const isMediaTarget = targetUrl.hostname === 'fal.media' || targetUrl.hostname.endsWith('.fal.media');
   if (!isMediaTarget && RETIRED_FAL_IMAGE_PATHS.some(pattern => pattern.test(targetPath))) {
     sendJson(response, 410, { detail: 'This image model is no longer supported. Select a supported image model and create a new generation.' }, corsHeaders);
     return; // Saved media stays accessible even when its originating model has been retired.

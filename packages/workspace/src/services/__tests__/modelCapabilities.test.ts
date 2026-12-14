@@ -8,7 +8,7 @@ import {
   CRYSTAL_UPSCALER_MODEL_ID,
   SEEDVR_UPSCALER_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
-  INFINITALK_VIDEO_MODEL_ID,
+  SYNC_LIPSYNC_MODEL_ID,
   JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE_25_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
@@ -22,13 +22,12 @@ import {
   KLING_VIDEO_MODEL_ID,
   MINIMAX_H3_VIDEO_MODEL_ID,
   SCAIL_VIDEO_MODEL_ID,
-  SEEDREAM_V5_LITE_MODEL_ID,
-  SEEDREAM_V5_PRO_MODEL_ID,
+  SEEDREAM_55_MODEL_ID,
+  NANO_BANANA_PRO_EDIT_MODEL_ID,
   VEO_31_IMAGE_TO_VIDEO_MODEL_ID,
   WAN_27_VIDEO_MODEL_ID,
   WAN_ANIMATE_MODEL_ID,
   WAN_VISION_ENHANCER_MODEL_ID,
-  GPT_IMAGE_2_EDIT_MODEL_ID,
   getMaxReferenceImages,
 } from '../modelConfig';
 import { SEEDANCE_REFERENCE_IMAGE_LIMIT } from '../../utils/seedanceReferences';
@@ -54,7 +53,7 @@ describe('getModelUiCapabilities', () => {
     expect(getModelUiCapabilities(JIMENG_SEEDANCE_25_VIDEO_MODEL_ID).provider).toBe('jimeng');
     expect(getModelUiCapabilities(JIMENG_MULTIFRAME_VIDEO_MODEL_ID).provider).toBe('jimeng');
     expect(getModelUiCapabilities(FAL_SEEDANCE_2_VIDEO_MODEL_ID).provider).toBe('fal');
-    expect(getModelUiCapabilities(SEEDREAM_V5_LITE_MODEL_ID).provider).toBe('fal');
+    expect(getModelUiCapabilities(SEEDREAM_55_MODEL_ID).provider).toBe('fal');
   });
 
   describe('supportsTailFrame truth table', () => {
@@ -82,7 +81,7 @@ describe('getModelUiCapabilities', () => {
       [FAL_SEEDANCE_2_VIDEO_MODEL_ID, { seedance2Variant: 'smart' }, true],
       [JIMENG_SEEDANCE_2_VIDEO_MODEL_ID, { seedance2Variant: 'smart' }, true],
       [SCAIL_VIDEO_MODEL_ID, {}, false],
-      [INFINITALK_VIDEO_MODEL_ID, {}, false],
+      [SYNC_LIPSYNC_MODEL_ID, {}, false],
       [WAN_ANIMATE_MODEL_ID, {}, false],
       [JIMENG_MULTIFRAME_VIDEO_MODEL_ID, {}, false],
     ];
@@ -110,12 +109,6 @@ describe('getModelUiCapabilities', () => {
         message: 'Kling O3 Edit supports up to 5 images total (source + references + elements). Slots remaining: 0 for references/elements.',
         durationMs: 2000,
       });
-    });
-
-    it('switches GPT Image 2 copy on the annotate slot offset', () => {
-      const toast = getModelUiCapabilities(GPT_IMAGE_2_EDIT_MODEL_ID).referenceLimitToast;
-      expect(toast?.(8)?.message).toBe('GPT Image 2 annotate supports up to 8 references because the annotation canvas counts as an input.');
-      expect(toast?.(9)?.message).toBe('GPT Image 2 supports up to 10 images total (1 primary + 9 references).');
     });
 
     it('warns that MiniMax H3 and Seedance smart modes drop tagged references', () => {
@@ -173,12 +166,12 @@ describe('getModelUiCapabilities', () => {
 
     it('falls back to the guards placeholder for models without bespoke copy', () => {
       expect(getModelUiCapabilities(KLING_V3_VIDEO_MODEL_ID).promptPlaceholder).toBeNull();
-      expect(getModelUiCapabilities(SEEDREAM_V5_LITE_MODEL_ID).promptPlaceholder).toBeNull();
+      expect(getModelUiCapabilities(SEEDREAM_55_MODEL_ID).promptPlaceholder).toBeNull();
     });
   });
 
   it('gates annotate mode for video, Flux 3 images, and upscalers', () => {
-    expect(getModelUiCapabilities(SEEDREAM_V5_LITE_MODEL_ID).supportsAnnotate).toBe(true);
+    expect(getModelUiCapabilities(SEEDREAM_55_MODEL_ID).supportsAnnotate).toBe(true);
     expect(getModelUiCapabilities(FLUX_3_TEXT_TO_IMAGE_MODEL_ID).supportsAnnotate).toBe(false);
     expect(getModelUiCapabilities(CRYSTAL_UPSCALER_MODEL_ID).supportsAnnotate).toBe(false);
     expect(getModelUiCapabilities(SEEDVR_UPSCALER_MODEL_ID).supportsAnnotate).toBe(false);
@@ -187,9 +180,9 @@ describe('getModelUiCapabilities', () => {
     }
   });
 
-  it('enables camera settings only for Seedream and Nano Banana', () => {
-    expect(getModelUiCapabilities(SEEDREAM_V5_LITE_MODEL_ID).supportsCameraSettings).toBe(true);
-    expect(getModelUiCapabilities(SEEDREAM_V5_PRO_MODEL_ID).supportsCameraSettings).toBe(true);
+  it('enables camera settings for Nano Banana', () => {
+    expect(getModelUiCapabilities(SEEDREAM_55_MODEL_ID).supportsCameraSettings).toBe(false);
+    expect(getModelUiCapabilities(NANO_BANANA_PRO_EDIT_MODEL_ID).supportsCameraSettings).toBe(true);
     expect(getModelUiCapabilities(GROK_IMAGINE_IMAGE_MODEL_ID).supportsCameraSettings).toBe(false);
     expect(getModelUiCapabilities(WAN_27_VIDEO_MODEL_ID).supportsCameraSettings).toBe(false);
   });
@@ -199,7 +192,7 @@ describe('getModelUiCapabilities', () => {
       expect(getModelUiCapabilities(modelId).showNegativePrompt).toBe(true);
     }
     expect(getModelUiCapabilities(MINIMAX_H3_VIDEO_MODEL_ID).showNegativePrompt).toBe(false);
-    expect(getModelUiCapabilities(SEEDREAM_V5_LITE_MODEL_ID).showNegativePrompt).toBe(false);
+    expect(getModelUiCapabilities(SEEDREAM_55_MODEL_ID).showNegativePrompt).toBe(false);
   });
 
   it('enables kling suggestions for @-mention models including multimodal reference modes', () => {

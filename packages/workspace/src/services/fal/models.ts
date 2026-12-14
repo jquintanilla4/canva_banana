@@ -1,21 +1,26 @@
 import { normalizeNanoBananaEndpoint } from '../nanoBananaConfig';
 import { getFlux3ImageSelectorModelId } from '../flux3ImageConfig';
 import { getKrea3SelectorModelId } from '../krea3Config';
-import type { FalAspectRatioOption, FalImageSizeOption } from '../../types'; // UI option types.
 import {
   GROK_IMAGINE_IMAGE_MODEL_ID,
   NANO_BANANA_PRO_EDIT_MODEL_ID,
   normalizeFalModelId,
-  SEEDREAM_V5_LITE_MODEL_ID,
-  SEEDREAM_V5_LITE_TEXT_TO_IMAGE_MODEL_ID,
-  SEEDREAM_V5_PRO_MODEL_ID,
-  SEEDREAM_V5_PRO_TEXT_TO_IMAGE_MODEL_ID,
   RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID,
 } from '../modelConfig'; // Canonical model IDs.
 import { getRuntimeConfig } from '../runtimeConfig'; // Shared web/desktop config.
 
+export const RETIRED_SEEDREAM_5_MODEL_IDS: ReadonlySet<string> = new Set([
+  'fal-ai/bytedance/seedream/v5/lite/text-to-image',
+  'fal-ai/bytedance/seedream/v5/lite/edit',
+  'bytedance/seedream/v5/pro/text-to-image',
+  'bytedance/seedream/v5/pro/edit',
+]);
+
 const RETIRED_IMAGE_MODEL_IDS = new Set([
   'krea/v2/large/text-to-image',
+  'openai/gpt-image-2',
+  'openai/gpt-image-2/edit',
+  ...RETIRED_SEEDREAM_5_MODEL_IDS,
   'fal-ai/bytedance/seedream/v4/edit',
   'fal-ai/bytedance/seedream/v4/text-to-image',
   'fal-ai/bytedance/seedream/v4.5/edit',
@@ -46,40 +51,3 @@ export const normalizeModelId = (modelId: string | undefined): string | undefine
 };
 
 export const getDefaultFalModelId = (): string => normalizeModelId(getRuntimeConfig().falModelId) || NANO_BANANA_PRO_EDIT_MODEL_ID; // Default edit model.
-
-const SEEDREAM_EDIT_MODEL_IDS = [SEEDREAM_V5_LITE_MODEL_ID, SEEDREAM_V5_PRO_MODEL_ID] as const; // Supported Seedream edit ids.
-export type SeedreamEditModelId = typeof SEEDREAM_EDIT_MODEL_IDS[number]; // Seedream edit id union.
-export const isSeedreamEditModelId = (modelId: string | undefined): modelId is SeedreamEditModelId =>
-  !!modelId && (SEEDREAM_EDIT_MODEL_IDS as readonly string[]).includes(modelId); // Seedream edit guard.
-
-const SEEDREAM_TEXT_TO_IMAGE_MODEL_IDS = [SEEDREAM_V5_LITE_TEXT_TO_IMAGE_MODEL_ID, SEEDREAM_V5_PRO_TEXT_TO_IMAGE_MODEL_ID] as const; // Supported Seedream t2i ids.
-export const isSeedreamTextToImageModelId = (modelId: string | undefined): boolean =>
-  !!modelId && (SEEDREAM_TEXT_TO_IMAGE_MODEL_IDS as readonly string[]).includes(modelId); // Seedream t2i guard.
-
-const SEEDREAM_CUSTOM_SIZE_MAP = {
-  '2048x2048': { width: 2048, height: 2048 },
-  '2048x1152': { width: 2048, height: 1152 },
-  '1152x2048': { width: 1152, height: 2048 },
-  '2560x1440': { width: 2560, height: 1440 },
-  '1440x2560': { width: 1440, height: 2560 },
-} as const; // Custom sizes used by Seedream.
-type SeedreamCustomSizeKey = keyof typeof SEEDREAM_CUSTOM_SIZE_MAP; // Custom size keys.
-const isSeedreamCustomSize = (value: unknown): value is SeedreamCustomSizeKey =>
-  value === '2048x2048'
-  || value === '2048x1152'
-  || value === '1152x2048'
-  || value === '2560x1440'
-  || value === '1440x2560'; // Custom size guard.
-const getSeedreamCustomSize = (value: string | undefined) =>
-  isSeedreamCustomSize(value) ? SEEDREAM_CUSTOM_SIZE_MAP[value] : undefined; // Resolve custom size.
-
-export const resolveSeedreamCustomSizeForModel = (
-  _modelId: string | undefined,
-  imageSizeOption: FalImageSizeOption | FalAspectRatioOption,
-): { width: number; height: number } | undefined => { // Pick custom size when present.
-  const baseSize = getSeedreamCustomSize(imageSizeOption);
-  if (!baseSize) {
-    return undefined;
-  }
-  return baseSize;
-};

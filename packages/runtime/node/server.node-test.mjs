@@ -228,6 +228,7 @@ test('Fal proxy rejects retired video selectors and endpoints without contacting
     'fal-ai/kling-video/v3/pro/motion-control',
     'fal-ai/kling-video/o3/pro/reference-to-video',
     'fal-ai/kling-video/o3/pro/video-to-video/edit',
+    'fal-ai/infinitalk/video-to-video',
     'fal-ai/scail',
     'fal-ai/wan/v2.7',
     'fal-ai/wan/v2.7/',
@@ -249,11 +250,16 @@ test('Fal proxy rejects retired video selectors and endpoints without contacting
     'fal-ai%2Fwan%2Fv2.7%2Fedit-video',
   ];
   try {
-    for (const path of retiredPaths) {
+    for (const [method, path] of [
+      ...retiredPaths.map(path => ['POST', path]),
+      ['GET', 'fal-ai/infinitalk/requests/saved-request/status?logs=0'],
+      ['GET', 'fal-ai/infinitalk/requests/saved-request'],
+      ['PUT', 'fal-ai/infinitalk/requests/saved-request/cancel'],
+    ]) {
       const response = await fetch(`${baseUrl}/api/fal/proxy`, {
-        method: 'POST',
+        method,
         headers: { Origin: TRUSTED_ORIGIN, 'x-fal-target-url': `https://queue.fal.run/${path}` },
-        body: '{}',
+        ...(method === 'POST' ? { body: '{}' } : {}),
       });
       assert.equal(response.status, 410, path);
       assert.match((await response.json()).detail, /video model is no longer supported/);
@@ -275,6 +281,12 @@ test('Fal proxy rejects retired image endpoints and legacy aliases without conta
   });
   const baseUrl = await listenOnRandomPort(server);
   const retiredPaths = [
+    'openai/gpt-image-2',
+    'openai/gpt-image-2/edit',
+    'fal-ai/bytedance/seedream/v5/lite/text-to-image',
+    'fal-ai/bytedance/seedream/v5/lite/edit',
+    'bytedance/seedream/v5/pro/text-to-image',
+    'bytedance/seedream/v5/pro/edit',
     'fal-ai/bytedance/seedream/v4/edit',
     'fal-ai/bytedance/seedream/v4/text-to-image',
     'fal-ai/bytedance/seedream/v4.5/edit',
@@ -283,6 +295,7 @@ test('Fal proxy rejects retired image endpoints and legacy aliases without conta
     'fal-ai/wan/v2.7/pro/edit',
     'wan/v2.6/text-to-image',
     'wan/v2.6/image-to-image',
+    'openai/gpt-image-2/requests/saved-request/status',
     'fal-ai/bytedance/seedream/v4/edit/requests/saved-request/status',
     'fal-ai/wan/v2.7/pro/edit/requests/saved-request',
     'fal-ai/bytedance/seedream/%764.5/edit',
@@ -307,7 +320,7 @@ test('Fal proxy rejects retired image endpoints and legacy aliases without conta
   }
 });
 
-test('Fal proxy still forwards supported video models, Flux 3 images, Seedream 5, and saved media', async () => {
+test('Fal proxy still forwards supported video models, current image models, and saved media', async () => {
   const calls = [];
   const server = createSecureBackendServer({
     env: { FAL_API_KEY: 'fal-secret' },
@@ -326,12 +339,16 @@ test('Fal proxy still forwards supported video models, Flux 3 images, Seedream 5
     'https://queue.fal.run/bytedance/seedance-2.5/reference-to-video',
     'https://queue.fal.run/bytedance/seedance-2.5/us/reference-to-video',
     'https://queue.fal.run/bytedance/seedance-2.5/us/draft/complete',
-    'https://queue.fal.run/fal-ai/bytedance/seedream/v5/lite/text-to-image',
-    'https://queue.fal.run/fal-ai/bytedance/seedream/v5/lite/edit',
-    'https://queue.fal.run/bytedance/seedream/v5/pro/text-to-image',
-    'https://queue.fal.run/bytedance/seedream/v5/pro/edit',
+    'https://queue.fal.run/openai/gpt-image-2.5/flare/edit',
+    'https://queue.fal.run/openai/gpt-image-2.6/sunburst/text-to-image',
+    'https://queue.fal.run/bytedance/seedream/v5.5/edit',
+    'https://queue.fal.run/bytedance/seedream/requests/saved-request/status',
+    'https://queue.fal.run/fal-ai/bytedance/requests/saved-request',
+    'https://queue.fal.run/fal-ai/sync-lipsync/v3',
+    'https://queue.fal.run/fal-ai/heygen/v3/lipsync/precision',
     'https://queue.fal.run/fal-ai/wan-vision-enhancer',
     'https://v3.fal.media/files/scail-output.mp4',
+    'https://v3.fal.media/fal-ai/infinitalk/video-to-video/output.mp4',
     'https://v3.fal.media/files/seedream-v4.5-output.png',
     'https://v3.fal.media/files/wan-v2.7-pro-output.png',
     'https://v3.fal.media/fal-ai/bytedance/seedream/v4/edit/output.png',
@@ -339,9 +356,8 @@ test('Fal proxy still forwards supported video models, Flux 3 images, Seedream 5
   try {
     for (const target of targets) {
       const response = await fetch(`${baseUrl}/api/fal/proxy`, {
-        method: 'POST',
         headers: { Origin: TRUSTED_ORIGIN, 'x-fal-target-url': target },
-        body: '{}',
+        ...(!target.includes('/requests/') && { method: 'POST', body: '{}' }),
       });
       assert.equal(response.status, 200, target);
       await response.text();

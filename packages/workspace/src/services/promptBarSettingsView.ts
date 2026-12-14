@@ -8,7 +8,6 @@ import {
   FAL_SEEDANCE_2_VIDEO_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
-  INFINITALK_VIDEO_MODEL_ID,
   JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE_25_VIDEO_MODEL_ID,
   KLING_V3_CONTROL_VIDEO_MODEL_ID,
@@ -22,16 +21,13 @@ import {
   VEO_31_IMAGE_TO_VIDEO_MODEL_ID,
   WAN_27_VIDEO_MODEL_ID,
   WAN_ANIMATE_MODEL_ID,
-  isGptImage2EditModelId,
   isJimengSeedance2VideoModel,
   isKlingO3VideoModelId,
   isNanoBananaEditModelId,
   isSeedance2OutputFormatSelectionValue,
   isSeedance2VideoModel as isSeedance2VideoModelId,
   isSeedance2VolcengineModel,
-  isSeedreamModelId,
   normalizeMiniMaxH3AspectRatioForVariant,
-  type FalModelId,
   type FalModelMode,
 } from './modelConfig';
 import type { UseFalSettingsResult } from '../hooks/useFalSettings';
@@ -58,11 +54,11 @@ import { KLING_V4_DEFAULTS, isKlingV4VideoModel, isKlingV4Variant, isKlingV4Reso
 // -----------------------------------------------------------------------------------
 
 type PromptBarModelFlagKey =
-  | 'isVideoMode' | 'usingFal' | 'isSeedreamModel' | 'isNanoBananaModel'
-  | 'isFlux3ImageModel' | 'isGptImage2Model' | 'isUpscaleModel'
+  | 'isVideoMode' | 'usingFal' | 'isNanoBananaModel'
+  | 'isFlux3ImageModel' | 'isUpscaleModel'
   | 'isKlingVideoModel' | 'isKlingV4VideoModel' | 'isKlingV3VideoModel' | 'isKlingO3VideoModel' | 'isKlingV3ControlVideoModel'
   | 'isWanAnimateVideoModel' | 'isLipsyncVideoModel' | 'isHeygenV3LipsyncVideoModel'
-  | 'isInfinitalkVideoModel' | 'isGrokImagineVideoModel' | 'isVeo31VideoModel' | 'isWan27VideoModel'
+  | 'isGrokImagineVideoModel' | 'isVeo31VideoModel' | 'isWan27VideoModel'
   | 'isMiniMaxH3VideoModel' | 'isFlux3VideoModel' | 'isSeedance15VideoModel' | 'isSeedance2VideoModel'
   | 'isFalSeedance2VideoModel' | 'isSeedance25VideoModel' | 'isJimengSeedance2VideoModel'
   | 'isJimengSeedance25VideoModel' | 'isJimengMultiframeVideoModel';
@@ -81,9 +77,7 @@ export const derivePromptBarModelFlags = (
   return {
     isVideoMode,
     usingFal: apiProvider === 'fal',
-    isSeedreamModel: !isVideoMode && isSeedreamModelId(modelId as FalModelId),
     isNanoBananaModel: !isVideoMode && isNanoBananaEditModelId(modelId),
-    isGptImage2Model: !isVideoMode && isGptImage2EditModelId(modelId),
     isFlux3ImageModel: !isVideoMode && modelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
     isUpscaleModel: !isVideoMode && (modelId === CRYSTAL_UPSCALER_MODEL_ID || modelId === SEEDVR_UPSCALER_MODEL_ID),
     isKlingVideoModel: isVideoMode && modelId === KLING_VIDEO_MODEL_ID,
@@ -94,7 +88,6 @@ export const derivePromptBarModelFlags = (
     isWanAnimateVideoModel: isVideoMode && modelId === WAN_ANIMATE_MODEL_ID,
     isLipsyncVideoModel: isVideoMode && modelId === SYNC_LIPSYNC_MODEL_ID,
     isHeygenV3LipsyncVideoModel: isVideoMode && modelId === HEYGEN_V3_LIPSYNC_MODEL_ID,
-    isInfinitalkVideoModel: isVideoMode && modelId === INFINITALK_VIDEO_MODEL_ID,
     isGrokImagineVideoModel: isVideoMode && modelId === GROK_IMAGINE_VIDEO_MODEL_ID,
     isVeo31VideoModel: isVideoMode && modelId === VEO_31_IMAGE_TO_VIDEO_MODEL_ID,
     isWan27VideoModel: isVideoMode && modelId === WAN_27_VIDEO_MODEL_ID,
@@ -124,7 +117,6 @@ const PROMPT_BAR_VALUE_KEYS = [
   'wanAnimateVariant', 'wanAnimateSteps', 'wanAnimateResolution', 'wanAnimateShift', 'wanAnimateQuality', 'wanAnimateUseTurbo',
   'lipsyncSyncMode',
   'heygenEnableCaption', 'heygenEnableDynamicDuration', 'heygenDisableMusicTrack', 'heygenEnableSpeechEnhancement',
-  'infinitalkResolution', 'infinitalkSeed', 'infinitalkAcceleration', 'infinitalkDuration',
   'grokImagineVideoDuration', 'grokImagineVideoResolution', 'grokImagineVideoAspectRatio',
   'veo31Variant', 'veo31Duration', 'veo31Resolution', 'veo31AspectRatio', 'veo31GenerateAudio',
   'wan27VideoResolution', 'wan27VideoDuration', 'wan27VideoAspectRatio', 'wan27VideoPromptExpansion', 'wan27VideoVariant', 'wan27VideoAudioSetting',
@@ -148,7 +140,7 @@ const PROMPT_BAR_VALUE_KEYS = [
   'gptImage26FrameCount',
   'gptImage26FrameDurationMs',
   'gptImage26OutputFormat',
-  'gptImage25Variant', 'gptImage25Background', 'gptImage25Quality', 'gptImage2Quality',
+  'gptImage25Variant', 'gptImage25Background', 'gptImage25Quality',
   'tokenHubGptImage25Variant', 'tokenHubGptImage25Background', 'tokenHubGptImage25Quality',
   'tokenHubNanoBananaThinkingLevel',
   'krea3Variant', 'krea3ReasoningLevel',
@@ -216,10 +208,6 @@ const buildEmbeddedPromptBarValues = (
     heygenEnableDynamicDuration: options.heygenEnableDynamicDuration ?? fal.heygenEnableDynamicDuration,
     heygenDisableMusicTrack: options.heygenDisableMusicTrack ?? fal.heygenDisableMusicTrack,
     heygenEnableSpeechEnhancement: options.heygenEnableSpeechEnhancement ?? fal.heygenEnableSpeechEnhancement,
-    infinitalkResolution: options.infinitalkResolution ?? fal.infinitalkResolution,
-    infinitalkSeed: options.infinitalkSeed ?? fal.infinitalkSeed,
-    infinitalkAcceleration: options.infinitalkAcceleration ?? fal.infinitalkAcceleration,
-    infinitalkDuration: options.infinitalkDuration ?? fal.infinitalkDuration,
     grokImagineVideoDuration: options.grokImagineVideoDuration ?? fal.grokImagineVideoDuration,
     grokImagineVideoResolution: options.grokImagineVideoResolution ?? fal.grokImagineVideoResolution,
     grokImagineVideoAspectRatio: options.grokImagineVideoAspectRatio ?? fal.grokImagineVideoAspectRatio,
@@ -273,7 +261,6 @@ const buildEmbeddedPromptBarValues = (
     recraftColors: fal.recraftColors,
     nanoBananaWebSearch: fal.nanoBananaWebSearch,
     nanoBananaThinkingLevel: fal.nanoBananaThinkingLevel,
-    gptImage2Quality: fal.gptImage2Quality,
     seedream55Background: fal.seedream55Background,
     seedream55OutputFormat: fal.seedream55OutputFormat,
     gptImage26Quality: fal.gptImage26Quality,
@@ -352,10 +339,6 @@ const createFooterPromptBarHandlers = (
   onHeygenEnableDynamicDurationChange: fal.handleHeygenEnableDynamicDurationChange,
   onHeygenDisableMusicTrackChange: fal.handleHeygenDisableMusicTrackChange,
   onHeygenEnableSpeechEnhancementChange: fal.handleHeygenEnableSpeechEnhancementChange,
-  onInfinitalkResolutionChange: fal.handleInfinitalkResolutionChange,
-  onInfinitalkSeedChange: fal.handleInfinitalkSeedChange,
-  onInfinitalkAccelerationChange: fal.handleInfinitalkAccelerationChange,
-  onInfinitalkDurationChange: fal.handleInfinitalkDurationChange,
   onGrokImagineVideoDurationChange: fal.handleGrokImagineVideoDurationChange,
   onGrokImagineVideoResolutionChange: fal.handleGrokImagineVideoResolutionChange,
   onGrokImagineVideoAspectRatioChange: fal.handleGrokImagineVideoAspectRatioChange,
@@ -412,7 +395,6 @@ const createFooterPromptBarHandlers = (
   onRecraftColorsChange: fal.handleRecraftColorsChange,
   onNanoBananaWebSearchChange: fal.handleNanoBananaWebSearchChange,
   onNanoBananaThinkingLevelChange: fal.handleNanoBananaThinkingLevelChange,
-  onGptImage2QualityChange: fal.handleGptImage2QualityChange,
   onSeedream55BackgroundChange: fal.handleSeedream55BackgroundChange,
   onSeedream55OutputFormatChange: fal.handleSeedream55OutputFormatChange,
   onGptImage26QualityChange: fal.handleGptImage26QualityChange,
@@ -536,10 +518,6 @@ const createEmbeddedPromptBarHandlers = (
     onHeygenEnableDynamicDurationChange: value => updateFalOption('heygenEnableDynamicDuration', value),
     onHeygenDisableMusicTrackChange: value => updateFalOption('heygenDisableMusicTrack', value),
     onHeygenEnableSpeechEnhancementChange: value => updateFalOption('heygenEnableSpeechEnhancement', value),
-    onInfinitalkResolutionChange: value => updateFalOption('infinitalkResolution', value),
-    onInfinitalkSeedChange: value => updateFalOption('infinitalkSeed', value),
-    onInfinitalkAccelerationChange: value => updateFalOption('infinitalkAcceleration', value),
-    onInfinitalkDurationChange: value => updateFalOption('infinitalkDuration', value),
     onGrokImagineVideoDurationChange: value => updateFalOption('grokImagineVideoDuration', value),
     onGrokImagineVideoResolutionChange: value => updateFalOption('grokImagineVideoResolution', value),
     onGrokImagineVideoAspectRatioChange: value => updateFalOption('grokImagineVideoAspectRatio', value),
@@ -633,7 +611,6 @@ const createEmbeddedPromptBarHandlers = (
     onRecraftColorsChange: NOOP,
     onNanoBananaWebSearchChange: NOOP,
     onNanoBananaThinkingLevelChange: NOOP,
-    onGptImage2QualityChange: NOOP,
     onGptImage26QualityChange: NOOP,
     onGptImage26BackgroundChange: NOOP,
     onGptImage26ReasoningEffortChange: NOOP,

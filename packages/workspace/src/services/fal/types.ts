@@ -14,7 +14,6 @@ import type {
   Tool,
   Path,
   ImageDimensions,
-  FalGptImage2QualityOption,
   GptImage25Variant,
   GptImage25Background,
   GptImage25Quality,
@@ -45,7 +44,6 @@ import type {
   KlingV3CfgScaleSelectionValue,
   KlingV3DurationSelectionValue,
   KlingV3ShotDurationSelectionValue,
-  InfinitalkDurationSelectionValue,
   LipsyncSyncMode,
   MiniMaxH3AspectRatioSelectionValue,
   MiniMaxH3DurationSelectionValue,
@@ -60,7 +58,6 @@ import type {
 } from '../modelConfig'; // Model-specific option types.
 import type { Ideogram45EditRunSettings, Ideogram45TextRunSettings } from '../ideogram45RunSettings';
 import type { NanoBananaRunSettings } from '../nanoBananaRunSettings';
-import type { GptImage2RunSettings } from '../gptImage2RunSettings';
 import type { GptImage25RunSettings } from '../gptImage25RunSettings';
 import type { RecraftRunSettings } from '../recraftRunSettings';
 import type { GrokImageRunSettings } from '../grokImageRunSettings';
@@ -134,8 +131,6 @@ export interface GenerateImageEditOptions extends FalPhaseOptions, Pick<Generati
   flux3ImageResolution?: Flux3ImageResolution;
   fluxImageBoundingBoxes?: readonly FluxImageBoundingBox[];
   flux2MaxImageSize?: string; // Legacy callers retain their aspect ratio when migrated.
-  gptImage2Quality?: FalGptImage2QualityOption;
-  gptImage2RunSettings?: GptImage2RunSettings<'image_edit'>;
   nanoBananaRunSettings?: NanoBananaRunSettings<'image_edit'>;
   nanoBananaWebSearch?: boolean;
   nanoBananaThinkingLevel?: NanoBananaThinkingLevel;
@@ -175,8 +170,6 @@ export interface GenerateImageOptions extends FalPhaseOptions, Pick<GenerationFa
   seed?: number;
   resolution?: FalResolutionOption;
   referenceImages?: HTMLImageElement[];
-  gptImage2Quality?: FalGptImage2QualityOption;
-  gptImage2RunSettings?: GptImage2RunSettings<'text_to_image'>;
   nanoBananaRunSettings?: NanoBananaRunSettings<'text_to_image'>;
   nanoBananaWebSearch?: boolean;
   nanoBananaThinkingLevel?: NanoBananaThinkingLevel;
@@ -230,7 +223,6 @@ export interface GenerateVideoOptions extends FalPhaseOptions {
   numInferenceSteps?: number;
   resolution?: '480p' | '580p' | '720p';
   seed?: number;
-  acceleration?: 'none' | 'regular' | 'high';
   shift?: number;
   videoQuality?: 'high' | 'maximum';
   useTurbo?: boolean;
@@ -269,7 +261,6 @@ export interface GenerateVideoOptions extends FalPhaseOptions {
   heygenEnableSpeechEnhancement?: boolean;
   heygenStartTime?: number;
   heygenEndTime?: number;
-  infinitalkDuration?: InfinitalkDurationSelectionValue;
   grokImagineVideoDuration?: GrokImagineVideoDurationSelectionValue;
   grokImagineVideoResolution?: GrokImagineVideoResolutionSelectionValue;
   grokImagineVideoAspectRatio?: GrokImagineVideoAspectRatioSelectionValue;

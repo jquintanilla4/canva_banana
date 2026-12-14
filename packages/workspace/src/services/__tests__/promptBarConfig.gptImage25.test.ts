@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useFalSettings } from '../../hooks/useFalSettings';
-import { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_2_EDIT_MODEL_ID } from '../modelConfig';
+import { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_26_MODEL_ID } from '../modelConfig';
 import { buildPromptBarModelControls, type PromptBarControlsInput } from '../promptBarConfig';
 import { buildSnapshotBinaryFromState, snapshotBinaryToBlob, restoreSnapshotFromFile, type SnapshotMetaState, normalizeSnapshotImageMetadata } from '../snapshotService';
 import type { GenerationInputs } from '../../types';
@@ -50,7 +50,7 @@ describe('GPT Image 2.5 controls and saved settings', () => {
     const variant = selects[0];
     if ('onChange' in variant) variant.onChange('flare');
     expect(onVariant).toHaveBeenCalledWith('flare');
-    for (const overrides of [{ falModelId: GPT_IMAGE_2_EDIT_MODEL_ID }, { apiProvider: 'google' as const }, { isVideoMode: true }]) {
+    for (const overrides of [{ falModelId: GPT_IMAGE_26_MODEL_ID }, { apiProvider: 'google' as const }, { isVideoMode: true }]) {
       expect((buildPromptBarModelControls({ ...input, ...overrides }) ?? []).some(control => control.id.startsWith('fal-gpt-image-25-'))).toBe(false);
     }
   });
@@ -67,7 +67,7 @@ describe('GPT Image 2.5 controls and saved settings', () => {
       result.current.handleGptImage25BackgroundChange('bad');
       result.current.handleGptImage25QualityChange('bad');
     });
-    expect(result.current).toMatchObject({ gptImage25Variant: 'flare', gptImage25Background: 'transparent', gptImage25Quality: 'max', gptImage2Quality: 'medium' });
+    expect(result.current).toMatchObject({ gptImage25Variant: 'flare', gptImage25Background: 'transparent', gptImage25Quality: 'max' });
     const saved = normalizeSnapshotImageMetadata(JSON.parse(JSON.stringify({ source: 'generated', generation: { ...generation, falOptions: { gptImage25Variant: 'sunburst', gptImage25Background: 'opaque', gptImage25Quality: 'xhigh', imageSizeSelection: '2048x2048', numImages: 4 } } })));
     act(() => { expect(result.current.applyGenerationSettings(saved!.generation!)).toBe(true); });
     expect(result.current).toMatchObject({ gptImage25Variant: 'sunburst', gptImage25Background: 'opaque', gptImage25Quality: 'xhigh', falImageSizeSelection: '2048x2048', falNumImages: 4 });

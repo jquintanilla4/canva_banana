@@ -10,30 +10,26 @@ import { resolveFlux3ImageSettingsForRequest, serializeFlux3ImageInput } from '.
 import { IDEOGRAM_45_MODEL_ID, isIdeogram45Model } from '../ideogram45Config';
 import { resolveIdeogram45TextInput, type Ideogram45TextRequest } from './ideogram45';
 import {
-  resolveGptImage2SettingsForRequest, resolveGptImage25SettingsForRequest, resolveGptImage26SettingsForRequest,
-  serializeGptImage2Input, serializeGptImage25Input, serializeGptImage26Input,
+  resolveGptImage25SettingsForRequest, resolveGptImage26SettingsForRequest,
+  serializeGptImage25Input, serializeGptImage26Input,
 } from './gptImage';
 import { resolveRecraftSettingsForRequest, serializeRecraftInput } from './recraft';
 import { resolveGrokImageSettingsForRequest, serializeGrokImageInput } from './grokImage';
 import type { GrokImageOutputFormat, GrokImageQuality, GrokImageResolution } from '../grokImageConfig';
-import type { FalAspectRatioOption, FalImageSizeOption, FalResolutionOption, GptImage25Quality, GptImage25Background } from '../../types';
+import type { FalResolutionOption, GptImage25Quality, GptImage25Background } from '../../types';
 import type { FalImageGenerationResult, GenerateImageOptions } from './types'; // Fal request types.
 import { ensureFalClientConfigured } from './client'; // Client configuration helper.
 import { subscribeFalImage } from './queue';
 import { emitFalPhase } from './phase'; // Phase update helper.
 import { extractInlineData, normalizeFalImageMetadata, runFalDownloadStep } from './responses'; // Response parsing helpers.
-import { createRandomSeed } from './random'; // Seed helper.
-import { assertSupportedImageModelId, isSeedreamTextToImageModelId, normalizeModelId, resolveSeedreamCustomSizeForModel } from './models'; // Model helpers.
+import { assertSupportedImageModelId, normalizeModelId } from './models'; // Model helpers.
 import {
   FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
   isGptImage25Model,
   GROK_IMAGINE_IMAGE_MODEL_ID,
   getFalNumImageMaxForModel,
-  isGptImage2TextToImageModelId,
-  isGptImage2EditModelId,
   isNanoBananaTextToImageModelId,
   isRecraftV4ProModel,
-  isSeedreamV5ProModelId,
   NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID,
 } from '../modelConfig'; // Canonical model IDs.
 
@@ -47,8 +43,6 @@ export const generateImage = async (
   options.abortSignal?.throwIfAborted();
   ensureFalClientConfigured();
 
-  const gptImage2Settings = isGptImage2TextToImageModelId(selectedModelId) || isGptImage2EditModelId(selectedModelId)
-    ? resolveGptImage2SettingsForRequest('text_to_image', options) : undefined;
   const seedream55Settings = isSeedream55Model(selectedModelId)
     ? resolveSeedream55SettingsForRequest('text_to_image', options) : undefined;
   const gptImage26Settings = isGptImage26Model(selectedModelId)
@@ -60,31 +54,18 @@ export const generateImage = async (
   const krea3Settings = isKrea3Model(selectedModelId) ? resolveKrea3SettingsForRequest('text_to_image', options) : undefined;
   const flux3Settings = selectedModelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID
     ? resolveFlux3ImageSettingsForRequest('text_to_image', options) : undefined;
-  const modelId = (seedream55Settings && SEEDREAM_55_ENDPOINTS[seedream55Settings.kind]) ?? krea3Settings?.endpoint ?? nanoBananaSettings?.endpoint ?? gptImage2Settings?.endpoint ?? gptImage25Settings?.endpoint ?? gptImage26Settings?.endpoint
+  const modelId = (seedream55Settings && SEEDREAM_55_ENDPOINTS[seedream55Settings.kind]) ?? krea3Settings?.endpoint ?? nanoBananaSettings?.endpoint ?? gptImage25Settings?.endpoint ?? gptImage26Settings?.endpoint
     ?? flux3Settings?.endpoint ?? (isIdeogram45Model(selectedModelId) ? IDEOGRAM_45_MODEL_ID : selectedModelId);
-  const gptImageInput = gptImage2Settings ? serializeGptImage2Input(gptImage2Settings)
-    : gptImage25Settings ? serializeGptImage25Input(gptImage25Settings)
+  const gptImageInput = gptImage25Settings ? serializeGptImage25Input(gptImage25Settings)
     : gptImage26Settings ? serializeGptImage26Input(gptImage26Settings) : undefined;
   const ideogram45Input = isIdeogram45Model(modelId) ? resolveIdeogram45TextInput(options) : undefined;
   const isGptImage25 = isGptImage25Model(modelId);
-  const isSeedreamTextToImage = isSeedreamTextToImageModelId(modelId);
-  const isSeedreamV5ProTextToImage = isSeedreamV5ProModelId(modelId);
   const isNanoBananaTextToImage = isNanoBananaTextToImageModelId(modelId);
-  const isGptImage2TextToImage = isGptImage2TextToImageModelId(modelId);
   const isRecraftV4ProTextToImage = isRecraftV4ProModel(modelId);
   const recraftSettings = isRecraftV4ProTextToImage ? resolveRecraftSettingsForRequest(options) : undefined;
   const isGrokImagineModel = modelId === GROK_IMAGINE_IMAGE_MODEL_ID; // Grok text-to-image model.
   const grokSettings = isGrokImagineModel ? resolveGrokImageSettingsForRequest('text_to_image', options) : undefined;
-  const supportsAspectRatio = isNanoBananaTextToImage
-    || isGrokImagineModel; // Enable Grok aspect ratios.
   const numImagesOption = options.numImages;
-  const rawImageSizeOption: FalImageSizeOption = options.imageSize ?? 'default';
-  const imageSizeOption: FalImageSizeOption = rawImageSizeOption;
-  const aspectRatioOption: FalAspectRatioOption = options.aspectRatio ?? 'default';
-  const seedreamCustomSize = isSeedreamTextToImage
-    ? (resolveSeedreamCustomSizeForModel(modelId, imageSizeOption)
-      ?? resolveSeedreamCustomSizeForModel(modelId, aspectRatioOption))
-    : undefined;
 
   const body: {
     prompt: string;
@@ -95,7 +76,6 @@ export const generateImage = async (
     image_size?: { width: number; height: number } | string;
     quality?: GptImage25Quality | GrokImageQuality;
     background?: GptImage25Background;
-    seed?: number;
     resolution?: FalResolutionOption | GrokImageResolution;
     image_passthrough?: boolean;
     safety_tolerance?: 4;
@@ -104,19 +84,14 @@ export const generateImage = async (
     enable_safety_checker?: boolean;
   } = {
     prompt,
-    sync_mode: !isSeedreamTextToImage && !isNanoBananaTextToImage && !isGptImage2TextToImage && !isGptImage25 && !gptImage26Settings && !isRecraftV4ProTextToImage, // Keep queue history visible for async models.
+    sync_mode: !isNanoBananaTextToImage && !isGptImage25 && !gptImage26Settings && !isRecraftV4ProTextToImage, // Keep queue history visible for async models.
   };
 
   if (recraftSettings) {
     Object.assign(body, serializeRecraftInput(recraftSettings));
     delete body.sync_mode;
-  } else if (!isSeedreamTextToImage) {
+  } else {
     body.output_format = 'png';
-  }
-
-  if (isSeedreamV5ProTextToImage) {
-    body.output_format = 'png';
-    body.enable_safety_checker = false;
   }
 
   if (nanoBananaSettings) Object.assign(body, serializeNanoBananaInput(nanoBananaSettings));
@@ -131,20 +106,6 @@ export const generateImage = async (
     if (normalized >= 1) {
       body.num_images = normalized;
     }
-  }
-
-  if (isSeedreamTextToImage) {
-    if (!isSeedreamV5ProTextToImage) {
-      const seedOption = Number.isFinite(options.seed) ? Math.floor(options.seed as number) : createRandomSeed();
-      body.seed = seedOption;
-    }
-    if (seedreamCustomSize) {
-      body.image_size = seedreamCustomSize;
-    } else if (imageSizeOption !== 'default') {
-      body.image_size = imageSizeOption;
-    }
-  } else if (!grokSettings && !nanoBananaSettings && supportsAspectRatio && aspectRatioOption !== 'default') {
-    body.aspect_ratio = aspectRatioOption;
   }
 
   const requestBody = flux3Settings ? serializeFlux3ImageInput(prompt, flux3Settings) : ideogram45Input ? {

@@ -33,12 +33,10 @@ import {
   GROK_IMAGINE_VIDEO_EDIT_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
   SYNC_LIPSYNC_MODEL_ID,
-  INFINITALK_DURATION_TO_NUM_FRAMES,
   isRemovedOneToAllAnimateModelId,
   isRetiredVideoModelId,
 } from '../modelConfig'; // Canonical model IDs.
 import {
-  INFINITALK_VIDEO_MODEL_ID,
   FAL_SEEDANCE_2_IMAGE_TO_VIDEO_MODEL_ID,
   FAL_SEEDANCE_2_REFERENCE_TO_VIDEO_MODEL_ID,
   FAL_SEEDANCE_2_TEXT_TO_VIDEO_MODEL_ID,
@@ -568,46 +566,6 @@ export const generateImageToVideo = async (
       ...sharedPayload,
       aspect_ratio: aspectRatio,
     }, options);
-  }
-
-  const isInfinitalkModel = modelId === INFINITALK_VIDEO_MODEL_ID;
-  if (isInfinitalkModel) {
-    if (!options.sourceVideoUrl) {
-      throw new Error('Infinitalk requires a source video.');
-    }
-    if (!options.sourceAudioUrl) {
-      throw new Error('Infinitalk requires a source audio.');
-    }
-
-    const trimmedPrompt = prompt.trim();
-    if (!trimmedPrompt) {
-      throw new Error('Infinitalk requires a prompt.');
-    }
-
-    const resolution = options.resolution === '480p' || options.resolution === '720p'
-      ? options.resolution
-      : undefined;
-    const acceleration = options.acceleration === 'none' || options.acceleration === 'regular' || options.acceleration === 'high'
-      ? options.acceleration
-      : undefined;
-    const seed = typeof options.seed === 'number' && Number.isFinite(options.seed)
-      ? Math.floor(options.seed)
-      : undefined;
-    const numFrames = options.infinitalkDuration
-      ? INFINITALK_DURATION_TO_NUM_FRAMES[options.infinitalkDuration]
-      : undefined;
-
-    const inputPayload: Record<string, unknown> = {
-      video_url: options.sourceVideoUrl,
-      audio_url: options.sourceAudioUrl,
-      prompt: trimmedPrompt,
-      ...(resolution ? { resolution } : {}),
-      ...(seed !== undefined ? { seed } : {}),
-      ...(acceleration ? { acceleration } : {}),
-      ...(numFrames !== undefined ? { num_frames: numFrames } : {}),
-    };
-
-    return subscribeForVideoUrl(modelId, inputPayload, options);
   }
 
   const isLipsyncModel = modelId === SYNC_LIPSYNC_MODEL_ID; // Lip Sync requires video_url + audio_url.

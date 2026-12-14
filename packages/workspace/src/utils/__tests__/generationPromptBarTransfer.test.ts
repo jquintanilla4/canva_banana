@@ -141,6 +141,7 @@ describe('getGenerationTransferBlockReason', () => {
     'fal-ai/kling-video/v3/pro',
     'fal-ai/kling-video/v3/pro/motion-control',
     'fal-ai/kling-video/o3/pro/reference-to-video',
+    'fal-ai/infinitalk/video-to-video',
     'fal-ai/scail',
     'fal-ai/wan/v2.7',
     'fal-ai/wan/v2.2-14b/animate/replace',

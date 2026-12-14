@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   FAL_IMAGE_MODEL_OPTIONS,
   FAL_VIDEO_MODEL_OPTIONS,
+  INFINITALK_VIDEO_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
-  getFalNumImageMaxForModel,
-  getFalNumImageOptionsForModel,
-  getSeedreamImageSizeOptions,
   isFalVideoModelId,
   isFalModelId,
   getMaxReferenceImages,
@@ -27,37 +25,26 @@ import {
   RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID,
   SCAIL_VIDEO_MODEL_ID,
   SEEDANCE_15_VIDEO_MODEL_ID,
-  SEEDREAM_V5_LITE_MODEL_ID,
-  SEEDREAM_V5_LITE_TEXT_TO_IMAGE_MODEL_ID,
-  SEEDREAM_V5_PRO_MODEL_ID,
-  SEEDREAM_V5_PRO_TEXT_TO_IMAGE_MODEL_ID,
+  SEEDREAM_55_MODEL_ID,
   VEO_31_IMAGE_TO_VIDEO_MODEL_ID,
   WAN_27_VIDEO_MODEL_ID,
   WAN_ANIMATE_MODEL_ID,
   WAN_VISION_ENHANCER_MODEL_ID,
-  isSeedreamV5ProModelId,
-  getSeedreamTextToImageModelId,
 } from '../modelConfig';
 
-describe('modelConfig (seedream 5 lite helpers)', () => {
-  it('returns Seedream 5 Lite max outputs as 6', () => {
-    expect(getFalNumImageMaxForModel(SEEDREAM_V5_LITE_MODEL_ID)).toBe(6);
-    expect(getFalNumImageMaxForModel(SEEDREAM_V5_LITE_TEXT_TO_IMAGE_MODEL_ID)).toBe(6);
-    expect(getFalNumImageMaxForModel(SEEDREAM_V5_PRO_MODEL_ID)).toBe(6);
-    expect(getFalNumImageMaxForModel(SEEDREAM_V5_PRO_TEXT_TO_IMAGE_MODEL_ID)).toBe(6);
-  });
-
-  it('returns Seedream 5 Lite num image picker values as 1..6', () => {
-    expect(getFalNumImageOptionsForModel(SEEDREAM_V5_LITE_MODEL_ID)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(getFalNumImageOptionsForModel(SEEDREAM_V5_PRO_MODEL_ID)).toEqual([1, 2, 3, 4, 5, 6]);
-  });
-
-  it('removes Seedream 4, Seedream 4.5, and Wan Pro Image without migrating saved selections', () => {
+describe('model catalog and saved selections', () => {
+  it('removes retired image models without migrating saved selections', () => {
     const imageModelLabels = FAL_IMAGE_MODEL_OPTIONS.map(option => option.label);
     expect(imageModelLabels).not.toContain('Seedream 4');
     expect(imageModelLabels).not.toContain('Seedream 4.5');
     expect(imageModelLabels).not.toContain('Wan 2.7 Pro Image');
     for (const modelId of [
+      'openai/gpt-image-2',
+      'openai/gpt-image-2/edit',
+      'fal-ai/bytedance/seedream/v5/lite/text-to-image',
+      'fal-ai/bytedance/seedream/v5/lite/edit',
+      'bytedance/seedream/v5/pro/text-to-image',
+      'bytedance/seedream/v5/pro/edit',
       'fal-ai/bytedance/seedream/v4/edit',
       'fal-ai/bytedance/seedream/v4/text-to-image',
       'fal-ai/bytedance/seedream/v4.5/edit',
@@ -70,42 +57,10 @@ describe('modelConfig (seedream 5 lite helpers)', () => {
       expect(isFalModelId(modelId)).toBe(false);
       expect(normalizeFalModelId(modelId)).toBeUndefined();
     }
-    expect(imageModelLabels).toContain('Seedream 5 Lite');
-    expect(imageModelLabels).toContain('Seedream 5 Pro');
-  });
-
-  it('returns strict Seedream 5 Lite image sizes', () => {
-    expect(getSeedreamImageSizeOptions(SEEDREAM_V5_LITE_MODEL_ID).map(option => option.value)).toEqual([
-      'square_hd',
-      'square',
-      'portrait_4_3',
-      'portrait_16_9',
-      'landscape_4_3',
-      'landscape_16_9',
-      'auto_2K',
-      'auto_3K',
-    ]);
-  });
-
-  it('exposes Seedream 5 Pro with Pro image controls and reference capacity', () => {
-    const option = FAL_IMAGE_MODEL_OPTIONS.find(model => model.value === SEEDREAM_V5_PRO_MODEL_ID);
-
-    expect(option?.label).toBe('Seedream 5 Pro');
-    expect(isFalModelId(SEEDREAM_V5_PRO_MODEL_ID)).toBe(true);
-    expect(isSeedreamV5ProModelId(SEEDREAM_V5_PRO_MODEL_ID)).toBe(true);
-    expect(isSeedreamV5ProModelId(SEEDREAM_V5_PRO_TEXT_TO_IMAGE_MODEL_ID)).toBe(true);
-    expect(getSeedreamTextToImageModelId(SEEDREAM_V5_PRO_MODEL_ID)).toBe(SEEDREAM_V5_PRO_TEXT_TO_IMAGE_MODEL_ID);
-    expect(getMaxReferenceImages(SEEDREAM_V5_PRO_MODEL_ID)).toBe(9);
-    expect(getSeedreamImageSizeOptions(SEEDREAM_V5_PRO_MODEL_ID).map(size => size.value)).toEqual([
-      'square_hd',
-      'square',
-      'portrait_4_3',
-      'portrait_16_9',
-      'landscape_4_3',
-      'landscape_16_9',
-      'auto_1K',
-      'auto_2K',
-    ]);
+    expect(imageModelLabels).not.toContain('GPT Image 2');
+    expect(imageModelLabels).not.toContain('Seedream 5 Lite');
+    expect(imageModelLabels).not.toContain('Seedream 5 Pro');
+    expect(imageModelLabels).toEqual(expect.arrayContaining(['GPT Image 2.5', 'GPT Image 2.6 Sunburst', 'Seedream 5.5']));
   });
 
   it('maps legacy Sora 2 Pro video snapshots to the default video model', () => {
@@ -138,6 +93,7 @@ describe('modelConfig (seedream 5 lite helpers)', () => {
     const videoModelIds = FAL_VIDEO_MODEL_OPTIONS.map(option => option.value);
 
     for (const modelId of [
+      INFINITALK_VIDEO_MODEL_ID,
       KLING_VIDEO_MODEL_ID,
       KLING_V3_VIDEO_MODEL_ID,
       KLING_V3_CONTROL_VIDEO_MODEL_ID,
@@ -156,8 +112,8 @@ describe('modelConfig (seedream 5 lite helpers)', () => {
     expect(videoModelIds).toContain(KLING_V4_VIDEO_MODEL_ID);
     expect(videoModelIds).toContain(MINIMAX_H3_VIDEO_MODEL_ID);
     expect(videoModelIds).toContain(WAN_VISION_ENHANCER_MODEL_ID);
-    expect(FAL_IMAGE_MODEL_OPTIONS.map(option => option.value)).toContain(SEEDREAM_V5_LITE_MODEL_ID);
-    expect(isRetiredVideoModelId(SEEDREAM_V5_LITE_MODEL_ID)).toBe(false);
+    expect(FAL_IMAGE_MODEL_OPTIONS.map(option => option.value)).toContain(SEEDREAM_55_MODEL_ID);
+    expect(isRetiredVideoModelId(SEEDREAM_55_MODEL_ID)).toBe(false);
   });
 
   it('still recognizes legacy Kling Control snapshots after retiring the picker entries', () => {

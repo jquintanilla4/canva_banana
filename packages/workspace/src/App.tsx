@@ -115,7 +115,7 @@ import { buildEffectiveSeedanceReferenceIds } from './utils/seedanceReferences';
 import { getEmbeddedVideoPromptBarModelId } from './utils/videoPromptAreas';
 import type { SeedanceFinalResolution } from './services/seedanceDraft/draft';
 import { isJimengEmbeddedVideoModel } from './utils/embeddedVideoRouting';
-import { buildEmbeddedVideoRunInputs } from './utils/embeddedVideoPromptBarView';
+import { buildEmbeddedVideoRunInputs, getUnavailableVideoModelOption } from './utils/embeddedVideoPromptBarView';
 import { markCanvasMediaStoppedByIds, stopCanvasMediaPlaybackByIds } from './utils/canvasMediaPlayback';
 import { getCanvasImagePrompt } from './utils/canvasImagePrompt';
 import { applyGenerationPlacementSelection } from './utils/generationPlacementSelection';
@@ -1393,14 +1393,16 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     isLoading,
     shouldValidateFalOptions,
     isNumImagesInvalid,
-  }), arkAssetMentions);
+  }), arkAssetMentions) ?? [];
   const selectedPromptBarModel = getSeedanceVideoPickerModelId(fal.falModelId, fal.seedance2VolcengineModel);
   const getAvailableModelOptions = (mode: FalModelMode) => getPromptBarModelOptions(mode, runtimeConfig.tokenHubSeedanceEnabled).filter(option => (
     option.value !== SEEDREAM_55_JIMENG_CANVAS_MODEL_ID || jimengCanvas.hasSeedream55 || isJimengCanvasImageSelected
   ));
-  const promptBarModelOptions = mapModelOptions(withSelectedSeedanceVideoPickerOption(
-    getAvailableModelOptions(fal.falModelMode), selectedPromptBarModel,
-  ));
+  const availableOptions = getAvailableModelOptions(fal.falModelMode);
+  const unavailableOption = getUnavailableVideoModelOption(selectedPromptBarModel, t);
+  const promptBarModelOptions = mapModelOptions(unavailableOption
+    ? [unavailableOption, ...availableOptions]
+    : withSelectedSeedanceVideoPickerOption(availableOptions, selectedPromptBarModel));
   const agentStrokes = useMemo(() => (appMode === 'ANNOTATE' ? digestSentStrokes(paths, activePrimaryImage) : null), [activePrimaryImage, appMode, paths]);
   const agentEditInputs = useMemo(() => (
     !fal.isVideoMode && activePrimaryImage ? { appMode, strokes: agentStrokes } : null

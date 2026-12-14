@@ -5,10 +5,10 @@ import {
   FAL_SEEDANCE_2_VIDEO_MODEL_ID,
   getMaxReferenceImages,
   getProviderSafeSeedance2Variant,
+  INFINITALK_VIDEO_MODEL_ID,
   KLING_VIDEO_MODEL_ID,
   SCAIL_VIDEO_MODEL_ID,
   SEEDANCE_2_VIDEO_MODEL_ID,
-  SYNC_LIPSYNC_MODEL_ID,
   WAN_ANIMATE_MODEL_ID,
   WAN_VISION_ENHANCER_MODEL_ID,
   SEEDANCE_15_VIDEO_MODEL_ID,
@@ -47,7 +47,6 @@ type SelectionFalSettings = Pick<
   | 'isKlingO3EditMode'
   | 'isLipsyncVideoModel'
   | 'isHeygenV3LipsyncVideoModel'
-  | 'isInfinitalkVideoModel'
   | 'isWan27VideoModel'
   | 'isSeedance15VideoModel'
   | 'isSeedance2VideoModel'
@@ -130,7 +129,6 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     isKlingO3EditMode,
     isLipsyncVideoModel,
     isHeygenV3LipsyncVideoModel,
-    isInfinitalkVideoModel,
     isWan27VideoModel,
     isMiniMaxH3VideoModel,
     miniMaxH3Variant,
@@ -183,7 +181,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     && isWan27VideoModel
     && !isWan27ReferenceMode
     && !isWan27EditMode;
-  const isAudioInputMode = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel || isInfinitalkVideoModel || isWan27SmartMode;
+  const isAudioInputMode = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel || isWan27SmartMode;
   const isKlingV3ControlVideoInputMode = isKlingV3ControlVideoModel;
   const effectiveSeedance2Variant = getProviderSafeSeedance2Variant(falVideoModelId, seedance2Variant); // Provider transitions remain Reference-capable before settings state normalizes.
   const isSeedance2ReferenceMode = apiProvider === 'fal'
@@ -240,6 +238,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     || isKlingV4EditMode
     || isWanVideoInputMode
     || isAudioInputMode
+    || falModelId === INFINITALK_VIDEO_MODEL_ID
     || isKlingV3ControlVideoInputMode
     || isVeo31ExtendMode
     || isFlux3ExtendMode

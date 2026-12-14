@@ -1,6 +1,8 @@
 import { Type } from 'typebox';
 import type { CanvasImage } from '../../../types';
 import type { SeedanceFinalResolution } from '../../seedanceDraft/draft';
+import { isRetiredImageModelId } from '../../fal/models';
+import { isRetiredVideoModelId } from '../../modelConfig';
 import { findUnknownIds } from '../canvasItems';
 import { collectGenerationInputIds } from '../runInputsDigest';
 import { draftFinalModelLabel, getDraftFinalState } from '../seedanceDraftState';
@@ -24,6 +26,9 @@ export const rerunItemTool = defineTool({
     const { host } = context;
     const generation = savedGeneration(host, id);
     if (!generation) throw new AgentToolError('no_saved_settings', 'That item has no saved generation settings to run again.');
+    if (isRetiredImageModelId(generation.modelId) || isRetiredVideoModelId(generation.modelId)) {
+      throw new AgentToolError('model_retired', 'The saved model is no longer supported. Choose an available model to create a variation.');
+    }
     const inputIds = collectGenerationInputIds(generation);
     const missing = findUnknownIds(host.getSnapshot().items, inputIds);
     if (missing.length > 0) {

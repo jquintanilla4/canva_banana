@@ -11,11 +11,9 @@ import type { ModelUiCapabilities } from '../services/modelCapabilities';
 import {
   FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
-  isGptImage2EditModelId,
   isGptImage25Model,
   isIdeogram45Model,
   isNanoBananaEditModelId,
-  isSeedreamModelId,
 } from '../services/modelConfig';
 import {
   getFalModelLabel,
@@ -60,9 +58,8 @@ type Args = {
   hasSourceAudio: boolean;
   isVideoMode: boolean;
   isUpscaleModel: boolean;
-  isSeedreamModel: boolean;
   isNanoBananaModel: boolean;
-  isGptImage2Model?: boolean;
+  isGptImageModel?: boolean;
   isGrokModel: boolean; // Grok text-to-image flag.
   isGrokImagineVideoModel: boolean;
   isKlingVideoModel: boolean;
@@ -154,9 +151,8 @@ export const buildGenerationGuardArgs = ({
   hasSourceAudio,
   isVideoMode: fal.isVideoMode,
   isUpscaleModel: fal.isUpscaleModel,
-  isSeedreamModel: !fal.isVideoMode && isSeedreamModelId(fal.falModelId),
   isNanoBananaModel: !fal.isVideoMode && isNanoBananaEditModelId(fal.falModelId),
-  isGptImage2Model: !fal.isVideoMode && (isGptImage2EditModelId(fal.falModelId) || isGptImage25Model(fal.falModelId) || isGptImage26Model(fal.falModelId)),
+  isGptImageModel: !fal.isVideoMode && (isGptImage25Model(fal.falModelId) || isGptImage26Model(fal.falModelId)),
   isGrokModel: !fal.isVideoMode && fal.falModelId === GROK_IMAGINE_IMAGE_MODEL_ID, // Grok text-to-image.
   isGrokImagineVideoModel: fal.isGrokImagineVideoModel,
   isKlingVideoModel: fal.isKlingVideoModel,
@@ -213,9 +209,8 @@ export function useGenerationGuards({
   hasSourceAudio,
   isVideoMode,
   isUpscaleModel,
-  isSeedreamModel,
   isNanoBananaModel,
-  isGptImage2Model = false,
+  isGptImageModel = false,
   isGrokModel, // Grok text-to-image flag.
   isGrokImagineVideoModel,
   isKlingVideoModel,
@@ -262,7 +257,6 @@ export function useGenerationGuards({
   const isScailVideoModel = isVideoMode && falModelId === SCAIL_VIDEO_MODEL_ID;
   const isLipsyncVideoModel = isVideoMode && falModelId === SYNC_LIPSYNC_MODEL_ID;
   const isHeygenV3LipsyncVideoModel = isVideoMode && falModelId === HEYGEN_V3_LIPSYNC_MODEL_ID;
-  const isInfinitalkVideoModel = isVideoMode && falModelId === INFINITALK_VIDEO_MODEL_ID;
   const isWan27VideoModel = isVideoMode && falModelId === WAN_27_VIDEO_MODEL_ID;
   const isKlingV3SmartVideoModel = isVideoMode && (isKlingV3VideoModel || falModelId === KLING_V3_VIDEO_MODEL_ID);
   const isJimengMultiframeVideoModel = isVideoMode && falModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID;
@@ -284,7 +278,7 @@ export function useGenerationGuards({
   ); // Dreamina multimodal prompts are optional for both supported Seedance families.
   const isMiniMaxH3ReferenceMode = isMiniMaxH3VideoModel && miniMaxH3Variant === 'reference';
   const isWanVideoInputMode = isWanVisionEnhancerVideoModel || isWanAnimateVideoModel;
-  const isAudioInputMode = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel || isInfinitalkVideoModel;
+  const isAudioInputMode = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel;
   const isFalVideoInputMode = isWanVideoInputMode
     || happyWanUsesSource
     || isKlingV4EditMode
@@ -357,7 +351,7 @@ export function useGenerationGuards({
     const promptEmpty = prompt.trim().length === 0;
     const shouldValidateFalOptions = usingFal
       && !isVideoMode
-      && (isSeedreamModel || isNanoBananaModel || isGrokModel || isGptImage2Model || isIdeogram45Model(falModelId)
+      && (isNanoBananaModel || isGrokModel || isGptImageModel || isIdeogram45Model(falModelId)
         || isTokenHubNanoBananaModel(falModelId) || isSeedream55);
     const falNumImageMax = getFalNumImageMaxForModel(falModelId); // Read output cap from active model.
     const isNumImagesInvalid =
@@ -370,7 +364,7 @@ export function useGenerationGuards({
       : null;
     const isWanPromptOptional = usingFal && (isWanVideoInputMode || (isWan27VideoModel && !isWan27ReferenceMode && !isWan27EditMode && hasPrimaryImage));
     const isKlingV3ControlPromptOptional = usingFal && isKlingV3ControlVideoModel; // Kling Control v3 prompt is optional.
-    const isLipsyncPromptOptional = usingFal && (isLipsyncVideoModel || isHeygenV3LipsyncVideoModel);
+    const isLipsyncPromptOptional = usingFal && isAudioInputMode;
     const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || isLipsyncPromptOptional || isJimengReferenceMode));
     const isPromptMissing = requiresPrompt && promptEmpty;
     const requiresSelectedImageForUpscale = usingFal && isUpscaleModel && isTextToImage;
@@ -384,7 +378,8 @@ export function useGenerationGuards({
       appMode === 'CANVAS' && !isCanvasGenerationTool
     );
 
-    const submitDisabled = isPromptMissing ||
+    const retiredModelReason = usingFal && falModelId === INFINITALK_VIDEO_MODEL_ID ? t('generation.videoModelRetired') : null;
+    const submitDisabled = retiredModelReason !== null || isPromptMissing ||
       (shouldValidateFalOptions && isNumImagesInvalid) ||
       (usingFal && isMiniMaxH3ReferenceMode && miniMaxH3ReferenceAssetCount === 0) ||
       (usingFal && isSeedance2ReferenceMode && seedance2ReferenceAssetCount === 0) ||
@@ -544,18 +539,14 @@ export function useGenerationGuards({
           return t('prompt.motionFromImage');
         }
         if (isVideoInputMode) {
-          const hasAllInputs = hasSourceVideo && (!isInfinitalkVideoModel || hasSourceAudio);
           if (isFlux3ExtendMode) {
             return hasSourceVideo
               ? t('prompt.extendVideo')
               : t('prompt.selectToExtend');
           }
-          if (hasAllInputs) {
+          if (hasSourceVideo) {
             if (isWanVideoInputMode) {
               return t('prompt.enhanceVideo');
-            }
-            if (isInfinitalkVideoModel) {
-              return t('prompt.avatar');
             }
             if (isKlingO3EditMode) {
               return t('prompt.videoEdit');
@@ -567,9 +558,6 @@ export function useGenerationGuards({
           }
           if (isWanVideoInputMode) {
             return t('prompt.selectToEnhance');
-          }
-          if (isInfinitalkVideoModel) {
-            return t('prompt.selectAvatarMedia');
           }
           if (isKlingO3EditMode) {
             return t('prompt.selectToEdit');
@@ -595,7 +583,7 @@ export function useGenerationGuards({
 
     return {
       submitDisabled,
-      submitDisabledReason: flux3SmartUnsupportedSelectionReason
+      submitDisabledReason: retiredModelReason ?? flux3SmartUnsupportedSelectionReason
         ?? (usingFal && isHappyWan && happyWanInputConflict ? t(happyWanInputConflict) : null)
         ?? (usingFal && isKlingV4EditMode && !hasSourceVideo ? t('prompt.klingSourceRequired') : null)
         ?? (usingFal && isFlux3VideoModel ? flux3ValidationError : null)

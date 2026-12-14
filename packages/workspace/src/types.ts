@@ -122,7 +122,6 @@ export type FalAspectRatioOption = 'default' | FalAspectRatioPreset;
 
 export type NanoBananaThinkingLevel = 'minimal' | 'medium' | 'high';
 export type FalResolutionOption = '1K' | '2K' | '4K';
-export type FalGptImage2QualityOption = 'low' | 'medium' | 'high';
 export type GptImage25Variant = 'flare' | 'sunburst';
 export type GptImage25Background = 'auto' | 'transparent' | 'opaque';
 export type GptImage25Quality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -181,7 +180,6 @@ export type GenerationFalOptions = Partial<{
   flux3ImageAspectRatio: Flux3ImageAspectRatio;
   flux3ImageResolution: Flux3ImageResolution;
   fluxImageBoundingBoxes: readonly FluxImageBoundingBox[];
-  gptImage2Quality: FalGptImage2QualityOption;
   gptImage26Quality: GptImage26Quality;
   gptImage26Background: GptImage26Background;
   gptImage26ReasoningEffort: GptImage26ReasoningEffort;
@@ -246,10 +244,6 @@ export type GenerationFalOptions = Partial<{
   heygenEndTime: number;
   klingV3ControlKeepSound: boolean;
   klingV3ControlOrientation: 'video' | 'image';
-  infinitalkResolution: '480p' | '720p';
-  infinitalkSeed: '42' | 'random';
-  infinitalkAcceleration: 'none' | 'regular' | 'high';
-  infinitalkDuration: '5s' | '6s' | '10s' | '12s';
   grokImagineVideoDuration: '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15';
   grokImagineVideoResolution: '480p' | '720p';
   grokImagineVideoAspectRatio: 'auto' | '16:9' | '4:3' | '3:2' | '1:1' | '2:3' | '3:4' | '9:16';

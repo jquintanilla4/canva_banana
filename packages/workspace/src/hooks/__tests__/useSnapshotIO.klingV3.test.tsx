@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Tool, type CanvasImage } from '../../types';
 import { isSnapshotMediaBlob, parseBinarySnapshotFile, readSnapshotBlobPartAsArrayBuffer, type SnapshotByteSource, type SnapshotMetaState } from '../../services/snapshotService';
 import { createDesktopSnapshotSource } from '../../services/desktopSnapshotSource';
-import { FLUX_3_VIDEO_MODEL_ID, KLING_V3_VIDEO_MODEL_ID } from '../../services/modelConfig';
+import { DEFAULT_FAL_IMAGE_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, KLING_V3_VIDEO_MODEL_ID } from '../../services/modelConfig';
 import { KLING_V4_EDIT_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
 import { QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHappyWanSettings } from '../../services/happyWanConfig';
 import { beginWorkspaceSession } from '../../services/workspaceSession';
@@ -413,6 +413,20 @@ describe('useSnapshotIO (Kling v3)', () => {
     const parsed = await parseBinarySnapshotFile(fileFromChunks(chunks));
 
     expect(parsed.manifest.state.meta).not.toHaveProperty('fluxImageLayoutAnchor');
+  });
+
+  it('restores annotations from a retired image model while a video model is active', async () => {
+    const fal = { falModelId: FLUX_3_VIDEO_MODEL_ID, setFalModelMode: vi.fn(), setFalImageModelId: vi.fn() };
+    const { result, resetHistory } = renderEmptySnapshotIO(false, { fal });
+    const paths = [{ tool: Tool.ANNOTATE, size: 10, color: '#ff0000', points: [{ x: 2, y: 3 }, { x: 9, y: 9 }] }];
+    const meta = { appMode: 'ANNOTATE', falModelId: 'openai/gpt-image-2/edit' };
+    const json = JSON.stringify({ version: 1, state: { paths, meta } });
+    const file = new File([json], 'annotation.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => json });
+    await act(async () => result.current.importSnapshotFromFile(file, { throwOnError: true }));
+    expect(fal.setFalModelMode).toHaveBeenCalledWith('image');
+    expect(fal.setFalImageModelId).toHaveBeenCalledWith(DEFAULT_FAL_IMAGE_MODEL_ID);
+    expect(resetHistory).toHaveBeenCalledWith(expect.objectContaining({ paths }));
   });
 
   it('restores the FLUX image layout anchor and clears it for legacy and invalid imports', async () => {

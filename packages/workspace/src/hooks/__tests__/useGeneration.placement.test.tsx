@@ -17,7 +17,6 @@ import {
   FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
   IDEOGRAM_45_MODEL_ID,
-  GPT_IMAGE_2_EDIT_MODEL_ID,
   GPT_IMAGE_25_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
   RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID,
@@ -37,9 +36,8 @@ import type { SelectionStateResult } from '../useSelectionState';
 import { useGeneration } from '../useGeneration';
 import * as ideogramPolicy from '../../services/ideogram45RunSettings';
 import { serializeIdeogram45EditInput, serializeIdeogram45TextInput } from '../../services/fal/ideogram45';
-import * as gptImage2Policy from '../../services/gptImage2RunSettings';
 import * as gptImage25Policy from '../../services/gptImage25RunSettings';
-import { serializeGptImage2Input, serializeGptImage25Input } from '../../services/fal/gptImage';
+import { serializeGptImage25Input } from '../../services/fal/gptImage';
 import { TOKENHUB_GPT_IMAGE_25_MODEL_ID } from '../../services/tokenHubGptImage25Config';
 import * as tokenHubGptImage25Policy from '../../services/tokenHubGptImage25RunSettings';
 import { generateTokenHubImage, generateTokenHubImageEdit } from '../../services/tokenHubImageService';
@@ -199,10 +197,6 @@ const createFalStub = (overrides: Partial<UseFalSettingsResult> = {}): UseFalSet
   heygenEnableDynamicDuration: true,
   heygenDisableMusicTrack: false,
   heygenEnableSpeechEnhancement: false,
-  infinitalkResolution: '480p',
-  infinitalkSeed: '42',
-  infinitalkAcceleration: 'none',
-  infinitalkDuration: '5s',
   grokImagineVideoDuration: '5',
   grokImagineVideoResolution: '720p',
   grokImagineVideoAspectRatio: '16:9',
@@ -241,7 +235,6 @@ const createFalStub = (overrides: Partial<UseFalSettingsResult> = {}): UseFalSet
   recraftImageSize: 'square_hd',
   recraftBackgroundColor: { r: 255, g: 255, b: 255 },
   recraftColors: [],
-  gptImage2Quality: 'medium',
   setFalImageSizeSelection: vi.fn(),
   setFalAspectRatioSelection: vi.fn(),
   ...overrides,
@@ -1069,20 +1062,17 @@ describe('useGeneration placement notifications', () => {
     expect(jobs[0]?.status).toBe('COMPLETED');
   });
 
-  it.each((['2', '2.5'] as const).flatMap(model =>
-    (['text_to_image', 'image_edit'] as const).flatMap(kind =>
-      (['live', 'saved'] as const).map(source => ({ model, kind, source })),
-    ),
-  ))('resolves GPT Image $model $kind $source settings once for requests, retry, and completed metadata', async ({ model, kind, source }) => {
+  it.each((['text_to_image', 'image_edit'] as const).flatMap(kind =>
+    (['live', 'saved'] as const).map(source => ({ kind, source })),
+  ))('resolves GPT Image 2.5 $kind $source settings once for requests, retry, and completed metadata', async ({ kind, source }) => {
     const primary = buildCanvasImage('gpt-source');
     const stateHarness = createStateHarness();
     const fal = createFalStub({
-      falImageModelId: model === '2' ? GPT_IMAGE_2_EDIT_MODEL_ID : GPT_IMAGE_25_MODEL_ID,
-      gptImage2Quality: 'low', gptImage25Variant: 'sunburst', gptImage25Quality: 'max', gptImage25Background: 'transparent',
+      falImageModelId: GPT_IMAGE_25_MODEL_ID,
+      gptImage25Variant: 'sunburst', gptImage25Quality: 'max', gptImage25Background: 'transparent',
       falImageSizeSelection: '2560x1440', falNumImages: 3,
     });
-    const resolver2 = vi.spyOn(gptImage2Policy, 'resolveGptImage2RunSettings');
-    const resolver25 = vi.spyOn(gptImage25Policy, 'resolveGptImage25RunSettings');
+    const resolver = vi.spyOn(gptImage25Policy, 'resolveGptImage25RunSettings');
     const setError = vi.fn();
     let jobs: FalQueueJob[] = [];
     const setFalJobs = vi.fn((value: FalQueueJob[] | ((prev: FalQueueJob[]) => FalQueueJob[])) => {
@@ -1102,32 +1092,24 @@ describe('useGeneration placement notifications', () => {
     await act(async () => {
       await result.current.handleGenerate(source === 'live' ? undefined : {
         kind, prompt: 'A saved poster', provider: 'fal', modelMode: 'image',
-        modelId: model === '2' ? 'openai/gpt-image-2' : `openai/gpt-image-2.5/flare/${kind === 'image_edit' ? 'edit' : 'text-to-image'}`,
+        modelId: `openai/gpt-image-2.5/flare/${kind === 'image_edit' ? 'edit' : 'text-to-image'}`,
         primaryImageId: kind === 'image_edit' ? primary.id : undefined,
       });
     });
     expect(setError).toHaveBeenLastCalledWith(null);
     const request = kind === 'text_to_image' ? vi.mocked(generateFalImage).mock.calls[0]?.[1] : vi.mocked(generateFalImageEdit).mock.calls[0]?.[1];
-    const resolver = model === '2' ? resolver2 : resolver25;
     expect(resolver).toHaveBeenCalledTimes(1);
-    expect(model === '2' ? resolver25 : resolver2).not.toHaveBeenCalled();
-    const resolved = model === '2' ? request?.gptImage2RunSettings : request?.gptImage25RunSettings;
+    const resolved = request?.gptImage25RunSettings;
     expect(resolved).toBe(resolver.mock.results[0]?.value);
     expect(resolved).toMatchObject({ kind, numImages: source === 'live' ? 3 : 1 });
     const metadata = stateHarness.state.images[0]?.metadata?.generation?.falOptions;
     expect(metadata).toEqual(jobs[0]?.retryInputs?.falOptions);
-    if (model === '2') {
-      const settings = request!.gptImage2RunSettings!;
-      expect(metadata).toMatchObject(gptImage2Policy.serializeGptImage2GenerationOptions(settings));
-      expect(serializeGptImage2Input(settings)).toMatchObject({ quality: metadata!.gptImage2Quality, num_images: metadata!.numImages });
-    } else {
-      const settings = request!.gptImage25RunSettings!;
-      expect(metadata).toMatchObject(gptImage25Policy.serializeGptImage25GenerationOptions(settings));
-      expect(serializeGptImage25Input(settings)).toMatchObject({
-        quality: metadata!.gptImage25Quality, background: metadata!.gptImage25Background, num_images: metadata!.numImages,
-      });
-      expect(settings.variant).toBe(source === 'saved' ? 'flare' : 'sunburst');
-    }
+    const settings = request!.gptImage25RunSettings!;
+    expect(metadata).toMatchObject(gptImage25Policy.serializeGptImage25GenerationOptions(settings));
+    expect(serializeGptImage25Input(settings)).toMatchObject({
+      quality: metadata!.gptImage25Quality, background: metadata!.gptImage25Background, num_images: metadata!.numImages,
+    });
+    expect(settings.variant).toBe(source === 'saved' ? 'flare' : 'sunburst');
     expect(jobs[0]?.status).toBe('COMPLETED');
   });
 

@@ -467,6 +467,7 @@ describe('Canvas video prompt area tool', () => {
 
 
   it.each([
+    ['fal-ai/infinitalk/video-to-video', 'Infinitalk v2v (Unavailable)'],
     ['fal-ai/one-to-all-animation/14b', '1-to-All Animate (Unavailable)'],
     ['jimeng-cli/multiframe', 'Jimeng Multi-frame (Unavailable)'],
   ])('labels restored %s prompt bars as unavailable and blocks submission', (modelId, label) => {

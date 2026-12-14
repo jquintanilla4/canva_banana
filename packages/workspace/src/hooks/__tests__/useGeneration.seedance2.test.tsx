@@ -1,3 +1,5 @@
+import { normalizeSnapshotImageMetadata } from '../../services/snapshotService';
+import { SEEDREAM_55_MODEL_ID, SEEDREAM_55_ENDPOINTS } from '../../services/seedream55Config';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -5,7 +7,6 @@ import {
   FAL_SEEDANCE_25_VIDEO_MODEL_ID,
   FLUX_3_VIDEO_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
-  GPT_IMAGE_2_EDIT_MODEL_ID,
   GPT_IMAGE_25_MODEL_ID,
   IDEOGRAM_45_MODEL_ID,
   JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
@@ -20,8 +21,6 @@ import {
   RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID,
   SEEDANCE_15_VIDEO_MODEL_ID,
   SEEDANCE_2_VIDEO_MODEL_ID,
-  SEEDREAM_V5_LITE_MODEL_ID,
-  SEEDREAM_V5_LITE_TEXT_TO_IMAGE_MODEL_ID,
   WAN_27_EDIT_VIDEO_MODEL_ID,
   WAN_27_VIDEO_MODEL_ID,
 } from '../../services/modelConfig';
@@ -38,7 +37,6 @@ import type { AppState } from '../useCanvasHistory';
 import type { SelectionStateResult } from '../useSelectionState';
 import { useGeneration as useGenerationHook } from '../useGeneration';
 import { serializeIdeogram45GenerationOptions } from '../../services/ideogram45RunSettings';
-import { serializeGptImage2GenerationOptions } from '../../services/gptImage2RunSettings';
 import { serializeGptImage25GenerationOptions } from '../../services/gptImage25RunSettings';
 import { HAPPY_WAN_ENDPOINTS, HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHappyWanSettings } from '../../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
@@ -128,10 +126,6 @@ const createFalStub = (): UseFalSettingsResult => ({
   heygenEnableDynamicDuration: true,
   heygenDisableMusicTrack: false,
   heygenEnableSpeechEnhancement: false,
-  infinitalkResolution: '480p',
-  infinitalkSeed: '42',
-  infinitalkAcceleration: 'none',
-  infinitalkDuration: '5s',
   grokImagineVideoDuration: '5',
   grokImagineVideoResolution: '720p',
   grokImagineVideoAspectRatio: '16:9',
@@ -2804,12 +2798,14 @@ describe('useGeneration (seedance 2)', () => {
       KLING_V3_VIDEO_MODEL_ID,
       'fal-ai/kling-video/v3/pro/motion-control',
       KLING_O3_VIDEO_MODEL_ID,
+      'fal-ai/infinitalk/video-to-video',
       'fal-ai/scail',
       WAN_27_VIDEO_MODEL_ID,
       'fal-ai/wan/v2.2-14b/animate/replace',
       SEEDANCE_15_VIDEO_MODEL_ID,
       'fal-ai/veo3.1/image-to-video',
     ].map(modelId => ({ modelId, source: 'current selection', provider: undefined })),
+    { modelId: 'fal-ai/infinitalk/video-to-video', source: 'kind-only Fal rerun', provider: 'fal' as const },
     { modelId: KLING_VIDEO_STANDARD_MODEL_ID, source: 'kind-only Fal rerun', provider: 'fal' as const },
     { modelId: KLING_O3_VIDEO_EDIT_MODEL_ID, source: 'kind-only Fal rerun', provider: 'fal' as const },
     { modelId: WAN_27_EDIT_VIDEO_MODEL_ID, source: 'mode-only Jimeng rerun', provider: 'jimeng' as const },
@@ -2891,6 +2887,12 @@ describe('useGeneration (seedance 2)', () => {
 
   it.each([
     'krea/v2/large/text-to-image',
+    'openai/gpt-image-2',
+    'openai/gpt-image-2/edit',
+    'fal-ai/bytedance/seedream/v5/lite/text-to-image',
+    'fal-ai/bytedance/seedream/v5/lite/edit',
+    'bytedance/seedream/v5/pro/text-to-image',
+    'bytedance/seedream/v5/pro/edit',
     'fal-ai/bytedance/seedream/v4/edit',
     'fal-ai/bytedance/seedream/v4/text-to-image',
     'fal-ai/bytedance/seedream/v4.5/edit',
@@ -2910,10 +2912,13 @@ describe('useGeneration (seedance 2)', () => {
     }));
 
     for (const kind of ['text_to_image', 'image_edit'] as const) {
+      const generation: GenerationInputs = {
+        kind, prompt: 'Repeat the saved image', provider: 'fal', modelId, modelMode: 'image', primaryImageId: image.id,
+      };
+      const saved = normalizeSnapshotImageMetadata({ source: 'generated', generation });
+      expect(saved?.generation).toMatchObject(generation);
       await act(async () => {
-        await result.current.handleGenerate({
-          kind, prompt: 'Repeat the saved image', provider: 'fal', modelId, modelMode: 'image', primaryImageId: image.id,
-        });
+        await result.current.handleGenerate(saved!.generation!);
       });
     }
 
@@ -2930,7 +2935,7 @@ describe('useGeneration (seedance 2)', () => {
     expect(setFalJobs).not.toHaveBeenCalled();
   });
 
-  it.each(['text_to_image', 'image_edit'] as const)('keeps Seedream 5 $kind reruns working with a stale retired video selection', async kind => {
+  it.each(['text_to_image', 'image_edit'] as const)('keeps Seedream 5.5 $kind reruns working with a stale retired video selection', async kind => {
     const image = buildCanvasMedia('image-1', 'image');
     const fal = createFalStub();
     fal.falVideoModelId = WAN_27_VIDEO_MODEL_ID;
@@ -2945,7 +2950,7 @@ describe('useGeneration (seedance 2)', () => {
 
     await act(async () => {
       void result.current.handleGenerate({
-        kind, prompt: 'A watercolor landscape', provider: 'fal', modelId: SEEDREAM_V5_LITE_MODEL_ID, modelMode: 'image',
+        kind, prompt: 'A watercolor landscape', provider: 'fal', modelId: SEEDREAM_55_MODEL_ID, modelMode: 'image',
         ...(kind === 'image_edit' ? { primaryImageId: image.id } : {}),
       });
       await Promise.resolve();
@@ -2954,7 +2959,7 @@ describe('useGeneration (seedance 2)', () => {
     const generationService = kind === 'text_to_image' ? generateFalImage : generateFalImageEdit;
     expect(generationService).toHaveBeenCalledTimes(1);
     expect(vi.mocked(generationService).mock.calls[0]?.[1]).toMatchObject({
-      modelId: kind === 'text_to_image' ? SEEDREAM_V5_LITE_TEXT_TO_IMAGE_MODEL_ID : SEEDREAM_V5_LITE_MODEL_ID,
+      modelId: kind === 'text_to_image' ? SEEDREAM_55_ENDPOINTS.text_to_image : SEEDREAM_55_MODEL_ID,
     });
     expect(setError.mock.calls.every(([message]) => message === null)).toBe(true);
     expect(generateImageToVideo).not.toHaveBeenCalled();
@@ -3245,7 +3250,7 @@ describe('useGeneration (seedance 2)', () => {
     expect(vi.mocked(generateGoogleImage)).not.toHaveBeenCalled();
   });
 
-  it.each([{ modelId: KREA_3_MODEL_ID, limit: 6 }, { modelId: GPT_IMAGE_2_EDIT_MODEL_ID, limit: 8 }, { modelId: GPT_IMAGE_25_MODEL_ID, limit: 14 }, { modelId: IDEOGRAM_45_MODEL_ID, limit: 3 }])('caps $modelId annotate references at $limit', async ({ modelId, limit }) => {
+  it.each([{ modelId: KREA_3_MODEL_ID, limit: 6 }, { modelId: GPT_IMAGE_25_MODEL_ID, limit: 14 }, { modelId: IDEOGRAM_45_MODEL_ID, limit: 3 }])('caps $modelId annotate references at $limit', async ({ modelId, limit }) => {
     const primary = buildCanvasMedia('primary', 'image') as CanvasImage & { element: HTMLImageElement };
     const references = Array.from({ length: limit + 1 }, (_, index) => buildCanvasMedia(`ref-${index + 1}`, 'image'));
     const fal = createFalStub();
@@ -3295,17 +3300,14 @@ describe('useGeneration (seedance 2)', () => {
   });
 
 
-  it.each((['2', '2.5'] as const).flatMap(model =>
-    (['text_to_image', 'image_edit'] as const).flatMap(kind =>
-      (['live', 'saved', 'missing', 'malformed', 'undefined'] as const).map(settings => ({ model, kind, settings })),
-    ),
-  ))('replays GPT Image $model $kind with $settings settings instead of unrelated live values', async ({ model, kind, settings }) => {
+  it.each((['text_to_image', 'image_edit'] as const).flatMap(kind =>
+    (['live', 'saved', 'missing', 'malformed', 'undefined'] as const).map(settings => ({ kind, settings })),
+  ))('replays GPT Image 2.5 $kind with $settings settings instead of unrelated live values', async ({ kind, settings }) => {
     const primary = buildCanvasMedia('gpt25-primary', 'image') as CanvasImage & { element: HTMLImageElement };
     const fal = createFalStub();
     fal.falModelMode = 'image';
-    const modelId = model === '2' ? GPT_IMAGE_2_EDIT_MODEL_ID : GPT_IMAGE_25_MODEL_ID;
+    const modelId = GPT_IMAGE_25_MODEL_ID;
     fal.falImageModelId = modelId;
-    fal.gptImage2Quality = 'low';
     fal.gptImage25Variant = settings === 'saved' ? 'sunburst' : 'flare';
     fal.gptImage25Background = settings === 'saved' ? 'auto' : 'opaque';
     fal.gptImage25Quality = settings === 'saved' ? 'high' : 'max';
@@ -3331,30 +3333,25 @@ describe('useGeneration (seedance 2)', () => {
         : { imageSizeSelection: 'auto' as const, numImages: 1 };
     const expectedOptions: GenerationFalOptions = {
       ...commonOptions,
-      ...(model === '2'
-        ? { gptImage2Quality: settings === 'live' ? 'low' : settings === 'saved' ? 'high' : 'medium' }
-        : settings === 'live' ? { gptImage25Variant: 'flare', gptImage25Background: 'opaque', gptImage25Quality: 'max' }
-          : settings === 'saved' ? { gptImage25Variant: 'flare', gptImage25Background: 'transparent', gptImage25Quality: 'max' }
-            : { gptImage25Variant: 'sunburst', gptImage25Background: 'auto', gptImage25Quality: 'high' }),
+      ...(settings === 'live' ? { gptImage25Variant: 'flare', gptImage25Background: 'opaque', gptImage25Quality: 'max' }
+        : settings === 'saved' ? { gptImage25Variant: 'flare', gptImage25Background: 'transparent', gptImage25Quality: 'max' }
+          : { gptImage25Variant: 'sunburst', gptImage25Background: 'auto', gptImage25Quality: 'high' }),
     };
     const falOptions = settings === 'saved' ? expectedOptions : settings === 'malformed'
-      ? { gptImage2Quality: 'bad', gptImage25Variant: 'bad', gptImage25Background: 'bad', gptImage25Quality: 'bad', imageSizeSelection: 'bad', numImages: NaN } as unknown as GenerationFalOptions
+      ? { gptImage25Variant: 'bad', gptImage25Background: 'bad', gptImage25Quality: 'bad', imageSizeSelection: 'bad', numImages: NaN } as unknown as GenerationFalOptions
       : settings === 'undefined'
-        ? { gptImage2Quality: undefined, gptImage25Variant: undefined, gptImage25Background: undefined, gptImage25Quality: undefined, imageSizeSelection: undefined, numImages: undefined }
+        ? { gptImage25Variant: undefined, gptImage25Background: undefined, gptImage25Quality: undefined, imageSizeSelection: undefined, numImages: undefined }
         : undefined;
     await act(async () => {
       void result.current.handleGenerate(settings === 'live' ? undefined : { kind, prompt: 'Replay image', provider: 'fal', modelId, modelMode: 'image', primaryImageId: kind === 'image_edit' ? primary.id : undefined, falOptions });
       await Promise.resolve();
     });
     const request = kind === 'text_to_image' ? vi.mocked(generateFalImage).mock.calls[0]?.[1] : vi.mocked(generateFalImageEdit).mock.calls[0]?.[1];
-    const resolved = model === '2' ? request?.gptImage2RunSettings : request?.gptImage25RunSettings;
+    const resolved = request?.gptImage25RunSettings;
     expect(resolved).toMatchObject({ kind, imageSizeSelection: expectedOptions.imageSizeSelection, numImages: expectedOptions.numImages });
-    const serialized = model === '2'
-      ? serializeGptImage2GenerationOptions(request!.gptImage2RunSettings!)
-      : serializeGptImage25GenerationOptions(request!.gptImage25RunSettings!);
+    const serialized = serializeGptImage25GenerationOptions(request!.gptImage25RunSettings!);
     expect(serialized).toEqual(expectedOptions);
     expect(request).toMatchObject({ modelId: kind === 'text_to_image' ? resolved!.endpoint : modelId });
-    expect(request).not.toHaveProperty('gptImage2Quality');
     expect(request).not.toHaveProperty('gptImage25Quality');
     expect(request).not.toHaveProperty('numImages');
     expect(queuedJobs[0]?.retryInputs?.falOptions).toMatchObject(expectedOptions);

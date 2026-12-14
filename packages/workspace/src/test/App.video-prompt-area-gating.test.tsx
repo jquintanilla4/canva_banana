@@ -136,7 +136,6 @@ const mockState = vi.hoisted(() => {
     isWanAnimateVideoModel: false,
     isLipsyncVideoModel: false,
     isHeygenV3LipsyncVideoModel: false,
-    isInfinitalkVideoModel: false,
     isGrokImagineVideoModel: false,
     isWan27VideoModel: false,
     isSeedance15VideoModel: false,
@@ -182,10 +181,6 @@ const mockState = vi.hoisted(() => {
     heygenEnableDynamicDuration: true,
     heygenDisableMusicTrack: false,
     heygenEnableSpeechEnhancement: false,
-    infinitalkResolution: '480p',
-    infinitalkSeed: '42',
-    infinitalkAcceleration: 'none',
-    infinitalkDuration: '5s',
     grokImagineVideoDuration: '5',
     grokImagineVideoResolution: '720p',
     grokImagineVideoAspectRatio: '16:9',
@@ -251,10 +246,6 @@ const mockState = vi.hoisted(() => {
   falState.handleHeygenEnableDynamicDurationChange = vi.fn();
   falState.handleHeygenDisableMusicTrackChange = vi.fn();
   falState.handleHeygenEnableSpeechEnhancementChange = vi.fn();
-  falState.handleInfinitalkResolutionChange = vi.fn();
-  falState.handleInfinitalkSeedChange = vi.fn();
-  falState.handleInfinitalkAccelerationChange = vi.fn();
-  falState.handleInfinitalkDurationChange = vi.fn();
   falState.handleGrokImagineVideoDurationChange = vi.fn();
   falState.handleGrokImagineVideoResolutionChange = vi.fn();
   falState.handleGrokImagineVideoAspectRatioChange = vi.fn();
@@ -870,6 +861,25 @@ describe('App video prompt area gating', () => {
     const codename = (mockState.lastPromptBarProps?.modelOptions as Array<{ value: string; label: string }>)
       .find(option => option.value === mockState.lastPromptBarProps?.selectedModel)?.label ?? '';
     expect(footerText()).toContain(codename);
+  });
+
+  it('masks a restored Infinitalk selection without making it selectable', () => {
+    const modelId = 'fal-ai/infinitalk/video-to-video';
+    Object.assign(mockState.falState, {
+      falModelId: modelId, falVideoModelId: modelId, isSeedance2VideoModel: false, isVolcengineSeedance2VideoModel: false,
+    });
+    render(<App />);
+    const savedOption = () => (mockState.lastPromptBarProps?.modelOptions as Array<{ value: string; label: string }>)
+      .find(option => option.value === modelId);
+    expect(savedOption()).toMatchObject({ label: 'Infinitalk v2v (Unavailable)', disabled: true });
+    const toggle = mockState.lastViewToolbarProps?.onToggleBlindTest as (event: { altKey: boolean }) => void;
+    act(() => toggle({ altKey: false }));
+    expect(savedOption()).toMatchObject({ label: expect.not.stringMatching(/infinitalk/i), disabled: true });
+    expect(mockState.lastChatPanelProps!.agentHost.getSnapshot()).toMatchObject({
+      selectedModelId: savedOption()?.label, settings: [],
+    });
+    act(() => toggle({ altKey: true }));
+    expect(savedOption()).toMatchObject({ label: 'Lipsync v2v 01', disabled: true });
   });
 
   it('switches Seedance providers in the footer without changing the saved model ID', () => {

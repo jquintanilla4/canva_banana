@@ -32,12 +32,10 @@ import {
   WAN_ANIMATE_MODEL_ID,
   WAN_VISION_ENHANCER_MODEL_ID,
   getMaxReferenceImages,
-  isGptImage2EditModelId,
   isGptImage25Model,
   isIdeogram45Model,
   isKlingO3VideoModelId,
   isNanoBananaEditModelId,
-  isSeedreamModelId,
   type FalModelId,
   type KlingO3Variant,
   type KlingVariant,
@@ -216,7 +214,7 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
   },
   // ---- Image models -------------------------------------------------------------
   {
-    matches: (modelId) => isSeedreamModelId(modelId as FalModelId) || isNanoBananaEditModelId(modelId),
+    matches: (modelId) => isNanoBananaEditModelId(modelId),
     base: { supportsCameraSettings: true },
   },
   {
@@ -253,13 +251,6 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
     resolve: (_ctx, modelId) => ({
       maxReferenceImages: getModelReferenceCapabilities(modelId).referenceCapacity,
       referenceLimitToast: annotationReferenceToast(modelId, 'GPT Image 2.5'),
-    }),
-  },
-  {
-    matches: (modelId) => isGptImage2EditModelId(modelId),
-    resolve: (_ctx, modelId) => ({
-      maxReferenceImages: getModelReferenceCapabilities(modelId).referenceCapacity,
-      referenceLimitToast: annotationReferenceToast(modelId, 'GPT Image 2'),
     }),
   },
   {

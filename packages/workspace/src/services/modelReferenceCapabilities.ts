@@ -2,7 +2,6 @@ import { getSeedream55ModelProvider } from './seedream55Config';
 import { Tool } from '../types';
 import {
   getMaxReferenceImages,
-  isGptImage2EditModelId,
   isGptImage25Model,
   normalizeFalModelId,
 } from './modelConfig';
@@ -23,7 +22,6 @@ export const getModelReferenceCapabilities = (
   const normalizedModelId = normalizeFalModelId(modelId);
   const referenceCapacity = getMaxReferenceImages(normalizedModelId);
   const annotationUsesReferenceSlot = getSeedream55ModelProvider(normalizedModelId)
-    || isGptImage2EditModelId(normalizedModelId)
     || isGptImage25Model(normalizedModelId)
     || isKrea3Model(normalizedModelId)
     || isIdeogram45Model(normalizedModelId)
