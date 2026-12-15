@@ -45,7 +45,7 @@ const setup = ({ locale = 'en', blind = false }: { locale?: Locale; blind?: bool
       referenceImageIds: selection.seedanceReferenceOrderIds, sourceVideoId: selection.sourceVideoId, selectedMediaIds: selection.selectedImageIds,
     });
     const modelControls = buildPromptBarModelControls(buildFooterPromptBarControlsInput({
-      apiProvider: 'fal', fal,
+      apiProvider: 'fal', fal, nanoBanana3Prompt: prompt,
       flux3: { keyframeError: flux3.keyframeError ?? undefined, onFlux3DurationChange: flux3.handleDurationChange, onFlux3KeyframeTimingChange: flux3.handleKeyframeTimingChange },
       hasFirstFrameImage: Boolean(selection.activePrimaryImage),
       ideogram46SourceDimensions: selection.activePrimaryImage ? { width: selection.activePrimaryImage.naturalWidth, height: selection.activePrimaryImage.naturalHeight } : undefined,
@@ -77,14 +77,35 @@ const setup = ({ locale = 'en', blind = false }: { locale?: Locale; blind?: bool
 
 const settingOf = (host: ReturnType<typeof useCanvasAgentHost>, id: string) => host.getSnapshot().settings.find(control => control.id === id);
 
-describe('NanoBanana 3 SVG through the assistant', () => {
+describe('NanoBanana 3 through the assistant', () => {
+  it.each([
+    ['segment', 'red mug\nwooden spoon'],
+    ['layers', 'clean room\ndesk\nmug'],
+    ['perception', 'car\nSeparate overlapping vehicles'],
+  ] as const)('shows the full %s prompt in the approval', async (mode, prompt) => {
+    const { run, host, current } = setup();
+    const { context, approvals } = createToolContext(host(), 'denied');
+    await run(() => editImageTool.run({
+      sourceId: 'a', prompt, modelId: NANO_BANANA_3_MODEL_ID,
+      settings: [
+        { control: 'fal-nano-banana-3-mode-select', value: mode },
+        ...(mode === 'perception' ? [{ control: 'fal-nano-banana-3-perception-task-select', value: 'instance_segmentation' }] : []),
+      ],
+    }, context));
+    expect(current().fal.nanoBanana3.mode).toBe(mode);
+    expect(approvals[0].prompt).toBe(prompt);
+    expect(host().getSnapshot().settings.map(item => item.id)).not.toContain('fal-nano-banana-3-system-prompt');
+    if (mode === 'layers') expect(settingOf(host(), 'fal-nano-banana-3-num-layers-select')).toMatchObject({ disabled: true, value: '3' });
+  });
+
   it('includes SVG mode and system instructions on the approval card with and without references', async () => {
     const { run, host, current } = setup();
     const { context, approvals } = createToolContext(host(), 'denied');
     const input = {
       prompt: 'A layered poster', modelId: NANO_BANANA_3_MODEL_ID,
       settings: [
-        { control: 'fal-nano-banana-3-mode-select', value: 'svg' },
+        { control: 'fal-nano-banana-3-mode-select', value: 'create' },
+        { control: 'fal-nano-banana-3-svg-select', value: 'on' },
         { control: 'fal-nano-banana-3-system-prompt', value: 'Keep text editable' },
       ],
     };
@@ -94,7 +115,7 @@ describe('NanoBanana 3 SVG through the assistant', () => {
     expect(approvals.map(approval => approval.inputIds)).toEqual([[], ['a', 'b']]);
     for (const approval of approvals) {
       expect(approval.details).toEqual(expect.arrayContaining([
-        { key: 'Mode', value: 'SVG Layers' }, { key: 'System prompt', value: 'Keep text editable' },
+        { key: 'Mode', value: 'Create / Edit' }, { key: 'SVG', value: 'On' }, { key: 'System prompt', value: 'Keep text editable' },
       ]));
     }
   });
@@ -333,24 +354,9 @@ describe('model notes for the assistant', () => {
       { key: 'Image search', value: 'ON' },
       { key: 'System prompt', value: 'Editorial macro' },
     ]));
-    await change(NANO_BANANA_3_MODEL_ID, [
-      { control: 'fal-nano-banana-3-mode-select', value: 'segment' },
-      { control: 'fal-nano-banana-3-segment-objects', value: 'red mug, wooden spoon' },
-    ]);
-    expect(current().fal.nanoBanana3).toMatchObject({ mode: 'segment', segmentObjects: 'red mug, wooden spoon' });
-    await change(NANO_BANANA_3_MODEL_ID, [
-      { control: 'fal-nano-banana-3-mode-select', value: 'layers' },
-      { control: 'fal-nano-banana-3-layer-descriptions', value: 'clean room, desk, mug' },
-    ]);
-    expect(current().fal.nanoBanana3).toMatchObject({ mode: 'layers', layerDescriptions: 'clean room, desk, mug' });
-    await change(NANO_BANANA_3_MODEL_ID, [
-      { control: 'fal-nano-banana-3-mode-select', value: 'perception' },
-      { control: 'fal-nano-banana-3-perception-task-select', value: 'instance_segmentation' },
-      { control: 'fal-nano-banana-3-perception-target', value: 'car' },
-    ]);
-    expect(current().fal.nanoBanana3).toMatchObject({ mode: 'perception', perceptionTask: 'instance_segmentation', perceptionTarget: 'car' });
     await run(() => upscaleImageTool.run({ sourceId: 'a', modelId: NANO_BANANA_3_MODEL_ID, settings: [{ control: 'fal-nano-banana-3-resolution-select', value: '4K' }] }, createToolContext(host(), 'denied').context));
     expect(current().fal.nanoBanana3).toMatchObject({ mode: 'upsample', resolution: '4K' });
+    expect(host().getSettingsDisplay()).toContainEqual({ key: 'Mode', value: 'Upscale' });
     await run(() => editImageTool.run({ sourceId: 'a', prompt: 'Add warm light', modelId: NANO_BANANA_3_MODEL_ID }, createToolContext(host(), 'denied').context));
     expect(current().fal.nanoBanana3).toMatchObject({ mode: 'create' });
     await change(NANO_BANANA_3_MODEL_ID, [{ control: 'fal-nano-banana-3-mode-select', value: 'layers' }]);

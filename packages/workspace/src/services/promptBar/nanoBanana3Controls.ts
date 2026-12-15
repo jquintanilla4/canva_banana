@@ -5,6 +5,7 @@ import type {
   PromptBarSelectControl,
   PromptBarSettingsPopoverControl,
 } from '../../components/promptBarControls';
+import { UPSCALE_MODEL_HIGHLIGHT_COLOR } from '../modelConfig';
 import { englishMessage, renderUiMessage } from '../../localization/uiMessage';
 import {
   getNanoBanana3EffectiveOutputFormat,
@@ -22,7 +23,6 @@ import {
   NANO_BANANA_3_ANNOTATION_MODE_OPTIONS,
   NANO_BANANA_3_ASPECT_RATIO_OPTIONS,
   NANO_BANANA_3_BACKGROUND_OPTIONS,
-  NANO_BANANA_3_MAX_SEGMENT_OBJECTS,
   NANO_BANANA_3_MODE_OPTIONS,
   NANO_BANANA_3_NUM_LAYERS_OPTIONS,
   NANO_BANANA_3_OUTPUT_FORMAT_OPTIONS,
@@ -32,22 +32,25 @@ import {
   NANO_BANANA_3_THINKING_LEVEL_OPTIONS,
   NANO_BANANA_3_UPSAMPLE_RESOLUTION_OPTIONS,
   normalizeNanoBanana3ResolutionForMode,
-  parseNanoBanana3List,
+  parseNanoBanana3ListPrompt,
   resolveNanoBanana3Settings,
   transitionNanoBanana3Mode,
-  validateNanoBanana3LayerDescriptions,
-  validateNanoBanana3SegmentObjects,
   validateNanoBanana3VideoUrl,
   type NanoBanana3Settings,
 } from '../nanoBanana3Config';
 
 export interface NanoBanana3ControlsInput {
   settings: NanoBanana3Settings;
+  prompt?: string;
   isEditing: boolean;
   hasCanvasVideo: boolean;
   isLoading: boolean;
   onSettingsChange: (next: NanoBanana3Settings) => void;
 }
+
+const MODE_OPTIONS = NANO_BANANA_3_MODE_OPTIONS.map(option =>
+  option.value === 'upsample' ? { ...option, highlightColor: UPSCALE_MODEL_HIGHLIGHT_COLOR } : option,
+);
 
 const TOGGLE_OPTIONS: ReadonlyArray<PromptBarControlOption> = [
   { value: 'true', label: 'ON' },
@@ -81,29 +84,10 @@ const buildAdvancedFields = (
     return { fields: [systemPrompt], onReset: () => patch({ systemPrompt: '' }) };
   }
   if (settings.mode === 'create') {
-    const transparentLocksPng = !isVideoRoute && settings.background === 'transparent';
-    const formatOptions: ReadonlyArray<PromptBarControlOption> = NANO_BANANA_3_OUTPUT_FORMAT_OPTIONS.map(option => ({
-      ...option,
-      ...(transparentLocksPng && option.value !== 'png' ? { disabled: true } : {}),
-    }));
     const videoUrlCheck = hasCanvasVideo
       ? { valid: true as const, url: '' }
       : validateNanoBanana3VideoUrl(settings.videoUrl);
     const fields: PromptBarPopoverField[] = [
-      {
-        kind: 'segmented',
-        id: 'fal-nano-banana-3-output-format',
-        label: { key: 'model.label.format' },
-        ...(transparentLocksPng ? { hint: { key: 'model.hint.nb3TransparentRequiresPng' as const } } : {}),
-        value: getNanoBanana3EffectiveOutputFormat(settings, isVideoRoute),
-        defaultValue: 'png',
-        options: formatOptions,
-        disabled: transparentLocksPng,
-        parse: parseAllowedOption(formatOptions),
-        onChange: value => {
-          if (isNanoBanana3OutputFormat(value)) patch({ outputFormat: value });
-        },
-      },
       {
         kind: 'toggle',
         id: 'fal-nano-banana-3-web-search',
@@ -148,73 +132,7 @@ const buildAdvancedFields = (
     ];
     return {
       fields,
-      onReset: () => patch({ outputFormat: 'png', webSearch: false, imageSearch: false, systemPrompt: '', videoUrl: '' }),
-    };
-  }
-
-  if (settings.mode === 'segment') {
-    const check = validateNanoBanana3SegmentObjects(settings.segmentObjects);
-    return {
-      fields: [{
-        kind: 'textarea',
-        id: 'fal-nano-banana-3-segment-objects',
-        label: { key: 'model.label.nb3SegmentObjects' },
-        hint: { key: 'model.hint.nb3SegmentObjects' },
-        placeholder: { key: 'model.hint.nb3SegmentObjectsPlaceholder' },
-        value: settings.segmentObjects,
-        defaultValue: '',
-        rows: 4,
-        accepts: `up to ${NANO_BANANA_3_MAX_SEGMENT_OBJECTS} object descriptions separated by commas or newlines, or empty string to clear`,
-        ...(check.valid === false ? { error: { key: check.reasonKey, values: { max: NANO_BANANA_3_MAX_SEGMENT_OBJECTS } } } : {}),
-        parse: value => {
-          const parsed = validateNanoBanana3SegmentObjects(value);
-          return parsed.valid ? value.trim() : null;
-        },
-        onChange: value => patch({ segmentObjects: value }),
-      }],
-      onReset: () => patch({ segmentObjects: '' }),
-    };
-  }
-
-  if (settings.mode === 'layers') {
-    const check = validateNanoBanana3LayerDescriptions(settings.layerDescriptions);
-    return {
-      fields: [{
-        kind: 'textarea',
-        id: 'fal-nano-banana-3-layer-descriptions',
-        label: { key: 'model.label.nb3LayerDescriptions' },
-        hint: { key: 'model.hint.nb3LayerDescriptions' },
-        placeholder: { key: 'model.hint.nb3LayerDescriptionsPlaceholder' },
-        value: settings.layerDescriptions,
-        defaultValue: '',
-        rows: 4,
-        accepts: '3 to 6 ordered layer descriptions separated by newlines or commas (starting with Layer 0 background), or empty string to clear',
-        ...(check.valid === false ? { error: { key: check.reasonKey } } : {}),
-        parse: value => {
-          const parsed = validateNanoBanana3LayerDescriptions(value);
-          return parsed.valid ? value.trim() : null;
-        },
-        onChange: value => patch({ layerDescriptions: value }),
-      }],
-      onReset: () => patch({ layerDescriptions: '' }),
-    };
-  }
-
-  if (settings.mode === 'perception' && settings.perceptionTask === 'instance_segmentation') {
-    return {
-      fields: [{
-        kind: 'text',
-        id: 'fal-nano-banana-3-perception-target',
-        label: { key: 'model.label.nb3PerceptionTarget' },
-        hint: { key: 'model.hint.nb3PerceptionTarget' },
-        placeholder: { key: 'model.hint.nb3PerceptionTargetPlaceholder' },
-        value: settings.perceptionTarget,
-        defaultValue: '',
-        accepts: 'object category for instance segmentation (such as car or person), or empty string to clear',
-        parse: value => value.trim(),
-        onChange: value => patch({ perceptionTarget: value }),
-      }],
-      onReset: () => patch({ perceptionTarget: '' }),
+      onReset: () => patch({ webSearch: false, imageSearch: false, systemPrompt: '', videoUrl: '' }),
     };
   }
 
@@ -223,6 +141,7 @@ const buildAdvancedFields = (
 
 export const buildNanoBanana3Controls = ({
   settings: rawSettings,
+  prompt = '',
   isEditing,
   hasCanvasVideo,
   isLoading,
@@ -231,20 +150,53 @@ export const buildNanoBanana3Controls = ({
   const settings = resolveNanoBanana3Settings(rawSettings);
   const patch = (partial: Partial<NanoBanana3Settings>) => onSettingsChange({ ...settings, ...partial });
   const isVideoRoute = isNanoBanana3VideoRoute(settings, hasCanvasVideo);
+  const mode = settings.mode === 'svg' ? 'create' : settings.mode;
 
   const controls: PromptBarControl[] = [
     {
       id: 'fal-nano-banana-3-mode-select',
       prefixLabel: { key: 'model.label.nb3Mode' },
       ariaLabel: { key: 'model.access.nb3Mode' },
-      options: NANO_BANANA_3_MODE_OPTIONS,
-      value: settings.mode,
+      options: MODE_OPTIONS,
+      value: mode,
       onChange: value => {
-        if (isNanoBanana3Mode(value)) onSettingsChange(transitionNanoBanana3Mode(settings, value));
+        if (value !== mode && isNanoBanana3Mode(value)) onSettingsChange(transitionNanoBanana3Mode(settings, value));
       },
       disabled: isLoading,
     } satisfies PromptBarSelectControl,
   ];
+
+  if (mode === 'create') {
+    controls.push({
+      id: 'fal-nano-banana-3-svg-select',
+      prefixLabel: { key: 'model.label.nb3Svg' },
+      ariaLabel: { key: 'model.access.nb3Svg' },
+      options: [
+        { value: 'off', label: 'Off', labelKey: 'common.off' },
+        { value: 'on', label: 'On', labelKey: 'common.on' },
+      ],
+      value: settings.mode === 'svg' ? 'on' : 'off',
+      onChange: value => {
+        if (value !== 'on' && value !== 'off') return;
+        onSettingsChange(transitionNanoBanana3Mode(settings, value === 'on' ? 'svg' : 'create'));
+      },
+      disabled: isLoading,
+    } satisfies PromptBarSelectControl);
+  }
+
+  const transparentLocksPng = settings.mode === 'create' && !isVideoRoute && settings.background === 'transparent';
+  const formatControl: PromptBarSelectControl = {
+    id: settings.mode === 'upsample' ? 'fal-nano-banana-3-output-format-select' : 'fal-nano-banana-3-output-format',
+    prefixLabel: { key: 'model.label.format' },
+    ariaLabel: { key: 'model.access.nb3OutputFormat' },
+    options: NANO_BANANA_3_OUTPUT_FORMAT_OPTIONS,
+    value: getNanoBanana3EffectiveOutputFormat(settings, isVideoRoute),
+    onChange: value => {
+      if (!transparentLocksPng && isNanoBanana3OutputFormat(value)) patch({ outputFormat: value });
+    },
+    disabled: isLoading || transparentLocksPng,
+    ...(transparentLocksPng ? { tooltip: { key: 'model.hint.nb3TransparentRequiresPng' as const } } : {}),
+  };
 
   if (settings.mode === 'upsample') {
     controls.push(
@@ -259,17 +211,7 @@ export const buildNanoBanana3Controls = ({
         disabled: isLoading,
         tooltip: { key: 'model.hint.nb3UpsampleResolution' },
       } satisfies PromptBarSelectControl,
-      {
-        id: 'fal-nano-banana-3-output-format-select',
-        prefixLabel: { key: 'model.label.format' },
-        ariaLabel: { key: 'model.access.nb3OutputFormat' },
-        options: NANO_BANANA_3_OUTPUT_FORMAT_OPTIONS,
-        value: settings.outputFormat,
-        onChange: value => {
-          if (isNanoBanana3OutputFormat(value)) patch({ outputFormat: value });
-        },
-        disabled: isLoading,
-      } satisfies PromptBarSelectControl,
+      formatControl,
     );
     return controls;
   }
@@ -289,13 +231,14 @@ export const buildNanoBanana3Controls = ({
   }
 
   if (settings.mode === 'layers') {
-    const hasCustomLayers = parseNanoBanana3List(settings.layerDescriptions).length > 0;
+    const count = parseNanoBanana3ListPrompt(prompt).items.length;
+    const hasCustomLayers = count > 0;
     controls.push({
       id: 'fal-nano-banana-3-num-layers-select',
       prefixLabel: { key: 'model.label.nb3Layers' },
       ariaLabel: { key: 'model.access.nb3Layers' },
       options: NANO_BANANA_3_NUM_LAYERS_OPTIONS,
-      value: String(settings.numLayers),
+      value: String(isNanoBanana3LayerCount(count) ? count : settings.numLayers),
       onChange: value => {
         const parsed = Number(value);
         if (isNanoBanana3LayerCount(parsed)) patch({ numLayers: parsed });
@@ -383,6 +326,8 @@ export const buildNanoBanana3Controls = ({
       tooltip: { key: 'model.hint.nb3AnnotationMode' },
     } satisfies PromptBarSelectControl);
   }
+
+  if (settings.mode === 'create') controls.push(formatControl);
 
   const { fields, onReset } = buildAdvancedFields(settings, isVideoRoute, hasCanvasVideo, patch);
   if (fields.length > 0) {

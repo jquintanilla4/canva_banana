@@ -80,11 +80,10 @@ export const NANO_BANANA_3_MODE_OPTIONS: ReadonlyArray<{
   labelKey: MessageKey;
 }> = [
   { value: 'create', label: 'Create / Edit', labelKey: 'model.option.nb3ModeCreate' },
-  { value: 'upsample', label: 'Upsample', labelKey: 'model.option.nb3ModeUpsample' },
-  { value: 'segment', label: 'Segment', labelKey: 'model.option.nb3ModeSegment' },
-  { value: 'layers', label: 'Layers', labelKey: 'model.option.nb3ModeLayers' },
-  { value: 'svg', label: 'SVG Layers', labelKey: 'model.option.nb3ModeSvg' },
+  { value: 'layers', label: 'Layerize', labelKey: 'model.option.nb3ModeLayers' },
   { value: 'perception', label: 'Perception', labelKey: 'model.option.nb3ModePerception' },
+  { value: 'segment', label: 'Segment', labelKey: 'model.option.nb3ModeSegment' },
+  { value: 'upsample', label: 'Upscale', labelKey: 'model.option.nb3ModeUpsample' },
 ];
 
 export const NANO_BANANA_3_ASPECT_RATIO_OPTIONS: ReadonlyArray<{
@@ -214,7 +213,7 @@ export const getNanoBanana3ModeFromEndpoint = (
 };
 
 export const isNanoBanana3Mode = (value: unknown): value is NanoBanana3Mode =>
-  NANO_BANANA_3_MODE_OPTIONS.some(option => option.value === value);
+  value === 'svg' || NANO_BANANA_3_MODE_OPTIONS.some(option => option.value === value);
 
 export const isNanoBanana3AspectRatio = (value: unknown): value is NanoBanana3AspectRatio =>
   NANO_BANANA_3_ASPECT_RATIO_OPTIONS.some(option => option.value === value);
@@ -253,10 +252,17 @@ export const parseNanoBanana3List = (value: string): string[] => {
   return trimmed.split(separator).map(item => item.trim()).filter(Boolean);
 };
 
+export const parseNanoBanana3ListPrompt = (prompt: string, savedList = '', inline = true) => {
+  if (!inline || savedList.trim()) return { items: parseNanoBanana3List(savedList), instructions: prompt.trim() };
+  const lines = prompt.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const divider = lines.indexOf('---');
+  if (divider > 0) return { items: lines.slice(0, divider), instructions: lines.slice(divider + 1).join('\n') };
+  return lines.length > 1 ? { items: lines, instructions: '' } : { items: [], instructions: prompt.trim() };
+};
+
 export const validateNanoBanana3SegmentObjects = (
-  value: string,
+  items: string[],
 ): { valid: true; items: string[] } | { valid: false; reasonKey: MessageKey } => {
-  const items = parseNanoBanana3List(value);
   if (items.length > NANO_BANANA_3_MAX_SEGMENT_OBJECTS) {
     return { valid: false, reasonKey: 'model.status.nb3SegmentObjectsLimit' };
   }
@@ -264,9 +270,8 @@ export const validateNanoBanana3SegmentObjects = (
 };
 
 export const validateNanoBanana3LayerDescriptions = (
-  value: string,
+  items: string[],
 ): { valid: true; items: string[] } | { valid: false; reasonKey: MessageKey } => {
-  const items = parseNanoBanana3List(value);
   if (items.length > 0 && (items.length < NANO_BANANA_3_MIN_LAYERS || items.length > NANO_BANANA_3_MAX_LAYERS)) {
     return { valid: false, reasonKey: 'model.status.nb3LayerDescriptionsCount' };
   }
@@ -318,6 +323,7 @@ export const resolveNanoBanana3Settings = (
   const parsedNumLayers = typeof record.numLayers === 'string' ? Number(record.numLayers) : record.numLayers;
   return {
     mode,
+    ...(record.promptLayout === 'inline' ? { promptLayout: 'inline' } : {}),
     aspectRatio,
     resolution,
     thinkingLevel,
@@ -394,13 +400,15 @@ export const getNanoBanana3StillInputs = (
 
 export type NanoBanana3SourceSize = Pick<CanvasImage, 'naturalWidth' | 'naturalHeight' | 'width' | 'height'>;
 
+type NanoBanana3ValidationError = Exclude<UiMessage, string> | null;
+
 const MAX_SUB_2K_PIXELS = 2048 * 1024;
 const MIN_8K_INPUT_LONG_SIDE = 4096;
 
 export const validateNanoBanana3Upsample = (
   resolution: NanoBanana3Resolution,
   inputs: readonly NanoBanana3SourceSize[],
-): Exclude<UiMessage, string> | null => {
+): NanoBanana3ValidationError => {
   if (inputs.length < 1 || inputs.length > NANO_BANANA_3_MAX_INPUT_IMAGES) {
     return { key: 'model.status.nb3UpsampleImageLimit', values: { max: NANO_BANANA_3_MAX_INPUT_IMAGES } };
   }
@@ -412,16 +420,18 @@ export const validateNanoBanana3Upsample = (
   return null;
 };
 
+const svgSystemPromptTooLong = (value: string) => Array.from(value.trim()).length > 50000;
+
 export const validateNanoBanana3Svg = (
   prompt: string,
   systemPrompt: string,
   imageCount: number,
-): UiMessage | null => {
+): NanoBanana3ValidationError => {
   if (imageCount > NANO_BANANA_3_MAX_INPUT_IMAGES) {
     return { key: 'model.status.nb3ImageInputLimit', values: { max: NANO_BANANA_3_MAX_INPUT_IMAGES } };
   }
   const length = Array.from(prompt.trim()).length;
-  if (length < 3 || length > 50000 || Array.from(systemPrompt.trim()).length > 50000) {
+  if (length < 3 || length > 50000 || svgSystemPromptTooLong(systemPrompt)) {
     return { key: 'model.status.nb3SvgPromptLength' };
   }
   return null;
@@ -443,8 +453,9 @@ export interface NanoBanana3GuardInput {
 }
 
 export interface NanoBanana3GuardEvaluation {
-  error: UiMessage | null;
+  error: NanoBanana3ValidationError;
   placeholder: UiMessage;
+  placeholderExplainsError?: boolean;
   promptOptional: boolean;
   disablePromptInput: boolean;
   isVideoRoute: boolean;
@@ -463,6 +474,7 @@ export const evaluateNanoBanana3Guards = (input: NanoBanana3GuardInput): NanoBan
     const hint = error?.key === 'model.status.nb3Upsample8kSource' ? 'prompt.nb3UpsampleSmaller' : 'prompt.nb3UpsampleSelect';
     return {
       error,
+      placeholderExplainsError: input.stillInputs.length === 0,
       placeholder: error
         ? { key: hint }
         : { key: 'prompt.nb3UpsampleReady', values: { count: input.stillInputs.length, resolution: effectiveResolution } },
@@ -473,10 +485,13 @@ export const evaluateNanoBanana3Guards = (input: NanoBanana3GuardInput): NanoBan
   }
 
   if (settings.mode === 'svg') {
+    const error: NanoBanana3ValidationError = input.selectedMediaCount > input.selectedStillImageCount
+      ? { key: 'model.status.nb3SvgStillsOnly' }
+      : validateNanoBanana3Svg(input.prompt, settings.systemPrompt, input.uniqueStillImageCount);
     return {
-      error: input.selectedMediaCount > input.selectedStillImageCount
-        ? { key: 'model.status.nb3SvgStillsOnly' }
-        : validateNanoBanana3Svg(input.prompt, settings.systemPrompt, input.uniqueStillImageCount),
+      error,
+      placeholderExplainsError: error?.key === 'model.status.nb3SvgPromptLength'
+        && !svgSystemPromptTooLong(settings.systemPrompt),
       placeholder: { key: 'prompt.nb3Svg', values: { shortcut: input.shortcut } },
       promptOptional: false,
       disablePromptInput: false,
@@ -485,9 +500,9 @@ export const evaluateNanoBanana3Guards = (input: NanoBanana3GuardInput): NanoBan
   }
 
   if (settings.mode === 'segment') {
-    const objectsCheck = validateNanoBanana3SegmentObjects(settings.segmentObjects);
+    const objectsCheck = validateNanoBanana3SegmentObjects(parseNanoBanana3ListPrompt(input.prompt).items);
     const hasObjects = objectsCheck.valid && objectsCheck.items.length > 0;
-    let error: UiMessage | null = null;
+    let error: NanoBanana3ValidationError = null;
     if (objectsCheck.valid === false) {
       error = { key: objectsCheck.reasonKey, values: { max: NANO_BANANA_3_MAX_SEGMENT_OBJECTS } };
     } else if (!input.hasPrimaryImage) {
@@ -499,6 +514,7 @@ export const evaluateNanoBanana3Guards = (input: NanoBanana3GuardInput): NanoBan
     }
     return {
       error,
+      placeholderExplainsError: error?.key === 'model.status.nb3SingleImageRequired' || error?.key === 'model.status.nb3SegmentTargetRequired',
       placeholder: !input.hasPrimaryImage
         ? { key: 'prompt.nb3SegmentSelect' }
         : input.hasStrokes
@@ -511,8 +527,8 @@ export const evaluateNanoBanana3Guards = (input: NanoBanana3GuardInput): NanoBan
   }
 
   if (settings.mode === 'layers') {
-    const layersCheck = validateNanoBanana3LayerDescriptions(settings.layerDescriptions);
-    let error: UiMessage | null = null;
+    const layersCheck = validateNanoBanana3LayerDescriptions(parseNanoBanana3ListPrompt(input.prompt).items);
+    let error: NanoBanana3ValidationError = null;
     if (layersCheck.valid === false) {
       error = { key: layersCheck.reasonKey };
     } else if (!input.hasPrimaryImage) {
@@ -522,6 +538,7 @@ export const evaluateNanoBanana3Guards = (input: NanoBanana3GuardInput): NanoBan
     }
     return {
       error,
+      placeholderExplainsError: error?.key === 'model.status.nb3SingleImageRequired',
       placeholder: input.hasPrimaryImage
         ? { key: 'prompt.nb3LayersReady', values: { shortcut: input.shortcut } }
         : { key: 'prompt.nb3LayersSelect' },
@@ -532,7 +549,7 @@ export const evaluateNanoBanana3Guards = (input: NanoBanana3GuardInput): NanoBan
   }
 
   if (settings.mode === 'perception') {
-    let error: UiMessage | null = null;
+    let error: NanoBanana3ValidationError = null;
     if (!input.hasPrimaryImage) {
       error = { key: 'model.status.nb3SingleImageRequired' };
     } else if (input.selectedMediaCount > 1 || input.referenceImageCount > 0) {
@@ -540,6 +557,7 @@ export const evaluateNanoBanana3Guards = (input: NanoBanana3GuardInput): NanoBan
     }
     return {
       error,
+      placeholderExplainsError: error?.key === 'model.status.nb3SingleImageRequired',
       placeholder: !input.hasPrimaryImage
         ? { key: 'prompt.nb3PerceptionSelect' }
         : settings.perceptionTask === 'instance_segmentation'
@@ -553,7 +571,7 @@ export const evaluateNanoBanana3Guards = (input: NanoBanana3GuardInput): NanoBan
 
   const usesAnnotationRefSlot = !isVideoRoute && input.hasPrimaryImage && input.hasStrokes && settings.annotationMode === 'reference';
   const totalCreateImageInputs = input.uniqueStillImageCount + (usesAnnotationRefSlot ? 1 : 0);
-  let error: UiMessage | null = null;
+  let error: NanoBanana3ValidationError = null;
   if (videoUrlCheck.valid === false) {
     error = { key: videoUrlCheck.reasonKey };
   } else if (totalCreateImageInputs > NANO_BANANA_3_MAX_INPUT_IMAGES) {

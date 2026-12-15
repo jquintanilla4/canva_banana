@@ -39,6 +39,7 @@ const EDIT_LABEL_KEYS: Record<CanvasEditCard['action'], { one: MessageKey; other
   transform: { one: 'agent.result.edit.transform.one', other: 'agent.result.edit.transform.other' },
   reorder: { one: 'agent.result.edit.reorder.one', other: 'agent.result.edit.reorder.other' },
   duplicate: { one: 'agent.result.edit.duplicate.one', other: 'agent.result.edit.duplicate.other' },
+  svgLayers: { one: 'agent.result.edit.svgLayers.one', other: 'agent.result.edit.svgLayers.other' },
   crop: { one: 'agent.result.edit.crop.one', other: 'agent.result.edit.crop.other' },
   resize: { one: 'agent.result.edit.resize.one', other: 'agent.result.edit.resize.other' },
   favorite: { one: 'agent.result.edit.favorite.one', other: 'agent.result.edit.favorite.other' },

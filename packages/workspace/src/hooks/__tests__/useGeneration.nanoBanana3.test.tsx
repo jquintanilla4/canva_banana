@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../../localization/LocaleProvider';
 import { PromptBarSettingsPopover } from '../../components/PromptBarSettingsPopover';
@@ -73,7 +73,10 @@ describe('NanoBanana 3 generation orchestration and Advanced popover UI', () => 
     });
   });
 
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
 
   it.each(['upsample', 'segment', 'layerDecomposition', 'densePerception', 'svgLayering'] as const)(
     'retries %s from an endpoint alone without inheriting live settings',
@@ -485,8 +488,8 @@ describe('NanoBanana 3 generation orchestration and Advanced popover UI', () => 
     expect(setError).toHaveBeenCalledWith(expect.stringMatching(/14/));
   });
 
-  it('opens the PromptBarSettingsPopover and updates advanced fields with active count badge', () => {
-    let current: NanoBanana3Settings = { ...NANO_BANANA_3_DEFAULTS };
+  const renderAdvancedSettings = () => {
+    let current: NanoBanana3Settings = { ...NANO_BANANA_3_DEFAULTS, outputFormat: 'jpeg' };
     const onSettingsChange = vi.fn((next: NanoBanana3Settings) => {
       current = next;
     });
@@ -502,34 +505,50 @@ describe('NanoBanana 3 generation orchestration and Advanced popover UI', () => 
       return control;
     };
 
-    const { rerender } = render(
+    const popover = () => (
       <LocaleProvider standalone hasDesktopBridge={false}>
         <PromptBarSettingsPopover {...getPopoverControl()} />
-      </LocaleProvider>,
+      </LocaleProvider>
     );
-
+    const { rerender } = render(popover());
     const trigger = screen.getByRole('button', { name: 'Advanced options' });
+    return { trigger, settings: () => current, refresh: () => rerender(popover()) };
+  };
+
+  it('wraps both advanced fields while keeping newlines only in the system prompt', () => {
+    const { trigger, settings, refresh } = renderAdvancedSettings();
     fireEvent.click(trigger);
+    const prompt = screen.getByRole('textbox', { name: 'System prompt' });
+    const url = screen.getByRole('textbox', { name: 'Video URL' });
+    expect(prompt).toBeInstanceOf(HTMLTextAreaElement);
+    expect(url).toBeInstanceOf(HTMLTextAreaElement);
+    expect(url.getAttribute('inputmode')).toBe('url');
+    fireEvent.change(prompt, { target: { value: 'Soft light\nKeep the lettering' } });
+    refresh();
+    expect(fireEvent.keyDown(url, { key: 'Enter' })).toBe(false);
+    fireEvent.change(url, { target: { value: 'https://example.com/\nclip.mp4' } });
+    expect(settings()).toMatchObject({
+      systemPrompt: 'Soft light\nKeep the lettering',
+      videoUrl: 'https://example.com/clip.mp4',
+    });
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'JPEG' }));
-    expect(current.outputFormat).toBe('jpeg');
-
-    rerender(
-      <LocaleProvider standalone hasDesktopBridge={false}>
-        <PromptBarSettingsPopover {...getPopoverControl()} />
-      </LocaleProvider>,
-    );
+  it('counts and resets only advanced settings, preserving the inline image format', () => {
+    const { trigger, settings, refresh } = renderAdvancedSettings();
+    expect(trigger.classList.contains('bg-blue-600')).toBe(true);
+    fireEvent.click(trigger);
+    expect(trigger.classList.contains('bg-blue-700')).toBe(true);
+    expect(screen.queryByText('Format')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
 
     fireEvent.click(screen.getByLabelText(/Image search/i));
-    expect(current.imageSearch).toBe(true);
+    expect(settings().imageSearch).toBe(true);
+    refresh();
 
-    rerender(
-      <LocaleProvider standalone hasDesktopBridge={false}>
-        <PromptBarSettingsPopover {...getPopoverControl()} />
-      </LocaleProvider>,
-    );
-
-    expect(trigger.textContent).toContain('2');
+    expect(trigger.textContent).toBe('Advanced');
+    expect(screen.getByRole('heading').textContent).toContain('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(settings()).toMatchObject({ outputFormat: 'jpeg', imageSearch: false });
     fireEvent.click(screen.getByRole('button', { name: 'Close advanced options' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(trigger);

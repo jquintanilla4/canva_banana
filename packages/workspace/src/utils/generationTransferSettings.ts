@@ -50,7 +50,7 @@ import { IDEOGRAM_46_DEFAULTS, IDEOGRAM_46_LEGACY_MODEL_IDS, isIdeogram46Model }
 import { resolveIdeogram46RunSettings, serializeIdeogram46GenerationOptions } from '../services/ideogram46RunSettings';
 import { NANO_BANANA_DEFAULTS } from '../services/nanoBananaConfig';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions } from '../services/nanoBananaRunSettings';
-import { isNanoBanana3Model, resolveNanoBanana3Settings } from '../services/nanoBanana3Config';
+import { isNanoBanana3Model, parseNanoBanana3List, resolveNanoBanana3Settings } from '../services/nanoBanana3Config';
 import { resolveNanoBanana3RunSettings, serializeNanoBanana3GenerationOptions } from '../services/nanoBanana3RunSettings';
 import { GPT_IMAGE_25_DEFAULTS } from '../services/gptImage25Config';
 import { getHappyWanAction, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from '../services/happyWanConfig';
@@ -226,6 +226,27 @@ export const getGenerationTransferOptionDefaults = (
   return imageRule
     ? { ...imageDefaults, ...resolveRuleDefaults(imageRule, restoredOptions, modelId) }
     : imageDefaults; // Models without visible controls only reset their output count.
+};
+
+export const restoreNanoBanana3Prompt = (generation: GenerationInputs): GenerationInputs => {
+  if (!isNanoBanana3Model(generation.modelId) || !generation.falOptions?.nanoBanana3) return generation;
+  const settings = resolveNanoBanana3Settings(generation.falOptions.nanoBanana3, generation.modelId);
+  const { mode, segmentObjects, layerDescriptions, perceptionTarget, perceptionTask } = settings;
+  if (!segmentObjects && !layerDescriptions && !perceptionTarget) return generation;
+  const items = parseNanoBanana3List(mode === 'segment' ? segmentObjects : mode === 'layers' ? layerDescriptions : '');
+  const target = mode === 'perception' && perceptionTask === 'instance_segmentation' ? perceptionTarget.trim() : '';
+  const lines = [...items];
+  if (target) lines.push(target);
+  if (items.length && generation.prompt.trim()) lines.push('---');
+  if (generation.prompt) lines.push(generation.prompt);
+  return {
+    ...generation,
+    prompt: lines.join('\n'),
+    falOptions: {
+      ...generation.falOptions,
+      nanoBanana3: { ...settings, segmentObjects: '', layerDescriptions: '', perceptionTarget: '' },
+    },
+  };
 };
 
 /** Saved options for the restored model, with defaults filling in anything legacy metadata omits. */

@@ -3,7 +3,8 @@ import { useLocale } from './localization/LocaleProvider';
 import { renderUiMessage, type UiMessage } from './localization/uiMessage';
 import { localizeModelStatus } from './localization/modelUiCopy';
 import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions } from './services/volcengineSettings';
-import { isSvgImage } from './services/svgMedia';
+import { SvgLayerEditor } from './components/canvas/SvgLayerEditor';
+import { useSvgLayerEditor } from './hooks/useSvgLayerEditor';
 import { useWorkspaceApi } from './hooks/useWorkspaceApi';
 import type { WorkspaceHandle, WorkspaceProps } from './workspaceTypes';
 import React, { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
@@ -397,7 +398,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     desktopSettingsMode,
     setDesktopSettingsMode,
     openAppOwnedBlockingOverlay,
-    hasBlockingOverlay,
+    hasBlockingOverlay: hasAppOverlay,
     isDebugLogOpen,
     debugLogEntries,
     debugLogView,
@@ -407,6 +408,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     copyLastEntry,
     isImageExportOpen, requestSvgExportFormat, resolveSvgExportFormat, cancelSvgExportFormat,
   } = useBlockingOverlays();
+  const svgEditor = useSvgLayerEditor(getCanvasDocument, setState);
+  const hasBlockingOverlay = hasAppOverlay || svgEditor.image !== null;
   // Autosave is opt-out; user can disable it in the file menu.
   const [autosaveEnabled, setAutosaveEnabled] = useState(true);
   // Increment after each successful generation to trigger autosave.
@@ -1469,6 +1472,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const {
     submitDisabled,
     submitDisabledReason,
+    generationBlockedReason,
     promptPlaceholderText,
     disablePromptInput,
     shouldValidateFalOptions,
@@ -1518,6 +1522,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       onFlux3KeyframeTimingChange: handleFlux3KeyframeTimingChange,
     },
     hasFirstFrameImage: Boolean(activePrimaryImage),
+    nanoBanana3Prompt: prompt,
     nanoBanana3HasCanvasVideo: hasSourceVideoSelected,
     ideogram46HasMask,
     ideogram46SourceDimensions,
@@ -1711,7 +1716,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     blindTestMapping: blindTestEnabled ? blindTestMapping : undefined,
     onModeChange: handleModelModeChange,
     generationReady: !submitDisabled && !isJimengCanvasVideoCatalogPending,
-    generationBlockedReason: isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : submitDisabledReason,
+    generationBlockedReason: isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : generationBlockedReason,
     happyWanAction: inferredHappyWanAction,
     openDebugLog: showDebugLog,
     viewApiRef: canvasViewApiRef,
@@ -1741,7 +1746,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     camera: agentCamera,
     downloadItems,
     openUploadPicker,
-    canvasBusy: cropMode !== null || transformMode !== null || isResizing || isVideoTimelineOpen || displayedImages !== images || displayedPaths !== paths
+    canvasBusy: svgEditor.image !== null || cropMode !== null || transformMode !== null || isResizing || isVideoTimelineOpen || displayedImages !== images || displayedPaths !== paths
       || displayedVideoPromptAreas !== videoPromptAreas || displayedVideoPromptBars !== videoPromptBars,
     videoBars: agentVideoBars,
     runSavedGeneration: submitEmbeddedVideoRun,
@@ -1888,7 +1893,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
               onDownload={handleDownload}
               selectedMediaCount={selectedImageIds.length}
               downloadProgress={downloadProgress}
-              hasSelectedSvg={selectedImageIds.some(id => images.some(image => image.id === id && isSvgImage(image)))}
               isObjectSelected={selectedImageIds.length > 0}
               onDelete={handleDelete}
               onResize={openResizeToast}
@@ -1991,6 +1995,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           canMoveUp={canMoveUp}
           canMoveDown={canMoveDown}
           cropMode={cropMode}
+          onEditSvg={svgEditor.open}
           onStartCrop={handleStartCrop}
           onCropRectChange={handleCropRectChange}
           onConfirmCrop={handleConfirmCrop}
@@ -2098,6 +2103,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         closeDebugLogPanel={closeDebugLogPanel}
         copyLastEntry={copyLastEntry}
       />
+      {svgEditor.image && <SvgLayerEditor image={svgEditor.image} onClose={svgEditor.close} onApply={svgEditor.apply} />}
       {isResizeToastOpen && (
         <ImageResizeToast
           width={resizeWidth}

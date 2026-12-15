@@ -36,8 +36,8 @@ const base64Bytes = (bytes: Uint8Array): string => {
   for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
   return btoa(binary);
 };
-interface SvgSource { file: File; width: number; height: number; viewport: LocalImageCrop }
-const getSvgSource = async (image: CanvasImage): Promise<SvgSource> => {
+export interface SvgSource { file: File; width: number; height: number; viewport: LocalImageCrop; cropped?: boolean }
+export const getSvgSource = async (image: CanvasImage): Promise<SvgSource> => {
   const file = await normalizeImageFile(await ensureRealSnapshotFile(image.file));
   const root = parseSvg(decodeSvgBytes(await readBlobBytes(file)));
   const { naturalWidth, naturalHeight } = getNaturalSize(image.element);
@@ -60,7 +60,7 @@ const getSvgSource = async (image: CanvasImage): Promise<SvgSource> => {
       try {
         const payload = Uint8Array.from(atob(href.split(',')[1]), character => character.charCodeAt(0));
         const source = await normalizeImageFile(new File([payload], root.getAttribute('data-source-name') || 'original.svg', { type: SVG_MIME_TYPE }));
-        return { file: source, width, height, viewport: { x: viewBox[0], y: viewBox[1], width: viewBox[2], height: viewBox[3] } };
+        return { file: source, width, height, cropped: true, viewport: { x: viewBox[0], y: viewBox[1], width: viewBox[2], height: viewBox[3] } };
       } catch {
         return retainedSource;
       }
@@ -76,6 +76,15 @@ const embedSource = async (root: SVGSVGElement, source: File, width: number, hei
   child.setAttribute('preserveAspectRatio', 'none');
   root.appendChild(child);
   return child;
+};
+
+export const wrapSvgCrop = async (source: SvgSource, width: number, height: number, name: string) => {
+  const { viewport } = source;
+  const root = createRoot(width, height, [viewport.x, viewport.y, viewport.width, viewport.height]);
+  root.setAttribute('data-canvas-role', CROP_ROLE);
+  root.setAttribute('data-source-name', source.file.name);
+  await embedSource(root, source.file, source.width, source.height);
+  return svgFile(root, name);
 };
 const encodeCanvas = (canvas: HTMLCanvasElement, format: RasterImageExportFormat): Promise<Blob> => new Promise((resolve, reject) => {
   canvas.toBlob(blob => {
@@ -131,14 +140,13 @@ export const cropCanvasImage = async (image: CanvasImage, crop: LocalImageCrop):
   let file: File;
   if (isSvgImage(image)) {
     const source = await getSvgSource(image);
-    const viewBox = [source.viewport.x + crop.x / image.width * source.viewport.width,
-      source.viewport.y + crop.y / image.height * source.viewport.height,
-      crop.width / image.width * source.viewport.width, crop.height / image.height * source.viewport.height];
-    const root = createRoot(crop.width, crop.height, viewBox);
-    root.setAttribute('data-canvas-role', CROP_ROLE);
-    root.setAttribute('data-source-name', source.file.name);
-    await embedSource(root, source.file, source.width, source.height);
-    file = svgFile(root, outputName(image, '-cropped', SVG_MIME_TYPE));
+    const viewport = {
+      x: source.viewport.x + crop.x / image.width * source.viewport.width,
+      y: source.viewport.y + crop.y / image.height * source.viewport.height,
+      width: crop.width / image.width * source.viewport.width,
+      height: crop.height / image.height * source.viewport.height,
+    };
+    file = await wrapSvgCrop({ ...source, viewport }, crop.width, crop.height, outputName(image, '-cropped', SVG_MIME_TYPE));
   } else {
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(crop.width));

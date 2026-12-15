@@ -151,6 +151,7 @@ export type NanoBanana3PerceptionTask = 'instance_segmentation' | 'metric_depth'
 export type NanoBanana3LayerCount = 3 | 4 | 5 | 6;
 
 export interface NanoBanana3Settings {
+  promptLayout?: 'inline';
   mode: NanoBanana3Mode;
   aspectRatio: NanoBanana3AspectRatio;
   resolution: NanoBanana3Resolution;

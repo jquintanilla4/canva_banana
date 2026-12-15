@@ -909,6 +909,7 @@ export type PromptBarControlsInput = {
   nanoBananaWebSearch?: boolean;
   nanoBananaThinkingLevel?: NanoBananaThinkingLevel;
   nanoBanana3?: NanoBanana3Settings;
+  nanoBanana3Prompt?: string;
   nanoBanana3IsEditing?: boolean;
   nanoBanana3HasCanvasVideo?: boolean;
   seedream55Background?: Seedream55Background;
@@ -1203,7 +1204,7 @@ export const buildPromptBarModelControls = (
     recraftBackgroundColor,
     recraftColors,
     nanoBananaWebSearch, nanoBananaThinkingLevel, onNanoBananaWebSearchChange, onNanoBananaThinkingLevelChange,
-    nanoBanana3, nanoBanana3IsEditing = false, nanoBanana3HasCanvasVideo = false, onNanoBanana3Change,
+    nanoBanana3, nanoBanana3Prompt, nanoBanana3IsEditing = false, nanoBanana3HasCanvasVideo = false, onNanoBanana3Change,
     seedream55Background,
     seedream55OutputFormat,
     gptImage26Quality,
@@ -2190,6 +2191,7 @@ export const buildPromptBarModelControls = (
   if (apiProvider === 'fal' && isNanoBanana3) {
     controls.push(...buildNanoBanana3Controls({
       settings: nanoBanana3 ?? NANO_BANANA_3_DEFAULTS,
+      prompt: nanoBanana3Prompt,
       isEditing: nanoBanana3IsEditing,
       hasCanvasVideo: nanoBanana3HasCanvasVideo,
       isLoading,
@@ -2215,7 +2217,8 @@ export const buildPromptBarModelControls = (
   if (shouldShowNumImagesControl) {
     const falNumImageMax = getFalNumImageMaxForModel(falModelId); // Match validation text to model limits.
     const falNumImageOptions = getFalNumImageOptionsForModel(falModelId); // Match picker values to model limits.
-    controls.push({
+    const countIndex = controls.at(-1)?.kind === 'settings-popover' ? controls.length - 1 : controls.length;
+    controls.splice(countIndex, 0, {
       id: 'fal-num-images-select',
       prefixLabel: isFalSeedream55 || isJimengSeedream55 ? { key: 'model.label.images' } : undefined,
       ariaLabel: { key: 'picker.imageCount' },

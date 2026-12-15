@@ -95,7 +95,7 @@ export type PromptBarSetup = {
 };
 
 const CREATE_MODE_NAMES = ['create', 'create / edit'];
-const UPSAMPLE_MODE_NAMES = ['upsample'];
+const UPSAMPLE_MODE_NAMES = ['upsample', 'upscale'];
 
 const findOptionByNames = (control: AgentSettingsControl, names: readonly string[]) => control.options.find(option => (
   !option.disabled && (names.includes(option.value.toLowerCase()) || names.includes(option.label.toLowerCase()))

@@ -10,6 +10,7 @@ import {
   NANO_BANANA_3_MAX_SEGMENT_OBJECTS,
   NANO_BANANA_3_MODEL_ID,
   normalizeNanoBanana3ResolutionForMode,
+  parseNanoBanana3ListPrompt,
   resolveNanoBanana3Settings,
   validateNanoBanana3LayerDescriptions,
   validateNanoBanana3SegmentObjects,
@@ -111,6 +112,7 @@ export interface NanoBanana3SegmentRunSettings extends NanoBanana3RunSettingsBas
   readonly resolution: NanoBanana3Resolution;
   readonly thinkingLevel: NanoBananaThinkingLevel;
   readonly placement: NanoBanana3SegmentPlacement;
+  readonly instructions: string;
   readonly objects: readonly string[];
   readonly hasMarkedImage: boolean;
 }
@@ -122,6 +124,7 @@ export interface NanoBanana3LayerDecompositionRunSettings extends NanoBanana3Run
   readonly resolution: NanoBanana3Resolution;
   readonly thinkingLevel: NanoBananaThinkingLevel;
   readonly numLayers: NanoBanana3LayerCount;
+  readonly instructions: string;
   readonly layerDescriptions: readonly string[];
 }
 
@@ -132,6 +135,7 @@ export interface NanoBanana3DensePerceptionRunSettings extends NanoBanana3RunSet
   readonly resolution: NanoBanana3Resolution;
   readonly thinkingLevel: NanoBananaThinkingLevel;
   readonly task: NanoBanana3PerceptionTask;
+  readonly instructions: string;
   readonly target: string;
 }
 
@@ -165,6 +169,10 @@ export const resolveNanoBanana3RunSettings = (
   const settings = resolveNanoBanana3Settings(input.settings, input.endpointModelId);
   const seed = typeof input.seed === 'number' && Number.isInteger(input.seed) ? input.seed : undefined;
   const prompt = (input.prompt ?? '').trim();
+  if (validation === 'strict' && ['segment', 'layers', 'perception'].includes(settings.mode)) {
+    settings.promptLayout = 'inline';
+  }
+  const inline = settings.promptLayout === 'inline';
   const base = {
     modelId: NANO_BANANA_3_MODEL_ID,
     mode: settings.mode,
@@ -205,7 +213,8 @@ export const resolveNanoBanana3RunSettings = (
   }
 
   if (settings.mode === 'segment') {
-    const objectCheck = validateNanoBanana3SegmentObjects(settings.segmentObjects);
+    const { items, instructions } = parseNanoBanana3ListPrompt(prompt, settings.segmentObjects, inline);
+    const objectCheck = validateNanoBanana3SegmentObjects(items);
     if (validation === 'strict' && objectCheck.valid === false) {
       throw new Error(englishMessage(objectCheck.reasonKey, { max: NANO_BANANA_3_MAX_SEGMENT_OBJECTS }));
     }
@@ -226,12 +235,14 @@ export const resolveNanoBanana3RunSettings = (
       thinkingLevel: settings.thinkingLevel,
       placement: settings.segmentPlacement,
       objects,
+      instructions,
       hasMarkedImage,
     };
   }
 
   if (settings.mode === 'layers') {
-    const layersCheck = validateNanoBanana3LayerDescriptions(settings.layerDescriptions);
+    const { items, instructions } = parseNanoBanana3ListPrompt(prompt, settings.layerDescriptions, inline);
+    const layersCheck = validateNanoBanana3LayerDescriptions(items);
     if (validation === 'strict' && layersCheck.valid === false) {
       throw new Error(englishMessage(layersCheck.reasonKey));
     }
@@ -246,6 +257,7 @@ export const resolveNanoBanana3RunSettings = (
       resolution: settings.resolution,
       thinkingLevel: settings.thinkingLevel,
       numLayers: settings.numLayers,
+      instructions,
       layerDescriptions: layersCheck.valid ? layersCheck.items : [],
     };
   }
@@ -254,6 +266,10 @@ export const resolveNanoBanana3RunSettings = (
     if (validation === 'strict' && !input.hasSourceImage) {
       throw new Error(englishMessage('model.status.nb3SingleImageRequired'));
     }
+    const instance = settings.perceptionTask === 'instance_segmentation';
+    const savedTarget = instance ? settings.perceptionTarget.trim() : '';
+    const readCategory = instance && inline && !savedTarget;
+    const [category, ...notes] = prompt.split(/\r?\n/);
     return {
       ...base,
       route: 'densePerception',
@@ -262,7 +278,8 @@ export const resolveNanoBanana3RunSettings = (
       resolution: settings.resolution,
       thinkingLevel: settings.thinkingLevel,
       task: settings.perceptionTask,
-      target: settings.perceptionTask === 'instance_segmentation' ? settings.perceptionTarget.trim() : '',
+      target: readCategory ? category.trim() : savedTarget,
+      instructions: readCategory ? notes.join('\n').trim() : prompt,
     };
   }
 

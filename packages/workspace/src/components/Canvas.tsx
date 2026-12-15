@@ -8,6 +8,7 @@ import { CanvasActionButton as ActionButton } from './canvas/CanvasActionButton'
 import { TranscriptPopover } from './canvas/TranscriptPopover';
 import { getMediaDurationSeconds } from '../hooks/useItemTranscription';
 import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../services/fal/transcribe';
+import { isSvgImage } from '../services/svgMedia';
 import { formatDuration } from '../services/audioService';
 import { CanvasVideoTransport } from './canvas/CanvasVideoTransport';
 import { VideoTimeline } from './canvas/VideoTimeline';
@@ -31,7 +32,7 @@ import { captureVideoFrame, placeFrameBeside } from '../services/videoFrame';
 import { setImagesFavorite } from '../utils/favorites';
 import { useMediaPlayback } from './canvas/hooks/useMediaPlayback';
 import { MediaTimeSlider } from './canvas/MediaTimeSlider';
-import { LayerUpIcon, LayerDownIcon, CropIcon, CancelIcon, ConfirmIcon, CopyIcon, MetadataToPromptBarIcon, TransformIcon, RerunIcon, DuplicateIcon, PlayIcon, PauseIcon, SnapshotIcon, MinusIcon, StarIcon } from './Icons';
+import { LayerUpIcon, LayerDownIcon, LayersIcon, CropIcon, CancelIcon, ConfirmIcon, CopyIcon, MetadataToPromptBarIcon, TransformIcon, RerunIcon, DuplicateIcon, PlayIcon, PauseIcon, SnapshotIcon, MinusIcon, StarIcon } from './Icons';
 import {
   DOT_BASE_SIZE,
   DOT_MAX_SIZE,
@@ -163,6 +164,7 @@ interface CanvasProps {
   canMoveDown: boolean;
   cropMode: { imageId: string; rect: { x: number; y: number; width: number; height: number; }; } | null;
   onCropRectChange: (rect: { x: number; y: number; width: number; height: number; }) => void;
+  onEditSvg?: (image: CanvasImage) => void;
   onStartCrop: (imageId: string) => void;
   onConfirmCrop: () => void;
   onCancelCrop: () => void;
@@ -280,6 +282,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   canMoveDown,
   cropMode,
   onCropRectChange,
+  onEditSvg,
   onStartCrop,
   onConfirmCrop,
   onCancelCrop,
@@ -383,6 +386,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     if (!targetId) return null;
     return images.find(img => img.id === targetId) || null;
   }, [images, primarySelectedImageId, selectedImageIds.length]);
+  const selectedImageIsSvg = selectedImage && isSvgImage(selectedImage);
   const selectedImageIsVideo = selectedImage?.mediaType === 'video';
   const selectedDraft = getVideoDraft(selectedImage);
   const selectionKey = JSON.stringify(selectedImageIds);
@@ -2020,6 +2024,8 @@ export const Canvas: React.FC<CanvasProps> = ({
       )}
       {!isPresentationMode && selectedImage && !cropMode && !transformMode && (
         <div
+          role="group"
+          aria-label={selectedImageIsSvg ? t('canvas.svg') : undefined}
           className="flex items-center space-x-2"
           style={{
             position: 'absolute',
@@ -2098,6 +2104,11 @@ export const Canvas: React.FC<CanvasProps> = ({
               title={t('canvas.videoTimeline.open')}
             >
               <LuScissors className="size-4" aria-hidden="true" />
+            </ActionButton>
+          )}
+          {selectedImageIsSvg && onEditSvg && (
+            <ActionButton onClick={() => onEditSvg(selectedImage)} title={t('svgEditor.open')}>
+              <LayersIcon className="w-4 h-4" />
             </ActionButton>
           )}
           <ActionButton

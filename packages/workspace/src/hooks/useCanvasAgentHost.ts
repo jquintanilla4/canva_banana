@@ -45,6 +45,7 @@ import { getClipDuration, getClipElement } from '../services/mediaPosition';
 import { isGifImage } from '../services/gifMedia';
 import { preservesOriginalImage } from '../services/stillImagePolicy';
 import { expandSettingControls, formatSeconds, type SettingControl } from '../services/canvasAgent/settingControls';
+import { svgLayerActions } from '../services/canvasAgent/svgLayerActions';
 import { createIdentityTokens, describeItemContent, type PathsDigest } from '../services/canvasAgent/runInputsDigest';
 
 const RENDER_WAIT_MS = 150;
@@ -531,6 +532,8 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     forgetRedo: () => { pendingRedo.current = null; },
     isCanvasBusy: () => latest.current.canvasBusy === true,
     prepareDuplicates: async ids => latest.current.duplicateImages?.(ids) ?? ids.map(() => null),
+    listSvgLayers: id => svgLayerActions(findCommittedImage, tokenOf, latest.current.t).listSvgLayers(id),
+    prepareSvgLayers: (id, revision, edits) => svgLayerActions(findCommittedImage, tokenOf, latest.current.t).prepareSvgLayers(id, revision, edits),
     prepareCrop: async (id, rect) => {
       const image = findCommittedImage(id);
       const cropped = await cropCanvasImage(image, rect);

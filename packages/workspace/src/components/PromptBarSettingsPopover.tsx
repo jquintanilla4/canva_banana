@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { PromptBarAdvancedButton } from './PromptBarAdvancedButton';
 import { useLocale } from '../localization/LocaleProvider';
 import { renderUiMessage, type UiMessage } from '../localization/uiMessage';
 import { getWorkspacePortal } from '../services/runtimeConfig';
@@ -83,32 +84,16 @@ export const PromptBarSettingsPopover: React.FC<PromptBarSettingsPopoverProps> =
 
   return (
     <>
-      <button
+      <PromptBarAdvancedButton
         ref={buttonRef}
         id={id}
-        type="button"
+        label={msg(label)}
+        ariaLabel={msg(ariaLabel)}
         disabled={disabled}
-        aria-label={msg(ariaLabel)}
-        aria-expanded={open}
-        aria-controls={`${id}-panel`}
-        onClick={() => setOpen(current => !current)}
-        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-white transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 disabled:cursor-not-allowed disabled:opacity-50 ${
-          hasError
-            ? 'border border-red-400/70 bg-red-600/80 hover:bg-red-500/80'
-            : open
-              ? 'bg-blue-700 hover:bg-blue-600 active:bg-blue-800'
-              : activeCount > 0
-                ? 'bg-blue-600 hover:bg-blue-500 active:bg-blue-700'
-                : 'border border-white/15 bg-white/10 hover:bg-white/15'
-        }`}
-      >
-        <span>{msg(label)}</span>
-        {activeCount > 0 && (
-          <span className="rounded-full bg-white/20 px-1.5 py-px text-[10px] leading-tight">
-            {activeCount}
-          </span>
-        )}
-      </button>
+        open={open}
+        hasError={hasError}
+        onToggle={() => setOpen(current => !current)}
+      />
       {open ? createPortal(
         <div
           {...CANVAS_INTERACTION_BOUNDARY_PROPS}
@@ -121,7 +106,10 @@ export const PromptBarSettingsPopover: React.FC<PromptBarSettingsPopoverProps> =
           style={{ left: position.left, top: position.top, maxHeight: position.maxHeight || undefined }}
         >
           <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-2">
-            <h2 className="text-sm font-semibold">{msg(ariaLabel)}</h2>
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+              {msg(ariaLabel)}
+              {activeCount > 0 && <span className="rounded-full bg-white/20 px-1.5 py-px text-[10px] leading-tight">{activeCount}</span>}
+            </h2>
             <div className="flex items-center gap-1">
               {onReset && activeCount > 0 && (
                 <button
@@ -194,36 +182,32 @@ export const PromptBarSettingsPopover: React.FC<PromptBarSettingsPopoverProps> =
                   </div>
                 );
               }
-              if (field.kind === 'textarea') {
-                return (
-                  <div key={field.id} className="px-1">
-                    <label htmlFor={field.id} className="block text-xs font-medium text-gray-200">{msg(field.label)}</label>
-                    {field.hint ? <p className="mt-0.5 text-[11px] leading-4 text-gray-400">{msg(field.hint)}</p> : null}
-                    <textarea
-                      id={field.id}
-                      rows={field.rows ?? 3}
-                      disabled={fieldDisabled}
-                      value={field.value}
-                      placeholder={field.placeholder ? msg(field.placeholder) : undefined}
-                      onChange={event => field.onChange(event.target.value)}
-                      className={fieldClass}
-                    />
-                    {field.error ? <p className="mt-1 text-[11px] text-red-400">{msg(field.error)}</p> : null}
-                  </div>
-                );
-              }
+              const singleLine = field.kind === 'text';
+              const rows = singleLine ? 1 : field.rows ?? 3;
+              const isUrl = field.inputType === 'url';
               return (
                 <div key={field.id} className="px-1">
                   <label htmlFor={field.id} className="block text-xs font-medium text-gray-200">{msg(field.label)}</label>
                   {field.hint ? <p className="mt-0.5 text-[11px] leading-4 text-gray-400">{msg(field.hint)}</p> : null}
-                  <input
+                  <textarea
                     id={field.id}
-                    type={field.inputType ?? 'text'}
+                    rows={rows}
+                    inputMode={field.inputType}
+                    autoCapitalize={isUrl ? 'none' : undefined}
+                    autoCorrect={isUrl ? 'off' : undefined}
+                    spellCheck={isUrl ? false : undefined}
                     disabled={fieldDisabled}
                     value={field.value}
                     placeholder={field.placeholder ? msg(field.placeholder) : undefined}
-                    onChange={event => field.onChange(event.target.value)}
-                    className={fieldClass}
+                    onKeyDown={event => {
+                      if (singleLine && event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+                    }}
+                    onChange={event => {
+                      const value = event.currentTarget.value;
+                      field.onChange(singleLine ? value.replace(/[\r\n]/g, '') : value);
+                    }}
+                    className={`${fieldClass} block resize-none [field-sizing:content] [overflow-wrap:anywhere]`}
+                    style={{ minHeight: `calc(${rows}lh + 0.75rem + 2px)` }}
                   />
                   {field.error ? <p className="mt-1 text-[11px] text-red-400">{msg(field.error)}</p> : null}
                 </div>

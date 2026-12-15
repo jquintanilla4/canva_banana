@@ -153,7 +153,7 @@ export const serializeNanoBanana3Request = (
         image_url: media.baseImageUrl,
         ...(settings.objects.length > 0 ? { objects: [...settings.objects] } : {}),
         ...(media.markedImageUrl ? { marked_image_url: media.markedImageUrl } : {}),
-        ...(prompt ? { prompt } : {}),
+        ...(settings.instructions ? { prompt: settings.instructions } : {}),
         placement: settings.placement,
         aspect_ratio: settings.aspectRatio,
         resolution: settings.resolution,
@@ -170,7 +170,7 @@ export const serializeNanoBanana3Request = (
         ...(settings.layerDescriptions.length > 0
           ? { layers: [...settings.layerDescriptions] }
           : { num_layers: settings.numLayers }),
-        ...(prompt ? { prompt } : {}),
+        ...(settings.instructions ? { prompt: settings.instructions } : {}),
         aspect_ratio: settings.aspectRatio,
         resolution: settings.resolution,
         thinking_level: settings.thinkingLevel,
@@ -185,7 +185,7 @@ export const serializeNanoBanana3Request = (
         image_url: media.baseImageUrl,
         task: settings.task,
         ...(settings.task === 'instance_segmentation' && settings.target ? { target: settings.target } : {}),
-        ...(prompt ? { prompt } : {}),
+        ...(settings.instructions ? { prompt: settings.instructions } : {}),
         aspect_ratio: settings.aspectRatio,
         resolution: settings.resolution,
         thinking_level: settings.thinkingLevel,

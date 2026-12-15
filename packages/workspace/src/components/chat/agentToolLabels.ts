@@ -63,6 +63,7 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   submit_video_bar: 'agent.tool.submit_video_bar',
   rerun_item: 'agent.tool.rerun_item',
   render_seedance_draft: 'agent.tool.render_seedance_draft',
+  edit_svg_layers: 'agent.tool.edit_svg_layers',
   layerize_image: 'agent.tool.layerize_image',
   remove_background: 'agent.tool.remove_background',
   app_chrome: 'agent.tool.app_chrome',
@@ -86,6 +87,7 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   submit_video_bar: 'agent.tool.running.submit_video_bar',
   rerun_item: 'agent.tool.running.rerun_item',
   render_seedance_draft: 'agent.tool.running.render_seedance_draft',
+  edit_svg_layers: 'agent.tool.running.edit_svg_layers',
   layerize_image: 'agent.tool.running.layerize_image',
   remove_background: 'agent.tool.running.remove_background',
   app_chrome: 'agent.tool.running.app_chrome',
@@ -120,6 +122,7 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   submit_video_bar: 'agent.approval.title.submit_video_bar',
   rerun_item: 'agent.approval.title.rerun_item',
   render_seedance_draft: 'agent.approval.title.render_seedance_draft',
+  edit_svg_layers: 'agent.approval.title.edit_svg_layers',
   layerize_image: 'agent.approval.title.layerize_image',
   remove_background: 'agent.approval.title.remove_background',
 };

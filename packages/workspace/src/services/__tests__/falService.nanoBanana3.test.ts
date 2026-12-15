@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fal } from '@fal-ai/client';
 import { Tool, type Path } from '../../types';
 import { NANO_BANANA_3_ENDPOINTS, NANO_BANANA_3_MAX_VIDEO_BYTES } from '../nanoBanana3Config';
-import { resolveNanoBanana3RunSettings } from '../nanoBanana3RunSettings';
-import { buildNanoBanana3MaskCanvas, runNanoBanana3 } from '../fal/nanoBanana3';
+import { resolveNanoBanana3RunSettings, serializeNanoBanana3GenerationOptions } from '../nanoBanana3RunSettings';
+import { buildNanoBanana3MaskCanvas, runNanoBanana3, serializeNanoBanana3Request } from '../fal/nanoBanana3';
 
 vi.mock('@fal-ai/client', () => ({ fal: { config: vi.fn(), storage: { upload: vi.fn() }, subscribe: vi.fn() } }));
 
@@ -226,6 +226,41 @@ describe('NanoBanana 3 Fal requests across all 8 endpoints', () => {
         sync_mode: false,
       },
     }));
+  });
+
+  it.each([
+    ['segment', 'red, striped mug\r\n \r\n wooden spoon', { objects: ['red, striped mug', 'wooden spoon'] }],
+    ['layers', 'sky, mountains\n grass \ncat', { layers: ['sky, mountains', 'grass', 'cat'] }],
+    ['perception', 'car\nIgnore reflections', { target: 'car', prompt: 'Ignore reflections' }],
+  ] as const)('sends the %s prompt once using the right request fields', (mode, prompt, expected) => {
+    const settings = resolveNanoBanana3RunSettings({ settings: { mode }, prompt, hasSourceImage: true });
+    const body = serializeNanoBanana3Request(prompt, settings, { baseImageUrl: 'source' });
+    expect(body).toMatchObject(expected);
+    if (mode !== 'perception') expect(body).not.toHaveProperty('prompt');
+    expect(body).not.toHaveProperty('num_layers');
+    const saved = serializeNanoBanana3GenerationOptions(settings);
+    const retry = resolveNanoBanana3RunSettings({ settings: saved.nanoBanana3, prompt }, 'restore');
+    expect(serializeNanoBanana3Request(prompt, retry, { baseImageUrl: 'source' })).toEqual(body);
+  });
+
+  it.each([
+    ['layers', 'layers'], ['segment', 'objects'], ['perception', 'target'],
+  ] as const)('keeps older %s instructions intact when retrying without a saved list or target', (mode, field) => {
+    const prompt = 'Separate the foreground.\nKeep shadows.';
+    const retry = resolveNanoBanana3RunSettings({ settings: { mode, numLayers: 5 }, prompt }, 'restore');
+    const body = serializeNanoBanana3Request(prompt, retry, { baseImageUrl: 'source' });
+    expect(body).toMatchObject({ prompt });
+    expect(body).not.toHaveProperty(field);
+    if (mode === 'layers') expect(body).toMatchObject({ num_layers: 5 });
+    expect(serializeNanoBanana3GenerationOptions(retry).nanoBanana3).not.toHaveProperty('promptLayout');
+  });
+
+  it('preserves ordinary instructions and the manual layer count', () => {
+    const prompt = 'Separate the trees, keeping the shadows';
+    const settings = resolveNanoBanana3RunSettings({ settings: { mode: 'layers', numLayers: 5 }, prompt, hasSourceImage: true });
+    const body = serializeNanoBanana3Request(prompt, settings, { baseImageUrl: 'source' });
+    expect(body).toMatchObject({ prompt, num_layers: 5 });
+    expect(body).not.toHaveProperty('layers');
   });
 
   it('calls google/nano-banana-3/segment with objects and marked_image_url', async () => {

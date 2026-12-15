@@ -1,3 +1,6 @@
+import { svgLayerActions } from '../services/canvasAgent/svgLayerActions';
+import { createIdentityTokens } from '../services/canvasAgent/runInputsDigest';
+import { englishMessage } from '../localization/uiMessage';
 import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob, Path } from '../types';
 import type { MentionEdit } from '../hooks/useCanvasHistory';
 import type { CameraSettingsSelection } from '../utils/cameraSettings';
@@ -342,6 +345,11 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       const item = state.items.find(candidate => candidate.id === id);
       return item && !state.failingFileEdits.includes(id) ? { ...item, id: `${id}-copy`, y: item.y + item.height + 20 } : null;
     }),
+    ...svgLayerActions(id => {
+      const image = state.items.find(item => item.id === id);
+      if (!image) throw new Error('Missing SVG');
+      return image;
+    }, createIdentityTokens(), englishMessage),
     prepareCrop: async (id, rect) => {
       const item = state.items.find(candidate => candidate.id === id) as CanvasImage;
       if (state.failingFileEdits.includes(id)) throw new Error('decode failed');

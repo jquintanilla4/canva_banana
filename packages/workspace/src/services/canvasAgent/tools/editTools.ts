@@ -148,7 +148,7 @@ const applyPrepared = (prepared: readonly PreparedEdit[]) => (images: readonly C
 
 const failure = (id: string, error: unknown): SkippedEdit => ({ id, reason: 'failed', message: (error instanceof Error ? error.message : String(error)).slice(0, 200) });
 
-export const commitPrepared = async (host: CanvasAgentHost, prepared: PreparedEdit[], action: 'duplicate' | 'crop' | 'resize' | 'removeBackground' | 'captureFrame') => {
+export const commitPrepared = async (host: CanvasAgentHost, prepared: PreparedEdit[], action: 'duplicate' | 'crop' | 'resize' | 'removeBackground' | 'captureFrame' | 'svgLayers') => {
   if (prepared.length === 0) return { applied: [] as PreparedEdit[], changedMeanwhile: [] as string[], card: undefined as ResultCard | undefined };
   assertCanvasIdle(host);
   const editId = await host.applyCanvasEdit({ kind: 'images', update: applyPrepared(prepared) });

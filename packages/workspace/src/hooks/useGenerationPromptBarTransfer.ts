@@ -13,7 +13,7 @@ import type { SelectionStateResult } from './useSelectionState';
 import { useLocale } from '../localization/LocaleProvider';
 import type { Translate } from '../../../localization/index.mjs';
 import { isHappyWanVideoModel, resolveHappyWanSettings, type HappyWanPromptContext } from '../services/happyWanConfig';
-import { resolveGenerationTransferModelId } from '../utils/generationTransferSettings';
+import { resolveGenerationTransferModelId, restoreNanoBanana3Prompt } from '../utils/generationTransferSettings';
 
 type TransferSelectionSetters = Pick<
   SelectionStateResult,
@@ -122,12 +122,13 @@ export const useGenerationPromptBarTransfer = ({
 
   const handleMetadataToPromptBar = useCallback((imageId: string): boolean => {
     const targetImage = displayedImages.find(image => image.id === imageId);
-    const generation = targetImage?.metadata?.generation;
-    if (!generation) {
+    const saved = targetImage?.metadata?.generation;
+    if (!saved) {
       showTransferToast(t('transfer.noMetadata'), 2000);
       return false;
     }
 
+    const generation = restoreNanoBanana3Prompt(saved);
     setCameraSettings(cloneCameraSelection(EMPTY_CAMERA_SELECTION)); // Saved prompts already include any camera prefix.
     setActiveEmbeddedPromptBarId(null);
     setPromptFocusRequestToken(token => token + 1);

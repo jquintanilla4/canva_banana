@@ -168,7 +168,7 @@ export type AgentItemPreview = { mediaType: CanvasMediaType; src: string };
 
 export type AgentPlayback = { playing: boolean; atSeconds: number; durationSeconds: number | null };
 
-export type CanvasAgentHost = {
+export type CanvasAgentHost = ReturnType<typeof import('./svgLayerActions').svgLayerActions> & {
   getSnapshot: () => CanvasAgentSnapshot;
   getModelOptions: (mode: AgentMode) => AgentOption[];
   setPrompt: (text: string) => void;

@@ -1,4 +1,5 @@
 import type { CanvasImage, CanvasMediaType, CanvasRect } from '../../types';
+import { isSvgImage } from '../svgMedia';
 import { radiansToDegrees } from './canvasEdits';
 import { getClipDuration } from '../mediaPosition';
 import { hasVolcengineLastFrame } from '../volcengineMedia';
@@ -8,6 +9,7 @@ import { describeDraft } from './seedanceDraftState';
 export type CanvasItemDescriptor = {
   id: string;
   type: CanvasMediaType;
+  svg?: true;
   order: number;
   width: number;
   height: number;
@@ -116,6 +118,7 @@ export const describeCanvasItem = (
   return {
     id: item.id,
     type: item.mediaType,
+    ...(item.file && isSvgImage(item) ? { svg: true as const } : {}),
     order,
     width: Math.round(item.width),
     height: Math.round(item.height),

@@ -291,6 +291,26 @@ describe('Canvas selection temporary pan', () => {
     expect(above.style.top).toBe('120px');
   });
 
+  it('offers the icon-only layer editor beside crop only for a single selected SVG', () => {
+    const svg = { ...buildImage('vector'), file: new File(['<svg/>'], 'art.svg', { type: 'image/svg+xml' }) };
+    const raster = buildImage('photo');
+    const onEditSvg = vi.fn();
+    const props = buildCanvasProps({ images: [raster, svg], selectedImageIds: [svg.id], onEditSvg });
+    const { rerender } = render(<Canvas {...props} />);
+    const actions = within(screen.getByRole('group', { name: 'Selected SVG vector image' }));
+    const edit = actions.getByRole('button', { name: 'Edit SVG layers' });
+    expect(edit.textContent).toBe('');
+    expect(edit.querySelector('svg')).not.toBeNull();
+    expect(edit.className).toBe(actions.getByRole('button', { name: 'Crop Image' }).className);
+    fireEvent.click(edit);
+    expect(onEditSvg).toHaveBeenCalledWith(svg);
+
+    for (const ids of [[raster.id], [svg.id, raster.id], []]) {
+      rerender(<Canvas {...props} selectedImageIds={ids} />);
+      expect(screen.queryByRole('button', { name: 'Edit SVG layers' })).toBeNull();
+    }
+  });
+
   it('enables prompt copy from saved generation metadata', () => {
     const onImagePromptCopy = vi.fn();
     const generatedImage = {

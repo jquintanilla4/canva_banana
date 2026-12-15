@@ -1,3 +1,4 @@
+import { editSvgLayersTool } from './svgLayerTools';
 import { Type } from 'typebox';
 import type { CanvasImage } from '../../../types';
 import type { CanvasAgentHost } from '../types';
@@ -101,4 +102,4 @@ export const removeBackgroundTool = defineTool({
   },
 });
 
-export const imageExtraTools = [layerizeImageTool, removeBackgroundTool];
+export const imageExtraTools = [layerizeImageTool, removeBackgroundTool, editSvgLayersTool];

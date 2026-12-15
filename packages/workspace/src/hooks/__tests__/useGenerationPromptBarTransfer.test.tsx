@@ -1,3 +1,5 @@
+import { NANO_BANANA_3_DEFAULTS, NANO_BANANA_3_MODEL_ID } from '../../services/nanoBanana3Config';
+import { resolveNanoBanana3RunSettings } from '../../services/nanoBanana3RunSettings';
 import { SEEDREAM_55_MODEL_ID } from '../../services/seedream55Config';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -79,6 +81,27 @@ describe('useGenerationPromptBarTransfer', () => {
     act(() => result.current.handleMetadataToPromptBar('output'));
     expect(args.transferFluxImageLayout).not.toHaveBeenCalled();
     expect(args.setPrompt).toHaveBeenCalledWith('A new prompt');
+  });
+
+  it('brings saved custom layers and notes into one editable prompt without hidden settings', () => {
+    const generation: GenerationInputs = {
+      kind: 'layerize', provider: 'fal', modelId: NANO_BANANA_3_MODEL_ID, prompt: 'Keep shadows',
+      falOptions: { nanoBanana3: { ...NANO_BANANA_3_DEFAULTS, mode: 'layers', layerDescriptions: 'sky, field, dog' } },
+    };
+    const args = buildHookArgs([buildImage('output', generation)]);
+    const applyGenerationSettings = vi.fn((_generation: GenerationInputs) => true);
+    const { result } = renderHook(() => useGenerationPromptBarTransfer({ ...args, applyGenerationSettings }));
+    act(() => result.current.handleMetadataToPromptBar('output'));
+    const [restored] = applyGenerationSettings.mock.calls[0];
+    expect(restored.prompt).toBe('sky\nfield\ndog\n---\nKeep shadows');
+    expect(args.setPrompt).toHaveBeenCalledWith(restored.prompt);
+    expect(restored.falOptions?.nanoBanana3?.layerDescriptions).toBe('');
+    const input = { settings: restored.falOptions?.nanoBanana3, hasSourceImage: true };
+    expect(resolveNanoBanana3RunSettings({ ...input, prompt: restored.prompt })).toMatchObject({
+      layerDescriptions: ['sky', 'field', 'dog'], instructions: 'Keep shadows',
+    });
+    expect(resolveNanoBanana3RunSettings({ ...input, prompt: '' })).toMatchObject({ layerDescriptions: [] });
+    expect(generation.prompt).toBe('Keep shadows');
   });
 
   it('restores FLUX image boxes together without rewriting the transferred prompt', () => {

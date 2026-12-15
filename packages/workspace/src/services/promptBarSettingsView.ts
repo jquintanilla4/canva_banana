@@ -692,6 +692,7 @@ export type FooterPromptBarInputParams = {
   fal: UseFalSettingsResult;
   flux3: FooterFlux3Handlers & { keyframeError?: string };
   hasFirstFrameImage: boolean;
+  nanoBanana3Prompt?: string;
   nanoBanana3HasCanvasVideo?: boolean;
   ideogram46HasMask?: boolean;
   ideogram46SourceDimensions?: ImageDimensions;
@@ -708,6 +709,7 @@ export const buildFooterPromptBarControlsInput = ({
   fal,
   flux3,
   hasFirstFrameImage,
+  nanoBanana3Prompt,
   nanoBanana3HasCanvasVideo,
   ideogram46HasMask,
   ideogram46SourceDimensions,
@@ -730,6 +732,7 @@ export const buildFooterPromptBarControlsInput = ({
     ...deriveFirstFrameFlags('footer', fal.falModelId, flags, values, hasFirstFrameImage),
     gptImage26IsEditing: hasFirstFrameImage,
     ideogram46IsEditing: hasFirstFrameImage,
+    nanoBanana3Prompt,
     nanoBanana3IsEditing: hasFirstFrameImage,
     nanoBanana3HasCanvasVideo: Boolean(nanoBanana3HasCanvasVideo),
     ideogram46HasMask,

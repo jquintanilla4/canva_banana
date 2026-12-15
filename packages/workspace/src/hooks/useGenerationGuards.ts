@@ -233,6 +233,7 @@ export const buildGenerationGuardArgs = ({
 export type GenerationGuardsResult = {
   submitDisabled: boolean;
   submitDisabledReason: string | null;
+  generationBlockedReason: string | null;
   promptPlaceholderText: string;
   disablePromptInput: boolean;
   shouldValidateFalOptions: boolean;
@@ -670,13 +671,16 @@ export function useGenerationGuards({
     })();
     const disablePromptInput = usingFal && (isUpscaleModel || Boolean(nb3Guard?.disablePromptInput) || isLipsyncVideoModel || isWanAnimateVideoModel);
 
+    const generationBlockedReason = retiredModelReason ?? ideogram46ValidationError ?? nanoBanana3ValidationError ?? flux3SmartUnsupportedSelectionReason
+      ?? (usingFal && isHappyWan && happyWanInputConflict ? t(happyWanInputConflict) : null)
+      ?? (usingFal && isKlingV4EditMode && !hasSourceVideo ? t('prompt.klingSourceRequired') : null)
+      ?? (usingFal && isFlux3VideoModel ? flux3ValidationError : null)
+      ?? jimengMultiframeDisabledReason;
+
     return {
       submitDisabled,
-      submitDisabledReason: retiredModelReason ?? ideogram46ValidationError ?? nanoBanana3ValidationError ?? flux3SmartUnsupportedSelectionReason
-        ?? (usingFal && isHappyWan && happyWanInputConflict ? t(happyWanInputConflict) : null)
-        ?? (usingFal && isKlingV4EditMode && !hasSourceVideo ? t('prompt.klingSourceRequired') : null)
-        ?? (usingFal && isFlux3VideoModel ? flux3ValidationError : null)
-        ?? jimengMultiframeDisabledReason,
+      generationBlockedReason,
+      submitDisabledReason: !prompt && nb3Guard?.placeholderExplainsError ? null : generationBlockedReason,
       promptPlaceholderText,
       disablePromptInput,
       shouldValidateFalOptions,
