@@ -3,6 +3,7 @@ import { isMac, isWindows } from './platform.mjs';
 export const FILE_MENU_COMMANDS = Object.freeze({
   IMPORT_SNAPSHOT: 'importSnapshot',
   EXPORT_SNAPSHOT: 'exportSnapshot',
+  CLOSE_SNAPSHOT: 'closeSnapshot',
   OPEN_BACKUPS: 'openBackups',
   TOGGLE_AUTOSAVE: 'toggleAutosave',
   TOGGLE_ZOOM_LEVEL_BADGE: 'toggleZoomLevelBadge',
@@ -44,8 +45,9 @@ const buildViewRoles = t => [
 ];
 
 const buildSnapshotFileItems = ({ fileMenuState, handlers, t }) => [
-  { label: `${t('menu.importSnapshot')}...`, click: handlers.importSnapshot },
-  { label: `${t('menu.exportSnapshot')}...`, click: handlers.exportSnapshot },
+  { label: `${t('menu.importSnapshot')}...`, accelerator: 'CmdOrCtrl+O', click: handlers.importSnapshot },
+  { label: `${t('menu.exportSnapshot')}...`, accelerator: 'CmdOrCtrl+Shift+S', click: handlers.exportSnapshot },
+  { label: t('menu.closeSnapshot'), accelerator: 'CmdOrCtrl+W', click: handlers.closeSnapshot },
   { label: `${t('menu.backups')}...`, click: handlers.openBackups },
   { type: 'separator' },
   {
@@ -142,7 +144,7 @@ const buildWindowMenu = (t, mac) => ({
   submenu: [
     { role: 'minimize', label: t('menu.minimize') },
     { role: 'zoom', label: t('menu.zoomWindow') },
-    ...(mac ? [{ type: 'separator' }, { role: 'front', label: t('menu.front') }] : [{ role: 'close', label: t('menu.close') }]),
+    ...(mac ? [{ type: 'separator' }, { role: 'front', label: t('menu.front') }] : [{ role: 'close', label: t('menu.close'), accelerator: 'CmdOrCtrl+Shift+W' }]),
   ],
 });
 

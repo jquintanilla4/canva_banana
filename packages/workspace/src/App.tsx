@@ -16,6 +16,9 @@ import { useAgentFiles } from './hooks/useAgentFiles';
 import { useCanvasContent } from './hooks/useCanvasContent';
 import { useCanvasAutosave } from './hooks/useCanvasAutosave';
 import { useCanvasLoadGuard } from './hooks/useCanvasLoadGuard';
+import { useCloseSnapshot } from './hooks/useCloseSnapshot';
+import { useSingleFlight } from './hooks/useSingleFlight';
+import { useSnapshotShortcuts } from './hooks/useSnapshotShortcuts';
 import type { SnapshotByteSource } from './services/snapshotService';
 import { KEYBOARD_SHORTCUT_LABELS } from './utils/keyboardShortcutLabels';
 import { localeOptions, normalizeLocale } from '../../localization/index.mjs';
@@ -531,6 +534,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     exportSnapshot,
     importSnapshotFromFile: handleImportSnapshotFromFile,
     importSnapshotWithPicker,
+    closeSnapshot,
     autosaveSnapshot,
     saveSnapshotNow,
     saveSafetyBackup,
@@ -573,10 +577,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const [nodeEditors] = useState(createNodeEditors);
   const latestExportSnapshot = useRef(exportSnapshot);
   useLayoutEffect(() => { latestExportSnapshot.current = exportSnapshot; });
-  const handleExportSnapshot = useCallback(async () => {
+  const handleExportSnapshot = useSingleFlight(async () => {
     flushSync(nodeEditors.flush);
     await latestExportSnapshot.current();
-  }, [nodeEditors]);
+  });
   const getCanvasContent = useCanvasContent({
     images: displayedImages,
     paths: displayedPaths,
@@ -801,9 +805,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     });
   }, [setState]);
 
-  const showBriefToast = useCallback((message: UiMessage) => {
+  const showBriefToast = useCallback((message: UiMessage, durationMs = 2000) => {
     setToastMessage(message);
-    setTimeout(() => setToastMessage(null), 2000);
+    setTimeout(() => setToastMessage(current => (current === message ? null : current)), durationMs);
   }, [setToastMessage]);
 
   const copyPromptText = useCallback((text: string) => {
@@ -915,6 +919,22 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     }, { beforeActivate: isCurrent => protectCanvas(isCurrent) });
   }, [closeFileMenu, importSnapshotWithPicker, protectCanvas]);
 
+  const hasOpenWindow = hasBlockingOverlay && !isFileMenuOpen;
+  const { handleCloseSnapshot, closeCanvas } = useCloseSnapshot({
+    isBlocked: hasOpenWindow,
+    closeSnapshot,
+    protectCanvas,
+    closeFileMenu,
+    flushEditors: nodeEditors.flush,
+    endEditSessions: () => {
+      handleCancelCrop();
+      handleExitTransform();
+      cancelResizeToast();
+      svgEditor.close();
+    },
+    showToast: showBriefToast,
+  });
+
   // Electron-only integration: settings status, native file-menu commands, macOS chrome.
   const {
     desktopSettingsStatus,
@@ -938,6 +958,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     menuCommands: {
       importSnapshot: handleImportSnapshot,
       exportSnapshot: handleExportSnapshot,
+      closeSnapshot: handleCloseSnapshot,
       openBackups: openBackupsModal,
       toggleAutosave: handleToggleAutosave,
       toggleZoomLevelBadge: handleToggleZoomLevelBadge,
@@ -954,6 +975,17 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       trackpadMode,
       soundCaptions,
     },
+  });
+
+  const ownsSnapshotShortcuts = standalone && !usesNativeFileMenu;
+  const canUseCloseShortcut = ownsSnapshotShortcuts && runtimeConfig.isDesktop;
+  useSnapshotShortcuts({
+    isBlocked: hasOpenWindow,
+    actions: ownsSnapshotShortcuts ? {
+      import: handleImportSnapshot,
+      export: () => void handleExportSnapshot(),
+      ...(canUseCloseShortcut ? { close: () => void handleCloseSnapshot() } : {}),
+    } : {},
   });
 
   useEffect(() => {
@@ -1662,7 +1694,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   };
   const agentFiles = useAgentFiles({
     activeSnapshotFileName, hasSnapshotFileTarget, autosaveEnabled, setAutosaveEnabled, saveSnapshotNow, exportSnapshot, saveSafetyBackup,
-    isSnapshotImporting, getCanvasContent, snapshotPickerNeedsClick, importSnapshotWithPicker, importSnapshotFromFile: handleImportSnapshotFromFile,
+    isSnapshotImporting, getCanvasContent, snapshotPickerNeedsClick, importSnapshotWithPicker, importSnapshotFromFile: handleImportSnapshotFromFile, closeSnapshot: closeCanvas,
   });
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs, videoFrameRoles,
@@ -1802,6 +1834,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
                 onClose={closeFileMenu}
                 onImportSnapshot={handleImportSnapshot}
                 onExportSnapshot={handleExportSnapshot}
+                onCloseSnapshot={handleCloseSnapshot}
+                shortcuts={{ import: ownsSnapshotShortcuts, export: ownsSnapshotShortcuts, close: canUseCloseShortcut }}
                 onOpenBackups={openBackupsModal}
                 autosaveEnabled={autosaveEnabled}
                 onToggleAutosave={handleToggleAutosave}

@@ -120,6 +120,7 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   clear_debug_log: 'agent.approval.title.clear_debug_log',
   replace_canvas: 'agent.approval.title.replace_canvas',
   open_canvas_file: 'agent.approval.title.open_canvas_file',
+  close_canvas: 'agent.approval.title.close_canvas',
   transcribe_item: 'agent.approval.title.transcribe_item',
   delete_note: 'agent.approval.title.delete_note',
   clear_strokes: 'agent.approval.title.clear_strokes',
@@ -142,6 +143,7 @@ const CONFIRM_LABEL_KEYS: Record<string, TranslationKey> = {
   clear_debug_log: 'agent.approval.confirm.clear_debug_log',
   replace_canvas: 'agent.approval.confirm.replace_canvas',
   open_canvas_file: 'agent.approval.confirm.open_canvas_file',
+  close_canvas: 'agent.approval.confirm.close_canvas',
   remove_nodes: 'agent.approval.confirm.remove_nodes',
   delete_workflow: 'agent.approval.confirmDelete',
 };

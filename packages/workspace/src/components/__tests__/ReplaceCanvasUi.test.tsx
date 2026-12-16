@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../../localization/LocaleProvider';
 import { ChatApprovalCard } from '../chat/ChatApprovalCard';
 import { BackupsModal } from '../BackupsModal';
@@ -17,6 +17,8 @@ const approval = (replaceCanvas: ApprovalEntry['summary']['replaceCanvas']): App
 });
 
 const actions = { decide: vi.fn(() => true), getPreview: () => null };
+
+afterEach(cleanup);
 
 describe('replacing the canvas', () => {
   it('names the backup and warns that undo cannot bring the canvas back', () => {
@@ -36,6 +38,17 @@ describe('replacing the canvas', () => {
     const note = 'A node is still running. Media it makes will be added to the canvas that opens. Text it is writing and steps that have not started are dropped.';
     withLocale(<ChatApprovalCard entry={approval({ source: 'file', nodesRunning: true })} actions={actions} />);
     expect(screen.getByText(note)).toBeTruthy();
+  });
+
+  it.each([
+    [{ source: 'empty', fileName: 'scene.bcsnap' } as const, 'Close “scene.bcsnap” and leave an empty canvas. The app stays open.'],
+    [{ source: 'empty' } as const, 'Close this canvas and leave an empty one. The app stays open.'],
+  ])('says what closing the canvas does', (replaceCanvas, text) => {
+    const entry = approval(replaceCanvas);
+    withLocale(<ChatApprovalCard entry={{ ...entry, summary: { ...entry.summary, tool: 'close_canvas' } }} actions={actions} />);
+    expect(screen.getByRole('heading', { name: 'Close the canvas' })).toBeTruthy();
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close canvas' })).toBeTruthy();
   });
 
   it('asks for a plain click when a browser needs one to show the files', () => {

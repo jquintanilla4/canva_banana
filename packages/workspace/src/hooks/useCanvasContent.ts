@@ -12,6 +12,21 @@ export const isSameCanvasContent = (left: CanvasContent, right: CanvasContent): 
   && left.prompt === right.prompt
 );
 
+type Identified = { readonly id: string };
+
+export const hasLostItems = (previous: readonly Identified[], current: readonly Identified[]): boolean => {
+  if (previous === current) return false;
+  const currentIds = new Set(current.map(item => item.id));
+  return previous.some(item => !currentIds.has(item.id));
+};
+
+export const hasLostContent = (previous: AppState, current: AppState): boolean => (
+  hasLostItems(previous.images, current.images)
+  || hasLostItems(previous.notes, current.notes)
+  || hasLostItems(previous.nodeGraph.nodes, current.nodeGraph.nodes)
+  || current.paths.length < previous.paths.length
+);
+
 export const isCanvasContentEmpty = ({ images, paths, notes, nodeGraph }: Omit<AppState, 'fluxImageLayout'>): boolean => (
   [images, paths, notes, nodeGraph.nodes, nodeGraph.edges].every(list => list.length === 0)
 );

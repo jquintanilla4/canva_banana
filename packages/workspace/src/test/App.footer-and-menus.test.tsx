@@ -252,6 +252,8 @@ const mockState = vi.hoisted(() => {
   return {
     handleGenerate,
     importSnapshotWithPicker,
+    closeSnapshot: vi.fn(async () => ({ status: 'nothing_open' })),
+    exportSnapshot: vi.fn(async () => {}),
     activeSnapshotFileName: null as string | null,
     onGenerationPlaced: null as ((payload: GenerationPlacedPayload) => void) | null,
     selectedImageIds: [] as string[],
@@ -470,9 +472,10 @@ vi.mock('../hooks/useGeneration', () => ({
 vi.mock('../hooks/useSnapshotIO', () => ({
   useSnapshotIO: () => ({
     activeSnapshotFileName: mockState.activeSnapshotFileName,
-    exportSnapshot: vi.fn(),
+    exportSnapshot: mockState.exportSnapshot,
     importSnapshotFromFile: mockState.importSnapshotFromFile,
     importSnapshotWithPicker: mockState.importSnapshotWithPicker,
+    closeSnapshot: mockState.closeSnapshot,
     saveSafetyBackup: mockState.saveSafetyBackup,
     autosaveSnapshot: vi.fn(),
     saveSnapshotNow: vi.fn(async () => ({ status: 'no_target' })),
@@ -640,6 +643,8 @@ afterEach(() => {
   mockState.primaryImageId = null;
   mockState.videoLastFrameImageId = null;
   mockState.setSelectedImageIds.mockClear();
+  mockState.closeSnapshot.mockClear();
+  mockState.exportSnapshot.mockClear();
   mockState.importSnapshotWithPicker.mockReset();
   mockState.importSnapshotWithPicker.mockImplementation((callback: () => void) => callback()); // Default tests use the hidden-input fallback path.
   mockState.activeSnapshotFileName = null;
@@ -1274,6 +1279,45 @@ describe('App footer, menus and panels', () => {
     expect(beforeReplace).toHaveBeenCalledWith('scene.bcsnap');
     expect(mockState.importSnapshotFromFile).toHaveBeenCalledWith(expect.any(File), { throwOnError: true, beforeActivate: assertUnchanged });
     await expect(host.replaceCanvas({ source: 'backup', backupId: 'gone' }, beforeReplace, assertUnchanged)).resolves.toEqual({ status: 'not_found' });
+  });
+
+  it('closes the snapshot for the assistant through the same function as the menu, after its check', async () => {
+    render(<App />);
+    const beforeReplace = vi.fn(async () => {});
+    const assertUnchanged = vi.fn();
+    await expect(mockState.lastChatPanelProps!.agentHost.replaceCanvas({ source: 'empty' }, beforeReplace, assertUnchanged)).resolves.toEqual({ status: 'nothing_open' });
+    const [{ beforeActivate }] = mockState.closeSnapshot.mock.calls[0] as unknown as [{ beforeActivate: () => Promise<void> }];
+    await beforeActivate();
+    expect(beforeReplace).toHaveBeenCalledBefore(assertUnchanged);
+  });
+
+  it.each([
+    ['the web app', { isDesktop: false, platform: 'Win32', native: false }, [1, 1, 0]],
+    ['the Linux app', { isDesktop: true, platform: 'Linux x86_64', native: false }, [1, 1, 1]],
+    ['the Windows app, where the native menu owns them', { isDesktop: true, platform: 'Win32', native: true }, [0, 0, 0]],
+    ['the Mac app, where the native menu owns them', { isDesktop: true, platform: 'MacIntel', native: true }, [0, 0, 0]],
+  ])('handles the snapshot shortcuts once in %s', async (_label, { isDesktop, platform, native }, calls) => {
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: platform });
+    mockState.runtimeConfig.isDesktop = isDesktop;
+    let sendCommand: ((command: DesktopFileMenuCommand) => void) | undefined;
+    if (native) {
+      window.canvaBananaDesktop = { fileMenu: { isNativeWindowsMenu: platform === 'Win32', onCommand: callback => { sendCommand = callback; return vi.fn(); }, setState: vi.fn() } };
+    }
+    render(<App />);
+    const modifier = platform === 'MacIntel' ? { metaKey: true } : { ctrlKey: true };
+    const countCalls = () => [mockState.importSnapshotWithPicker, mockState.exportSnapshot, mockState.closeSnapshot].map(action => action.mock.calls.length);
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'o', ...modifier });
+      fireEvent.keyDown(window, { key: 'S', shiftKey: true, ...modifier });
+      fireEvent.keyDown(window, { key: 'w', ...modifier });
+    });
+    expect(countCalls()).toEqual(calls);
+    if (!native) return;
+    await act(async () => { sendCommand?.('importSnapshot'); sendCommand?.('exportSnapshot'); sendCommand?.('closeSnapshot'); });
+    expect(countCalls()).toEqual([1, 1, 1]);
+    act(() => { mockState.lastChatPanelProps!.agentHost.setPanelOpen('backups', true); });
+    await act(async () => { sendCommand?.('closeSnapshot'); });
+    expect(countCalls()).toEqual([1, 1, 1]);
   });
 
   it('tells the assistant whether the canvas is empty and the file picker needs a click', () => {

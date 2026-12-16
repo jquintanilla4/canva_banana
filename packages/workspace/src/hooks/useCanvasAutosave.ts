@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { NodeGraphState } from '../services/nodeGraph/types';
 import type { CanvasImage } from '../types';
+import { hasLostItems } from './useCanvasContent';
 
 export const NODE_GRAPH_AUTOSAVE_DELAY_MS = 5000;
 
@@ -10,12 +11,6 @@ type CanvasAutosaveArgs = {
   images: readonly CanvasImage[];
   nodeGraph: NodeGraphState;
   documentVersion: number;
-};
-
-const hasLostItems = (previous: readonly CanvasImage[], current: readonly CanvasImage[]): boolean => {
-  if (previous === current) return false;
-  const currentIds = new Set(current.map(item => item.id));
-  return previous.some(item => !currentIds.has(item.id));
 };
 
 export function useCanvasAutosave({ autosaveSnapshot, generationTick, images, nodeGraph, documentVersion }: CanvasAutosaveArgs): void {

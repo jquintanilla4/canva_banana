@@ -561,6 +561,15 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return 'saved';
     },
     replaceCanvas: async (request, beforeReplace, assertUnchanged) => {
+      if (request.source === 'empty') {
+        const { fileName } = state.files;
+        await beforeReplace(fileName ?? '');
+        state.onReplacementLoading?.();
+        assertUnchanged();
+        state.items = [];
+        state.files = { ...state.files, fileName: null, savesToFile: false };
+        return { status: 'closed', fileName };
+      }
       if (request.source === 'file') {
         if (!state.pickedFile) return { status: 'cancelled' };
         await beforeReplace(state.pickedFile);

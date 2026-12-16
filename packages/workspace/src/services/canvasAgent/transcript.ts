@@ -105,7 +105,7 @@ const normalizeDraftRender = (value: unknown): ApprovalSummary['draftRender'] | 
 };
 
 const normalizeReplaceCanvas = (value: unknown): ApprovalSummary['replaceCanvas'] | null => {
-  if (!isRecord(value) || (value.source !== 'backup' && value.source !== 'file')) return null;
+  if (!isRecord(value) || (value.source !== 'backup' && value.source !== 'file' && value.source !== 'empty')) return null;
   const fileName = clamp(value.fileName, TRANSCRIPT_LIMITS.nameChars);
   const savedAt = count(value.savedAt);
   return {

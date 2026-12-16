@@ -115,4 +115,25 @@ describe('useCanvasLoadGuard', () => {
     await expect(guarded).resolves.toBe(true);
     expect(setToastMessage).toHaveBeenLastCalledWith(null);
   });
+
+  it('asks about closing, and reports the safety copy only when one was made', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const onSafetyCopy = vi.fn();
+    const running = setup(async () => 'saved', always);
+    await expect(running.result.current(always, [], { intent: 'close', onSafetyCopy })).resolves.toBe(false);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('If you close the snapshot now'));
+    expect(running.setToastMessage).toHaveBeenCalledWith({ key: 'snapshot.closeCancelled' });
+    expect(onSafetyCopy).not.toHaveBeenCalled();
+
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    confirm.mockReturnValue(true);
+    const failing = setup(async () => { throw new Error('Disk full'); });
+    await expect(failing.result.current(always, [], { intent: 'close', onSafetyCopy })).resolves.toBe(true);
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Close anyway?'));
+    expect(onSafetyCopy).not.toHaveBeenCalled();
+
+    const working = setup(async () => 'saved');
+    await expect(working.result.current(always, [], { intent: 'close', onSafetyCopy })).resolves.toBe(true);
+    expect(onSafetyCopy).toHaveBeenCalledExactlyOnceWith('saved');
+  });
 });

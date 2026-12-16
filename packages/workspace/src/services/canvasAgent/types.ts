@@ -77,11 +77,12 @@ export type AgentExportOutcome =
 
 export type AgentSaveOutcome = { status: 'saved'; savedTo: 'file_and_backups' | 'file_only' | 'backups_only' } | { status: 'no_target' | 'failed' };
 
-export type AgentReplaceRequest = { source: 'backup'; backupId: string } | { source: 'file' };
+export type AgentReplaceRequest = { source: 'backup'; backupId: string } | { source: 'file' } | { source: 'empty' };
 
 export type AgentReplaceOutcome =
   | { status: 'replaced'; fileName: string }
-  | { status: 'cancelled' | 'needs_user_click' | 'unavailable' | 'not_found' };
+  | { status: 'closed'; fileName: string | null }
+  | { status: 'cancelled' | 'needs_user_click' | 'unavailable' | 'not_found' | 'nothing_open' | 'exporting' };
 
 export type AgentSafetyCopyOutcome = 'saved' | 'skipped_empty' | 'skipped_unchanged';
 

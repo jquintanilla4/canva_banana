@@ -12,6 +12,7 @@ const buildApplicationMenuTemplate = ({ locale = 'en', ...options }) => buildTem
 const buildHandlers = () => ({
   importSnapshot: vi.fn(),
   exportSnapshot: vi.fn(),
+  closeSnapshot: vi.fn(),
   openBackups: vi.fn(),
   toggleAutosave: vi.fn(),
   toggleZoomLevelBadge: vi.fn(),
@@ -67,6 +68,7 @@ describe('application menu template', () => {
     expect(labels).toEqual([
       'Import Snapshot...',
       'Export Snapshot...',
+      'Close Snapshot',
       'Backups...',
       'Autosave',
       'Debug Log',
@@ -256,6 +258,7 @@ describe('Windows and Linux application menu template', () => {
     const commands = [
       ['File', 'Import Snapshot...', 'importSnapshot'],
       ['File', 'Export Snapshot...', 'exportSnapshot'],
+      ['File', 'Close Snapshot', 'closeSnapshot'],
       ['File', 'Backups...', 'openBackups'],
       ['File', 'Autosave', 'toggleAutosave', true],
       ['File', 'Debug Log', 'openDebugLog'],
@@ -296,6 +299,24 @@ describe('Windows and Linux application menu template', () => {
       'togglefullscreen',
     ]);
   });
+});
+
+const collectAccelerators = platform => buildApplicationMenuTemplate({
+  platform, appName: 'The Institute', fileMenuState: {}, handlers: buildHandlers(),
+}).flatMap(item => item.submenu ?? []).filter(item => item.accelerator).map(item => [item.label, item.accelerator]);
+
+const SNAPSHOT_ACCELERATORS = [
+  ['Import Snapshot...', 'CmdOrCtrl+O'],
+  ['Export Snapshot...', 'CmdOrCtrl+Shift+S'],
+  ['Close Snapshot', 'CmdOrCtrl+W'],
+];
+
+it.each([
+  ['darwin', SNAPSHOT_ACCELERATORS],
+  ['win32', [...SNAPSHOT_ACCELERATORS, ['Close', 'CmdOrCtrl+Shift+W']]],
+  ['linux', [['Close', 'CmdOrCtrl+Shift+W']]],
+])('gives each snapshot command one shortcut on %s and never closes the window with it', (platform, expected) => {
+  expect(collectAccelerators(platform)).toEqual(expected);
 });
 
 it.each(['win32', 'darwin', 'linux'])('keeps language choices reachable in the translated %s View menu', platform => {

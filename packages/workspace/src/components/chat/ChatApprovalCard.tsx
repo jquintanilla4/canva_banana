@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useLocale } from '../../localization/LocaleProvider';
-import type { ApprovalBlock, ApprovalEntry, ApprovalStep } from '../../services/canvasAgent/transcriptTypes';
+import type { ApprovalBlock, ApprovalEntry, ApprovalStep, ReplaceCanvasSummary } from '../../services/canvasAgent/transcriptTypes';
 import type { AgentItemPreview } from '../../services/canvasAgent/types';
 import { AgentMediaThumb } from './AgentMediaThumb';
 import { getApprovalDescription, getApprovalTitle, getConfirmLabel } from './agentToolLabels';
@@ -19,6 +19,14 @@ export type ApprovalCardActions = {
 };
 
 const LONG_PROMPT_CHARS = 220;
+
+const describeReplacement = ({ source, fileName, savedAt }: ReplaceCanvasSummary, t: ReturnType<typeof useLocale>['t'], locale: string): string => {
+  switch (source) {
+    case 'backup': return t('agent.approval.replace.backup', { name: fileName ?? '', date: savedAt ? new Date(savedAt).toLocaleString(locale) : '' });
+    case 'empty': return fileName ? t('agent.approval.replace.close', { name: fileName }) : t('agent.approval.replace.closeUntitled');
+    case 'file': return t('agent.approval.replace.file');
+  }
+};
 
 const StatusLine: React.FC<{ entry: ApprovalEntry; title: string }> = ({ entry, title }) => {
   const { t } = useLocale();
@@ -132,14 +140,7 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
       )}
       {summary.replaceCanvas && (
         <div className="space-y-1 text-sm leading-6 text-gray-200">
-          <p>
-            {summary.replaceCanvas.source === 'backup'
-              ? t('agent.approval.replace.backup', {
-                name: summary.replaceCanvas.fileName ?? '',
-                date: summary.replaceCanvas.savedAt ? new Date(summary.replaceCanvas.savedAt).toLocaleString(locale) : '',
-              })
-              : t('agent.approval.replace.file')}
-          </p>
+          <p>{describeReplacement(summary.replaceCanvas, t, locale)}</p>
           {summary.replaceCanvas.safetyCopy && <p className="text-xs text-amber-200">{t('backups.safetyCopy')}</p>}
           {summary.replaceCanvas.originalCopy && <p className="text-xs text-amber-200">{t('backups.originalCopy')}</p>}
           {summary.replaceCanvas.nodesRunning && <p className="text-xs text-amber-200">{t('agent.approval.replace.nodesRunning')}</p>}

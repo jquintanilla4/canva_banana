@@ -180,3 +180,44 @@ describe('replace_canvas', () => {
     expect(approvals[0].replaceCanvas).toMatchObject({ originalCopy: true });
   });
 });
+
+describe('replace_canvas close', () => {
+  const close = (context: ReturnType<typeof setup>['context']) => replaceCanvasTool.run({ action: 'close' }, context);
+  const openFile = (state: ReturnType<typeof setup>['state']) => { state.files = { ...state.files, fileName: 'scene.bcsnap', savesToFile: true }; };
+
+  it('asks with the file name, saves a safety copy, then leaves an empty canvas', async () => {
+    const { context, approvals, state } = setup();
+    openFile(state);
+    const { result } = await close(context);
+    expect(approvals).toEqual([{ tool: 'close_canvas', toolClass: 'destructive', inputIds: [], details: [], replaceCanvas: { source: 'empty', fileName: 'scene.bcsnap' } }]);
+    expect(state).toMatchObject({ safetyBackups: 1, items: [], files: { fileName: null, savesToFile: false } });
+    expect(result).toMatchObject({ closed: true, closedFileName: 'scene.bcsnap', appStillOpen: true, safetyCopy: 'saved_to_backups' });
+  });
+
+  it('keeps everything open when the user declines', async () => {
+    const { context, state } = setup('denied');
+    openFile(state);
+    expect((await close(context)).result).toMatchObject({ denied: true });
+    expect(state).toMatchObject({ safetyBackups: 0, files: { fileName: 'scene.bcsnap' } });
+    expect(state.items).toHaveLength(1);
+  });
+
+  it('never asks about an empty canvas, and says so when no file is open', async () => {
+    const { context, approvals, state } = setup();
+    state.items = [];
+    state.filePickerNeedsClick = true;
+    expect((await close(context)).result).toMatchObject({ closed: false, nothingOpen: true });
+    openFile(state);
+    expect((await close(context)).result).toMatchObject({ closed: true, safetyCopy: 'not_needed_empty_canvas' });
+    expect(approvals).toEqual([]);
+  });
+
+  it('closes nothing when the copy fails or an export is still running', async () => {
+    const { context, state, host } = setup();
+    state.safetyBackupError = new Error('Disk full');
+    expect((await errorOf(close(context))).code).toBe('safety_backup_failed');
+    expect(state.items).toHaveLength(1);
+    host.replaceCanvas = async () => ({ status: 'exporting' });
+    expect((await errorOf(close(context))).code).toBe('file_busy');
+  });
+});

@@ -2,7 +2,7 @@ import { normalizeVolcengineSettings } from '../services/volcengineSettings';
 import { resolveFlux3ImageSettings } from '../services/flux3ImageConfig';
 import { getWorkspaceSignal } from '../services/workspaceSession';
 import { getDesktopBridge } from '../services/runtimeConfig';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { UiMessage } from '../localization/uiMessage';
 import type {
@@ -89,9 +89,9 @@ import type { WanCreativity } from '../services/modelConfig';
 import type { UseFalSettingsResult } from './useFalSettings';
 import type { SelectionStateResult } from './useSelectionState';
 import type { AppState } from './useCanvasHistory';
-import type { NodeGraphState } from '../services/nodeGraph/types';
+import { EMPTY_NODE_GRAPH, type NodeGraphState } from '../services/nodeGraph/types';
 import type { NodeViewPlace } from '../services/nodeGraph/nodeViewPlace';
-import { isCanvasContentEmpty, isSameCanvasContent, type CanvasContent } from './useCanvasContent';
+import { hasLostContent, isCanvasContentEmpty, isSameCanvasContent, type CanvasContent } from './useCanvasContent';
 import { describeSnapshotFailure, isSameSnapshotFileName, trackOriginalSnapshot, type OriginalSnapshot } from '../services/originalSnapshotBackup';
 import { closeSnapshotByteSource, prepareSnapshotSource } from '../services/snapshotSourcePreparation';
 import { parseFlux3KeyframeTimings, resolveFlux3Settings } from '../utils/flux3';
@@ -144,6 +144,7 @@ type SnapshotIOResult = {
   exportSnapshot: (options?: SnapshotExportOptions) => Promise<SnapshotExportOutcome>;
   importSnapshotFromFile: (file: SnapshotByteSource, options?: SnapshotImportOptions) => Promise<boolean>;
   importSnapshotWithPicker: (onFallback: () => void, options?: SnapshotPickerOptions) => Promise<SnapshotPickerOutcome>;
+  closeSnapshot: (options?: SnapshotCloseOptions) => Promise<SnapshotCloseOutcome>;
   saveSafetyBackup: (keepIds?: readonly string[]) => Promise<SafetyBackupOutcome>;
   autosaveSnapshot: (stateOverride?: AppState) => void;
   saveSnapshotNow: () => Promise<SnapshotSaveNowOutcome>;
@@ -164,6 +165,13 @@ export type SnapshotBeforeImport = (fileName: string) => Promise<void>;
 
 export type SnapshotBeforeActivate = (isCurrent: () => boolean) => boolean | void | Promise<boolean | void>;
 
+export type SnapshotCloseOptions = { beforeActivate?: SnapshotBeforeActivate };
+
+export type SnapshotCloseOutcome =
+  | { status: 'closed'; fileName: string | null }
+  | { status: 'nothing_open' | 'exporting' | 'cancelled' }
+  | { status: 'superseded' };
+
 export type SnapshotPickerOptions = { beforeImport?: SnapshotBeforeImport; beforeActivate?: SnapshotBeforeActivate; forAgent?: boolean };
 
 export type SnapshotPickerOutcome =
@@ -183,7 +191,12 @@ type AutosaveSessionInfo = {
   fileName: string;
   primaryTarget: AutosavePrimaryTarget;
   original?: OriginalSnapshot;
+  savedState: AppState;
 };
+
+type DocumentPlace = Pick<SnapshotMetaState, 'noteLabelCounter' | 'nodeView'>;
+
+const REOPEN_WAIT_MS = 3000;
 
 type DesktopAutosaveTarget = {
   kind: 'desktop';
@@ -369,7 +382,10 @@ export function useSnapshotIO({
   const latestSnapshotOperationIdRef = useRef(0); // Ignore stale import and export completions.
   const [activeSnapshotFileName, setActiveSnapshotFileName] = useState<string | null>(null);
   const activeImportCountRef = useRef(0);
+  const activeExportCountRef = useRef(0);
   const storedContentRef = useRef<CanvasContent | null>(null);
+  const closingRef = useRef<Promise<void> | null>(null);
+  const closingSaveRef = useRef<Promise<void> | null>(null);
   const autosaveQueueRef = useRef<Promise<void>>(Promise.resolve()); // Serialize rapid autosave writes.
   const reserveSnapshotOperation = useCallback((): SnapshotOperationId => {
     const operationId = latestSnapshotOperationIdRef.current + 1;
@@ -562,7 +578,12 @@ export function useSnapshotIO({
     setSourceVideoId = () => undefined,
   } = selection;
   // Serialize current canvas state plus UI settings into a binary snapshot for export/share.
-  const buildSnapshotBinary = useCallback(async (stateOverride?: AppState, fallbackMediaIds?: ReadonlySet<string>): Promise<SnapshotBinary> => {
+  const captureDocumentPlace = useCallback((): DocumentPlace => ({
+    noteLabelCounter: noteLabelCounterRef.current,
+    nodeView: nodeViewPlace?.save(),
+  }), [nodeViewPlace, noteLabelCounterRef]);
+
+  const buildSnapshotBinary = useCallback(async (stateOverride?: AppState, fallbackMediaIds?: ReadonlySet<string>, place = captureDocumentPlace()): Promise<SnapshotBinary> => {
     const snapshotState = prepareStateForSnapshot(stateOverride ?? {
       images: displayedImages,
       notes: displayedNotes,
@@ -652,7 +673,7 @@ export function useSnapshotIO({
       klingV3Shot1Duration,
       klingV3Shot2Duration,
       selectedImageIds: [...selectedImageIds],
-      noteLabelCounter: noteLabelCounterRef.current,
+      ...place,
       referenceImageIds: [...referenceImageIds],
       ...(referenceVideoIds.length ? { referenceVideoIds: [...referenceVideoIds] } : {}),
       ...(referenceAudioIds.length ? { referenceAudioIds: [...referenceAudioIds] } : {}),
@@ -660,7 +681,6 @@ export function useSnapshotIO({
       ...(elementImageIds.length ? { elementImageIds: [...elementImageIds] } : {}),
       ...(videoLastFrameImageId ? { videoLastFrameImageId } : {}),
       ...(sourceVideoId ? { sourceVideoId } : {}),
-      nodeView: nodeViewPlace?.save(),
     };
 
     return buildSnapshotBinaryFromState({
@@ -773,13 +793,14 @@ export function useSnapshotIO({
     snapshotState: AppState,
     writeAttempt: (snapshotBinary: SnapshotBinary, getSnapshotBlob: () => Promise<Blob>) => Promise<void>,
     afterMediaFallback?: () => Promise<void>,
+    place?: DocumentPlace,
   ): Promise<SnapshotFallbackWriteResult> => {
     const fallbackMediaIds = new Set<string>();
     let shouldProbeAllMedia = true;
     let shouldResetDestination = false;
 
     while (true) {
-      const snapshotBinary = await buildSnapshotBinary(snapshotState, fallbackMediaIds);
+      const snapshotBinary = await buildSnapshotBinary(snapshotState, fallbackMediaIds, place);
       if (shouldProbeAllMedia) {
         const unreadableMediaIds = await getUnreadableSnapshotMediaIds(snapshotBinary);
         shouldProbeAllMedia = false;
@@ -882,13 +903,15 @@ export function useSnapshotIO({
       nodeGraph,
     });
 
+    session.savedState = snapshotState;
+    const place = captureDocumentPlace();
     const queuedMedia = snapshotState.images.map(image => image.file); // Keep lazy media on disk while this captured state waits its turn.
     const report: { savedTo: SnapshotSaveTarget | null } = { savedTo: null };
     const heldOriginal = session.original?.holdOpen();
     const attempt = enqueueSnapshotAutosave(autosaveQueueRef.current, queuedMedia, async () => {
       if (!isWorkspaceOpen()) return; // Queued saves cannot start in a replacement workspace.
       const persistence = await persistAutosaveSnapshot({
-        writeWithMediaFallbacks: writeAttempt => writeSnapshotWithMediaFallbacks(snapshotState, writeAttempt),
+        writeWithMediaFallbacks: writeAttempt => writeSnapshotWithMediaFallbacks(snapshotState, writeAttempt, undefined, place),
         writePrimary: session.primaryTarget
           ? async snapshotBinary => {
               assertWorkspaceOpen();
@@ -933,6 +956,7 @@ export function useSnapshotIO({
     return { attempt, report };
   }, [
     buildSnapshotBinary,
+    captureDocumentPlace,
     displayedImages,
     displayedNotes,
     displayedPaths,
@@ -947,6 +971,18 @@ export function useSnapshotIO({
     if (autosaveEnabled) queueSnapshotSave(stateOverride);
   }, [autosaveEnabled, queueSnapshotSave]);
 
+  const saveFileWhileClosing = () => {
+    const session = autosaveSessionRef.current;
+    const content: AppState = { images: displayedImages, notes: displayedNotes, paths: displayedPaths, nodeGraph };
+    if (!autosaveEnabled || !session?.primaryTarget || hasLostContent(session.savedState, content)) return;
+    const saving = queueSnapshotSave()?.attempt
+      .catch(() => setError({ key: 'snapshot.closeSaveFailed', values: { name: session.fileName } }))
+      .finally(() => { if (closingSaveRef.current === saving) closingSaveRef.current = null; });
+    closingSaveRef.current = saving ?? null;
+  };
+  const latestSaveWhileClosing = useRef(saveFileWhileClosing);
+  useLayoutEffect(() => { latestSaveWhileClosing.current = saveFileWhileClosing; });
+
   const saveSnapshotNow = useCallback(async (): Promise<SnapshotSaveNowOutcome> => {
     const queued = queueSnapshotSave();
     if (!queued) return { status: 'no_target' };
@@ -960,6 +996,7 @@ export function useSnapshotIO({
 
   const rememberExportedSnapshot = useCallback(async (
     fileName: string,
+    savedState: AppState,
     snapshotBinary: SnapshotBinary,
     primaryTarget: AutosavePrimaryTarget,
     operationId: number,
@@ -970,7 +1007,7 @@ export function useSnapshotIO({
     const sessionCreatedAt = Date.now();
     const backupSize = snapshotBlob?.size ?? getSnapshotBinaryByteLength(snapshotBinary);
     if (isSnapshotOperationCurrent(operationId)) {
-      autosaveSessionRef.current = { id: sessionId, createdAt: sessionCreatedAt, fileName, primaryTarget };
+      autosaveSessionRef.current = { id: sessionId, createdAt: sessionCreatedAt, fileName, primaryTarget, savedState };
       setActiveSnapshotFileName(fileName); // Adopt the destination only after its write succeeds.
     }
 
@@ -999,6 +1036,7 @@ export function useSnapshotIO({
 
   const exportSnapshot = useCallback(async (options?: SnapshotExportOptions): Promise<SnapshotExportOutcome> => {
     const operationId = reserveSnapshotOperation();
+    activeExportCountRef.current += 1;
     let shouldClearError = true;
     let fallbackCount = 0;
     let outcome: SnapshotExportOutcome = { status: 'failed' };
@@ -1045,7 +1083,7 @@ export function useSnapshotIO({
         const desktopAutosaveTarget = typeof result.autosaveId === 'string'
           ? { kind: 'desktop' as const, autosaveId: result.autosaveId }
           : null;
-        shouldClearError = await rememberExportedSnapshot(result.fileName, writeResult.snapshotBinary, desktopAutosaveTarget, operationId, writeResult.snapshotBlob);
+        shouldClearError = await rememberExportedSnapshot(result.fileName, snapshotState, writeResult.snapshotBinary, desktopAutosaveTarget, operationId, writeResult.snapshotBlob);
         outcome = { status: 'exported', fileName: result.fileName, via: 'dialog', savesToFile: desktopAutosaveTarget !== null };
       } else {
         const win = window as unknown as { showSaveFilePicker?: (options?: unknown) => Promise<any> };
@@ -1069,7 +1107,7 @@ export function useSnapshotIO({
           fallbackCount = writeResult.fallbackCount;
 
           const sessionFileName = saveHandle.name ?? suggestedName;
-          shouldClearError = await rememberExportedSnapshot(sessionFileName, writeResult.snapshotBinary, saveHandle as FileSystemFileHandle, operationId, writeResult.snapshotBlob);
+          shouldClearError = await rememberExportedSnapshot(sessionFileName, snapshotState, writeResult.snapshotBinary, saveHandle as FileSystemFileHandle, operationId, writeResult.snapshotBlob);
           outcome = { status: 'exported', fileName: sessionFileName, via: 'dialog', savesToFile: true };
         } else {
           const writeResult = await writeSnapshotWithMediaFallbacks(
@@ -1091,7 +1129,7 @@ export function useSnapshotIO({
 
           const keepsWritableTarget = options?.allowPicker === false && Boolean(autosaveSessionRef.current?.primaryTarget);
           if (!keepsWritableTarget) {
-            shouldClearError = await rememberExportedSnapshot(suggestedName, writeResult.snapshotBinary, null, operationId, writeResult.snapshotBlob);
+            shouldClearError = await rememberExportedSnapshot(suggestedName, snapshotState, writeResult.snapshotBinary, null, operationId, writeResult.snapshotBlob);
           }
           outcome = { status: 'exported', fileName: suggestedName, via: 'download', savesToFile: keepsWritableTarget };
         }
@@ -1111,6 +1149,7 @@ export function useSnapshotIO({
       if (err instanceof Error && err.name === 'AbortError') return { status: 'cancelled' };
       return { status: 'failed', ...(err instanceof Error ? { message: err.message.slice(0, 200) } : {}) };
     } finally {
+      activeExportCountRef.current -= 1;
       if (isSnapshotOperationCurrent(operationId)) {
         setIsFileMenuOpen(false);
       }
@@ -1129,6 +1168,24 @@ export function useSnapshotIO({
     setToastMessage,
     writeSnapshotToHandle,
     writeSnapshotWithMediaFallbacks,
+  ]);
+
+  const clearDocumentSelection = useCallback(() => {
+    setSelectedImageIds([]);
+    setReferenceImageIds([]);
+    setReferenceVideoIds([]);
+    setReferenceAudioIds([]);
+    setSeedanceReferenceOrderIds([]);
+    setElementImageIds([]);
+    setVideoLastFrameImageId(null);
+  }, [
+    setSelectedImageIds,
+    setReferenceImageIds,
+    setReferenceVideoIds,
+    setReferenceAudioIds,
+    setSeedanceReferenceOrderIds,
+    setElementImageIds,
+    setVideoLastFrameImageId,
   ]);
 
   const retainSnapshotSourceForImport = useCallback(async (file: SnapshotByteSource): Promise<(() => Promise<void>) | null> => {
@@ -1497,13 +1554,7 @@ export function useSnapshotIO({
           setVideoLastFrameImageId(null);
         }
       } else {
-        setSelectedImageIds([]);
-        setReferenceImageIds([]);
-        setReferenceVideoIds([]);
-        setReferenceAudioIds([]);
-        setSeedanceReferenceOrderIds([]);
-        setElementImageIds([]);
-        setVideoLastFrameImageId(null);
+        clearDocumentSelection();
       }
 
       const hasMigratedAreas = restored.migratedVideoAreaCount > 0;
@@ -1526,6 +1577,7 @@ export function useSnapshotIO({
             fileName: importedFileName,
             primaryTarget: importedAutosaveTarget,
             original,
+            savedState: nextState,
           }
         : null; // Read-only and legacy imports must not inherit the previous file destination.
       setActiveSnapshotFileName(importedFileName);
@@ -1634,6 +1686,56 @@ export function useSnapshotIO({
     setIsFileMenuOpen,
   ]);
 
+  const detachSnapshotTarget = (): void => {
+    autosaveSessionRef.current = null;
+    originalSnapshotRef.current = null;
+    setActiveSnapshotFileName(null);
+  };
+
+  const performClose = async ({ beforeActivate }: SnapshotCloseOptions = {}): Promise<SnapshotCloseOutcome> => {
+    const isEmpty = isCanvasContentEmpty({ images: displayedImages, notes: displayedNotes, paths: displayedPaths, nodeGraph });
+    if (isEmpty && activeSnapshotFileName === null) return { status: 'nothing_open' };
+    if (activeExportCountRef.current > 0) return { status: 'exporting' };
+    const operationId = reserveSnapshotOperation();
+    const isCurrent = () => isSnapshotOperationCurrent(operationId);
+    const shouldClose = await beforeActivate?.(isCurrent);
+    if (!isCurrent()) return { status: 'superseded' };
+    if (shouldClose === false) return { status: 'cancelled' };
+
+    latestSaveWhileClosing.current();
+    detachSnapshotTarget();
+    resetHistory({ images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH });
+    nodeViewPlace?.restore(undefined);
+    storedContentRef.current = null;
+    noteLabelCounterRef.current = 1;
+    clearDocumentSelection();
+    setSourceVideoId(null);
+    setRestoredHappyWan?.(undefined);
+    setJimengSessionId(0);
+    setFlux3KeyframeTimings([]);
+    setPrompt('');
+    setError(null);
+    const previousClosers = retainedSnapshotSourceClosersRef.current;
+    retainedSnapshotSourceClosersRef.current = [];
+    void Promise.all(previousClosers.map(close => close().catch(error => console.error(error))));
+    return { status: 'closed', fileName: activeSnapshotFileName };
+  };
+
+  const closeSnapshot = (options?: SnapshotCloseOptions): Promise<SnapshotCloseOutcome> => {
+    const outcome = performClose(options);
+    const closing = outcome.then(() => {}, () => {}).finally(() => { if (closingRef.current === closing) closingRef.current = null; });
+    closingRef.current = closing;
+    return outcome;
+  };
+
+  const waitForClosing = useCallback(async (): Promise<void> => {
+    const finishClosing = async () => {
+      await closingRef.current;
+      await closingSaveRef.current;
+    };
+    await Promise.race([finishClosing(), new Promise(resolve => setTimeout(resolve, REOPEN_WAIT_MS))]);
+  }, []);
+
   const runBeforeImport = useCallback(async (source: SnapshotByteSource, beforeImport?: SnapshotBeforeImport): Promise<void> => {
     if (beforeImport) await prepareSnapshotSource(source, () => beforeImport(getSnapshotSourceFileName(source)));
   }, []);
@@ -1644,6 +1746,7 @@ export function useSnapshotIO({
 
   // Use File System Access API when available; fall back to hidden input for older browsers.
   const importSnapshotWithPicker = useCallback(async (onFallback: () => void, pickerOptions?: SnapshotPickerOptions): Promise<SnapshotPickerOutcome> => {
+    if (closingRef.current || closingSaveRef.current) await waitForClosing();
     const pickerStartOperationId = latestSnapshotOperationIdRef.current;
     let operationId: SnapshotOperationId | null = null;
     const forAgent = pickerOptions?.forAgent === true;
@@ -1748,7 +1851,7 @@ export function useSnapshotIO({
     if (forAgent) return { status: 'unavailable' };
     onFallback();
     return { status: 'fallback' };
-  }, [importSnapshotFromFileForOperation, isSnapshotOperationCurrent, reserveSnapshotOperation, runBeforeImport, setError]);
+  }, [importSnapshotFromFileForOperation, isSnapshotOperationCurrent, reserveSnapshotOperation, runBeforeImport, setError, waitForClosing]);
 
   const saveSafetyBackup = useCallback(async (keepIds: readonly string[] = []): Promise<SafetyBackupOutcome> => {
     const snapshotState = prepareStateForSnapshot({
@@ -1807,15 +1910,14 @@ export function useSnapshotIO({
   return {
     detachSnapshotTarget: () => {
       reserveSnapshotOperation();
-      autosaveSessionRef.current = null;
-      originalSnapshotRef.current = null;
-      setActiveSnapshotFileName(null);
+      detachSnapshotTarget();
     }, // Host edits must never autosave into a previously opened document.
     writeSnapshot,
     activeSnapshotFileName,
     exportSnapshot,
     importSnapshotFromFile,
     importSnapshotWithPicker,
+    closeSnapshot,
     autosaveSnapshot,
     saveSnapshotNow,
     isSnapshotImporting: () => activeImportCountRef.current > 0,

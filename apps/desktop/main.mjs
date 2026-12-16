@@ -1445,6 +1445,12 @@ const sendFileMenuCommand = async (command) => {
   send();
 };
 
+const closeSnapshotFromMenu = (_item, focusedWindow, event) => {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoadingMainFrame()) return;
+  if (event?.triggeredByAccelerator && focusedWindow !== mainWindow) return;
+  void sendFileMenuCommand(FILE_MENU_COMMANDS.CLOSE_SNAPSHOT);
+};
+
 const updateFileMenuItems = () => {
   if (!isMac() && !nativeWindowsMenu) {
     return;
@@ -1511,6 +1517,7 @@ const installApplicationMenu = () => {
       setLocale: locale => void changeAppLocale(locale),
       importSnapshot: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.IMPORT_SNAPSHOT),
       exportSnapshot: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.EXPORT_SNAPSHOT),
+      closeSnapshot: closeSnapshotFromMenu,
       openBackups: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_BACKUPS),
       toggleAutosave: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_AUTOSAVE),
       toggleZoomLevelBadge: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_ZOOM_LEVEL_BADGE),
@@ -1805,6 +1812,18 @@ ipcMain.handle('canva-banana:file-menu-set-state', (event, nextState) => {
   return true;
 });
 
+let isSnapshotDialogOpen = false;
+
+const showSnapshotDialogOnce = async (showDialog) => {
+  if (isSnapshotDialogOpen) return { canceled: true, filePaths: [] };
+  isSnapshotDialogOpen = true;
+  try {
+    return await showDialog();
+  } finally {
+    isSnapshotDialogOpen = false;
+  }
+};
+
 ipcMain.handle('canva-banana:file-menu-open-snapshot', async (event) => {
   const owner = rendererResourceEpochs.capture(event.sender.id);
   const targetWindow = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
@@ -1814,9 +1833,9 @@ ipcMain.handle('canva-banana:file-menu-open-snapshot', async (event) => {
       { name: t('desktop.snapshotFilter'), extensions: ['bcsnap', 'json'] },
     ],
   };
-  const result = targetWindow
-    ? await dialog.showOpenDialog(targetWindow, dialogOptions)
-    : await dialog.showOpenDialog(dialogOptions);
+  const result = await showSnapshotDialogOnce(() => (targetWindow
+    ? dialog.showOpenDialog(targetWindow, dialogOptions)
+    : dialog.showOpenDialog(dialogOptions)));
   if (result.canceled || result.filePaths.length === 0) {
     return { canceled: true };
   }
@@ -1851,9 +1870,9 @@ ipcMain.handle('canva-banana:file-menu-begin-save-snapshot', async (event, paylo
     defaultPath: join(app.getPath('documents'), suggestedName),
     filters: [{ name: t('desktop.snapshotFilter'), extensions: ['bcsnap'] }],
   };
-  const result = targetWindow
-    ? await dialog.showSaveDialog(targetWindow, dialogOptions)
-    : await dialog.showSaveDialog(dialogOptions);
+  const result = await showSnapshotDialogOnce(() => (targetWindow
+    ? dialog.showSaveDialog(targetWindow, dialogOptions)
+    : dialog.showSaveDialog(dialogOptions)));
   if (result.canceled || !result.filePath) {
     return { canceled: true };
   }

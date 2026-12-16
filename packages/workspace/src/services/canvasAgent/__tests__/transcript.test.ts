@@ -50,7 +50,7 @@ describe('canvas agent transcript', () => {
   });
 
   it('keeps what a replace question said about copies and running nodes', () => {
-    const entries = [{ source: 'backup', safetyCopy: true, nodesRunning: true }, { source: 'backup', originalCopy: true }, { source: 'file' }].map((replaceCanvas, index) => ({
+    const entries = [{ source: 'backup', safetyCopy: true, nodesRunning: true }, { source: 'backup', originalCopy: true }, { source: 'file' }, { source: 'empty', fileName: 'scene.bcsnap' }].map((replaceCanvas, index) => ({
       kind: 'approval', id: `a${index}`, toolCallId: `c${index}`, requestId: `r${index}`, status: 'denied',
       summary: { tool: 'replace_canvas', toolClass: 'destructive', inputIds: [], details: [], replaceCanvas },
     }));

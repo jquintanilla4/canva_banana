@@ -27,7 +27,7 @@ export type ApprovalSummary = {
   blocked?: ApprovalBlock[];
 };
 
-export type ReplaceCanvasSummary = { source: 'backup' | 'file'; fileName?: string; savedAt?: number; safetyCopy?: true; originalCopy?: true; nodesRunning?: true };
+export type ReplaceCanvasSummary = { source: 'backup' | 'file' | 'empty'; fileName?: string; savedAt?: number; safetyCopy?: true; originalCopy?: true; nodesRunning?: true };
 
 export type BatchApprovalSummary = {
   fileName: string;

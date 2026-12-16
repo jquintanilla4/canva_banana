@@ -87,6 +87,7 @@ export type DesktopSettingsPayload = Partial<Record<DesktopSettingsKey, string>>
 export type DesktopFileMenuCommand =
   | 'importSnapshot'
   | 'exportSnapshot'
+  | 'closeSnapshot'
   | 'openBackups'
   | 'toggleAutosave'
   | 'toggleZoomLevelBadge'

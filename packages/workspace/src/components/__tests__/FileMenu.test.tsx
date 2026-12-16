@@ -15,6 +15,8 @@ describe('FileMenu', () => {
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -52,6 +54,8 @@ describe('FileMenu', () => {
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -83,6 +87,8 @@ describe('FileMenu', () => {
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -117,6 +123,8 @@ describe('FileMenu', () => {
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -151,6 +159,8 @@ describe('FileMenu', () => {
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -181,6 +191,8 @@ describe('FileMenu', () => {
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -211,6 +223,8 @@ describe('FileMenu', () => {
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -231,5 +245,37 @@ describe('FileMenu', () => {
     expect(toggle.textContent).toContain('Off');
     fireEvent.click(toggle);
     expect(handleToggleSoundCaptions).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the snapshot from the menu and shows a shortcut only where it works', () => {
+    const onCloseSnapshot = vi.fn();
+    render(
+      <FileMenu
+        isOpen
+        onToggle={vi.fn()}
+        onClose={vi.fn()}
+        onImportSnapshot={vi.fn()}
+        onExportSnapshot={vi.fn()}
+        onCloseSnapshot={onCloseSnapshot}
+        shortcuts={{ import: true, export: true, close: false }}
+        onOpenBackups={vi.fn()}
+        autosaveEnabled
+        onToggleAutosave={vi.fn()}
+        showZoomLevelBadge
+        onToggleZoomLevelBadge={vi.fn()}
+        trackpadMode={false}
+        onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
+        onOpenDebugLog={vi.fn()}
+        onOpenJimengCanvasSetup={vi.fn()}
+        onOpenAbout={vi.fn()}
+      />
+    );
+    const closeItem = screen.getByRole('menuitem', { name: 'Close Snapshot' });
+    fireEvent.click(closeItem);
+    expect(onCloseSnapshot).toHaveBeenCalledOnce();
+    expect(closeItem.getAttribute('aria-keyshortcuts')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Import Snapshot' }).getAttribute('aria-keyshortcuts')).toMatch(/^(Meta|Control)\+O$/);
   });
 });
