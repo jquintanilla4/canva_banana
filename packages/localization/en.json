@@ -346,6 +346,7 @@
   "agent.status.working": "Working…",
   "agent.status.stopped": "Stopped.",
   "agent.error.response": "The assistant couldn't finish: {detail}",
+  "agent.error.unreachable": "The assistant couldn't connect to OpenRouter after several tries. Check your connection, then ask it to continue.",
   "agent.moreSteps": "Show {count} earlier steps",
   "agent.tool.inspect_canvas": "Checked the canvas",
   "agent.tool.list_items": "Looked through canvas items",

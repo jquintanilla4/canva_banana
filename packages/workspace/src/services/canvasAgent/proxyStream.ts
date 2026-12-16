@@ -10,6 +10,7 @@ import {
 import type { ProxyAssistantMessageEvent, StreamFn } from '@earendil-works/pi-agent-core';
 
 export const CANVAS_AGENT_STREAM_PATH = '/api/canvas-agent/stream';
+export const PROVIDER_UNREACHABLE = 'provider_unreachable';
 
 type StreamingToolCall = ToolCall & { partialJson?: string };
 

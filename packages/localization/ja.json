@@ -346,6 +346,7 @@
   "agent.status.working": "作業中…",
   "agent.status.stopped": "停止しました。",
   "agent.error.response": "アシスタントが完了できませんでした: {detail}",
+  "agent.error.unreachable": "アシスタントは何度か試しましたが、OpenRouter に接続できませんでした。接続を確認してから、続けるよう伝えてください。",
   "agent.moreSteps": "前の手順を{count}件表示",
   "agent.tool.inspect_canvas": "キャンバスを確認しました",
   "agent.tool.list_items": "キャンバスのアイテムを確認しました",

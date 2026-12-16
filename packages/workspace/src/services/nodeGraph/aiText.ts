@@ -4,6 +4,7 @@ import type { UiMessage } from '../../localization/uiMessage';
 import type { CanvasImage } from '../../types';
 import { getCanvasAgentModel } from '../canvasAgent/agentModel';
 import { createDefaultCanvasAgentStreamFn } from '../canvasAgent/defaultStream';
+import { PROVIDER_UNREACHABLE } from '../canvasAgent/proxyStream';
 import { createItemThumbnail } from '../canvasAgent/thumbnails';
 import { workspaceFetch } from '../workspaceSession';
 import type { TextRequest } from './recipe';
@@ -112,7 +113,10 @@ export const writeText = async (
       limitReached.abort();
       break;
     }
-    if (event.type === 'error') return { status: 'failed', message: describeProblem(problem) };
+    if (event.type === 'error') {
+      const unreachable = event.error.errorMessage === PROVIDER_UNREACHABLE;
+      return { status: 'failed', message: describeProblem(unreachable ? 'offline' : problem) };
+    }
   }
   if (signal.aborted) return { status: 'cancelled' };
   const written = trimToLimit(text.trim(), MAX_DRAFT_CHARS);

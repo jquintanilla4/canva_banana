@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { PromptChatPanel } from '../PromptChatPanel';
+import { PROVIDER_UNREACHABLE } from '../../services/canvasAgent/proxyStream';
 import { agentScript, lastUserText, never, reply } from '../../test/scriptedAgentStream';
 import type { CanvasAgentHost } from '../../services/canvasAgent/types';
 import { createFakeAgentHost, fakeCanvasItem } from '../../test/fakeAgentHost';
@@ -168,6 +169,14 @@ describe('PromptChatPanel', () => {
     expect(await screen.findByText('Fresh reply')).toBeTruthy();
     expect(lastUserText(agentScript.calls[1])).toBe('Fresh request');
     expect(agentScript.calls[1].messages.some(message => message.role === 'user' && JSON.stringify(message).includes('First pending request'))).toBe(false);
+  });
+
+  it('says when the assistant could not connect, without the raw code', async () => {
+    agentScript.queue(fauxAssistantMessage('', { stopReason: 'error', errorMessage: PROVIDER_UNREACHABLE }));
+    renderHarness({ initialOpen: true });
+    sendMessage('Hello');
+    await waitFor(() => expect(screen.getByText(/couldn't connect to OpenRouter after several tries/)).toBeTruthy());
+    expect(screen.queryByText(new RegExp(PROVIDER_UNREACHABLE))).toBeNull();
   });
 
   it('shows the error when the assistant cannot answer', async () => {

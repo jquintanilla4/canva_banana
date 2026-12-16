@@ -13,7 +13,7 @@ export type HeldStream = {
   signal?: AbortSignal | null;
   write: (text: string) => void;
   finish: () => void;
-  fail: () => void;
+  fail: (errorMessage?: string) => void;
 };
 
 export const createTextStreams = () => {
@@ -37,8 +37,8 @@ export const createTextStreams = () => {
         send({ type: 'done', reason: 'stop', usage: USAGE });
         close();
       },
-      fail: () => {
-        send({ type: 'error', reason: 'error', errorMessage: 'provider detail', usage: USAGE });
+      fail: (errorMessage = 'provider detail') => {
+        send({ type: 'error', reason: 'error', errorMessage, usage: USAGE });
         close();
       },
     });

@@ -7,6 +7,7 @@ import { getCanvasAgentModel } from '../services/canvasAgent/agentModel';
 import { applyAgentEvent, interruptRunningTools, type AgentEventState } from '../services/canvasAgent/agentEvents';
 import { createCsvAttachmentStore } from '../services/canvasAgent/csvAttachment';
 import { createApprovalRegistry, type ApprovalDecision, type ApprovalRegistry } from '../services/canvasAgent/approvals';
+import { PROVIDER_UNREACHABLE } from '../services/canvasAgent/proxyStream';
 import { createCanvasAgent, replayMessages, type CanvasAgentRuntime } from '../services/canvasAgent/createCanvasAgent';
 import {
   capTranscriptEntries,
@@ -25,6 +26,7 @@ const DEFAULT_MODEL: CanvasAgentModelId = DEFAULT_CANVAS_AGENT_MODEL_ID;
 
 export type CanvasAgentSessionMessages = {
   stopped: string;
+  unreachable: string;
   failed: (detail: string) => string;
 };
 
@@ -58,6 +60,10 @@ const lastAssistant = (runtime: CanvasAgentRuntime): AssistantMessage | undefine
   const message = [...runtime.agent.state.messages].reverse().find(candidate => candidate.role === 'assistant');
   return message?.role === 'assistant' ? message : undefined;
 };
+
+const describeFailure = (messages: CanvasAgentSessionMessages, detail = '') => (
+  detail === PROVIDER_UNREACHABLE ? messages.unreachable : messages.failed(detail)
+);
 
 const setApprovalStatus = (requestId: string, status: ApprovalEntry['status']): EntriesUpdate => entries => entries.map(entry => (
   entry.kind === 'approval' && entry.requestId === requestId ? { ...entry, status } : entry
@@ -232,7 +238,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       const notice: ChatTranscriptEntry | null = activeRun.stopped || final?.stopReason === 'aborted'
         ? { kind: 'notice', id: createConversationId(), tone: 'info', text: latest.current.messages.stopped }
         : final?.stopReason === 'error'
-          ? { kind: 'notice', id: createConversationId(), tone: 'error', text: latest.current.messages.failed(final.errorMessage ?? '') }
+          ? { kind: 'notice', id: createConversationId(), tone: 'error', text: describeFailure(latest.current.messages, final.errorMessage) }
           : null;
       const settled = expirePendingApprovals(interruptRunningTools(state.entries));
       state = { ...state, streamingText: '', entries: notice ? [...settled, notice] : settled };

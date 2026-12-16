@@ -77,6 +77,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
   const history = useChatHistory({ onCleared: handleHistoryCleared, defaultFolderName: t('chat.newFolder') });
   const messages = useMemo<CanvasAgentSessionMessages>(() => ({
     stopped: t('agent.status.stopped'),
+    unreachable: t('agent.error.unreachable'),
     failed: detail => t('agent.error.response', { detail }),
   }), [t]);
   const session = useCanvasAgentSession({

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createFauxCore, fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
+import { createModels } from '@earendil-works/pi-ai/models';
+import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter';
 import { createSecureBackendServer } from './server.mjs';
 import { CANVAS_AGENT_STREAM_PATH } from './canvas-agent-stream.mjs';
 import { createCanvasAgentModelCatalog } from './canvas-agent-models.mjs';
@@ -258,6 +260,60 @@ test('canvas agent stream hides provider error details', async (t) => {
   assert.equal(error.type, 'error');
   assert.doesNotMatch(error.errorMessage, /secret/);
   assert.ok(error.usage);
+});
+
+const openRouterStreamWith = (fetchImpl) => {
+  const models = createModels();
+  models.setProvider(openrouterProvider());
+  return (model, context, options) => models.streamSimple(model, context, { ...options, fetch: fetchImpl });
+};
+
+const connectTimeout = () => new TypeError('fetch failed', { cause: new Error('Connect Timeout Error') });
+
+const completionResponse = (text) => new Response([
+  { id: 'reply-1', choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }] },
+  { id: 'reply-1', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+
+test('canvas agent stream retries a failed connection and then answers', async (t) => {
+  let attempts = 0;
+  const url = await startServer(t, {
+    streamImpl: openRouterStreamWith(async () => {
+      attempts += 1;
+      if (attempts === 1) throw connectTimeout();
+      return completionResponse('Hello.');
+    }),
+  });
+  const events = parseEvents(await (await post(url, requestBody())).text());
+  assert.equal(attempts, 2);
+  assert.equal(events.filter(({ type }) => type === 'text_delta').map(({ delta }) => delta).join(''), 'Hello.');
+  assert.equal(events.at(-1).type, 'done');
+});
+
+test('canvas agent stream says the provider is unreachable once its retries run out', async (t) => {
+  let attempts = 0;
+  const url = await startServer(t, {
+    streamImpl: openRouterStreamWith(async () => {
+      attempts += 1;
+      throw connectTimeout();
+    }),
+  });
+  const events = parseEvents(await (await post(url, requestBody())).text());
+  assert.equal(attempts, 4);
+  assert.deepEqual(events.map(({ type, errorMessage }) => [type, errorMessage]), [['error', 'provider_unreachable']]);
+});
+
+test('canvas agent stream does not retry a request the provider refuses', async (t) => {
+  let attempts = 0;
+  const url = await startServer(t, {
+    streamImpl: openRouterStreamWith(async () => {
+      attempts += 1;
+      return new Response(JSON.stringify({ error: { message: 'upstream secret detail' } }), { status: 400 });
+    }),
+  });
+  const events = parseEvents(await (await post(url, requestBody())).text());
+  assert.equal(attempts, 1);
+  assert.equal(events.at(-1).errorMessage, 'The assistant could not complete this response.');
 });
 
 test('canvas agent stream aborts the upstream call when the client disconnects', async (t) => {

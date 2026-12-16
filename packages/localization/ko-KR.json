@@ -346,6 +346,7 @@
   "agent.status.working": "작업 중…",
   "agent.status.stopped": "중지했습니다.",
   "agent.error.response": "어시스턴트가 완료하지 못했습니다: {detail}",
+  "agent.error.unreachable": "어시스턴트가 여러 번 시도했지만 OpenRouter에 연결하지 못했습니다. 연결을 확인한 다음 계속하라고 요청하세요.",
   "agent.moreSteps": "이전 단계 {count}개 보기",
   "agent.tool.inspect_canvas": "캔버스를 확인했습니다",
   "agent.tool.list_items": "캔버스 항목을 살펴봤습니다",

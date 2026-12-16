@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTextStreams } from '../../../test/textStream';
+import { PROVIDER_UNREACHABLE } from '../../canvasAgent/proxyStream';
 import { DEFAULT_CANVAS_AGENT_MODEL_ID } from '../../openRouterChatService';
 import { AI_TEXT_SYSTEM_PROMPT, writeText, type WriteTextOutcome } from '../aiText';
 import type { TextRequest } from '../recipe';
@@ -79,6 +80,14 @@ describe('writing text with a model', () => {
     ];
     const outcomes: WriteTextOutcome[] = await Promise.all(cases.map(([fetchImpl]) => write({}, fetchImpl)));
     expect(outcomes).toEqual(cases.map(([, key]) => ({ status: 'failed', message: { key } })));
+  });
+
+  it('says to check the connection when the provider cannot be reached', async () => {
+    const { streams, fetchImpl } = createTextStreams();
+    const writing = write({}, fetchImpl);
+    await vi.waitFor(() => expect(streams).toHaveLength(1));
+    streams[0].fail(PROVIDER_UNREACHABLE);
+    expect(await writing).toEqual({ status: 'failed', message: { key: 'nodes.write.offline' } });
   });
 
   it('reports a broken stream and an empty answer as failures', async () => {

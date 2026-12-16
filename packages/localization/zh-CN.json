@@ -346,6 +346,7 @@
   "agent.status.working": "处理中…",
   "agent.status.stopped": "已停止。",
   "agent.error.response": "助手未能完成：{detail}",
+  "agent.error.unreachable": "助手多次尝试后仍无法连接 OpenRouter。请检查网络，然后让助手继续。",
   "agent.moreSteps": "显示之前的 {count} 个步骤",
   "agent.tool.inspect_canvas": "已查看画布",
   "agent.tool.list_items": "已浏览画布项目",
