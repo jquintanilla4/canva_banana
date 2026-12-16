@@ -44,8 +44,28 @@ Everything a person can do in the app should also work through the canvas assist
 - Behave the same on every provider of a model.
 - Hide the model's name everywhere during a blind test. Add a new provider or a brand that is not the first word of a label to `PROVIDER_WORDS` in `services/canvasAgent/modelNames.ts`.
 
+### Every view
+
+The app has three views of the same project: the canvas, the node view, and both side by side. Every new feature and model must work in all three, in the same change. Paths below are under `packages/workspace/src/`.
+
+- Decide how the feature appears in the node view before you build it, and choose the first of these that fits:
+  1. It is about the whole app, such as a panel, a shortcut, or a toolbar button. Make it work whichever view is open and whichever side is active.
+  2. It acts on an item. Add it to the node's item actions (`components/nodes/NodeItemActions.tsx`) through the same handler the canvas uses.
+  3. It changes what a generation sends. Show it in the node's settings, and save it in the node's recipe.
+  4. It makes something from inputs, or is a step people would chain or run again. Give it a node of its own, or add it to an existing tool node.
+  5. It only makes sense on the canvas, such as drawing. Open it from the node as an edit session (`hooks/useNodeEditSession.ts`).
+- If it does not belong in the node view, such as layer order, write down why instead of skipping it silently.
+- Add or update its row in the [parity table](docs/node-view-plan.md#parity-with-the-canvas).
+- A new model needs no node of its own. It appears in the Generate image or Generate video node, or in a tool node through `services/nodeGraph/toolModels.ts`. For each new model:
+  - Add a row to `IMAGE_CASES` or `VIDEO_CASES` in `services/nodeGraph/__tests__/modelCases.ts`. A test fails while a model in the pickers has no row. Check that the ports match the inputs the model takes.
+  - Give each new setting a section and a short label in `services/nodeGraph/settingRows.ts`.
+  - Check that a result reopens in its node with the same model, settings, and inputs, and that changing a setting or an input marks the node as out of date.
+- A new kind of node needs all of these: the add menu, ports, saving and reopening, undo, duplicate, groups, saved workflows, Run all, the blind test, and the assistant's node tools.
+- Keep one copy of the logic. The views share the same items, history, queue, and handlers, so never write a second version for nodes.
+
 ### Test it
 
+- Try the change in the running app in the canvas, the node view, and the split view, with each side active in turn. Include a narrow window and open side panels when you change the layout.
 - Unit-test assistant rules against the real model controls, as in `agentVideoInputMode.test.tsx`, `agentEditOutputSize.test.tsx`, `agentSettingControls.test.tsx`, and `newestModels.test.ts`. Add the new model to those tables.
 - Ask the assistant for the feature in the running app, in plain words. Include Japanese, Chinese, and Korean when you change the system prompt or how it answers.
 - The default assistant model is small and its answers vary. Repeat a request several times before trusting a wording change, starting from a different active model. Declining the approval card keeps these tries free of generation costs.
