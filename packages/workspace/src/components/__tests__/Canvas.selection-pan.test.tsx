@@ -782,6 +782,82 @@ describe('Canvas selection temporary pan', () => {
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   });
 
+  describe('the toolbar slider of a selected clip that has its own transport', () => {
+    const clip = { width: 320, height: 240, isPlaying: false, videoDuration: 10 };
+    const start = { x: 100, y: 100 };
+    const end = { x: 200, y: 180 };
+    const getToolbarSlider = () => screen.queryByRole('slider', { name: 'Position in clip' });
+    const showClips = (clips: CanvasImage[]) => {
+      const view = render(<Canvas {...buildCanvasProps({ images: clips, selectedImageIds: [clips[0].id], tool: Tool.SELECTION })} />);
+      return view.container.querySelector('[data-canvas-root]') as HTMLElement;
+    };
+
+    it.each([
+      ['the clip is dragged', start, { button: 0 }],
+      ['the canvas is panned', start, { button: 1 }],
+      ['a selection box is drawn', { x: 600, y: 500 }, { button: 0, metaKey: true }],
+    ])('stays away while %s', (_name, from, init) => {
+      const root = showClips([{ ...buildVideo(), ...clip }]);
+      expect(getToolbarSlider()).toBeNull();
+      fireEvent.mouseDown(root, { clientX: from.x, clientY: from.y, ...init });
+      fireEvent.mouseMove(root, { clientX: end.x, clientY: end.y, ...init });
+      expect(screen.queryByRole('slider', { name: 'Video playhead' })).toBeNull();
+      expect(getToolbarSlider()).toBeNull();
+      fireEvent.mouseUp(root, { clientX: end.x, clientY: end.y, ...init });
+      expect(getToolbarSlider()).toBeNull();
+    });
+
+    it('stays away while Space is held to pan', () => {
+      const root = showClips([{ ...buildVideo(), ...clip }]);
+      fireEvent.mouseMove(root, { clientX: 100, clientY: 100 });
+      expect(screen.getByRole('slider', { name: 'Video playhead' })).toBeTruthy();
+      root.focus();
+      fireEvent.keyDown(window, { code: 'Space', key: ' ' });
+      expect(screen.queryByRole('slider', { name: 'Video playhead' })).toBeNull();
+      expect(getToolbarSlider()).toBeNull();
+      fireEvent.keyUp(window, { code: 'Space', key: ' ' });
+      expect(getToolbarSlider()).toBeNull();
+    });
+
+    it('leaves the selected clip its own controls for the keyboard while the pointer is on another clip', () => {
+      const root = showClips([{ ...buildVideo(), ...clip }, { ...buildVideo('video-2'), ...clip, x: 400 }]);
+      const playhead = screen.getByRole('slider', { name: 'Video playhead' });
+      playhead.focus();
+      fireEvent.mouseMove(root, { clientX: 450, clientY: 100 });
+      expect(screen.getAllByRole('slider', { name: 'Video playhead' })).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: 'Play' })).toHaveLength(2);
+      expect(playhead.parentElement?.className).toContain('opacity-0');
+      expect(getToolbarSlider()).toBeNull();
+      expect(document.activeElement).toBe(playhead);
+      fireEvent.mouseMove(root, { clientX: 100, clientY: 100 });
+      expect(screen.getAllByRole('slider', { name: 'Video playhead' })).toEqual([playhead]);
+      expect(document.activeElement).toBe(playhead);
+    });
+
+    it('comes back when the clip is dropped under another item', () => {
+      const selected = { ...buildVideo(), ...clip };
+      const foreground = { ...buildImage(), x: 600 };
+      const getProps = (x: number) => buildCanvasProps({ images: [{ ...selected, x }, foreground], selectedImageIds: [selected.id], tool: Tool.SELECTION });
+      const { container, rerender } = render(<Canvas {...getProps(selected.x)} />);
+      const root = container.querySelector('[data-canvas-root]') as HTMLElement;
+      fireEvent.mouseDown(root, { clientX: start.x, clientY: start.y, button: 0 });
+      fireEvent.mouseMove(root, { clientX: 550, clientY: 100, button: 0 });
+      rerender(<Canvas {...getProps(460)} />);
+      expect(getToolbarSlider()).toBeNull();
+      fireEvent.mouseUp(root, { clientX: 550, clientY: 100, button: 0 });
+      expect(getToolbarSlider()).toBeTruthy();
+    });
+
+    it('stays in place while a clip too small for a transport is dragged', () => {
+      const root = showClips([{ ...buildVideo(), ...clip, width: 60, height: 40 }]);
+      expect(getToolbarSlider()).toBeTruthy();
+      fireEvent.mouseDown(root, { clientX: 30, clientY: 30, button: 0 });
+      fireEvent.mouseMove(root, { clientX: 90, clientY: 90, button: 0 });
+      expect(getToolbarSlider()).toBeTruthy();
+      fireEvent.mouseUp(root, { clientX: 90, clientY: 90, button: 0 });
+    });
+  });
+
   it.each([Tool.BRUSH, Tool.ERASE, Tool.NOTE])('does not overlay video transport while using %s', tool => {
     const video = { ...buildVideo(), width: 320, height: 240, isPlaying: false };
     const { container } = render(<Canvas {...buildCanvasProps({ images: [video], tool })} />);

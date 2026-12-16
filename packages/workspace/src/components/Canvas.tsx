@@ -1162,22 +1162,31 @@ export const Canvas: React.FC<CanvasProps> = ({
     setScrubbingVideoId(null);
     setTimelineSession({ documentVersion, selectionKey, sourceId, view: { kind: 'open' } });
   };
-  const hoverTransportId = isPanning || isDragging || isMarqueeSelecting ? null : hoveredVideoId;
+  const isMovingCanvas = isPanning || isDragging || isMarqueeSelecting;
+  const hoverTransportId = isMovingCanvas ? null : hoveredVideoId;
   const scrubbedVideo = scrubbingVideoId ? images.find(image => image.id === scrubbingVideoId) : undefined;
   const hoveredVideo = hoverTransportId ? images.find(image => image.id === hoverTransportId) : undefined;
-  const transportSource = scrubbedVideo ?? hoveredVideo ?? selectedImage;
-  const transportBounds = transportSource && isVideoImage(transportSource) ? getImageBounds(transportSource) : null;
-  const overlapsTransport = (bounds: NonNullable<typeof transportBounds>) => transportBounds
-    && bounds.minX < transportBounds.maxX && bounds.maxX > transportBounds.minX
-    && bounds.minY < transportBounds.maxY && bounds.maxY > transportBounds.minY;
-  const transportObscured = transportBounds && (
-    images.slice(images.findIndex(image => image.id === transportSource?.id) + 1).some(image => overlapsTransport(getImageBounds(image)))
-    || notes.some(note => note.anchor && overlapsTransport(getNotePinGeometry(note.anchor, scale).bounds))
+  const isCovered = (video: CanvasImage): boolean => {
+    const area = getImageBounds(video);
+    const overlaps = (bounds: typeof area) => bounds.minX < area.maxX && bounds.maxX > area.minX && bounds.minY < area.maxY && bounds.maxY > area.minY;
+    return images.slice(images.findIndex(image => image.id === video.id) + 1).some(image => overlaps(getImageBounds(image)))
+      || notes.some(note => note.anchor && overlaps(getNotePinGeometry(note.anchor, scale).bounds));
+  };
+  const isSelecting = (activeTool: Tool): boolean => activeTool === Tool.SELECTION || activeTool === Tool.FREE_SELECTION;
+  const canHoldTransport = (video: CanvasImage): boolean => (
+    isSelecting(tool)
+    && video.width * scale >= 80 && video.height * scale >= 48 && !isCovered(video)
   );
-  const transportVideo = transportSource && isVideoImage(transportSource) && !timelineVideo && !transportObscured
-    && (currentTool === Tool.SELECTION || currentTool === Tool.FREE_SELECTION)
-    && !isPanning && !isDragging && !isMarqueeSelecting
-    && transportSource.width * scale >= 80 && transportSource.height * scale >= 48 ? transportSource : null;
+  const transportVideos = timelineVideo || isMovingCanvas || !isSelecting(currentTool) ? [] : [...new Set([selectedImage, scrubbedVideo ?? hoveredVideo])]
+    .filter(image => image != null)
+    .filter(isVideoImage)
+    .filter(canHoldTransport);
+  const selectedVideoId = selectedImage && isVideoImage(selectedImage) ? selectedImage.id : null;
+  const [toolbarTransport, setToolbarTransport] = useState<{ videoId: string | null; isNeeded: boolean }>({ videoId: null, isNeeded: false });
+  if (!isMovingCanvas || toolbarTransport.videoId !== selectedVideoId) {
+    const isNeeded = selectedImage !== null && selectedVideoId !== null && !canHoldTransport(selectedImage);
+    if (toolbarTransport.videoId !== selectedVideoId || toolbarTransport.isNeeded !== isNeeded) setToolbarTransport({ videoId: selectedVideoId, isNeeded });
+  }
   const selectedImageHasTopBadge = Boolean(selectedImage && (
     referenceImageOrderLabels?.[selectedImage.id]
     || (isKlingO3VideoInputMode && sourceVideoId === selectedImage.id)
@@ -1412,8 +1421,9 @@ export const Canvas: React.FC<CanvasProps> = ({
           )}
         </div>
       )}
-      {!isPresentationMode && transportVideo && !cropMode && !transformMode && (
+      {!isPresentationMode && !cropMode && !transformMode && transportVideos.map(transportVideo => (
         <div
+          key={transportVideo.id}
           className="pointer-events-none absolute z-[99] overflow-hidden"
           style={{
             left: (transportVideo.x + transportVideo.width / 2) * scale + pan.x,
@@ -1424,7 +1434,6 @@ export const Canvas: React.FC<CanvasProps> = ({
           }}
         >
           <CanvasVideoTransport
-            key={transportVideo.id}
             video={transportVideo.element}
             savedDuration={transportVideo.videoDuration}
             isPlaying={Boolean(transportVideo.isPlaying)}
@@ -1437,7 +1446,7 @@ export const Canvas: React.FC<CanvasProps> = ({
             ))}
           />
         </div>
-      )}
+      ))}
       {!isPresentationMode && selectedImage && !cropMode && !transformMode && (
         <div
           role="group"
@@ -1461,7 +1470,7 @@ export const Canvas: React.FC<CanvasProps> = ({
               </ActionButton>
             </>
           )}
-          {(selectedImageIsAudio || (selectedImageIsVideo && transportVideo?.id !== selectedImage.id && !timelineVideo)) && (
+          {(selectedImageIsAudio || (selectedImageIsVideo && toolbarTransport.isNeeded && !timelineVideo)) && (
             <>
             <ActionButton
               onClick={() => toggleMediaPlayback(selectedImage.id)}
