@@ -712,6 +712,7 @@
   "snapshot.closedWithCopy": "快照已关闭。包含最新更改的副本在备份中。",
   "snapshot.nothingOpen": "没有打开的快照",
   "snapshot.closeSaveFailed": "无法将最新更改保存到 {name}。请在备份中查找副本。",
+  "snapshot.finishingSave": "正在将最新更改保存到 {name}。保存完成后将打开。",
   "snapshot.closeWhileExporting": "仍在导出。请在导出完成后再关闭快照。",
   "snapshot.closeNodesRunning": "有节点仍在运行。如果现在关闭快照，正在生成的媒体将添加到空画布中；正在写的文本和尚未开始的步骤将被丢弃。仍要关闭吗？",
   "snapshot.closeSafetyCopyFailed": "无法保存当前画布的完整安全副本。仍要关闭吗？当前画布将被清空，且无法通过撤销恢复。",

@@ -712,6 +712,7 @@
   "snapshot.closedWithCopy": "Snapshot closed. A copy with your latest changes is in Backups.",
   "snapshot.nothingOpen": "No snapshot is open",
   "snapshot.closeSaveFailed": "Your latest changes could not be saved to {name}. Look for a copy in Backups.",
+  "snapshot.finishingSave": "Saving your latest changes to {name}. It opens when that is done.",
   "snapshot.closeWhileExporting": "An export is still running. Close the snapshot when it finishes.",
   "snapshot.closeNodesRunning": "A node is still running. If you close the snapshot now, media it makes will be added to the empty canvas. Text it is writing and steps that have not started are dropped. Close it anyway?",
   "snapshot.closeSafetyCopyFailed": "A complete safety copy of the current canvas could not be saved. Close anyway? The current canvas will be cleared, and undo cannot bring it back.",

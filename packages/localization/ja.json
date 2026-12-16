@@ -712,6 +712,7 @@
   "snapshot.closedWithCopy": "スナップショットを閉じました。最新の変更を含むコピーはバックアップにあります。",
   "snapshot.nothingOpen": "開いているスナップショットはありません",
   "snapshot.closeSaveFailed": "最新の変更を{name}に保存できませんでした。バックアップにコピーがないか確認してください。",
+  "snapshot.finishingSave": "最新の変更を{name}に保存しています。終わると開きます。",
   "snapshot.closeWhileExporting": "まだ書き出し中です。終わってからスナップショットを閉じてください。",
   "snapshot.closeNodesRunning": "ノードがまだ実行中です。今スナップショットを閉じると、作成中のメディアは空のキャンバスに追加されます。書き込み中のテキストと、まだ始まっていないステップは破棄されます。このまま閉じますか？",
   "snapshot.closeSafetyCopyFailed": "現在のキャンバスの完全な安全コピーを保存できませんでした。このまま閉じますか？現在のキャンバスは消去され、元に戻すことはできません。",

@@ -24,11 +24,12 @@ const settersFor = <T,>(values: object) => new Proxy(values, {
 const renderCanvas = () => {
   const setSelectedImageIds = vi.fn();
   const setError = vi.fn();
+  const setToastMessage = vi.fn();
   const noteLabelCounterRef = { current: 7 };
   const rendered = renderHook(() => {
     const history = useCanvasHistory();
     const io = useSnapshotIO({
-      ui: settersFor({ appMode: 'CANVAS', tool: Tool.PAN, brushSize: 20, eraserSize: 20, brushColor: '#ff0000', prompt: history.prompt, setPrompt: history.setPrompt, setError, apiProvider: 'fal' }),
+      ui: settersFor({ appMode: 'CANVAS', tool: Tool.PAN, brushSize: 20, eraserSize: 20, brushColor: '#ff0000', prompt: history.prompt, setPrompt: history.setPrompt, setError, setToastMessage, apiProvider: 'fal' }),
       fal: settersFor<UseFalSettingsResult>({ flux3KeyframeTimings: [] }),
       selection: settersFor<SelectionStateResult>({ selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [], seedanceReferenceOrderIds: [], elementImageIds: [], videoLastFrameImageId: null, setSelectedImageIds }),
       noteLabelCounterRef,
@@ -51,23 +52,27 @@ const renderCanvas = () => {
     await act(async () => { outcome = await result.current.io.closeSnapshot(options); });
     return outcome;
   };
-  return { result, addNote, exportFile, close, setError, setSelectedImageIds, noteLabelCounterRef };
+  return { result, addNote, exportFile, close, setError, setToastMessage, setSelectedImageIds, noteLabelCounterRef };
 };
 
-const createFile = () => {
+const createFile = (name = 'scene.bcsnap') => {
   const writes: string[] = [];
+  const bytes: Blob[] = [];
   const handle = {
-    name: 'scene.bcsnap',
+    kind: 'file',
+    name,
+    getFile: vi.fn(async () => new File([bytes.at(-1)!], name)),
     createWritable: vi.fn(async () => {
       let text = '';
+      const parts: BlobPart[] = [];
       return {
-        write: async (data: Uint8Array | string | Blob) => { text += typeof data === 'string' ? data : new TextDecoder().decode(data instanceof Blob ? await data.arrayBuffer() : data); },
-        close: async () => { writes.push(text); },
+        write: async (data: Uint8Array<ArrayBuffer> | string | Blob) => { parts.push(data); text += typeof data === 'string' ? data : new TextDecoder().decode(data instanceof Blob ? await data.arrayBuffer() : data); },
+        close: async () => { writes.push(text); bytes.push(new Blob(parts)); },
         abort: async () => {},
       };
     }),
   };
-  return { handle, writes };
+  return { handle, writes, bytes };
 };
 
 let file: ReturnType<typeof createFile>;
@@ -79,6 +84,8 @@ beforeEach(() => {
 
 afterEach(() => {
   Reflect.deleteProperty(window, 'showSaveFilePicker');
+  Reflect.deleteProperty(window, 'showOpenFilePicker');
+  Reflect.deleteProperty(window, 'canvaBananaDesktop');
   vi.clearAllMocks();
 });
 
@@ -154,27 +161,150 @@ describe('closing a snapshot', () => {
     expect(file.writes).toHaveLength(1);
   });
 
-  it('closes at once when the file is slow, and opens a file only after that save ends', async () => {
-    const { addNote, exportFile, result } = renderCanvas();
-    addNote();
-    await exportFile();
+  const pickToOpen = (handle: unknown) => {
+    const picker = vi.fn(async () => [handle]);
+    Object.assign(window, { showOpenFilePicker: picker });
+    return picker;
+  };
+
+  const closeWithSlowSave = async (failure?: Error) => {
+    const canvas = renderCanvas();
+    canvas.addNote();
+    await canvas.exportFile();
+    editNote(canvas.result, 'Last edit');
     let release: () => void = () => {};
     const write = file.handle.createWritable.getMockImplementation()!;
-    file.handle.createWritable.mockImplementationOnce(async () => { await new Promise<void>(resolve => { release = resolve; }); return write(); });
-    const showOpenFilePicker = vi.fn(async () => { throw Object.assign(new Error('closed'), { name: 'AbortError' }); });
-    Object.assign(window, { showOpenFilePicker });
+    file.handle.createWritable.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { release = resolve; });
+      if (failure) throw failure;
+      return write();
+    });
+    expect(await canvas.close()).toMatchObject({ status: 'closed' });
+    await vi.waitFor(() => expect(file.handle.createWritable).toHaveBeenCalledTimes(2));
+    return { ...canvas, finishSave: () => release() };
+  };
+
+  it('closes at once when the file is slow, and reopens that file with the edits once they are saved', async () => {
+    const { result, finishSave, setToastMessage } = await closeWithSlowSave();
+    pickToOpen(file.handle);
+    let opening: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      opening = result.current.io.importSnapshotWithPicker(() => {});
+      await new Promise(resolve => setTimeout(resolve, 450));
+    });
+    expect(file.handle.getFile).not.toHaveBeenCalled();
+    expect(setToastMessage).toHaveBeenLastCalledWith({ key: 'snapshot.finishingSave', values: { name: 'scene.bcsnap' } });
+    await act(async () => { finishSave(); expect(await opening).toEqual({ status: 'imported', fileName: 'scene.bcsnap' }); });
+    expect(result.current.history.displayedNotes).toMatchObject([{ text: 'Last edit' }]);
+  });
+
+  it('opens another file without waiting for that save', async () => {
+    const { result, finishSave } = await closeWithSlowSave();
+    const other = createFile('other.bcsnap');
+    other.bytes.push(file.bytes[0]);
+    pickToOpen(other.handle);
+    await act(async () => { expect(await result.current.io.importSnapshotWithPicker(() => {})).toMatchObject({ status: 'imported' }); });
+    expect(result.current.io.activeSnapshotFileName).toBe('other.bcsnap');
+    await act(async () => { finishSave(); });
+    await vi.waitFor(() => expect(file.writes).toHaveLength(2));
+  });
+
+  it('lets a later open win over one that waits for the canvas to close', async () => {
+    const { result, addNote, exportFile } = renderCanvas();
+    addNote();
+    await exportFile();
     let agree: () => void = () => {};
     let closing: Promise<unknown> = Promise.resolve();
     act(() => { closing = result.current.io.closeSnapshot({ beforeActivate: () => new Promise<void>(resolve => { agree = resolve; }) }); });
+    pickToOpen(file.handle);
+    let waiting: Promise<unknown> = Promise.resolve();
+    await act(async () => { waiting = result.current.io.importSnapshotWithPicker(() => {}); });
+    const other = createFile('other.bcsnap');
+    other.bytes.push(file.bytes[0]);
+    pickToOpen(other.handle);
+    let later: Promise<unknown> = Promise.resolve();
+    await act(async () => { later = result.current.io.importSnapshotWithPicker(() => {}); agree(); await closing; });
+    await act(async () => { expect(await waiting).toEqual({ status: 'failed' }); expect(await later).toMatchObject({ status: 'imported' }); });
+    expect(result.current.io.activeSnapshotFileName).toBe('other.bcsnap');
+  });
+
+  it('takes the saving message away when another file is opened instead', async () => {
+    const { result, finishSave, setToastMessage } = await closeWithSlowSave();
+    pickToOpen(file.handle);
+    let waiting: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      waiting = result.current.io.importSnapshotWithPicker(() => {});
+      await new Promise(resolve => setTimeout(resolve, 450));
+    });
+    const notice = setToastMessage.mock.lastCall?.[0];
+    expect(notice).toMatchObject({ key: 'snapshot.finishingSave' });
+    const other = createFile('other.bcsnap');
+    other.bytes.push(file.bytes[0]);
+    pickToOpen(other.handle);
+    setToastMessage.mockClear();
+    await act(async () => { await result.current.io.importSnapshotWithPicker(() => {}); });
+    const clear = setToastMessage.mock.calls[0][0];
+    expect(clear(notice)).toBeNull();
+    await act(async () => { finishSave(); expect(await waiting).toEqual({ status: 'failed' }); });
+    expect(result.current.io.activeSnapshotFileName).toBe('other.bcsnap');
+  });
+
+  it('does not open the old version when that save fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result, finishSave, setError } = await closeWithSlowSave(new Error('disk full'));
+    pickToOpen(file.handle);
     let opening: Promise<unknown> = Promise.resolve();
     await act(async () => { opening = result.current.io.importSnapshotWithPicker(() => {}); });
-    await act(async () => { agree(); expect(await closing).toMatchObject({ status: 'closed' }); });
-    await vi.waitFor(() => expect(file.handle.createWritable).toHaveBeenCalledTimes(2));
-    expect(showOpenFilePicker).not.toHaveBeenCalled();
-    await act(async () => { release(); await opening; });
-    expect(showOpenFilePicker).toHaveBeenCalledOnce();
-    expect(file.writes).toHaveLength(2);
-    Reflect.deleteProperty(window, 'showOpenFilePicker');
+    await act(async () => { finishSave(); expect(await opening).toEqual({ status: 'failed' }); });
+    expect(file.handle.getFile).not.toHaveBeenCalled();
+    expect(setError).toHaveBeenLastCalledWith({ key: 'snapshot.closeSaveFailed', values: { name: 'scene.bcsnap' } });
+    log.mockRestore();
+  });
+
+  it('reads the file again on the desktop after the save ends', async () => {
+    const disk = { bytes: new Uint8Array(), pending: new Uint8Array() };
+    let finishWrite: () => void = () => {};
+    let isSlow = false;
+    const opened = new Map<string, Uint8Array>();
+    const openSource = () => {
+      const sourceId = `source-${opened.size}`;
+      opened.set(sourceId, disk.bytes);
+      return { canceled: false as const, sourceId, fileName: 'scene.bcsnap', size: disk.bytes.byteLength, type: 'application/octet-stream', autosaveId: 'target' };
+    };
+    const startWrite = async () => { disk.pending = new Uint8Array(); return { canceled: false as const, writeId: 'write', fileName: 'scene.bcsnap', autosaveId: 'target' }; };
+    const fileMenu = {
+      openSnapshotFile: vi.fn(async () => openSource()),
+      reopenSnapshotFile: vi.fn(async () => openSource()),
+      beginSaveSnapshot: startWrite,
+      beginAutosaveSnapshot: startWrite,
+      writeSnapshotChunk: async ({ data }: { data: ArrayBuffer }) => {
+        disk.pending = new Uint8Array([...disk.pending, ...new Uint8Array(data)]);
+        return { written: data.byteLength };
+      },
+      finishSnapshotWrite: async () => {
+        if (isSlow) await new Promise<void>(resolve => { finishWrite = resolve; });
+        disk.bytes = disk.pending;
+        return { saved: true };
+      },
+      abortSnapshotWrite: async () => ({ aborted: true }),
+      readSnapshotRange: async ({ sourceId, offset, length }: { sourceId: string; offset: number; length: number }) => opened.get(sourceId)!.slice(offset, offset + length).buffer,
+      retainSnapshotRead: async () => ({ retained: true }),
+      closeSnapshotRead: vi.fn(async () => ({ closed: true })),
+    };
+    window.canvaBananaDesktop = { fileMenu };
+    const { result, addNote, exportFile, close } = renderCanvas();
+    addNote();
+    await exportFile();
+    editNote(result, 'Last edit');
+    isSlow = true;
+    await close();
+    let opening: Promise<unknown> = Promise.resolve();
+    await act(async () => { opening = result.current.io.importSnapshotWithPicker(() => {}); });
+    await vi.waitFor(() => expect(fileMenu.closeSnapshotRead).toHaveBeenCalledWith({ sourceId: 'source-0' }));
+    expect(fileMenu.reopenSnapshotFile).not.toHaveBeenCalled();
+    await act(async () => { finishWrite(); expect(await opening).toMatchObject({ status: 'imported' }); });
+    expect(fileMenu.reopenSnapshotFile).toHaveBeenCalledWith({ autosaveId: 'target' });
+    expect(result.current.history.displayedNotes).toMatchObject([{ text: 'Last edit' }]);
   });
 
   it('closes and says so when the file cannot be written', async () => {

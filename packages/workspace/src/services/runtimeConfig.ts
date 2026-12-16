@@ -245,6 +245,7 @@ declare global {
         onMediaDownloadFinished?: (callback: (payload: { url: string; state: 'completed' | 'cancelled' | 'interrupted' }) => void) => () => void;
         setState?: (state: DesktopFileMenuState) => Promise<unknown>;
         openSnapshotFile?: () => Promise<DesktopOpenSnapshotResult>;
+        reopenSnapshotFile?: (payload: DesktopBeginAutosaveSnapshotPayload) => Promise<DesktopOpenSnapshotResult>;
         beginSaveSnapshot?: (payload: DesktopBeginSaveSnapshotPayload) => Promise<DesktopBeginSnapshotWriteResult>;
         beginAutosaveSnapshot?: (payload: DesktopBeginAutosaveSnapshotPayload) => Promise<DesktopSnapshotWriteSession>;
         beginBackupSnapshot?: (payload: DesktopBeginBackupSnapshotPayload) => Promise<DesktopSnapshotWriteSession>;

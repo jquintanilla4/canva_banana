@@ -196,7 +196,9 @@ type AutosaveSessionInfo = {
 
 type DocumentPlace = Pick<SnapshotMetaState, 'noteLabelCounter' | 'nodeView'>;
 
-const REOPEN_WAIT_MS = 3000;
+type ClosingFile = { fileName: string; closed: Promise<void>; saved: Promise<boolean> };
+
+const SAVE_NOTICE_DELAY_MS = 400;
 
 type DesktopAutosaveTarget = {
   kind: 'desktop';
@@ -384,10 +386,11 @@ export function useSnapshotIO({
   const activeImportCountRef = useRef(0);
   const activeExportCountRef = useRef(0);
   const storedContentRef = useRef<CanvasContent | null>(null);
-  const closingRef = useRef<Promise<void> | null>(null);
-  const closingSaveRef = useRef<Promise<void> | null>(null);
+  const closingFilesRef = useRef(new Set<ClosingFile>());
   const autosaveQueueRef = useRef<Promise<void>>(Promise.resolve()); // Serialize rapid autosave writes.
+  const dropSaveNoticeRef = useRef<() => void>(() => {});
   const reserveSnapshotOperation = useCallback((): SnapshotOperationId => {
+    dropSaveNoticeRef.current();
     const operationId = latestSnapshotOperationIdRef.current + 1;
     latestSnapshotOperationIdRef.current = operationId;
     return operationId;
@@ -971,14 +974,17 @@ export function useSnapshotIO({
     if (autosaveEnabled) queueSnapshotSave(stateOverride);
   }, [autosaveEnabled, queueSnapshotSave]);
 
-  const saveFileWhileClosing = () => {
+  const saveFileWhileClosing = async (): Promise<boolean> => {
     const session = autosaveSessionRef.current;
     const content: AppState = { images: displayedImages, notes: displayedNotes, paths: displayedPaths, nodeGraph };
-    if (!autosaveEnabled || !session?.primaryTarget || hasLostContent(session.savedState, content)) return;
-    const saving = queueSnapshotSave()?.attempt
-      .catch(() => setError({ key: 'snapshot.closeSaveFailed', values: { name: session.fileName } }))
-      .finally(() => { if (closingSaveRef.current === saving) closingSaveRef.current = null; });
-    closingSaveRef.current = saving ?? null;
+    if (!autosaveEnabled || !session?.primaryTarget || hasLostContent(session.savedState, content)) return true;
+    try {
+      await queueSnapshotSave()?.attempt;
+      return true;
+    } catch {
+      setError({ key: 'snapshot.closeSaveFailed', values: { name: session.fileName } });
+      return false;
+    }
   };
   const latestSaveWhileClosing = useRef(saveFileWhileClosing);
   useLayoutEffect(() => { latestSaveWhileClosing.current = saveFileWhileClosing; });
@@ -1692,7 +1698,7 @@ export function useSnapshotIO({
     setActiveSnapshotFileName(null);
   };
 
-  const performClose = async ({ beforeActivate }: SnapshotCloseOptions = {}): Promise<SnapshotCloseOutcome> => {
+  const performClose = async ({ beforeActivate }: SnapshotCloseOptions, onFileSave: (saved: Promise<boolean>) => void): Promise<SnapshotCloseOutcome> => {
     const isEmpty = isCanvasContentEmpty({ images: displayedImages, notes: displayedNotes, paths: displayedPaths, nodeGraph });
     if (isEmpty && activeSnapshotFileName === null) return { status: 'nothing_open' };
     if (activeExportCountRef.current > 0) return { status: 'exporting' };
@@ -1702,7 +1708,7 @@ export function useSnapshotIO({
     if (!isCurrent()) return { status: 'superseded' };
     if (shouldClose === false) return { status: 'cancelled' };
 
-    latestSaveWhileClosing.current();
+    onFileSave(latestSaveWhileClosing.current());
     detachSnapshotTarget();
     resetHistory({ images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH });
     nodeViewPlace?.restore(undefined);
@@ -1721,20 +1727,35 @@ export function useSnapshotIO({
     return { status: 'closed', fileName: activeSnapshotFileName };
   };
 
-  const closeSnapshot = (options?: SnapshotCloseOptions): Promise<SnapshotCloseOutcome> => {
-    const outcome = performClose(options);
-    const closing = outcome.then(() => {}, () => {}).finally(() => { if (closingRef.current === closing) closingRef.current = null; });
-    closingRef.current = closing;
+  const closeSnapshot = (options: SnapshotCloseOptions = {}): Promise<SnapshotCloseOutcome> => {
+    let fileSave = Promise.resolve(true);
+    const outcome = performClose(options, saved => { fileSave = saved; });
+    if (activeSnapshotFileName === null) return outcome;
+    const closed = outcome.then(() => {}, () => {});
+    const closingFile: ClosingFile = { fileName: activeSnapshotFileName, closed, saved: closed.then(() => fileSave) };
+    closingFilesRef.current.add(closingFile);
+    void closingFile.saved.finally(() => closingFilesRef.current.delete(closingFile));
     return outcome;
   };
 
-  const waitForClosing = useCallback(async (): Promise<void> => {
-    const finishClosing = async () => {
-      await closingRef.current;
-      await closingSaveRef.current;
+  const findClosingFiles = useCallback((fileName: string): ClosingFile[] => (
+    [...closingFilesRef.current].filter(file => isSameSnapshotFileName(file.fileName, fileName))
+  ), []);
+
+  const waitForClosingFiles = useCallback(async (files: readonly ClosingFile[], claimOpen: () => boolean): Promise<boolean> => {
+    await Promise.all(files.map(file => file.closed));
+    if (!claimOpen()) return true;
+    const notice: UiMessage = { key: 'snapshot.finishingSave', values: { name: files[0].fileName } };
+    const noticeTimer = setTimeout(() => setToastMessage(notice), SAVE_NOTICE_DELAY_MS);
+    const dropNotice = () => {
+      clearTimeout(noticeTimer);
+      setToastMessage(current => (current === notice ? null : current));
     };
-    await Promise.race([finishClosing(), new Promise(resolve => setTimeout(resolve, REOPEN_WAIT_MS))]);
-  }, []);
+    dropSaveNoticeRef.current = dropNotice;
+    const saved = await Promise.all(files.map(file => file.saved));
+    dropNotice();
+    return saved.every(Boolean);
+  }, [setToastMessage]);
 
   const runBeforeImport = useCallback(async (source: SnapshotByteSource, beforeImport?: SnapshotBeforeImport): Promise<void> => {
     if (beforeImport) await prepareSnapshotSource(source, () => beforeImport(getSnapshotSourceFileName(source)));
@@ -1746,7 +1767,6 @@ export function useSnapshotIO({
 
   // Use File System Access API when available; fall back to hidden input for older browsers.
   const importSnapshotWithPicker = useCallback(async (onFallback: () => void, pickerOptions?: SnapshotPickerOptions): Promise<SnapshotPickerOutcome> => {
-    if (closingRef.current || closingSaveRef.current) await waitForClosing();
     const pickerStartOperationId = latestSnapshotOperationIdRef.current;
     let operationId: SnapshotOperationId | null = null;
     const forAgent = pickerOptions?.forAgent === true;
@@ -1762,14 +1782,39 @@ export function useSnapshotIO({
       return operationId;
     };
     const isPickerOperationStale = () => operationId !== null && !isSnapshotOperationCurrent(operationId);
+    const canReopen = async (closingFiles: readonly ClosingFile[]): Promise<boolean> => {
+      let claimedOperationId = latestSnapshotOperationIdRef.current;
+      const isLatest = () => isSnapshotOperationCurrent(claimedOperationId);
+      const isSaved = await waitForClosingFiles(closingFiles, () => {
+        if (!isLatest()) return false;
+        reserveForUser();
+        claimedOperationId = latestSnapshotOperationIdRef.current;
+        return true;
+      });
+      if (!isLatest()) return false;
+      if (!isSaved && forAgent) throw new Error('The latest changes could not be saved to this file, so it was not opened. Look for a copy in Backups.');
+      return isSaved;
+    };
     const desktopOpenSnapshotFile = snapshotFileMenu?.openSnapshotFile;
     if (desktopOpenSnapshotFile) {
       try {
-        const result = await desktopOpenSnapshotFile();
-        if (result.canceled === true) {
+        const picked = await desktopOpenSnapshotFile();
+        if (picked.canceled === true) {
           return { status: 'cancelled' };
         }
-        reserveForUser();
+        const { autosaveId } = picked;
+        const reopenSnapshotFile = snapshotFileMenu?.reopenSnapshotFile;
+        const closingFiles = autosaveId && reopenSnapshotFile ? findClosingFiles(picked.fileName) : [];
+        let result = picked;
+        if (autosaveId && reopenSnapshotFile && closingFiles.length > 0) {
+          await closeSnapshotByteSource(createDesktopSnapshotSource(picked, snapshotFileMenu));
+          if (!await canReopen(closingFiles)) return { status: 'failed' };
+          const reopened = await reopenSnapshotFile({ autosaveId });
+          if (reopened.canceled === true) return { status: 'cancelled' };
+          result = reopened;
+        } else {
+          reserveForUser();
+        }
         const source = createDesktopSnapshotSource(result, snapshotFileMenu);
         await runBeforeImport(source, pickerOptions?.beforeImport);
         const autosaveTarget = typeof result.autosaveId === 'string'
@@ -1809,11 +1854,13 @@ export function useSnapshotIO({
         if (!isFileSystemFileHandle(pickerResult)) {
           throw new Error('Selected snapshot file handle is unavailable.');
         }
-        reserveForUser();
         const fileHandle = pickerResult;
+        const closingFiles = findClosingFiles(fileHandle.name);
+        if (closingFiles.length === 0) reserveForUser();
         const approvedAutosaveTarget = isCurrentSnapshotFileName(fileHandle.name)
           ? await getAutosaveApprovedFileHandle(fileHandle)
           : null; // Ask while picker activation is current; denied imports remain read-only.
+        if (closingFiles.length > 0 && !await canReopen(closingFiles)) return { status: 'failed' };
         if (isPickerOperationStale()) return { status: 'failed' };
         const file = await fileHandle.getFile();
         if (isPickerOperationStale()) return { status: 'failed' };
@@ -1851,7 +1898,7 @@ export function useSnapshotIO({
     if (forAgent) return { status: 'unavailable' };
     onFallback();
     return { status: 'fallback' };
-  }, [importSnapshotFromFileForOperation, isSnapshotOperationCurrent, reserveSnapshotOperation, runBeforeImport, setError, waitForClosing]);
+  }, [importSnapshotFromFileForOperation, isSnapshotOperationCurrent, reserveSnapshotOperation, runBeforeImport, setError, findClosingFiles, waitForClosingFiles]);
 
   const saveSafetyBackup = useCallback(async (keepIds: readonly string[] = []): Promise<SafetyBackupOutcome> => {
     const snapshotState = prepareStateForSnapshot({

@@ -1848,6 +1848,14 @@ ipcMain.handle('canva-banana:file-menu-open-snapshot', async (event) => {
   return { canceled: false, ...source, ...(autosaveId ? { autosaveId } : {}) };
 });
 
+ipcMain.handle('canva-banana:file-menu-reopen-snapshot', async (event, payload) => {
+  const owner = rendererResourceEpochs.capture(event.sender.id);
+  const autosaveId = typeof payload?.autosaveId === 'string' ? payload.autosaveId : '';
+  const filePath = snapshotAutosaveTargets.get(autosaveId);
+  if (!filePath) throw new Error('This snapshot file is no longer available. Import it again.');
+  return { canceled: false, ...await rememberSnapshotReadSource(filePath, owner), autosaveId };
+});
+
 ipcMain.handle('canva-banana:canvas-agent-open-csv', async (event) => {
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
   if (!targetWindow || targetWindow !== mainWindow) return { canceled: true };

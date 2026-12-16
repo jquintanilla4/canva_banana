@@ -153,6 +153,7 @@ describe('preload desktop bridge', () => {
         switch (channel) {
           case 'canva-banana:file-menu-set-state':
             return true; // Main only acknowledges the native menu state sync.
+          case 'canva-banana:file-menu-reopen-snapshot':
           case 'canva-banana:file-menu-open-snapshot':
             return openSnapshotResult; // Open picker returns cancel/data metadata.
           case 'canva-banana:file-menu-begin-save-snapshot':
@@ -224,6 +225,7 @@ describe('preload desktop bridge', () => {
       trackpadMode: true,
     })).resolves.toBe(true);
     await expect(exposedApi.fileMenu.openSnapshotFile()).resolves.toBe(openSnapshotResult);
+    await expect(exposedApi.fileMenu.reopenSnapshotFile({ autosaveId: 'autosave-1' })).resolves.toBe(openSnapshotResult);
     await expect(exposedApi.fileMenu.beginSaveSnapshot({
       suggestedName: 'snapshot.bcsnap',
     })).resolves.toBe(saveSnapshotResult);
@@ -274,6 +276,7 @@ describe('preload desktop bridge', () => {
       trackpadMode: true,
     });
     expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:file-menu-open-snapshot');
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:file-menu-reopen-snapshot', { autosaveId: 'autosave-1' });
     expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:file-menu-begin-save-snapshot', {
       suggestedName: 'snapshot.bcsnap',
     });
