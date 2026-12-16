@@ -1,6 +1,8 @@
 # Claude guidelines
 
-Follow the project guidelines in [AGENTS.md](AGENTS.md).
+Follow the project guidelines in AGENTS.md, loaded here in full:
+
+@AGENTS.md
 
 ## No code comments
 
