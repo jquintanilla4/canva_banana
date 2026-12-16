@@ -85,8 +85,6 @@ type NodeWorkspaceArgs = {
   images: CanvasImage[];
   nodeGraph: NodeGraphState;
   selectedImageIds: readonly string[];
-  chatOpen: boolean;
-  notesOpen: boolean;
   presentation: boolean;
   trackpadMode: boolean;
   locked: boolean;
@@ -145,7 +143,7 @@ const applyNodeView = (api: NodeViewApi | null, request: AgentViewRequest, getNo
 export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
   const {
     view, getCanvasDocument, setState, replaceState, handleGenerate, addWithoutBackground, transcribeItem, retryFalJob, falJobs, editors, runStore, projectName, models, itemActions, isItemBusy, showsDetails,
-    images, nodeGraph, selectedImageIds, notes, soundItemIds, chatOpen, notesOpen, presentation, trackpadMode, locked, onSplitUnavailable, canvasZoom, viewPlace, settingsScratchRef, openKeys, t, locale,
+    images, nodeGraph, selectedImageIds, notes, soundItemIds, presentation, trackpadMode, locked, onSplitUnavailable, canvasZoom, viewPlace, settingsScratchRef, openKeys, t, locale,
   } = args;
   const latest = useRef(args);
   useLayoutEffect(() => { latest.current = args; });
@@ -213,9 +211,9 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
   );
 
   const showCanvas = useCallback(() => {
-    const { chatOpen: isChatOpen, notesOpen: isNotesOpen, view: current } = latest.current;
+    const { view: current } = latest.current;
     if (current.layout.effectiveMode === 'nodes') {
-      current.setMode(readSplitAvailable({ chatOpen: isChatOpen, notesOpen: isNotesOpen }) ? 'split' : 'canvas');
+      current.setMode(readSplitAvailable() ? 'split' : 'canvas');
     }
     current.setActivePane('canvas');
   }, []);
@@ -326,7 +324,7 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
 
   const changeMode = (mode: WorkspaceMode) => {
     if (locked) return;
-    if (mode === 'split' && !readSplitAvailable({ chatOpen, notesOpen })) {
+    if (mode === 'split' && !readSplitAvailable()) {
       onSplitUnavailable();
       return;
     }
@@ -363,11 +361,11 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
     nodeToShow.current = null;
   }, [isNodeViewOpen]);
   const showNode = useCallback((nodeId: string) => {
-    const { nodeGraph: { nodes }, presentation: isPresenting, locked: isLocked, view: current, ...panes } = latest.current;
+    const { nodeGraph: { nodes }, presentation: isPresenting, locked: isLocked, view: current } = latest.current;
     if (isPresenting || (isLocked && current.layout.effectiveMode === 'canvas') || !nodes.some(({ id }) => id === nodeId)) return;
     if (current.layout.effectiveMode === 'canvas') {
       nodeToShow.current = nodeId;
-      current.setMode(readSplitAvailable(panes) ? 'split' : 'nodes');
+      current.setMode(readSplitAvailable() ? 'split' : 'nodes');
     } else nodeViewApiRef.current?.showNode(nodeId);
     current.setActivePane('nodes');
   }, []);

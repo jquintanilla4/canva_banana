@@ -27,7 +27,7 @@ const PANEL_NOTES: Record<AgentPanel, string> = {
 };
 
 const VIEW_DIFFERENCES = {
-  no_room: 'Split view needs more room. The app shows one view until a side panel is closed or the window is wider.',
+  no_room: 'Split view needs more room. The app shows one view until the window is wider.',
   presentation: 'Presentation mode always shows the canvas alone.',
 } as const;
 const MAP_NOTE = 'The map shows the active pane: the canvas items or the nodes. It stays hidden while that pane is empty and in presentation mode.';

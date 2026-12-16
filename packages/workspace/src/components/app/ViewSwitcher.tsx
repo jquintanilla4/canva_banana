@@ -14,15 +14,13 @@ const VIEW_MODES = [
 
 type ViewSwitcherProps = {
   mode: WorkspaceMode;
-  chatOpen: boolean;
-  notesOpen: boolean;
   onModeChange: (mode: WorkspaceMode) => void;
 };
 
-export const ViewSwitcher = ({ mode, chatOpen, notesOpen, onModeChange }: ViewSwitcherProps) => {
+export const ViewSwitcher = ({ mode, onModeChange }: ViewSwitcherProps) => {
   const { t } = useLocale();
   const [isInUse, setIsInUse] = useState(false);
-  const splitAvailable = useSplitAvailable({ chatOpen, notesOpen, watching: isInUse || mode !== 'canvas' });
+  const splitAvailable = useSplitAvailable(isInUse || mode !== 'canvas');
   return (
     <div
       role="group"

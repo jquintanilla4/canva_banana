@@ -4,7 +4,7 @@ import type { WorkspaceView } from '../../hooks/useWorkspaceView';
 import { useLocale } from '../../localization/LocaleProvider';
 import { NO_WINDOW_DRAG_STYLE } from '../../utils/windowDrag';
 import type { WorkspacePane } from '../../utils/workspaceLayout';
-import { getPaneFrames } from './WorkspaceSplit';
+import { PANE_FRAMES } from './WorkspaceSplit';
 
 type TopRailProps = {
   railRef: Ref<HTMLDivElement>;
@@ -26,7 +26,6 @@ export const TopRail = ({ railRef, fit, view, isToolbarHidden, leadingClassName,
   const { t } = useLocale();
   const { isStacked, toolbarScale } = fit;
   const isSplit = view.layout.effectiveMode === 'split';
-  const frames = getPaneFrames(view);
   const hiding = { 'aria-hidden': isToolbarHidden || undefined, inert: isToolbarHidden };
   const hiddenClassName = isToolbarHidden ? 'invisible' : '';
 
@@ -37,7 +36,7 @@ export const TopRail = ({ railRef, fit, view, isToolbarHidden, leadingClassName,
       aria-label={t(pane === 'canvas' ? 'view.modeCanvas' : 'view.modeNodes')}
       {...hiding}
       className={`absolute flex h-12 items-center justify-center ${isStacked ? 'top-14' : 'top-0'} ${hiddenClassName}`}
-      style={frames[pane]}
+      style={PANE_FRAMES[pane]}
       data-testid={`top-control-rail-${pane}-toolbar`}
       data-rail-part={pane}
       onPointerDownCapture={() => view.setActivePane(pane)}

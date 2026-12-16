@@ -48,6 +48,11 @@ const open = (options: HarnessOptions = {}) => {
   return { ...workspace, start, draw, recipe, strokes, mode, shownPaths };
 };
 
+const narrow = () => {
+  vi.stubGlobal('innerWidth', 800);
+  act(() => { window.dispatchEvent(new Event('resize')); });
+};
+
 describe('editing on the canvas for a node', () => {
   beforeEach(() => {
     installReactFlowDom();
@@ -268,14 +273,7 @@ describe('editing on the canvas for a node', () => {
     expect(workspace.strokes()).toHaveLength(1);
   });
 
-  it.each([
-    { name: 'the assistant opens', lose: (workspace: ReturnType<typeof open>) => workspace.update({ chatOpen: true }) },
-    { name: 'the notes open', lose: (workspace: ReturnType<typeof open>) => workspace.update({ notesOpen: true }) },
-    { name: 'the window gets narrower', lose: () => {
-      vi.stubGlobal('innerWidth', 800);
-      act(() => { window.dispatchEvent(new Event('resize')); });
-    } },
-  ])('goes on over the full canvas when $name and split view no longer fits', ({ lose }) => {
+  it('goes on over the full canvas when the window gets too narrow for split view', () => {
     (['canvas', 'nodes'] as const).forEach(pane => {
       vi.stubGlobal('innerWidth', 1100);
       const workspace = open();
@@ -283,7 +281,7 @@ describe('editing on the canvas for a node', () => {
       expect(workspace.mode()).toBe('split');
       workspace.draw(stroke(5));
       act(() => workspace.current().view.setActivePane(pane));
-      lose(workspace);
+      narrow();
       expect([workspace.mode(), workspace.session().activeFlowId, workspace.session().tool]).toEqual(['canvas', 'draft', Tool.BRUSH]);
       workspace.draw(stroke(25));
       fireEvent.click(screen.getByRole('button', { name: 'Back to node' }));
@@ -293,26 +291,52 @@ describe('editing on the canvas for a node', () => {
     });
   });
 
+  it('stays in split view when a side pane opens over it', () => {
+    vi.stubGlobal('innerWidth', 1100);
+    const workspace = open();
+    workspace.start();
+    workspace.update({ chatOpen: true, notesOpen: true });
+    expect([workspace.mode(), workspace.session().activeFlowId]).toEqual(['split', 'draft']);
+  });
+
   it('still ends over the full canvas when the person asks for the nodes', () => {
     vi.stubGlobal('innerWidth', 1100);
     const workspace = open();
     workspace.start();
-    workspace.update({ chatOpen: true });
+    narrow();
     expect(workspace.mode()).toBe('canvas');
     act(() => workspace.current().view.focusItem('photo'));
     expect([workspace.mode(), workspace.session().activeFlowId]).toEqual(['nodes', null]);
   });
 
-  it('hides a chat that would cover the full canvas, and brings it back', () => {
-    vi.stubGlobal('innerWidth', 800);
-    const workspace = open({ chatOpen: true });
+  it.each([
+    { width: 800, mode: 'canvas', closesNotes: true },
+    { width: 1440, mode: 'split', closesNotes: false },
+  ])('hides the panes that would cover the picture at $width px, and brings them back', ({ width, mode, closesNotes }) => {
+    vi.stubGlobal('innerWidth', width);
+    const workspace = open({ chatOpen: true, notesOpen: true });
     workspace.start();
-    expect(workspace.mode()).toBe('canvas');
+    expect(workspace.mode()).toBe(mode);
     expect(workspace.session().hidesChat).toBe(true);
     expect(workspace.handlers.setChatOpen).toHaveBeenLastCalledWith(false);
+    expect(workspace.handlers.setNotesOpen.mock.calls).toEqual(closesNotes ? [[false]] : []);
     act(() => { workspace.session().finish(); });
     expect(workspace.handlers.setChatOpen).toHaveBeenLastCalledWith(true);
+    expect(workspace.handlers.setNotesOpen.mock.calls).toEqual(closesNotes ? [[false], [true]] : []);
     expect(workspace.session().hidesChat).toBe(false);
+  });
+
+  it('brings back an assistant that opened during one edit and was hidden by the next', () => {
+    vi.stubGlobal('innerWidth', 1440);
+    const workspace = open();
+    workspace.start();
+    expect(workspace.session().hidesChat).toBe(false);
+    workspace.update({ chatOpen: true });
+    workspace.start();
+    expect(workspace.handlers.setChatOpen.mock.calls).toEqual([[false]]);
+    expect(workspace.session().hidesChat).toBe(true);
+    act(() => { workspace.session().finish(); });
+    expect(workspace.handlers.setChatOpen.mock.calls).toEqual([[false], [true]]);
   });
 
   it('tells the caller how the start went', () => {

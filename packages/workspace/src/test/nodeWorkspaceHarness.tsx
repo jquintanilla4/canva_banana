@@ -126,7 +126,7 @@ export const openNodeWorkspace = (initial: HarnessOptions = {}) => {
     const history = useCanvasHistory({
       images: initial.images ?? [], paths: initial.paths ?? [], notes: initial.notes ?? [], nodeGraph: initial.nodeGraph ?? EMPTY_NODE_GRAPH,
     });
-    const view = useWorkspaceView({ chatOpen, notesOpen, presentation });
+    const view = useWorkspaceView({ presentation });
     const [editors] = useState(createNodeEditors);
     const [runStore] = useState(createNodeRunStore);
     const [viewPlace] = useState(() => createNodeViewPlace(() => history.getCanvasDocument().version));
@@ -139,7 +139,7 @@ export const openNodeWorkspace = (initial: HarnessOptions = {}) => {
       ...handlers, transcribeItem, view, getCanvasDocument: history.getCanvasDocument, setState: history.setState, replaceState: history.replaceState,
       falJobs, editors, runStore, projectName, models, itemActions, isItemBusy: false, showsDetails, images: history.images, nodeGraph: history.nodeGraph, selectedImageIds,
       canvasViewApiRef, notes: history.notes, soundItemIds,
-      chatOpen, notesOpen, presentation, trackpadMode: false, locked, canvasZoom, viewPlace, settingsScratchRef: NO_SCRATCH, t: translate, locale: 'en',
+      presentation, trackpadMode: false, locked, canvasZoom, viewPlace, settingsScratchRef: NO_SCRATCH, t: translate, locale: 'en',
     });
     const session = useNodeEditSession({
       view, presentation, isSuspended, edits: workspace.nodeViewProps.edits, images: history.images, nodeGraph: history.nodeGraph,

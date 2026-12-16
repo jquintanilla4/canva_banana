@@ -149,6 +149,10 @@ describe('nodes drawn from canvas items', () => {
   it('blocks split without room and view changes during an edit', () => {
     const { current, update, handlers } = openWorkspace({ chatOpen: true, notesOpen: true });
     act(() => current().changeMode('split'));
+    expect(current().view.layout.effectiveMode).toBe('split');
+    act(() => current().changeMode('canvas'));
+    vi.stubGlobal('innerWidth', 800);
+    act(() => current().changeMode('split'));
     expect(handlers.onSplitUnavailable).toHaveBeenCalledOnce();
     expect(current().view.preferredMode).toBe('canvas');
     act(() => { current().agentWorkspace.setView({ viewMode: 'split' }); });

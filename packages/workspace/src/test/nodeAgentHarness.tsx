@@ -58,7 +58,7 @@ export const openNodeAgent = ({ images = [], nodeGraph = EMPTY_NODE_GRAPH, blind
 
   const Harness = () => {
     const history = useCanvasHistory({ images, paths, ...(regions ? { fluxImageLayout: { regions } } : {}), notes: [], nodeGraph });
-    const view = useWorkspaceView({ chatOpen: false, notesOpen: false, presentation: false });
+    const view = useWorkspaceView({ presentation: false });
     const [editors] = useState(createNodeEditors);
     const [runStore] = useState(createNodeRunStore);
     const [viewPlace] = useState(() => createNodeViewPlace(() => history.getCanvasDocument().version));
@@ -71,7 +71,7 @@ export const openNodeAgent = ({ images = [], nodeGraph = EMPTY_NODE_GRAPH, blind
     const workspace = useNodeWorkspace({
       ...handlers, transcribeItem, handleGenerate, view, getCanvasDocument: history.getCanvasDocument, setState: history.setState, replaceState: history.replaceState,
       falJobs: NO_JOBS, editors, runStore, projectName: null, models, itemActions, isItemBusy: false, showsDetails: false, images: history.images, nodeGraph: history.nodeGraph, notes: history.notes, createNote: () => {}, openNote: () => {}, canvasViewApiRef, soundItemIds: null, selectedImageIds: NO_SELECTION,
-      chatOpen: false, notesOpen: false, presentation: false, trackpadMode: false, locked: false, canvasZoom, viewPlace, settingsScratchRef, t, locale: 'en',
+      presentation: false, trackpadMode: false, locked: false, canvasZoom, viewPlace, settingsScratchRef, t, locale: 'en',
     });
     const session = useNodeEditSession({
       view, presentation: false, isSuspended: false, edits: workspace.nodeViewProps.edits, images: history.images, nodeGraph: history.nodeGraph,

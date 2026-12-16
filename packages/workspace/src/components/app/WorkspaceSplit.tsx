@@ -97,7 +97,7 @@ export const WorkspaceSplit = ({ view, canvasViewApiRef, canvas, nodes }: Worksp
 
   useLayoutEffect(() => {
     canvasViewApiRef.current?.keepCentered();
-  }, [canvasViewApiRef, mode, splitRatio, layout.insetLeft, layout.insetRight]);
+  }, [canvasViewApiRef, mode, splitRatio]);
 
   const focusedItemId = focus?.itemId;
   const focusToken = focus?.token;
@@ -139,17 +139,14 @@ export const getWorkspaceLayoutStyle = ({ layout, splitRatio }: WorkspaceView): 
 
 export const CANVAS_PANE_WIDTH = `calc(100% * var(${SPLIT_RATIO_VARIABLE}))`;
 
-export const getPaneFrames = ({ layout: { insetLeft, insetRight } }: WorkspaceView): Record<WorkspacePane, React.CSSProperties> => {
-  const canvasWidth = `(100% - ${insetLeft + insetRight}px) * var(${SPLIT_RATIO_VARIABLE})`;
-  return {
-    canvas: { left: insetLeft, width: `calc(${canvasWidth})` },
-    nodes: { left: `calc(${insetLeft}px + ${canvasWidth})`, right: insetRight },
-  };
+export const PANE_FRAMES: Record<WorkspacePane, React.CSSProperties> = {
+  canvas: { left: 0, width: CANVAS_PANE_WIDTH },
+  nodes: { left: CANVAS_PANE_WIDTH, right: 0 },
 };
 
 export const getFooterFrame = (view: WorkspaceView): { className: string; style?: React.CSSProperties } => (
   view.layout.footerScope === 'canvasPane' ? {
     className: 'pointer-events-none absolute inset-y-0 [&>*]:pointer-events-auto',
-    style: getPaneFrames(view).canvas,
+    style: PANE_FRAMES.canvas,
   } : { className: 'contents' }
 );

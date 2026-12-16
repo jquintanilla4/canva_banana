@@ -5,17 +5,11 @@ export type MapState = 'open' | 'off';
 export type WorkspaceLayout = {
   effectiveMode: WorkspaceMode;
   splitAvailable: boolean;
-  insetLeft: number;
-  insetRight: number;
   footerScope: 'workspace' | 'canvasPane' | 'hidden';
 };
 
 export type WorkspaceLayoutInput = {
   width: number;
-  chatOpen: boolean;
-  notesOpen: boolean;
-  chatWidth: number;
-  notesWidth: number;
   preferredMode: WorkspaceMode;
   activePane: WorkspacePane;
   presentation: boolean;
@@ -42,17 +36,11 @@ const resolveEffectiveMode = (
 };
 
 export const resolveWorkspaceLayout = (input: WorkspaceLayoutInput): WorkspaceLayout => {
-  const insetLeft = input.chatOpen ? input.chatWidth : 0;
-  const insetRight = input.notesOpen ? input.notesWidth : 0;
-  const available = input.width - insetLeft - insetRight;
-  const splitAvailable = available >= MIN_SPLIT_WIDTH;
+  const splitAvailable = input.width >= MIN_SPLIT_WIDTH;
   const effectiveMode = resolveEffectiveMode(input, splitAvailable);
-  const insetsFit = effectiveMode !== 'canvas' && available >= MIN_PANE_WIDTH;
   return {
     effectiveMode,
     splitAvailable,
-    insetLeft: insetsFit ? insetLeft : 0,
-    insetRight: insetsFit ? insetRight : 0,
     footerScope: FOOTER_SCOPES[effectiveMode],
   };
 };

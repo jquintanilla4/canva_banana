@@ -16,9 +16,9 @@ const SHOWN_HEIGHTS: Record<MapState, number> = {
   off: 0,
 };
 
-export const getPlaceAboveMap = ({ map, insetRight, lift }: { map: MapState; insetRight: number; lift: number }): { bottom: string; right: string } => ({
+export const getPlaceAboveMap = ({ map, lift }: { map: MapState; lift: number }): { bottom: string; right: string } => ({
   bottom: `calc(${FLOATING_EDGE_CONTROL_BOTTOM_OFFSET} + ${VIEW_BUTTONS_HEIGHT + SHOWN_HEIGHTS[map] + lift}px)`,
-  right: `calc(${FLOATING_EDGE_CONTROL_SIDE_OFFSET} + ${insetRight}px)`,
+  right: FLOATING_EDGE_CONTROL_SIDE_OFFSET,
 });
 
 const MapContents = memo(({ boxes, pins }: { boxes: readonly MapBox[]; pins: readonly MapPin[] }) => (

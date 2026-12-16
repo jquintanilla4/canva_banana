@@ -1429,7 +1429,7 @@
   "view.modeCanvas": "Canvas view",
   "view.modeSplit": "Split view",
   "view.modeNodes": "Node view",
-  "view.splitNoRoom": "Close a side panel or widen the window",
+  "view.splitNoRoom": "Widen the window to use split view",
   "view.divider": "Resize the canvas and node view",
   "view.nodesZoom": "Node view zoom {zoom}",
   "view.nodesZoomTrackpad": "Node view zoom {zoom}, Trackpad mode on",

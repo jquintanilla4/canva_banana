@@ -93,16 +93,12 @@ const readCanvasPlace = (api: CanvasEditApi | null): CanvasPlace | null => {
   } : null;
 };
 
-const PANES: Origin['closedPanes'] = ['notes', 'chat'];
-const PANE_CHOICES: readonly Origin['closedPanes'][] = [[], ['notes'], ['chat'], PANES];
+const PANES_OVER_PICTURE: Record<'split' | 'canvas', Origin['closedPanes']> = { split: ['chat'], canvas: ['notes', 'chat'] };
 
-const findRoom = (view: WorkspaceView, chatOpen: boolean, notesOpen: boolean): Pick<Origin, 'closedPanes'> & { mode: WorkspaceMode } => {
-  if (view.layout.effectiveMode === 'split') return { mode: view.preferredMode, closedPanes: [] };
-  const open = { chat: chatOpen, notes: notesOpen };
-  const closedPanes = PANE_CHOICES.filter(panes => panes.every(pane => open[pane])).find(panes => readSplitAvailable({
-    chatOpen: chatOpen && !panes.includes('chat'), notesOpen: notesOpen && !panes.includes('notes'),
-  }));
-  return closedPanes ? { mode: 'split', closedPanes } : { mode: 'canvas', closedPanes: PANES.filter(pane => open[pane]) };
+const findRoom = (chatOpen: boolean, notesOpen: boolean): Pick<Origin, 'closedPanes'> & { mode: WorkspaceMode } => {
+  const mode = readSplitAvailable() ? 'split' : 'canvas';
+  const isOpen = { chat: chatOpen, notes: notesOpen };
+  return { mode, closedPanes: PANES_OVER_PICTURE[mode].filter(pane => isOpen[pane]) };
 };
 
 export function useNodeEditSession(args: NodeEditSessionArgs): NodeEditSession {
@@ -177,7 +173,7 @@ export function useNodeEditSession(args: NodeEditSessionArgs): NodeEditSession {
     if (reason !== 'finished' || keepsMode) return;
     placeCanvasLater.current = origin.canvas;
     if (!origin.nodes) return;
-    if (origin.mode === arrangedMode && origin.closedPanes.length === 0) nodeViewApiRef.current?.showViewport(origin.nodes);
+    if (origin.mode === arrangedMode) nodeViewApiRef.current?.showViewport(origin.nodes);
     else openingViewportRef.current = origin.nodes;
   }, [closeEditor, nodeViewApiRef, reset]);
 
@@ -223,9 +219,10 @@ export function useNodeEditSession(args: NodeEditSessionArgs): NodeEditSession {
     } else if (clears.length > 0) {
       graphEdits.updateRecipe(request.flowId, recipe => clearDrawings(recipe, clears));
     }
-    const room = findRoom(current, chat.isOpen, notes.isOpen);
+    const room = findRoom(chat.isOpen, notes.isOpen);
     if (opened.current) closeEditor(opened.current);
-    const origin: Origin = opened.current?.origin ?? {
+    const earlier = opened.current?.origin;
+    const origin: Origin = earlier ? { ...earlier, closedPanes: [...new Set([...earlier.closedPanes, ...room.closedPanes])] } : {
       mode: current.preferredMode,
       activePane: 'nodes',
       closedPanes: room.closedPanes,

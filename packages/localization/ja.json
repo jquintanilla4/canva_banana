@@ -1429,7 +1429,7 @@
   "view.modeCanvas": "キャンバス表示",
   "view.modeSplit": "分割表示",
   "view.modeNodes": "ノード表示",
-  "view.splitNoRoom": "サイドパネルを閉じるか、ウィンドウを広げてください",
+  "view.splitNoRoom": "分割表示を使うには、ウィンドウを広げてください",
   "view.divider": "キャンバスとノード表示の幅を調整",
   "view.nodesZoom": "ノード表示のズーム倍率 {zoom}",
   "view.nodesZoomTrackpad": "ノード表示のズーム倍率 {zoom}、トラックパッドモードがオン",

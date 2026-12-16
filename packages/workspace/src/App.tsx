@@ -1156,7 +1156,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     }
   }, [falJobs, getCanvasDocument, handleGenerate, setError, setToastMessage]);
 
-  const workspaceView = useWorkspaceView({ chatOpen: isPromptChatOpen, notesOpen: isNotesPanelOpen, presentation: isPresentationMode });
+  const workspaceView = useWorkspaceView({ presentation: isPresentationMode });
   const workspaceMode = workspaceView.layout.effectiveMode;
   const canvasItemActions = useCanvasItemActions({
     images, setLiveImages, commit: handleCommit,
@@ -1195,7 +1195,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     deleteItems: deleteCanvasItems, showItemOnCanvas, canvasViewApiRef, onFilesDrop: handleFilesDrop, copyText: copyPromptText, showMessage: showBriefToast,
     isItemBusy: isRemovingBackground || isResizing, showsDetails: showMetadataOverlay,
     images, nodeGraph, selectedImageIds, soundItemIds, notes: displayedNotes, createNote, openNote: focusNoteInPanel, panCanvasTo: handleJumpToAnchor,
-    chatOpen: isPromptChatOpen, notesOpen: isNotesPanelOpen, presentation: isPresentationMode, trackpadMode,
+    presentation: isPresentationMode, trackpadMode,
     locked: isCanvasEditSession,
     onSplitUnavailable: () => showBriefToast({ key: 'view.splitNoRoom' }),
     canvasZoom: {
@@ -1917,8 +1917,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
             {!isCanvasEditSession && (
               <ViewSwitcher
                 mode={workspaceMode}
-                chatOpen={isPromptChatOpen}
-                notesOpen={isNotesPanelOpen}
                 onModeChange={nodeWorkspace.changeMode}
               />
             )}
@@ -1930,10 +1928,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       <RecordingOverlay duration={recordingDuration} visible={isRecording} />
 
       {/* Main drawing area */}
-      <main
-        className="relative z-0 flex-1 min-h-0"
-        style={{ marginLeft: workspaceView.layout.insetLeft, marginRight: workspaceView.layout.insetRight }}
-      >
+      <main className="relative z-0 flex-1 min-h-0">
         <NodeSettingsScratch ref={nodeSettingsScratchRef} />
         <WorkspaceSplit
           view={workspaceView}
@@ -2140,7 +2135,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         isCompact={workspaceMode !== 'canvas'}
         place={workspaceMode === 'canvas' && visibleMap === 'off'
           ? undefined
-          : getPlaceAboveMap({ map: visibleMap, insetRight: workspaceView.layout.insetRight, lift: mapLift })}
+          : getPlaceAboveMap({ map: visibleMap, lift: mapLift })}
       />
 
       {(isJimengSeedanceModelSelected || isJimengNodePresent || isJimengCanvasImageSelected) && !isJimengCanvasSetupOpen && (

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { getWorkspaceRoot, getWorkspaceSize, workspaceStorageKey } from '../services/runtimeConfig';
-import { getSidePanelWidthPx, SIDE_PANEL_EDGE_INSET_REM } from '../utils/floatingPanelLayout';
-import { getRootFontSizePx } from '../utils/uiScale';
 import {
   DEFAULT_SPLIT_RATIO,
+  MIN_SPLIT_WIDTH,
   clampSplitRatio,
   resolveWorkspaceLayout,
   type MapState,
@@ -15,8 +14,7 @@ import {
 const STORAGE_KEY = 'workspace-view-v1';
 
 type StoredView = { mode: WorkspaceMode; splitRatio: number; showSettings: boolean; map?: MapState };
-type SidePanes = { chatOpen: boolean; notesOpen: boolean };
-type WorkspaceViewArgs = SidePanes & { presentation: boolean };
+type WorkspaceViewArgs = { presentation: boolean };
 type WorkspaceFocus = { itemId: string; token: number };
 type WorkspaceViewState = StoredView & { activePane: WorkspacePane; focus: WorkspaceFocus | null; focusCount: number };
 
@@ -92,22 +90,13 @@ const subscribeToWorkspaceWidth = (listener: () => void): (() => void) => {
 
 const ignoreWorkspaceWidth = (): (() => void) => () => {};
 
-const getSidePaneInset = (): number => getSidePanelWidthPx(window.innerWidth) + SIDE_PANEL_EDGE_INSET_REM * getRootFontSizePx();
+export const readSplitAvailable = (): boolean => readWorkspaceWidth() >= MIN_SPLIT_WIDTH;
 
-const measureLayout = (input: WorkspaceViewArgs & { width: number; preferredMode: WorkspaceMode; activePane: WorkspacePane }): WorkspaceLayout => {
-  const paneInset = input.chatOpen || input.notesOpen ? getSidePaneInset() : 0;
-  return resolveWorkspaceLayout({ ...input, chatWidth: paneInset, notesWidth: paneInset });
-};
-
-export const readSplitAvailable = (panes: SidePanes): boolean => measureLayout({
-  ...panes, presentation: false, width: readWorkspaceWidth(), preferredMode: 'split', activePane: 'canvas',
-}).splitAvailable;
-
-export const useSplitAvailable = ({ chatOpen, notesOpen, watching }: SidePanes & { watching: boolean }): boolean => (
-  useSyncExternalStore(watching ? subscribeToWorkspaceWidth : ignoreWorkspaceWidth, () => readSplitAvailable({ chatOpen, notesOpen }))
+export const useSplitAvailable = (watching: boolean): boolean => (
+  useSyncExternalStore(watching ? subscribeToWorkspaceWidth : ignoreWorkspaceWidth, readSplitAvailable)
 );
 
-export function useWorkspaceView({ chatOpen, notesOpen, presentation }: WorkspaceViewArgs): WorkspaceView {
+export function useWorkspaceView({ presentation }: WorkspaceViewArgs): WorkspaceView {
   const [state, setState] = useState<WorkspaceViewState>(() => {
     const stored = readStoredView();
     return { ...stored, activePane: stored.mode === 'nodes' ? 'nodes' : 'canvas', focus: null, focusCount: 0 };
@@ -117,10 +106,9 @@ export function useWorkspaceView({ chatOpen, notesOpen, presentation }: Workspac
     isCanvasOnly ? ignoreWorkspaceWidth : subscribeToWorkspaceWidth,
     isCanvasOnly ? () => 0 : readWorkspaceWidth,
   );
-  const layout = useMemo(() => measureLayout({
-    width, chatOpen, notesOpen, presentation, preferredMode: state.mode, activePane: state.activePane,
-  }), [chatOpen, notesOpen, presentation, state.activePane, state.mode, width]);
-  const availableWidth = Math.max(0, width - layout.insetLeft - layout.insetRight);
+  const layout = useMemo(() => resolveWorkspaceLayout({
+    width, presentation, preferredMode: state.mode, activePane: state.activePane,
+  }), [presentation, state.activePane, state.mode, width]);
 
   const { mode: preferredMode, splitRatio: preferredRatio, showSettings, map: chosenMap } = state;
   useEffect(
@@ -158,8 +146,8 @@ export function useWorkspaceView({ chatOpen, notesOpen, presentation }: Workspac
   const setMap = useCallback((map: MapState) => {
     setState(current => (current.map === map ? current : { ...current, map }));
   }, []);
-  const splitRatio = layout.effectiveMode === 'split' ? clampSplitRatio(state.splitRatio, availableWidth) : state.splitRatio;
-  const nodePaneWidth = layout.effectiveMode === 'split' ? availableWidth * (1 - splitRatio) : availableWidth;
+  const splitRatio = layout.effectiveMode === 'split' ? clampSplitRatio(state.splitRatio, width) : state.splitRatio;
+  const nodePaneWidth = layout.effectiveMode === 'split' ? width * (1 - splitRatio) : width;
 
   return {
     showSettings,
@@ -168,7 +156,7 @@ export function useWorkspaceView({ chatOpen, notesOpen, presentation }: Workspac
     setMap,
     preferredMode: state.mode,
     layout,
-    availableWidth,
+    availableWidth: width,
     splitRatio,
     activePane: layout.effectiveMode === 'split' ? state.activePane : layout.effectiveMode,
     focus: state.focus,

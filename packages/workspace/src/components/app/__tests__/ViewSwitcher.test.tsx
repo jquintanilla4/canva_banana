@@ -14,7 +14,7 @@ describe('ViewSwitcher', () => {
   it('shows the open view and asks for another', () => {
     vi.stubGlobal('innerWidth', 1440);
     const onModeChange = vi.fn();
-    render(<ViewSwitcher mode="split" chatOpen={false} notesOpen={false} onModeChange={onModeChange} />);
+    render(<ViewSwitcher mode="split" onModeChange={onModeChange} />);
     expect(['Canvas view', 'Split view', 'Node view'].map(name => button(name).getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
     fireEvent.click(button('Node view'));
     expect(onModeChange).toHaveBeenCalledWith('nodes');
@@ -23,17 +23,18 @@ describe('ViewSwitcher', () => {
   it.each([['MacIntel', 'Cmd+Option+3'], ['Win32', 'Ctrl+Shift+3']])('names the shortcut of this computer on %s', async (platform, shortcut) => {
     vi.stubGlobal('innerWidth', 1440);
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
-    render(<ViewSwitcher mode="canvas" chatOpen={false} notesOpen={false} onModeChange={vi.fn()} />);
+    render(<ViewSwitcher mode="canvas" onModeChange={vi.fn()} />);
     fireEvent.focus(button('Node view'));
     expect((await screen.findByRole('tooltip')).textContent).toContain(shortcut);
   });
 
-  it('blocks split while two side panes leave no room', () => {
-    vi.stubGlobal('innerWidth', 1440);
-    const { rerender } = render(<ViewSwitcher mode="canvas" chatOpen notesOpen onModeChange={vi.fn()} />);
+  it('blocks split only while the window is too narrow', () => {
+    vi.stubGlobal('innerWidth', 839);
+    render(<ViewSwitcher mode="nodes" onModeChange={vi.fn()} />);
     expect(button('Split view').disabled).toBe(true);
     expect(button('Node view').disabled).toBe(false);
-    rerender(<ViewSwitcher mode="canvas" chatOpen notesOpen={false} onModeChange={vi.fn()} />);
+    vi.stubGlobal('innerWidth', 840);
+    fireEvent(window, new Event('resize'));
     expect(button('Split view').disabled).toBe(false);
   });
 
@@ -41,7 +42,7 @@ describe('ViewSwitcher', () => {
     vi.stubGlobal('innerWidth', 1440);
     const listen = vi.spyOn(window, 'addEventListener');
     const resizeListeners = () => listen.mock.calls.filter(([type]) => type === 'resize').length;
-    render(<ViewSwitcher mode="canvas" chatOpen={false} notesOpen={false} onModeChange={vi.fn()} />);
+    render(<ViewSwitcher mode="canvas" onModeChange={vi.fn()} />);
     expect(resizeListeners()).toBe(0);
     fireEvent.pointerEnter(screen.getByRole('group', { name: 'View' }));
     expect(resizeListeners()).toBe(1);

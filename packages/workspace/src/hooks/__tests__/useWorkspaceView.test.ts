@@ -7,7 +7,7 @@ const KEY = workspaceStorageKey('workspace-view-v1');
 
 const readMapAfter = (stored: Record<string, unknown>) => {
   window.localStorage.setItem(KEY, JSON.stringify({ mode: 'nodes', splitRatio: 0.5, showSettings: true, ...stored }));
-  const { result } = renderHook(() => useWorkspaceView({ chatOpen: false, notesOpen: false, presentation: false }));
+  const { result } = renderHook(() => useWorkspaceView({ presentation: false }));
   return result.current.map;
 };
 

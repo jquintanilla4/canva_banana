@@ -1429,7 +1429,7 @@
   "view.modeCanvas": "画布视图",
   "view.modeSplit": "分屏视图",
   "view.modeNodes": "节点视图",
-  "view.splitNoRoom": "请关闭侧边面板或加宽窗口",
+  "view.splitNoRoom": "请加宽窗口以使用分屏视图",
   "view.divider": "调整画布和节点视图的宽度",
   "view.nodesZoom": "节点视图缩放 {zoom}",
   "view.nodesZoomTrackpad": "节点视图缩放 {zoom}，触控板模式已开启",

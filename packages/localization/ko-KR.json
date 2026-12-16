@@ -1429,7 +1429,7 @@
   "view.modeCanvas": "캔버스 보기",
   "view.modeSplit": "분할 보기",
   "view.modeNodes": "노드 보기",
-  "view.splitNoRoom": "사이드 패널을 닫거나 창을 넓혀 주세요",
+  "view.splitNoRoom": "분할 보기를 사용하려면 창을 넓혀 주세요",
   "view.divider": "캔버스와 노드 보기 너비 조절",
   "view.nodesZoom": "노드 보기 확대/축소 {zoom}",
   "view.nodesZoomTrackpad": "노드 보기 확대/축소 {zoom}, 트랙패드 모드 켜짐",

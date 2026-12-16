@@ -7,7 +7,7 @@ import { TopRail } from '../TopRail';
 const showRail = (mode: WorkspaceMode, activePane: WorkspacePane, isToolbarHidden = false) => {
   const setActivePane = vi.fn();
   const view = {
-    layout: { effectiveMode: mode, splitAvailable: true, insetLeft: 0, insetRight: 0, footerScope: 'workspace' }, activePane, setActivePane,
+    layout: { effectiveMode: mode, splitAvailable: true, footerScope: 'workspace' }, activePane, setActivePane,
   } as unknown as WorkspaceView;
   render(
     <TopRail
