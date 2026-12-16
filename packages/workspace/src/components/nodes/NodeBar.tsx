@@ -39,8 +39,8 @@ type NodeBarProps = {
 };
 
 const getInset = (paneWidth: number): string => {
-  if (paneWidth >= MIN_LABELLED_WIDTH) return 'inset-x-[150px]';
-  return paneWidth >= MIN_INSET_WIDTH ? 'left-[68px] right-[150px]' : 'left-[8px] right-[128px]';
+  if (paneWidth >= MIN_LABELLED_WIDTH) return 'inset-x-[194px]';
+  return paneWidth >= MIN_INSET_WIDTH ? 'left-[68px] right-[194px]' : 'left-[8px] right-[172px]';
 };
 
 export const NodeBar = ({

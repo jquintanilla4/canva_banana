@@ -34,6 +34,8 @@ export const getHeaderColor = (type: NodePortType | undefined): string => HEADER
 
 export const getPortColor = (type: NodePortType): string => OUTPUT_COLORS[type];
 
+export const getMapColor = (type: NodePortType): string => `color-mix(in srgb, ${getPortColor(type)} 55%, transparent)`;
+
 const isVideoFrame = ({ metadata }: CanvasImage): boolean => Boolean(metadata?.videoFrame || metadata?.volcengineLastFrameTaskId);
 
 export const getImportedFileName = (item: CanvasImage): string | undefined => {

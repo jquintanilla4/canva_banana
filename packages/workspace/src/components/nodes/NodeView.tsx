@@ -39,6 +39,7 @@ import type { NodeViewPlace } from '../../services/nodeGraph/nodeViewPlace';
 import { getWorkspaceRoot } from '../../services/runtimeConfig';
 import type { CanvasRect, Point } from '../../types';
 import { SIDE_PANEL_TOP_OFFSET } from '../../utils/floatingPanelLayout';
+import type { MapState } from '../../utils/workspaceLayout';
 import { createValueStore, type ValueStore } from '../../utils/valueStore';
 import { NodeViewIcon } from '../Icons';
 import { KEYBOARD_ZOOM_MULTIPLIER, KEYBOARD_ZOOM_OUT_MULTIPLIER } from '../canvas/constants';
@@ -135,8 +136,8 @@ export type NodeViewProps = {
   toggleFold: (nodeId: string) => void;
   showSettings: boolean;
   onShowSettingsChange: (isShown: boolean) => void;
-  isMapOpen: boolean;
-  onMapOpenChange: (isOpen: boolean) => void;
+  map: MapState;
+  topInset?: number;
 };
 
 type AddRequest = { anchor: PopoverAnchor; position: Point; link?: NodeLink; filter?: AddFilter };
@@ -241,7 +242,7 @@ const EmptyState = ({ onAdd, hasWorkflows, onOpenWorkflows }: { onAdd: (choice: 
   );
 };
 
-const getPaneSize = ({ clientWidth, clientHeight }: HTMLElement): PaneSize => ({ width: clientWidth, height: clientHeight });
+const getPaneSize = ({ clientWidth, clientHeight, dataset }: HTMLElement): PaneSize => ({ width: clientWidth, height: clientHeight, topInset: Number(dataset.topInset ?? 0) });
 
 const NoticePill = ({ text, isRaised }: { text: string; isRaised: boolean }) => (
   <div className={`pointer-events-none absolute inset-x-0 z-20 flex justify-center px-[40px] ${isRaised ? 'bottom-[126px]' : 'bottom-[78px]'}`} aria-hidden="true">
@@ -249,10 +250,10 @@ const NoticePill = ({ text, isRaised }: { text: string; isRaised: boolean }) => 
   </div>
 );
 
-const FocusChip = ({ shown, total, onShowAll }: { shown: number; total: number; onShowAll: () => void }) => {
+const FocusChip = ({ shown, total, topInset, onShowAll }: { shown: number; total: number; topInset: number; onShowAll: () => void }) => {
   const { t } = useLocale();
   return (
-    <div className="pointer-events-none absolute inset-x-0 z-10 flex justify-center" style={{ top: SIDE_PANEL_TOP_OFFSET }}>
+    <div className="pointer-events-none absolute inset-x-0 z-10 flex justify-center" style={{ top: `calc(${SIDE_PANEL_TOP_OFFSET} + ${topInset}px)` }}>
       <div className="pointer-events-auto flex h-[32px] items-center gap-[10px] rounded-full border border-white/10 bg-gray-950/90 pl-[14px] pr-[4px] text-[12px] text-gray-300 shadow-lg shadow-black/30">
         <span className="whitespace-nowrap tabular-nums">{t('nodes.focus.shown', { shown, total })}</span>
         <button
@@ -270,7 +271,7 @@ const FocusChip = ({ shown, total, onShowAll }: { shown: number; total: number; 
 const NodeFlow = ({
   graph, edits, editors, models, items, itemStates, nodeNotes, editing: { start: startEdit, activeFlowId }, runNode, cancelRun, dismissInterrupted, liveTexts, autoDownloads, runs, openKeys, chains, templates, isItemBusy, showsDetails, placeFiles, copyText, onDraggingChange,
   focusToken, isActive, trackpadMode, scaleStore, viewApiRef, openingViewportRef, viewPlace, documentVersion, onClearFocus,
-  toggleFold, showSettings, onShowSettingsChange, isMapOpen, onMapOpenChange,
+  toggleFold, showSettings, onShowSettingsChange, map, topInset = 0,
 }: NodeViewProps) => {
   const { t } = useLocale();
   const { selectedFlowIds, selectNodes, focusNodeIds } = graph;
@@ -504,6 +505,19 @@ const NodeFlow = ({
     };
     tryFocus(0);
   }, [getNodeElement]);
+
+  const centerOn = useCallback((center: Point, isPanningMap: boolean) => {
+    const root = rootRef.current;
+    if (!root) return;
+    const { zoom } = getViewport();
+    const pane = getPaneSize(root);
+    fittedIds.current = undefined;
+    showViewport({ x: pane.width / 2 - center.x * zoom, y: pane.height / 2 - center.y * zoom, zoom }, isPanningMap ? 0 : getAnimationDuration());
+  }, [getViewport, showViewport]);
+
+  useEffect(() => {
+    if (hasOpened.current && fittedIds.current !== undefined) latest.current.fit(fittedIds.current ?? undefined, 0);
+  }, [topInset]);
 
   const nodeToReveal = useRef<string | null>(null);
   const revealNode = useCallback((nodeId: string) => {
@@ -913,6 +927,7 @@ const NodeFlow = ({
       aria-label={t('view.modeNodes')}
       className="group/nodes relative h-full w-full bg-black outline-none"
       data-node-view-root="true"
+      data-top-inset={topInset}
       data-lod={lod}
       {...paneHandlers}
     >
@@ -996,7 +1011,7 @@ const NodeFlow = ({
         </NodeNotesProvider></NodeViewDataProvider>
       </NodeActionsProvider>
       {isEmpty && <EmptyState onAdd={addToPane} hasWorkflows={hasWorkflows} onOpenWorkflows={anchor => setWorkflowsRequest({ anchor })} />}
-      {focusNodeIds && <FocusChip shown={focusNodeIds.size} total={nodes.length} onShowAll={showAll} />}
+      {focusNodeIds && <FocusChip shown={focusNodeIds.size} total={nodes.length} topInset={topInset} onShowAll={showAll} />}
       <NodeBar
         paneWidth={paneWidth}
         canTidy={Object.keys(edits.read().graph.positions).length > 0}
@@ -1015,7 +1030,7 @@ const NodeFlow = ({
         }}
         onShowSettingsChange={onShowSettingsChange}
       />
-      {!isEmpty && <NodeMap isOpen={isMapOpen} onOpenChange={onMapOpenChange} />}
+      {!isEmpty && <NodeMap map={map} nodes={nodes} onMove={centerOn} />}
       {notice?.isBlind === isBlind && <NoticePill text={notice.text} isRaised={chainState !== null} />}
       <NodeChainStatus chains={chains} scrub={scrub} onShowNode={openNode} />
       {chainRequest && <NodeChainDialog review={chainRequest.review} title={chainRequest.title} onConfirm={startChain} onClose={() => setChainRequest(null)} />}

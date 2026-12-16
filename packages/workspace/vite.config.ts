@@ -20,6 +20,12 @@ export default defineConfig({
   }],
   build: {
     lib: { entry: 'src/index.ts', formats: ['es'], fileName: 'workspace', cssFileName: 'style' },
+    rolldownOptions: {
+      onLog(level, log, printLog) {
+        const isUnusedCompilerNote = log.code === 'MODULE_LEVEL_DIRECTIVE' && log.message.includes('react-compiler-runtime');
+        if (!isUnusedCompilerNote) printLog(level, log);
+      },
+    },
   },
   test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'] },
 });

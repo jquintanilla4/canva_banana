@@ -1,5 +1,6 @@
 export type WorkspaceMode = 'canvas' | 'split' | 'nodes';
 export type WorkspacePane = 'canvas' | 'nodes';
+export type MapState = 'open' | 'off';
 
 export type WorkspaceLayout = {
   effectiveMode: WorkspaceMode;

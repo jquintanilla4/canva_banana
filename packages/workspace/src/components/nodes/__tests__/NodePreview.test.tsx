@@ -74,7 +74,10 @@ describe('media in a node', () => {
       fireEvent.pointerOver(target, { pointerType: 'mouse', ...init });
       await wait(HOVER_PREVIEW_DELAY_MS);
     };
-    const leave = (target: HTMLElement) => { fireEvent(target, new PointerEvent('pointerleave', { pointerType: 'mouse' })); };
+    const leave = (target: HTMLElement) => {
+      fireEvent(target, new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+      fireEvent.pointerOut(target, { pointerType: 'mouse' });
+    };
     const hoverVideos = () => screen.queryAllByTestId<HTMLVideoElement>('node-hover-video');
     const startShowing = () => act(() => { hoverVideos()[0].dispatchEvent(new Event('playing')); });
     let play: ReturnType<typeof vi.spyOn>;
@@ -93,20 +96,43 @@ describe('media in a node', () => {
       return { ...view, element: media.element as HTMLVideoElement };
     };
 
-    it('plays it silently in its own player, and removes that player on leaving', async () => {
+    it('plays it with sound in its own player, and removes that player on leaving', async () => {
       const { preview, element, canvasApi, history } = await openClip();
       const before = history().getCanvasDocument();
       await point(preview());
       const [video] = hoverVideos();
       expect(hoverVideos()).toHaveLength(1);
-      expect(video.muted).toBe(true);
+      expect(video.muted).toBe(false);
+      expect(canvasApi.setSoundFocus).toHaveBeenLastCalledWith('preview');
       expect(play.mock.contexts).toEqual([video]);
       expect(video).not.toBe(element);
       leave(preview());
       expect(hoverVideos()).toHaveLength(0);
       expect(video.hasAttribute('src')).toBe(false);
+      expect(canvasApi.setSoundFocus).toHaveBeenLastCalledWith(null);
       expect(canvasApi.setMediaPlaying).not.toHaveBeenCalled();
       expect(history().getCanvasDocument().state).toBe(before.state);
+    });
+
+    it('plays it silently when the browser does not allow sound yet', async () => {
+      play.mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
+      const { preview } = await openClip();
+      await point(preview());
+      await wait(0);
+      expect(hoverVideos()).toHaveLength(1);
+      expect(hoverVideos()[0].muted).toBe(true);
+      expect(play).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives sound to a clip that already plays while the pointer is on it', async () => {
+      const { preview, element, canvasApi } = await openClip();
+      vi.spyOn(element, 'paused', 'get').mockReturnValue(false);
+      act(() => { element.dispatchEvent(new Event('play')); });
+      await point(preview());
+      expect(hoverVideos()).toHaveLength(0);
+      expect(canvasApi.setSoundFocus).toHaveBeenLastCalledWith({ clipId: 'clip' });
+      leave(preview());
+      expect(canvasApi.setSoundFocus).toHaveBeenLastCalledWith(null);
     });
 
     it('starts nothing when the pointer only passes over it, drags across it or is a finger', async () => {

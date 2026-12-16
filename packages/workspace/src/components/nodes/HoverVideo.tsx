@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useNodeActions } from './NodeViewContext';
 
 type HoverVideoProps = {
   source: HTMLVideoElement;
@@ -8,6 +9,7 @@ type HoverVideoProps = {
 };
 
 export const HoverVideo = ({ source, className, onShown, onFailed }: HoverVideoProps) => {
+  const { setSoundFocus } = useNodeActions().items;
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isShown, setIsShown] = useState(false);
   const latest = useRef({ onShown, onFailed });
@@ -27,10 +29,16 @@ export const HoverVideo = ({ source, className, onShown, onFailed }: HoverVideoP
     video.addEventListener('error', fail);
     if (source.currentTime > 0) video.addEventListener('loadedmetadata', startAtShownFrame, { once: true });
     video.crossOrigin = source.crossOrigin;
-    video.muted = true;
+    const play = (): Promise<void> => video.play().catch((error: unknown) => {
+      const needsSilence = error instanceof DOMException && error.name === 'NotAllowedError' && !video.muted;
+      if (!isOpen || !needsSilence) return fail();
+      video.muted = true;
+      return play();
+    });
+    video.muted = false;
     video.preload = 'auto';
     video.src = source.currentSrc || source.src;
-    video.play().catch(fail);
+    void play();
     return () => {
       isOpen = false;
       video.removeEventListener('playing', show);
@@ -42,6 +50,11 @@ export const HoverVideo = ({ source, className, onShown, onFailed }: HoverVideoP
       latest.current.onShown?.(null);
     };
   }, [source]);
+
+  useEffect(() => {
+    setSoundFocus('preview');
+    return () => setSoundFocus(null);
+  }, [setSoundFocus]);
 
   return (
     <video

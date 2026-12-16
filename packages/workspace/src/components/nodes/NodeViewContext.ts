@@ -13,6 +13,7 @@ import type { NodeInputPortId, NodePortType } from '../../services/nodeGraph/typ
 import type { SeedanceFinalResolution } from '../../services/seedanceDraft/draft';
 import type { CanvasImage } from '../../types';
 import type { ValueStore } from '../../utils/valueStore';
+import type { SoundFocus } from '../Canvas';
 
 export type NodeItemCommands = {
   toggleFavorite: (itemId: string) => void;
@@ -26,6 +27,7 @@ export type NodeItemCommands = {
   showOnCanvas: (itemId: string) => void;
   remove: (itemId: string) => void;
   setPlaying: (itemId: string, isPlaying: boolean, fromSeconds?: number) => void;
+  setSoundFocus: (focus: SoundFocus) => void;
   seek: (itemId: string, seconds: number) => void;
   captureFrame: (itemId: string) => void;
   retryLastFrame: (itemId: string) => void;

@@ -17,7 +17,7 @@ const OBSTACLE_GAP = 8;
 export type NodeLod = 'full' | 'compact' | 'far';
 export type NodeViewport = { x: number; y: number; zoom: number };
 export type NodeBox = { id: string; position: Point; width: number; height: number };
-export type PaneSize = { width: number; height: number; hasTopChip?: boolean };
+export type PaneSize = { width: number; height: number; hasTopChip?: boolean; topInset?: number };
 export type NodeViewMemory = {
   viewport: NodeViewport;
   pane: PaneSize;
@@ -43,7 +43,7 @@ const getBounds = (boxes: readonly NodeBox[]): CanvasRect | null => {
   return { x: left, y: top, width: right - left, height: bottom - top };
 };
 
-const getTopPadding = ({ hasTopChip }: PaneSize): number => (hasTopChip ? TOP_CHIP_PADDING : FIT_PADDING.top);
+const getTopPadding = ({ hasTopChip, topInset = 0 }: PaneSize): number => (hasTopChip ? TOP_CHIP_PADDING : FIT_PADDING.top) + topInset;
 
 export const fitNodes = (boxes: readonly NodeBox[], pane: PaneSize): NodeViewport | null => {
   const bounds = getBounds(boxes);
@@ -117,7 +117,7 @@ export const getEditingViewport = ({ box, workTop }: EditedNode, viewport: NodeV
   const preferred = viewport.zoom < COMPACT_ZOOM ? READABLE_ZOOM : viewport.zoom;
   const right = pane.width - getRightPadding(pane);
   const limit = pane.height - FIT_PADDING.bottom;
-  const getZoom = (height: number): number => Math.min(preferred, (right - FIT_PADDING.left) / box.width, (limit - FIT_PADDING.top) / height);
+  const getZoom = (height: number): number => Math.min(preferred, (right - FIT_PADDING.left) / box.width, (limit - getTopPadding(pane)) / height);
   const wholeZoom = getZoom(box.height);
   const isWhole = wholeZoom >= Math.min(preferred, READABLE_ZOOM);
   const zoom = isWhole ? wholeZoom : Math.max(Math.min(preferred, FIT_ALL_MIN_ZOOM), getZoom(box.height - workTop));
@@ -126,7 +126,7 @@ export const getEditingViewport = ({ box, workTop }: EditedNode, viewport: NodeV
   const y = viewport.y + (box.position.y + box.height / 2) * change;
   const shiftX = getShift(box.position.x * zoom + x, box.width * zoom, FIT_PADDING.left, right);
   const top = box.position.y * zoom + y;
-  const shiftY = isWhole ? getShift(top, box.height * zoom, FIT_PADDING.top, limit) : limit - box.height * zoom - top;
+  const shiftY = isWhole ? getShift(top, box.height * zoom, getTopPadding(pane), limit) : limit - box.height * zoom - top;
   return keepRunClear(box, { x: x + shiftX, y: y + shiftY, zoom }, obstacles);
 };
 
@@ -138,7 +138,7 @@ export const revealBox = (box: NodeBox, viewport: NodeViewport, pane: PaneSize):
   if (viewport.zoom < COMPACT_ZOOM) return getReadableViewport([box], { nodeIds: new Set([box.id]), anchorId: box.id }, pane);
   const { x, y, zoom } = viewport;
   const shiftX = getShift(box.position.x * zoom + x, box.width * zoom, FIT_PADDING.left, pane.width - getRightPadding(pane));
-  const shiftY = getShift(box.position.y * zoom + y, box.height * zoom, FIT_PADDING.top, pane.height - FIT_PADDING.bottom);
+  const shiftY = getShift(box.position.y * zoom + y, box.height * zoom, getTopPadding(pane), pane.height - FIT_PADDING.bottom);
   return shiftX === 0 && shiftY === 0 ? null : { x: x + shiftX, y: y + shiftY, zoom };
 };
 
@@ -175,10 +175,10 @@ export const holdPlace = (before: readonly NodeBox[], after: readonly NodeBox[],
   const bounds = getBounds(after);
   const held = { x: x + (nearest.position.x - moved.position.x) * zoom, y: y + (nearest.position.y - moved.position.y) * zoom, zoom };
   const shiftX = getShift(moved.position.x * zoom + held.x, moved.width * zoom, FIT_PADDING.left, pane.width - FIT_PADDING.right);
-  const shiftY = getShift(moved.position.y * zoom + held.y, moved.height * zoom, FIT_PADDING.top, pane.height - FIT_PADDING.bottom);
+  const shiftY = getShift(moved.position.y * zoom + held.y, moved.height * zoom, getTopPadding(pane), pane.height - FIT_PADDING.bottom);
   const shown = { x: held.x + shiftX, y: held.y + shiftY };
   const fillX = bounds ? getFill(bounds.x * zoom + shown.x, bounds.width * zoom, FIT_PADDING.left, pane.width - FIT_PADDING.right) : 0;
-  const fillY = bounds ? getFill(bounds.y * zoom + shown.y, bounds.height * zoom, FIT_PADDING.top, pane.height - FIT_PADDING.bottom) : 0;
+  const fillY = bounds ? getFill(bounds.y * zoom + shown.y, bounds.height * zoom, getTopPadding(pane), pane.height - FIT_PADDING.bottom) : 0;
   return { x: shown.x + fillX, y: shown.y + fillY, zoom };
 };
 

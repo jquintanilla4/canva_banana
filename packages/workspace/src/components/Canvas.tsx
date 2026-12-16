@@ -21,6 +21,7 @@ import type { BlindTestMapping } from '../services/blindTestService';
 import { blindModelNames } from '../services/canvasAgent/modelNames';
 import { getVideoDraft } from '../services/seedanceDraft/draft';
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from 'react';
+import type { ValueStore } from '../utils/valueStore';
 import { Tool, Path, Point, CanvasImage, CanvasNote, AppMode, type CanvasRect } from '../types';
 import { getClipElement } from '../services/mediaPosition';
 import { captureVideoFrame, placeFrameBeside } from '../services/videoFrame';
@@ -56,6 +57,8 @@ export type PanToAnchorRequest = Point & { token: number };
 
 export type CanvasViewState = { scale: number; pan: Point; width: number; height: number };
 
+export type SoundFocus = { clipId: string } | 'preview' | null;
+
 export type CanvasViewApi = {
   getView: () => CanvasViewState | null;
   zoomToItems: (ids: readonly string[]) => boolean;
@@ -63,9 +66,11 @@ export type CanvasViewApi = {
   zoomBy: (direction: 'in' | 'out') => void;
   setScale: (scale: number) => number;
   keepCentered: () => void;
+  centerOn: (center: Point, isDragging: boolean) => void;
   revealItem: (id: string) => void;
   setMediaPlaying: (id: string, playing: boolean) => Promise<boolean>;
   seekMedia: (id: string, seconds: number) => Promise<number | null>;
+  setSoundFocus: (focus: SoundFocus) => void;
 };
 
 export type CanvasEditApi = CanvasViewApi & {
@@ -152,6 +157,7 @@ interface CanvasProps {
   transformMode: { imageId: string; } | null;
   onExitTransform: () => void;
   onScaleChange?: (scale: number) => void;
+  viewStore?: ValueStore<CanvasViewState | null>;
   viewApiRef?: React.MutableRefObject<CanvasEditApi | null>;
   isPresentationMode?: boolean;
 }
@@ -241,6 +247,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   transformMode,
   onExitTransform,
   onScaleChange,
+  viewStore,
   viewApiRef,
   isPresentationMode = false,
 }) => {
@@ -376,6 +383,16 @@ export const Canvas: React.FC<CanvasProps> = ({
     onScaleChangeRef.current = onScaleChange;
   }, [onScaleChange]);
 
+  const publishView = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!viewStore || !canvas) return;
+    const { width, height } = canvas;
+    const shown = viewStore.get();
+    const { x, y } = panRef.current;
+    if (shown && shown.scale === scaleRef.current && shown.pan.x === x && shown.pan.y === y && shown.width === width && shown.height === height) return;
+    viewStore.set({ scale: scaleRef.current, pan: { x, y }, width, height });
+  }, [viewStore]);
+
   // Coalesce pan/zoom updates into one draw + one React state flush per animation frame.
   // panRef/scaleRef are the source of truth during gestures; React state trails by at most
   // one frame and only feeds the DOM overlays.
@@ -388,6 +405,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       drawRef.current();
       setPan(panRef.current);
       setScale(scaleRef.current);
+      publishView();
       if (lastNotifiedScaleRef.current !== scaleRef.current) {
         lastNotifiedScaleRef.current = scaleRef.current;
         onScaleChangeRef.current?.(scaleRef.current);
@@ -396,11 +414,12 @@ export const Canvas: React.FC<CanvasProps> = ({
     if (frameRequestRef.current !== null) {
       frameRequestRef.current = requestId;
     }
-  }, []);
+  }, [publishView]);
 
   const { setMediaPlaying, seekMedia } = useMediaPlayback({ images, onImagesChange, onCommit, onMediaPlaybackRejected, onMediaSeek, audioPlaybackTimesRef, scheduleDraw: scheduleFrame });
 
   const [audibleVideoId, setAudibleVideoId] = useState<string | null>(null);
+  const [soundFocus, setSoundFocus] = useState<SoundFocus>(null);
   const [scrubbingVideoId, setScrubbingVideoId] = useState<string | null>(null);
 
   const setMediaPlayingWithSound = useCallback((mediaId: string, playing: boolean) => {
@@ -758,6 +777,14 @@ export const Canvas: React.FC<CanvasProps> = ({
         return scaleRef.current;
       },
       keepCentered: () => resizeCanvasRef.current?.(true),
+      centerOn: (center, isDragging) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        setPanSmoothly({
+          x: canvas.clientWidth / 2 - center.x * scaleRef.current,
+          y: canvas.clientHeight / 2 - center.y * scaleRef.current,
+        }, { gesture: isDragging });
+      },
       revealItem: id => {
         const canvas = canvasRef.current;
         const bounds = getBoundsForItems(imagesRef.current.filter(image => image.id === id), []);
@@ -775,6 +802,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       },
       setMediaPlaying: setMediaPlayingWithSound,
       seekMedia,
+      setSoundFocus,
       showPlace: ({ scale: placeScale, center }) => {
         const canvas = canvasRef.current;
         if (!canvas || canvas.clientWidth === 0) return;
@@ -879,6 +907,7 @@ export const Canvas: React.FC<CanvasProps> = ({
         canvas.height = height;
         drawRef.current();
       }
+      publishView();
     };
 
     resizeCanvas();
@@ -992,7 +1021,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       unmutedVideoIdRef.current = null;
       return;
     }
-    const soundVideoId = hoveredVideoId ?? audibleVideoId;
+    const soundVideoId = soundFocus === 'preview' ? null : soundFocus?.clipId ?? hoveredVideoId ?? audibleVideoId;
     const nextUnmuted = soundVideoId
       ? images.find(img => img.id === soundVideoId && isVideoImage(img) && img.isPlaying && img.hasAudio !== false)
       : undefined;
@@ -1009,7 +1038,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       nextUnmuted.element.volume = 1;
     }
     unmutedVideoIdRef.current = nextUnmuted?.id ?? null;
-  }, [audibleVideoId, hoveredVideoId, images, isTimelineOpen]);
+  }, [audibleVideoId, hoveredVideoId, images, isTimelineOpen, soundFocus]);
 
   // Auto-fit and center images when first dropped onto an empty canvas.
   useEffect(() => {

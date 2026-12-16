@@ -36,7 +36,7 @@ describe('inspect tools', () => {
     expect((await inspectCanvasTool.run({}, context())).result).not.toHaveProperty('selectedNodeIds');
     const workspaceView = {
       mode: 'split' as const, requestedMode: 'split' as const, activePane: 'nodes' as const, visiblePanes: ['canvas' as const, 'nodes' as const],
-      selectedNodeIds: ['n1'], showSettings: true, mapOpen: false, selectedNodeItemIds: ['b'], focusItemId: 'b',
+      selectedNodeIds: ['n1'], showSettings: true, map: 'off' as const, selectedNodeItemIds: ['b'], focusItemId: 'b',
     };
     expect((await inspectCanvasTool.run({}, context({ workspaceView }))).result).toMatchObject({
       view: { mode: 'split', activePane: 'nodes', visiblePanes: ['canvas', 'nodes'] },

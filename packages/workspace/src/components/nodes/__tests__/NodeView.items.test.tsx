@@ -126,26 +126,48 @@ describe('items in nodes', () => {
     expect([graph().nodes, history().images.map(({ id }) => id)]).toEqual([[], ['a']]);
   });
 
-  it('draws the map only while it is open and remembers the choice', async () => {
-    open({ images: [item('a', { addedAt: 1 })] });
-    const map = () => document.querySelector('.react-flow__minimap');
+  it('draws the map only while it is open, with no button of its own, and remembers the choice', async () => {
+    const { current } = open({ images: [item('a', { addedAt: 1 })] });
+    const map = () => screen.queryByRole('img', { name: 'Map of the nodes' });
     await waitFor(() => expect(map()).not.toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Minimize map' }));
-    expect(map()).toBeNull();
+    expect(within(screen.getByTestId('workspace-map')).queryByRole('button')).toBeNull();
+    act(() => current().view.setMap('off'));
+    expect(screen.queryByTestId('workspace-map')).toBeNull();
     cleanup();
     const reopened = open({ images: [item('a', { addedAt: 1 })] });
-    expect(reopened.current().view.isMapOpen).toBe(false);
+    expect(reopened.current().view.map).toBe('off');
     expect(map()).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Open map' }));
+    act(() => reopened.current().view.setMap('open'));
     await waitFor(() => expect(map()).not.toBeNull());
+    act(() => reopened.current().view.setMap('off'));
+    expect(screen.queryByTestId('workspace-map')).toBeNull();
+    cleanup();
+    expect(open({ images: [item('a', { addedAt: 1 })] }).current().view.map).toBe('off');
   });
 
-  it('starts with the map minimized in a narrow pane', () => {
+  it('starts without the map on the canvas and in a narrow pane', () => {
     vi.stubGlobal('innerWidth', 880);
     const { current } = open({ images: [item('a', { addedAt: 1 })] });
-    expect(current().view.isMapOpen).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Open map' }));
-    expect(current().view.isMapOpen).toBe(true);
+    expect(current().view.map).toBe('off');
+    vi.stubGlobal('innerWidth', 1440);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(current().view.map).toBe('open');
+    act(() => current().changeMode('canvas'));
+    expect(current().view.map).toBe('off');
+    act(() => current().view.setMap('open'));
+    expect(current().view.map).toBe('open');
+  });
+
+  it('moves the node view from the map without counting it as fitted', async () => {
+    const { current } = open({ images: [item('a', { addedAt: 1 })] });
+    const map = await screen.findByRole('img', { name: 'Map of the nodes' });
+    const getCenter = () => current().nodeViewApiRef.current?.getViewport();
+    const before = getCenter();
+    fireEvent.pointerDown(map, { button: 0, clientX: 90, clientY: 50 });
+    fireEvent.pointerMove(map, { clientX: 110, clientY: 50 });
+    fireEvent.pointerUp(map, { clientX: 110, clientY: 50 });
+    await waitFor(() => expect(getCenter()?.x).toBeLessThan(before?.x ?? 0));
+    expect(getCenter()?.y).toBeCloseTo(before?.y ?? 0);
   });
 
   it('marks favourite results with a star, also while nothing points at the node', () => {
@@ -183,15 +205,15 @@ describe('items in nodes', () => {
     expect(node().textContent).toContain('The API key for this model is not set up');
   });
 
-  it('lets the assistant fold nodes and minimize the map', () => {
+  it('lets the assistant fold nodes and close the map', () => {
     const { current } = open({ nodeGraph: graphOf({ nodes: [generateNode('n')], folded: { n: true } }) });
-    expect(current().agentWorkspace.getView()).toMatchObject({ showSettings: true, mapOpen: true });
-    act(() => { current().agentWorkspace.setView({ showSettings: false, mapOpen: false }); });
-    expect(current().agentWorkspace.getView()).toMatchObject({ showSettings: false, mapOpen: false });
+    expect(current().agentWorkspace.getView()).toMatchObject({ showSettings: true, map: 'open' });
+    act(() => { current().agentWorkspace.setView({ showSettings: false, map: 'off' }); });
+    expect(current().agentWorkspace.getView()).toMatchObject({ showSettings: false, map: 'off' });
     expect(current().graph.view?.openNodeIds.size).toBe(0);
     act(() => { current().agentWorkspace.setView({ showSettings: true }); });
     expect(current().graph.view?.openNodeIds.has('n')).toBe(true);
-    expect(current().agentWorkspace.getView()).toMatchObject({ mapOpen: false });
+    expect(current().agentWorkspace.getView()).toMatchObject({ map: 'off' });
   });
 
   it('lets the assistant fold and unfold one node, with settings shown or hidden for the rest', () => {

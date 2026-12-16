@@ -90,7 +90,7 @@ describe('app_chrome', () => {
   it('switches the view and says what the user sees', async () => {
     const fake = createFakeAgentHost({ items: [fakeCanvasItem('fox')] });
     expect((await run(fake, { action: 'status' })).result).toMatchObject({ view: { viewMode: 'canvas', visiblePanes: ['canvas'] } });
-    expect((await run(fake, { action: 'set_view_mode', viewMode: 'nodes' })).result).toEqual({ viewMode: 'nodes', activePane: 'nodes', visiblePanes: ['nodes'], focusItemId: null, nodeView: { showSettings: true, mapOpen: true } });
+    expect((await run(fake, { action: 'set_view_mode', viewMode: 'nodes' })).result).toEqual({ viewMode: 'nodes', activePane: 'nodes', visiblePanes: ['nodes'], focusItemId: null, nodeView: { showSettings: true }, map: 'off' });
     await run(fake, { action: 'set_view_mode', viewMode: 'canvas' });
     expect((await run(fake, { action: 'set_view_mode', focusItemId: 'fox' })).result).toMatchObject({ viewMode: 'split', activePane: 'nodes', focusItemId: 'fox' });
     expect((await run(fake, { action: 'set_view_mode', focusItemId: '' })).result).toMatchObject({ viewMode: 'split', focusItemId: null });
@@ -98,13 +98,15 @@ describe('app_chrome', () => {
 
   it('opens or folds node settings and the map, and reports both', async () => {
     const fake = createFakeAgentHost({ items: [] });
-    expect((await run(fake, { action: 'set_node_view', showSettings: false })).result).toMatchObject({ nodeView: { showSettings: false, mapOpen: true } });
-    expect((await run(fake, { action: 'set_node_view', mapOpen: false })).result).toMatchObject({ nodeView: { showSettings: false, mapOpen: false } });
-    expect((await run(fake, { action: 'status' })).result).toMatchObject({ view: { nodeView: { showSettings: false, mapOpen: false } } });
+    expect((await run(fake, { action: 'set_node_view', showSettings: false })).result).toMatchObject({ nodeView: { showSettings: false } });
+    expect((await run(fake, { action: 'set_map', map: 'open' })).result).toMatchObject({ viewMode: 'canvas', map: 'open', note: expect.stringContaining('active pane') });
+    expect((await run(fake, { action: 'set_map', map: 'off' })).result).toMatchObject({ map: 'off' });
+    expect((await run(fake, { action: 'status' })).result).toMatchObject({ view: { map: 'off', nodeView: { showSettings: false } } });
+    await expect(run(fake, { action: 'set_map' })).rejects.toMatchObject({ code: 'missing_map' });
     await expect(run(fake, { action: 'set_node_view' })).rejects.toMatchObject({ code: 'missing_node_view' });
     fake.state.viewLocked = true;
-    await expect(run(fake, { action: 'set_node_view', mapOpen: true })).rejects.toMatchObject({ code: 'view_locked' });
-    expect(fake.state.workspaceView.mapOpen).toBe(false);
+    await expect(run(fake, { action: 'set_map', map: 'open' })).rejects.toMatchObject({ code: 'view_locked' });
+    expect(fake.state.workspaceView.map).toBe('off');
   });
 
   it('folds one node only through edit_nodes, and says so', async () => {

@@ -140,8 +140,8 @@ describe('useCanvasAgentHost', () => {
       zoomToFit: vi.fn(() => true),
       zoomBy: vi.fn(),
       setScale: vi.fn(() => 1.5),
-      keepCentered: vi.fn(), revealItem: vi.fn(), setMediaPlaying: vi.fn(async () => true),
-      seekMedia: vi.fn(async () => 2),
+      keepCentered: vi.fn(), centerOn: vi.fn(), revealItem: vi.fn(), setMediaPlaying: vi.fn(async () => true),
+      seekMedia: vi.fn(async () => 2), setSoundFocus: vi.fn(),
     };
     const setOption = vi.fn();
     const setNegative = vi.fn();
@@ -166,7 +166,7 @@ describe('useCanvasAgentHost', () => {
   });
 
   it('reads and changes the node view through the workspace, and selects matching nodes', () => {
-    const view = { mode: 'split', requestedMode: 'split', activePane: 'nodes', visiblePanes: ['canvas', 'nodes'], selectedNodeIds: ['n'], selectedNodeItemIds: ['a'], focusItemId: null, showSettings: true, mapOpen: true } as const;
+    const view = { mode: 'split', requestedMode: 'split', activePane: 'nodes', visiblePanes: ['canvas', 'nodes'], selectedNodeIds: ['n'], selectedNodeItemIds: ['a'], focusItemId: null, showSettings: true, map: 'open' } as const;
     const nodeView = { scale: 0.5, totalNodes: 1, nodes: [] };
     const workspace = { nodes: {} as AgentNodes, getView: () => ({ ...view, visiblePanes: [...view.visiblePanes], selectedNodeIds: ['n'], selectedNodeItemIds: ['a'] }), setView: vi.fn(() => 'ok' as const), getNodeView: () => nodeView, setNodeView: vi.fn(() => true), selectItems: vi.fn() };
     const { result } = renderHook(() => useCanvasAgentHost(hostInput({ workspace })));

@@ -215,7 +215,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     viewRequests: [],
     workspaceView: {
       mode: 'canvas', requestedMode: 'canvas', activePane: 'canvas', visiblePanes: ['canvas'], selectedNodeIds: [], selectedNodeItemIds: [], focusItemId: null,
-      showSettings: true, mapOpen: true,
+      showSettings: true, map: 'off',
     },
     viewLocked: false,
     nodeView: null,
@@ -650,7 +650,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return true;
     },
     getWorkspaceView: () => state.workspaceView,
-    setWorkspaceView: ({ viewMode, focusItemId, showSettings, nodeId, mapOpen }) => {
+    setWorkspaceView: ({ viewMode, focusItemId, showSettings, nodeId, map }) => {
       if (state.viewLocked) return 'locked';
       if (nodeId !== undefined && showSettings !== undefined) state.nodeFolds[nodeId] = !showSettings;
       const mode = viewMode ?? (focusItemId && state.workspaceView.mode === 'canvas' ? 'split' : state.workspaceView.mode);
@@ -662,7 +662,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
         visiblePanes: mode === 'split' ? ['canvas', 'nodes'] : [mode],
         focusItemId: focusItemId === undefined ? state.workspaceView.focusItemId : focusItemId,
         showSettings: (nodeId === undefined ? showSettings : undefined) ?? state.workspaceView.showSettings,
-        mapOpen: mapOpen ?? state.workspaceView.mapOpen,
+        map: map ?? state.workspaceView.map,
       };
       return 'ok';
     },

@@ -1198,7 +1198,7 @@ describe('App footer, menus and panels', () => {
     render(<App />);
 
     const fileName = screen.getByLabelText('Current snapshot file: client-concept-v12.bcsnap');
-    expect(fileName.getAttribute('title')).toBe('client-concept-v12.bcsnap');
+    expect(fileName.textContent).toBe('client-concept-v12.bcsnap');
     expect(screen.getByTestId('top-control-rail-leading').classList.contains('justify-center')).toBe(true);
     expect(screen.getByTestId('top-control-rail-leading').classList.contains('justify-start')).toBe(false);
     expect(fileName.classList.contains('text-[15px]')).toBe(true);
@@ -1225,6 +1225,7 @@ describe('App footer, menus and panels', () => {
 
     expect(screen.getByLabelText('Canvas zoom 100%, Trackpad mode on')).toBeTruthy();
     expect(screen.getByText('Trackpad')).toBeTruthy();
+    expect(screen.getByLabelText('Canvas zoom 100%, Trackpad mode on').nextElementSibling).toBe(screen.getByRole('group', { name: 'View' }));
     expect(mockState.lastCanvasProps?.trackpadMode).toBe(true);
     await waitFor(() => expect(setState).toHaveBeenCalledWith(expect.objectContaining({ trackpadMode: true })));
 

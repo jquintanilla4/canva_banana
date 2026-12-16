@@ -222,7 +222,7 @@ const applyViewRequest = (api: CanvasViewApi | null | undefined, request: AgentV
 
 const CANVAS_ONLY_VIEW: AgentWorkspaceView = {
   mode: 'canvas', requestedMode: 'canvas', activePane: 'canvas', visiblePanes: ['canvas'], selectedNodeIds: [], selectedNodeItemIds: [], focusItemId: null,
-  showSettings: true, mapOpen: false,
+  showSettings: true, map: 'off',
 };
 
 const NO_NODES: AgentNodeProblem = { ok: false, code: 'nodes_unavailable', message: 'Nodes are not available here.' };

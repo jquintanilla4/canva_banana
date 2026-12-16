@@ -64,6 +64,12 @@ const ClipControls = ({ item, media, width, isPointed, frame }: { item: CanvasIm
   const video = media instanceof HTMLVideoElement ? media : undefined;
   const hover = useHoverPreview(frame, video !== undefined && !isPlaying && !isScrubbing && !isVideoPlaybackUnavailable(video));
   const [hoverVideo, setHoverVideo] = useState<HTMLVideoElement | null>(null);
+  const isHeard = video !== undefined && isPointed && isPlaying;
+  useEffect(() => {
+    if (!isHeard) return undefined;
+    items.setSoundFocus({ clipId: item.id });
+    return () => items.setSoundFocus(null);
+  }, [isHeard, item.id, items]);
   const redraw = () => setDrawKey(key => key + 1);
   const seekHeldClip = (seconds: number) => {
     hover.stop();

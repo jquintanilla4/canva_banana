@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Canvas, type CanvasEditApi } from '../Canvas';
+import { Canvas, type CanvasEditApi, type CanvasViewState } from '../Canvas';
+import { createValueStore } from '../../utils/valueStore';
 import { Tool, type CanvasImage, type CanvasNote } from '../../types';
 import { createLazyVideoFromUrl, isVideoPlaybackUnavailable, markVideoPlaybackUnavailable } from '../../services/mediaService';
 import { getGenerationTransferBlockReason } from '../../utils/generationPromptBarTransfer';
@@ -449,6 +450,23 @@ describe('Canvas selection temporary pan', () => {
     fireEvent.mouseMove(root, { clientX: 250, clientY: 150 });
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
     expect(video.element.muted).toBe(true);
+  });
+
+  it('gives its sound to a clip pointed at in the node view, and is quiet while a preview plays there', () => {
+    const video = buildVideo();
+    const element = video.element as HTMLVideoElement;
+    element.muted = true;
+    const viewApiRef: { current: CanvasEditApi | null } = { current: null };
+    const { container } = render(<Canvas {...buildCanvasProps({ images: [video], viewApiRef })} />);
+    act(() => viewApiRef.current?.setSoundFocus({ clipId: video.id }));
+    expect(element.muted).toBe(false);
+    act(() => viewApiRef.current?.setSoundFocus(null));
+    expect(element.muted).toBe(true);
+    const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
+    fireEvent.mouseMove(root, { clientX: 25, clientY: 30 });
+    expect(element.muted).toBe(false);
+    act(() => viewApiRef.current?.setSoundFocus('preview'));
+    expect(element.muted).toBe(true);
   });
 
   it('refreshes video hover audio when a pan gesture ends', () => {
@@ -1139,6 +1157,26 @@ describe('Canvas selection temporary pan', () => {
     rerender(<Canvas {...props} images={[{ ...video, metadata: { source: 'generated', transcript } }]} soundItemIds={new Set(['video-1'])} />);
     fireEvent.click(screen.getByRole('button', { name: 'Show transcript' }));
     expect(within(screen.getByRole('dialog', { name: 'Transcript' })).getByText('Hi there')).toBeTruthy();
+  });
+
+  it('publishes what is on screen and centers a place the map asks for', () => {
+    const viewApiRef: { current: CanvasEditApi | null } = { current: null };
+    const viewStore = createValueStore<CanvasViewState | null>(null);
+    const sizeSpies = [
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800),
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600),
+    ];
+    const onCommit = vi.fn();
+    render(<Canvas {...buildCanvasProps({ images: [buildImage('a')], viewStore, viewApiRef, onCommit })} />);
+    expect(viewStore.get()).toEqual({ scale: 1, pan: { x: 0, y: 0 }, width: 800, height: 600 });
+    const listener = vi.fn();
+    viewStore.subscribe(listener);
+    act(() => viewApiRef.current?.centerOn({ x: 1000, y: 500 }, true));
+    expect(viewStore.get()?.pan).toEqual({ x: -600, y: -200 });
+    act(() => viewApiRef.current?.centerOn({ x: 1000, y: 500 }, false));
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(onCommit).not.toHaveBeenCalled();
+    sizeSpies.forEach(spy => spy.mockRestore());
   });
 
   it('exposes an imperative view API that zooms without touching the selection', () => {

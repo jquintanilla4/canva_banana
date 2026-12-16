@@ -7,9 +7,8 @@ import { SvgLayerEditor } from './components/canvas/SvgLayerEditor';
 import { useSvgLayerEditor } from './hooks/useSvgLayerEditor';
 import { useWorkspaceApi } from './hooks/useWorkspaceApi';
 import type { WorkspaceHandle, WorkspaceProps } from './workspaceTypes';
-import React, { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import { flushSync } from 'react-dom';
-import { type ValueStore } from './utils/valueStore';
 import { Toolbar } from './components/Toolbar';
 import { Canvas, type CanvasEditApi } from './components/Canvas';
 import type { AgentChrome, AgentViewOption } from './services/canvasAgent/types';
@@ -115,6 +114,7 @@ import { useCanvasStressHarness } from './hooks/useCanvasStressHarness';
 import { AppModals } from './components/app/AppModals';
 import { AppFooter } from './components/app/AppFooter';
 import { useDesktopIntegration } from './hooks/useDesktopIntegration';
+import { useMapLift } from './hooks/useMapLift';
 import { useZoomControls } from './hooks/useZoomControls';
 import { createNodeEditors } from './services/nodeGraph/nodeEditors';
 import { createNodeRunStore } from './services/nodeGraph/runStore';
@@ -125,8 +125,11 @@ import { useNodeEditSession } from './hooks/useNodeEditSession';
 import { useNodeWorkspace } from './hooks/useNodeWorkspace';
 import { BackToNodeChip } from './components/app/BackToNodeChip';
 import { useTopRailFit } from './hooks/useTopRailFit';
+import { TopRail } from './components/app/TopRail';
 import { useWorkspaceView } from './hooks/useWorkspaceView';
-import { getPlaceAboveMap } from './components/nodes/NodeMap';
+import { CanvasMap } from './components/app/CanvasMap';
+import { getPlaceAboveMap } from './components/app/WorkspaceMap';
+import { ZoomLevelBadge } from './components/app/ZoomLevelBadge';
 import { NodeToolbar } from './components/app/NodeToolbar';
 import { WorkspaceSplit, getFooterFrame, getWorkspaceLayoutStyle } from './components/app/WorkspaceSplit';
 import { ViewSwitcher } from './components/app/ViewSwitcher';
@@ -158,38 +161,6 @@ type ApiProvider = ApiProviderId;
 const PROVIDER_ORDER: ReadonlyArray<ApiProviderId> = ['google', 'fal'];
 const PROVIDER_LABELS: Record<ApiProvider, string> = { google: 'Google', fal: 'FAL' }; // Mapping of provider IDs to display names
 const clampStrokeSize = (value: number) => Math.min(MAX_STROKE_SIZE, Math.max(MIN_STROKE_SIZE, value));
-const formatZoomPercentage = (scale: number): string => {
-  const percentage = scale * 100;
-  if (percentage < 10) {
-    return `${percentage.toFixed(1).replace(/\.0$/, '')}%`;
-  }
-  return `${Math.round(percentage)}%`;
-}; // Lower zoom levels keep one decimal so tiny changes stay legible in the badge.
-
-// Reads the zoom level from an external store so wheel-zoom updates re-render only this
-// badge instead of the whole App tree.
-function ZoomLevelBadge({ store, trackpadMode, forNodes }: { store: ValueStore<number>; trackpadMode: boolean; forNodes: boolean }) {
-  const { t } = useLocale();
-  const canvasScale = useSyncExternalStore(store.subscribe, store.get);
-  const zoom = formatZoomPercentage(canvasScale);
-  const [plainLabel, trackpadLabel] = forNodes
-    ? ['view.nodesZoom', 'view.nodesZoomTrackpad'] as const
-    : ['view.canvasZoom', 'view.canvasZoomTrackpad'] as const;
-  return (
-    <div
-      className="pointer-events-none flex shrink-0 items-center rounded-full border border-white/10 bg-gray-900/78 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-gray-100 shadow-lg backdrop-blur-sm"
-      aria-label={t(trackpadMode ? trackpadLabel : plainLabel, { zoom })}
-    >
-      <span>{t('view.zoomBadge', { zoom })}</span>
-      {trackpadMode && (
-        <span className="ml-2 border-l border-cyan-300/30 pl-2 text-[10px] tracking-[0.12em] text-cyan-200">
-          {t('view.trackpadBadge')}
-        </span>
-      )}
-    </div>
-  );
-}
-
 // Root component wires up canvas state, generation controls, and provider-specific settings.
 const PRESENTATION_HINT_MS = 6000;
 const COMPACT_FOOTER_WIDTH = 560;
@@ -535,6 +506,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     zoomInTrigger,
     zoomOutTrigger,
     canvasScaleStore,
+    canvasViewStore,
     showZoomLevelBadge,
     setShowZoomLevelBadge,
     requestZoomIn,
@@ -1078,7 +1050,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
 
   useCanvasAutosave({ autosaveSnapshot, generationTick, images, nodeGraph, documentVersion: canvasDocumentVersion });
 
-  const { isStacked: isRailStacked, toolbarScale, attachRail } = useTopRailFit();
+  const { fit: railFit, secondRowHeight, attachRail } = useTopRailFit();
+  const isRailStacked = railFit.isStacked;
   const isCanvasEditSession = cropMode !== null || transformMode !== null;
   const handleUploadClick = () => {
     fileInputRef.current?.click();
@@ -1201,6 +1174,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     t, locale,
   });
   const { showAnchor, showGenerated, showNode } = nodeWorkspace;
+  const visibleMap = isPresentationMode ? 'off' : nodeWorkspace.shownMap;
+  const mapLift = useMapLift(promptFooterRef, visibleMap);
   const openGenerationNotice = (notice: GenerationCanvasNotification) => showGenerated(
     notice.mediaIds, () => handleGenerationNotificationActivate(notice), () => dismissGenerationNotification(notice.id),
   );
@@ -1812,16 +1787,14 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         />
       )}
       {!isPresentationMode && (
-        <div
-          data-testid="top-control-rail"
-          ref={attachRail}
-          className={`pointer-events-none absolute inset-x-0 top-4 z-30 grid items-center ${isRailStacked ? 'grid-cols-[minmax(0,1fr)_auto] gap-y-2' : 'h-12 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]'}`}
+        <TopRail
+          railRef={attachRail}
+          fit={railFit}
+          view={workspaceView}
+          isToolbarHidden={isTopToolbarSuppressed}
+          leadingClassName={leadingRailJustificationClass}
           style={topControlRailStyle}
-        >
-          <div
-            className={`flex min-w-0 items-center ${leadingRailJustificationClass}`}
-            data-testid="top-control-rail-leading"
-          >
+          leading={<>
             {!usesNativeFileMenu && (
               <FileMenu
                 isOpen={isFileMenuOpen}
@@ -1847,30 +1820,24 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
             {usesNativeFileMenu && showFileName && activeSnapshotFileName && (
               <SnapshotFileName fileName={activeSnapshotFileName} />
             )}
-            {workspaceView.layout.effectiveMode !== 'canvas' && (
-              <GenerationNoticePill notifications={generationCanvasNotifications} onActivate={openGenerationNotice} onDismiss={dismissGenerationNotification} />
-            )}
-          </div>
-          <div
-            aria-hidden={isTopToolbarSuppressed || undefined}
-            className={`flex items-center justify-center ${isRailStacked ? 'col-span-2 row-start-2 origin-top' : ''} ${isTopToolbarSuppressed ? 'invisible' : ''}`}
-            style={toolbarScale < 1 ? { transform: `scale(${toolbarScale})` } : undefined}
-            data-testid="top-control-rail-toolbar"
-            ref={node => { node?.toggleAttribute('inert', isTopToolbarSuppressed); }}
-          >
-            {nodeWorkspace.isNodePaneActive ? (
-              <NodeToolbar
-                selection={nodeWorkspace.selection}
-                isRecording={isRecording}
-                downloadProgress={downloadProgress}
-                canUndo={canUndo}
-                canRedo={canRedo}
-                onRecordToggle={handleRecordToggle}
-                onUpload={nodeWorkspace.openUpload}
-                onUndo={undo}
-                onRedo={redo}
-              />
-            ) : (
+          </>}
+          notice={workspaceView.layout.effectiveMode !== 'canvas' && (
+            <GenerationNoticePill notifications={generationCanvasNotifications} onActivate={openGenerationNotice} onDismiss={dismissGenerationNotification} />
+          )}
+          nodeToolbar={(
+            <NodeToolbar
+              selection={nodeWorkspace.selection}
+              isRecording={isRecording}
+              downloadProgress={downloadProgress}
+              canUndo={canUndo}
+              canRedo={canRedo}
+              onRecordToggle={handleRecordToggle}
+              onUpload={nodeWorkspace.openUpload}
+              onUndo={undo}
+              onRedo={redo}
+            />
+          )}
+          canvasToolbar={(
             <Toolbar
               activeTool={tool}
               onToolChange={handleToolChange}
@@ -1908,9 +1875,11 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
               cameraSettingsEnabled={isCameraSettingsEnabled}
               {...nodeEdit.toolbarProps}
             />
+          )}
+          trailing={<>
+            {showZoomLevelBadge && (
+              <ZoomLevelBadge store={nodeWorkspace.zoom.scaleStore} trackpadMode={trackpadMode} forNodes={nodeWorkspace.isNodePaneActive} />
             )}
-          </div>
-          <div className="flex items-center justify-end gap-2 pl-2">
             {!isCanvasEditSession && (
               <ViewSwitcher
                 mode={workspaceMode}
@@ -1919,11 +1888,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
                 onModeChange={nodeWorkspace.changeMode}
               />
             )}
-            {showZoomLevelBadge && (
-              <ZoomLevelBadge store={nodeWorkspace.zoom.scaleStore} trackpadMode={trackpadMode} forNodes={nodeWorkspace.isNodePaneActive} />
-            )}
-          </div>
-        </div>
+          </>}
+        />
       )}
 
       {/* Recording overlay */}
@@ -1938,7 +1904,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         <WorkspaceSplit
           view={workspaceView}
           canvasViewApiRef={canvasViewApiRef}
-          nodes={<NodeView {...nodeWorkspace.nodeViewProps} editing={nodeEdit} />}
+          nodes={<NodeView {...nodeWorkspace.nodeViewProps} editing={nodeEdit} topInset={secondRowHeight} />}
           canvas={<Canvas
           documentVersion={canvasDocumentVersion}
           promptFooterRef={promptFooterRef}
@@ -1995,6 +1961,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           trackpadMode={trackpadMode}
           panToAnchorRequest={panToAnchorRequest}
           onScaleChange={canvasScaleStore.set}
+          viewStore={canvasViewStore}
           viewApiRef={canvasViewApiRef}
           onAnchorNoteCreate={createPin}
           onAnchorClick={focusNoteInPanel}
@@ -2026,6 +1993,18 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
             blindTestEnabled={blindTestEnabled}
             openSourceAliasEnabled={openSourceAliasEnabled}
             onToggleBlindTest={handleBlindTestClick}
+            isMapOpen={nodeWorkspace.shownMap === 'open'}
+            onToggleMap={() => workspaceView.setMap(nodeWorkspace.shownMap === 'open' ? 'off' : 'open')}
+          />
+        )}
+        {!isPresentationMode && !nodeWorkspace.isNodePaneActive && (
+          <CanvasMap
+            map={nodeWorkspace.shownMap}
+            lift={mapLift}
+            images={displayedImages}
+            notes={displayedNotes}
+            viewStore={canvasViewStore}
+            viewApiRef={canvasViewApiRef}
           />
         )}
       </main>
@@ -2124,7 +2103,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         blindTestMapping={blindTestMapping}
         collapsed={isQueueCollapsed}
         onCollapsedChange={setIsQueueCollapsed}
-        nodePanePlace={workspaceMode === 'canvas' ? undefined : getPlaceAboveMap({ isMapOpen: workspaceView.isMapOpen, insetRight: workspaceView.layout.insetRight })}
+        isCompact={workspaceMode !== 'canvas'}
+        place={workspaceMode === 'canvas' && visibleMap === 'off'
+          ? undefined
+          : getPlaceAboveMap({ map: visibleMap, insetRight: workspaceView.layout.insetRight, lift: mapLift })}
       />
 
       {(isJimengSeedanceModelSelected || isJimengNodePresent || isJimengCanvasImageSelected) && !isJimengCanvasSetupOpen && (

@@ -108,7 +108,7 @@ export type AgentChrome = {
   setLanguage: (language: string) => Promise<boolean>;
   setDrawing: (change: AgentDrawingChange) => void;
 };
-import type { WorkspaceMode, WorkspacePane } from '../../utils/workspaceLayout';
+import type { MapState, WorkspaceMode, WorkspacePane } from '../../utils/workspaceLayout';
 import type { CameraSettingsSelection } from '../../utils/cameraSettings';
 import type { AutoDownloads } from '../../hooks/useAutoDownloads';
 import type { CanvasDownloadOutcome } from '../../hooks/useCanvasMediaActions';
@@ -173,10 +173,10 @@ export type AgentWorkspaceView = {
   selectedNodeItemIds: string[];
   focusItemId: string | null;
   showSettings: boolean;
-  mapOpen: boolean;
+  map: MapState;
 };
 
-export type AgentWorkspaceChange = { viewMode?: WorkspaceMode; focusItemId?: string | null; showSettings?: boolean; nodeId?: string; mapOpen?: boolean };
+export type AgentWorkspaceChange = { viewMode?: WorkspaceMode; focusItemId?: string | null; showSettings?: boolean; nodeId?: string; map?: MapState };
 
 export type AgentNodeView = {
   scale: number;

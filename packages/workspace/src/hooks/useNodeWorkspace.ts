@@ -22,7 +22,7 @@ import type { NodeGraphState } from '../services/nodeGraph/types';
 import type { CanvasImage, CanvasNote, FalQueueJob, GenerationInputs, Point } from '../types';
 import { stopCanvasMediaPlaybackByIds } from '../utils/canvasMediaPlayback';
 import { placeImagesAfterCanvasTail } from '../utils/canvasGeometry';
-import type { WorkspaceMode } from '../utils/workspaceLayout';
+import type { MapState, WorkspaceMode } from '../utils/workspaceLayout';
 import { createValueStore, type ValueStore } from '../utils/valueStore';
 import type { AppState } from './useCanvasHistory';
 import type { CanvasItemActions } from './useCanvasItemActions';
@@ -102,6 +102,7 @@ export type NodeWorkspace = {
   nodeViewApiRef: MutableRefObject<NodeViewApi | null>;
   isNodePaneActive: boolean;
   zoom: PaneZoom;
+  shownMap: MapState;
   changeMode: (mode: WorkspaceMode) => void;
   agentWorkspace: AgentWorkspace;
   nodeViewProps: Omit<NodeViewProps, 'editing'>;
@@ -237,6 +238,7 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
       if (fromSeconds !== undefined) void canvas?.seekMedia(itemId, fromSeconds).catch(() => null);
       void canvas?.setMediaPlaying(itemId, isPlaying);
     },
+    setSoundFocus: focus => latest.current.canvasViewApiRef.current?.setSoundFocus(focus),
     seek: (itemId, seconds) => { void latest.current.canvasViewApiRef.current?.seekMedia(itemId, seconds).catch(() => null); },
     captureFrame: itemId => {
       void latest.current.canvasViewApiRef.current?.captureFrame(itemId).then(isCaptured => {
@@ -370,6 +372,7 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
     if (isShown && effectiveMode === 'nodes') dismiss();
     else selectOnCanvas();
   };
+  const shownMap = (isNodePaneActive ? hasNodes : canvasZoom.hasContent) ? view.map : 'off';
   const agentWorkspace: AgentWorkspace = {
     nodes: agentNodes,
     getView: () => ({
@@ -382,16 +385,16 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
       selectedNodeItemIds: [...graph.outlinedItemIds],
       focusItemId: view.focus?.itemId ?? null,
       showSettings,
-      mapOpen: view.isMapOpen,
+      map: view.map,
     }),
-    setView: ({ viewMode, focusItemId, showSettings: isShown, nodeId, mapOpen }) => {
+    setView: ({ viewMode, focusItemId, showSettings: isShown, nodeId, map }) => {
       if (locked) return 'locked';
       if (viewMode) view.setMode(viewMode);
       if (focusItemId === null) view.clearFocus();
       else if (focusItemId !== undefined) view.focusItem(focusItemId);
       if (isShown !== undefined && nodeId !== undefined) setFolded(nodeId, !isShown);
       else if (isShown !== undefined) changeShowSettings(isShown);
-      if (mapOpen !== undefined) view.setMapOpen(mapOpen);
+      if (map) view.setMap(map);
       return 'ok';
     },
     getNodeView: () => {
@@ -430,6 +433,7 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
     selection,
     openUpload,
     zoom: isNodePaneActive ? nodeZoom : canvasZoom,
+    shownMap,
     nodeViewProps: {
       graph,
       documentVersion,
@@ -464,8 +468,7 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
       toggleFold,
       showSettings,
       onShowSettingsChange: changeShowSettings,
-      isMapOpen: view.isMapOpen,
-      onMapOpenChange: view.setMapOpen,
+      map: isNodePaneActive ? shownMap : 'off',
     },
   };
 }

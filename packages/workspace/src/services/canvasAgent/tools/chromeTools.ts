@@ -3,13 +3,13 @@ import type { EditStart } from '../../../hooks/useNodeEditSession';
 import { getPurposeDrawing, listItemPurposes, type NodeEditPurpose } from '../../nodeGraph/editTargets';
 import type { AgentDrawingChange, AgentNodeEditRequest, AgentPanel, AgentWorkspaceChange, CanvasAgentHost } from '../types';
 import { KEYBOARD_SHORTCUT_LABELS } from '../../../utils/keyboardShortcutLabels';
-import type { WorkspaceMode } from '../../../utils/workspaceLayout';
+import type { MapState, WorkspaceMode } from '../../../utils/workspaceLayout';
 import { AgentToolError, defineTool } from './defineTool';
 import { assertCanvasIdle } from './editTools';
 import { describeHighlightedChain } from './nodeTools';
 import { assertKnownIds } from './paidRun';
 
-const CHROME_ACTIONS = ['status', 'open_panel', 'close_panel', 'set_presentation', 'set_language', 'set_drawing', 'set_view_mode', 'set_node_view', 'start_node_edit', 'finish_node_edit'] as const;
+const CHROME_ACTIONS = ['status', 'open_panel', 'close_panel', 'set_presentation', 'set_language', 'set_drawing', 'set_view_mode', 'set_node_view', 'set_map', 'start_node_edit', 'finish_node_edit'] as const;
 type ChromeAction = typeof CHROME_ACTIONS[number];
 type NodeEditParameters = { nodeId?: string; nodeTool?: NodeEditPurpose; itemId?: string; drawAgain?: boolean };
 
@@ -30,12 +30,13 @@ const VIEW_DIFFERENCES = {
   no_room: 'Split view needs more room. The app shows one view until a side panel is closed or the window is wider.',
   presentation: 'Presentation mode always shows the canvas alone.',
 } as const;
+const MAP_NOTE = 'The map shows the active pane: the canvas items or the nodes. It stays hidden while that pane is empty and in presentation mode.';
 export const VIEW_LOCKED_MESSAGE = 'The user is cropping or transforming an item, so the view cannot change until they finish.';
 
 const describeWorkspaceView = (host: CanvasAgentHost) => {
-  const { mode, requestedMode, differsBecause, activePane, visiblePanes, focusItemId, showSettings, mapOpen } = host.getWorkspaceView();
+  const { mode, requestedMode, differsBecause, activePane, visiblePanes, focusItemId, showSettings, map } = host.getWorkspaceView();
   return {
-    viewMode: mode, activePane, visiblePanes, focusItemId, nodeView: { showSettings, mapOpen },
+    viewMode: mode, activePane, visiblePanes, focusItemId, nodeView: { showSettings }, map,
     ...(differsBecause ? { requestedViewMode: requestedMode, why: VIEW_DIFFERENCES[differsBecause] } : {}),
   };
 };
@@ -53,12 +54,19 @@ const setViewMode = async (host: CanvasAgentHost, viewMode: WorkspaceMode | unde
   return { ...describeWorkspaceView(host), ...(focusItemId ? { highlighted: describeHighlightedChain(host, focusItemId) } : {}) };
 };
 
-const setNodeView = async (host: CanvasAgentHost, { showSettings, mapOpen, nodeId }: Pick<AgentWorkspaceChange, 'showSettings' | 'mapOpen' | 'nodeId'>) => {
+const setNodeView = async (host: CanvasAgentHost, { showSettings, nodeId }: Pick<AgentWorkspaceChange, 'showSettings' | 'nodeId'>) => {
   if (nodeId !== undefined) throw new AgentToolError('one_node_only', 'set_node_view changes every node, so nothing was changed. For one node, load the nodes group and call edit_nodes with action "fold" or "unfold" and that nodeId.');
-  if (showSettings === undefined && mapOpen === undefined) throw new AgentToolError('missing_node_view', 'set_node_view needs showSettings, mapOpen or both.');
-  if (host.setWorkspaceView({ showSettings, mapOpen }) === 'locked') throw new AgentToolError('view_locked', VIEW_LOCKED_MESSAGE);
+  if (showSettings === undefined) throw new AgentToolError('missing_node_view', 'set_node_view needs showSettings.');
+  if (host.setWorkspaceView({ showSettings }) === 'locked') throw new AgentToolError('view_locked', VIEW_LOCKED_MESSAGE);
   await host.waitForRender();
   return describeWorkspaceView(host);
+};
+
+const setMap = async (host: CanvasAgentHost, map: MapState | undefined) => {
+  if (!map) throw new AgentToolError('missing_map', 'set_map needs map: open or off.');
+  if (host.setWorkspaceView({ map }) === 'locked') throw new AgentToolError('view_locked', VIEW_LOCKED_MESSAGE);
+  await host.waitForRender();
+  return { ...describeWorkspaceView(host), note: MAP_NOTE };
 };
 
 const NODE_EDIT_TOOLS = ['mask', 'regions', 'contextWindow', 'freeSelect', 'crop', 'transform', 'svg', 'timeline'] as const satisfies readonly NodeEditPurpose[];
@@ -217,16 +225,16 @@ const setDrawing = async (host: CanvasAgentHost, request: AgentDrawingChange) =>
 export const appChromeTool = defineTool({
   name: 'app_chrome',
   toolClass: 'free',
-  description: 'Control the app around the canvas the way the user would. "status" shows which panels are open, the open view, presentation mode, the language and the drawing tool. "open_panel"/"close_panel" open or close a panel (notes, queue, backups, debug_log, manage_keys, app_icon, jimeng_setup, about); windows like backups and manage_keys cover the chat until the user closes them, and you never see or set API keys. "set_presentation" turns presentation mode on or off; the chat is hidden while it is on. "set_language" changes the app language. "set_view_mode" switches between the canvas, the split view and the node view with viewMode, and focusItemId opens the node that made an item and dims everything that did not lead to it (an empty focusItemId clears that); highlighted in the result lists every node that stays bright, sources first. "set_node_view" changes the node view: showSettings true opens every node with its settings and false folds them all (for one node use edit_nodes fold or unfold), and mapOpen shows or minimizes the small map. "set_drawing" sets up the drawing tool for the user: appMode (CANVAS or ANNOTATE), tool (BRUSH and ERASE switch to ANNOTATE by themselves), brushSize and eraserSize (1-100), brushColor (#rrggbb). To draw strokes yourself, use draw_strokes. "start_node_edit" opens an editing tool for a node beside it, as its buttons do: nodeId with nodeTool mask (draw mask), regions or contextWindow on its source image, or freeSelect, crop, transform, svg or timeline on an item of the node (itemId); drawAgain clears the old drawing first. The user then draws. "finish_node_edit" is the Done button.',
+  description: 'Control the app around the canvas the way the user would. "status" shows which panels are open, the open view, presentation mode, the language and the drawing tool. "open_panel"/"close_panel" open or close a panel (notes, queue, backups, debug_log, manage_keys, app_icon, jimeng_setup, about); windows like backups and manage_keys cover the chat until the user closes them, and you never see or set API keys. "set_presentation" turns presentation mode on or off; the chat is hidden while it is on. "set_language" changes the app language. "set_view_mode" switches between the canvas, the split view and the node view with viewMode, and focusItemId opens the node that made an item and dims everything that did not lead to it (an empty focusItemId clears that); highlighted in the result lists every node that stays bright, sources first. "set_node_view" changes the node view: showSettings true opens every node with its settings and false folds them all (for one node use edit_nodes fold or unfold). "set_map" sets the small overview map in the bottom right corner, in the canvas and the node view: map open or off. Use off when the user asks to minimize, hide or close it; the map button at the bottom right opens it again. "set_drawing" sets up the drawing tool for the user: appMode (CANVAS or ANNOTATE), tool (BRUSH and ERASE switch to ANNOTATE by themselves), brushSize and eraserSize (1-100), brushColor (#rrggbb). To draw strokes yourself, use draw_strokes. "start_node_edit" opens an editing tool for a node beside it, as its buttons do: nodeId with nodeTool mask (draw mask), regions or contextWindow on its source image, or freeSelect, crop, transform, svg or timeline on an item of the node (itemId); drawAgain clears the old drawing first. The user then draws. "finish_node_edit" is the Done button.',
   parameters: Type.Object({
-    action: Type.Union([Type.Literal('status'), Type.Literal('open_panel'), Type.Literal('close_panel'), Type.Literal('set_presentation'), Type.Literal('set_language'), Type.Literal('set_drawing'), Type.Literal('set_view_mode'), Type.Literal('set_node_view'), Type.Literal('start_node_edit'), Type.Literal('finish_node_edit')]),
+    action: Type.Union([Type.Literal('status'), Type.Literal('open_panel'), Type.Literal('close_panel'), Type.Literal('set_presentation'), Type.Literal('set_language'), Type.Literal('set_drawing'), Type.Literal('set_view_mode'), Type.Literal('set_node_view'), Type.Literal('set_map'), Type.Literal('start_node_edit'), Type.Literal('finish_node_edit')]),
     panel: Type.Optional(Type.Union([Type.Literal('notes'), Type.Literal('queue'), Type.Literal('backups'), Type.Literal('debug_log'), Type.Literal('manage_keys'), Type.Literal('app_icon'), Type.Literal('jimeng_setup'), Type.Literal('about')])),
     enabled: Type.Optional(Type.Boolean()),
     language: Type.Optional(Type.String({ maxLength: 16 })),
     viewMode: Type.Optional(Type.Union([Type.Literal('canvas'), Type.Literal('split'), Type.Literal('nodes')])),
     focusItemId: Type.Optional(Type.String({ maxLength: 128 })),
     showSettings: Type.Optional(Type.Boolean()),
-    mapOpen: Type.Optional(Type.Boolean()),
+    map: Type.Optional(Type.Union([Type.Literal('open'), Type.Literal('off')])),
     nodeId: Type.Optional(Type.String({ maxLength: 200 })),
     nodeTool: Type.Optional(Type.Unsafe<NodeEditPurpose>(Type.Union(NODE_EDIT_TOOLS.map(tool => Type.Literal(tool))))),
     itemId: Type.Optional(Type.String({ maxLength: 200 })),
@@ -237,7 +245,7 @@ export const appChromeTool = defineTool({
     eraserSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
     brushColor: Type.Optional(Type.String({ maxLength: 7 })),
   }),
-  run: async ({ action, panel, enabled, language, appMode, tool, brushSize, eraserSize, brushColor, viewMode, focusItemId, showSettings, mapOpen, nodeId, nodeTool, itemId, drawAgain }, { host }) => {
+  run: async ({ action, panel, enabled, language, appMode, tool, brushSize, eraserSize, brushColor, viewMode, focusItemId, showSettings, map, nodeId, nodeTool, itemId, drawAgain }, { host }) => {
     const handlers: Record<ChromeAction, () => unknown> = {
       status: () => describeStatus(host),
       open_panel: () => setPanel(host, panel, true),
@@ -245,7 +253,8 @@ export const appChromeTool = defineTool({
       set_presentation: () => setPresentation(host, enabled),
       set_language: () => setLanguage(host, language),
       set_view_mode: () => setViewMode(host, viewMode, focusItemId),
-      set_node_view: () => setNodeView(host, { showSettings, mapOpen, nodeId }),
+      set_node_view: () => setNodeView(host, { showSettings, nodeId }),
+      set_map: () => setMap(host, map),
       start_node_edit: () => startNodeEdit(host, { nodeId, nodeTool, itemId, drawAgain }),
       finish_node_edit: () => finishNodeEdit(host),
       set_drawing: () => setDrawing(host, { appMode, tool, brushSize, eraserSize, brushColor }),

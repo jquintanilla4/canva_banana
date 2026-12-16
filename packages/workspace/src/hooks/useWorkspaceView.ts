@@ -6,6 +6,7 @@ import {
   DEFAULT_SPLIT_RATIO,
   clampSplitRatio,
   resolveWorkspaceLayout,
+  type MapState,
   type WorkspaceLayout,
   type WorkspaceMode,
   type WorkspacePane,
@@ -13,7 +14,7 @@ import {
 
 const STORAGE_KEY = 'workspace-view-v1';
 
-type StoredView = { mode: WorkspaceMode; splitRatio: number; showSettings: boolean; mapOpen?: boolean };
+type StoredView = { mode: WorkspaceMode; splitRatio: number; showSettings: boolean; map?: MapState };
 type SidePanes = { chatOpen: boolean; notesOpen: boolean };
 type WorkspaceViewArgs = SidePanes & { presentation: boolean };
 type WorkspaceFocus = { itemId: string; token: number };
@@ -27,9 +28,9 @@ export type WorkspaceView = {
   activePane: WorkspacePane;
   focus: WorkspaceFocus | null;
   showSettings: boolean;
-  isMapOpen: boolean;
+  map: MapState;
   setShowSettings: (isShown: boolean) => void;
-  setMapOpen: (isOpen: boolean) => void;
+  setMap: (map: MapState) => void;
   setMode: (mode: WorkspaceMode) => void;
   setSplitRatio: (ratio: number) => void;
   setActivePane: (pane: WorkspacePane) => void;
@@ -40,16 +41,21 @@ export type WorkspaceView = {
 
 const DEFAULT_VIEW: StoredView = { mode: 'canvas', splitRatio: DEFAULT_SPLIT_RATIO, showSettings: true };
 
+const readMap = (value: unknown): MapState | undefined => {
+  if (value === 'open') return 'open';
+  return value === 'off' || value === 'minimized' ? 'off' : undefined;
+};
+
 const isWorkspaceMode = (value: unknown): value is WorkspaceMode => value === 'canvas' || value === 'split' || value === 'nodes';
 
 const parseStoredView = (value: unknown): StoredView => {
   if (typeof value !== 'object' || value === null) return DEFAULT_VIEW;
-  const { mode, splitRatio, showSettings, mapOpen } = value as Partial<Record<keyof StoredView, unknown>>;
+  const { mode, splitRatio, showSettings, map, mapOpen } = value as Partial<Record<keyof StoredView | 'mapOpen', unknown>>;
   return {
     mode: isWorkspaceMode(mode) ? mode : DEFAULT_VIEW.mode,
     splitRatio: typeof splitRatio === 'number' && splitRatio > 0 && splitRatio < 1 ? splitRatio : DEFAULT_VIEW.splitRatio,
     showSettings: showSettings !== false,
-    ...(typeof mapOpen === 'boolean' ? { mapOpen } : {}),
+    map: readMap(map ?? (mapOpen === false ? 'off' : undefined)),
   };
 };
 
@@ -61,9 +67,9 @@ const readStoredView = (): StoredView => {
   }
 };
 
-const storeView = ({ mode, splitRatio, showSettings, mapOpen }: StoredView): void => {
+const storeView = ({ mode, splitRatio, showSettings, map }: StoredView): void => {
   try {
-    window.localStorage.setItem(workspaceStorageKey(STORAGE_KEY), JSON.stringify({ mode, splitRatio, showSettings, mapOpen }));
+    window.localStorage.setItem(workspaceStorageKey(STORAGE_KEY), JSON.stringify({ mode, splitRatio, showSettings, map }));
   } catch {
     return;
   }
@@ -116,10 +122,10 @@ export function useWorkspaceView({ chatOpen, notesOpen, presentation }: Workspac
   }), [chatOpen, notesOpen, presentation, state.activePane, state.mode, width]);
   const availableWidth = Math.max(0, width - layout.insetLeft - layout.insetRight);
 
-  const { mode: preferredMode, splitRatio: preferredRatio, showSettings, mapOpen } = state;
+  const { mode: preferredMode, splitRatio: preferredRatio, showSettings, map: chosenMap } = state;
   useEffect(
-    () => storeView({ mode: preferredMode, splitRatio: preferredRatio, showSettings, mapOpen }),
-    [mapOpen, preferredMode, preferredRatio, showSettings],
+    () => storeView({ mode: preferredMode, splitRatio: preferredRatio, showSettings, map: chosenMap }),
+    [chosenMap, preferredMode, preferredRatio, showSettings],
   );
 
   const setMode = useCallback((mode: WorkspaceMode) => {
@@ -149,17 +155,17 @@ export function useWorkspaceView({ chatOpen, notesOpen, presentation }: Workspac
   const setShowSettings = useCallback((isShown: boolean) => {
     setState(current => (current.showSettings === isShown ? current : { ...current, showSettings: isShown }));
   }, []);
-  const setMapOpen = useCallback((isOpen: boolean) => {
-    setState(current => (current.mapOpen === isOpen ? current : { ...current, mapOpen: isOpen }));
+  const setMap = useCallback((map: MapState) => {
+    setState(current => (current.map === map ? current : { ...current, map }));
   }, []);
   const splitRatio = layout.effectiveMode === 'split' ? clampSplitRatio(state.splitRatio, availableWidth) : state.splitRatio;
   const nodePaneWidth = layout.effectiveMode === 'split' ? availableWidth * (1 - splitRatio) : availableWidth;
 
   return {
     showSettings,
-    isMapOpen: mapOpen ?? nodePaneWidth >= MIN_MAP_PANE_WIDTH,
+    map: chosenMap ?? (layout.effectiveMode !== 'canvas' && nodePaneWidth >= MIN_MAP_PANE_WIDTH ? 'open' : 'off'),
     setShowSettings,
-    setMapOpen,
+    setMap,
     preferredMode: state.mode,
     layout,
     availableWidth,

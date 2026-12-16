@@ -21,7 +21,8 @@ interface FalQueuePanelProps {
   blindTestMapping: BlindTestMapping;
   collapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
-  nodePanePlace?: { bottom: string; right: string };
+  place?: { bottom: string; right: string };
+  isCompact?: boolean;
 }
 
 const statusStyles: Record<FalQueueJob['status'], string> = {
@@ -70,12 +71,12 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
   blindTestMapping,
   collapsed,
   onCollapsedChange,
-  nodePanePlace,
+  place,
+  isCompact = false,
 }) => {
   const { locale, t } = useLocale();
   const modelStatus = (source: string) => locale === 'en' ? source : localizeModelStatus(source, t);
   const [localCollapsed, setLocalCollapsed] = useState(false);
-  const startsCollapsed = nodePanePlace !== undefined;
   const isCollapsed = collapsed ?? localCollapsed;
   const setIsCollapsed = useCallback((next: boolean) => {
     setLocalCollapsed(next);
@@ -102,9 +103,9 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
 
   useEffect(() => {
     if (jobs.length === 0 || hasActiveJob) {
-      setIsCollapsed(startsCollapsed);
+      setIsCollapsed(isCompact);
     }
-  }, [hasActiveJob, jobs.length, setIsCollapsed, startsCollapsed]);
+  }, [hasActiveJob, jobs.length, setIsCollapsed, isCompact]);
 
   useEffect(() => {
     setRetryingJobIds(prev => {
@@ -124,9 +125,9 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
   const badgeStyle = hasFailedJob ? 'bg-red-500 text-white' : hasActiveJob ? 'bg-blue-500 text-white' : 'bg-[#4b5563] text-gray-100';
   const jobCountLabel = t(jobs.length === 1 ? 'queue.job' : 'queue.jobs', { count: jobs.length });
 
-  if (isCollapsed && nodePanePlace) {
+  if (isCollapsed && isCompact) {
     return (
-      <aside className="absolute z-20 flex" style={nodePanePlace} data-node-obstacle>
+      <aside className="absolute z-20 flex" style={place} data-node-obstacle>
         <Tooltip label={t('queue.heading')} detail={jobCountLabel} placement="left">
           <button
             type="button"
@@ -147,7 +148,7 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
 
   if (isCollapsed) {
     return (
-      <aside className="absolute bottom-28 right-4 z-20 w-80 max-w-[calc(100vw-2rem)]">
+      <aside className="absolute bottom-28 right-4 z-20 w-80 max-w-[calc(100vw-2rem)]" style={place}>
         <div className="rounded-lg border border-gray-700/60 bg-gray-900/80 p-3 shadow-2xl backdrop-blur-sm">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -170,7 +171,7 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
   }
 
   return (
-    <aside className="absolute bottom-28 right-4 z-20 w-80 max-w-[calc(100vw-2rem)]" style={nodePanePlace} data-node-obstacle={startsCollapsed || undefined}>
+    <aside className="absolute bottom-28 right-4 z-20 w-80 max-w-[calc(100vw-2rem)]" style={place} data-node-obstacle={isCompact || undefined}>
       <div className="rounded-lg border border-gray-700/60 bg-gray-900/80 p-3 shadow-2xl backdrop-blur-sm">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -187,7 +188,7 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
             <ChevronDownIcon className="h-3 w-3" aria-hidden="true" />
           </button>
         </div>
-        <ul className="max-h-[calc(100dvh-13rem)] space-y-2 overflow-y-auto pr-1" style={nodePanePlace && { maxHeight: `calc(100dvh - 9.5rem - ${nodePanePlace.bottom})` }}>
+        <ul className="max-h-[calc(100dvh-13rem)] space-y-2 overflow-y-auto pr-1" style={place && { maxHeight: `calc(100dvh - 9.5rem - ${place.bottom})` }}>
           {sortedJobs.map(job => {
             const isRetrying = retryingJobIds.has(job.id);
             const blindSeedream = blindTestEnabled && Boolean(getSeedream55ModelProvider(job.modelId));

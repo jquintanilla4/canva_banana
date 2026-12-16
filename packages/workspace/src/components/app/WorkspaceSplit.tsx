@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type HTMLAttributes, type KeyboardEvent, type MutableRefObject, type PointerEvent, type ReactNode } from 'react';
 import type { WorkspaceView } from '../../hooks/useWorkspaceView';
 import { useLocale } from '../../localization/LocaleProvider';
-import { DEFAULT_SPLIT_RATIO, clampSplitRatio, getSplitRatioRange } from '../../utils/workspaceLayout';
+import { DEFAULT_SPLIT_RATIO, clampSplitRatio, getSplitRatioRange, type WorkspacePane } from '../../utils/workspaceLayout';
 import type { CanvasViewApi } from '../Canvas';
 
 const SPLIT_RATIO_VARIABLE = '--workspace-split';
@@ -74,10 +74,12 @@ const SplitDivider = ({ ratio, availableWidth, onDrag, onChange }: DividerProps)
       aria-valuemax={toPercent(max)}
       aria-valuenow={toPercent(ratio)}
       {...splitterControls}
-      className="group/divider absolute inset-y-0 z-30 flex w-[9px] -translate-x-1/2 cursor-col-resize touch-none justify-center outline-none"
+      className="group/divider absolute inset-y-0 z-30 flex w-[12px] -translate-x-1/2 cursor-col-resize touch-none justify-center outline-none"
       style={{ left: `calc(100% * var(${SPLIT_RATIO_VARIABLE}))` }}
     >
-      <div className="h-full w-px bg-white/10 transition-colors duration-150 group-hover/divider:bg-cyan-300/60 group-focus-visible/divider:w-[3px] group-focus-visible/divider:bg-cyan-300/80 group-active/divider:bg-cyan-300/80" />
+      <div className="flex h-full w-[8px] items-center justify-center bg-black transition-colors duration-150 group-hover/divider:bg-neutral-800 group-focus-visible/divider:bg-neutral-700 group-active/divider:bg-neutral-700" data-testid="split-bar">
+        <div className="h-10 w-1 rounded-full bg-neutral-500 transition-colors duration-150 group-hover/divider:bg-neutral-200 group-focus-visible/divider:bg-white group-active/divider:bg-white" data-testid="split-handle" />
+      </div>
     </div>
   );
 };
@@ -141,12 +143,17 @@ export const getWorkspaceLayoutStyle = ({ layout, splitRatio }: WorkspaceView): 
 
 export const CANVAS_PANE_WIDTH = `calc(100% * var(${SPLIT_RATIO_VARIABLE}))`;
 
-export const getFooterFrame = ({ layout }: WorkspaceView): { className: string; style?: React.CSSProperties } => (
-  layout.footerScope === 'canvasPane' ? {
+export const getPaneFrames = ({ layout: { insetLeft, insetRight } }: WorkspaceView): Record<WorkspacePane, React.CSSProperties> => {
+  const canvasWidth = `(100% - ${insetLeft + insetRight}px) * var(${SPLIT_RATIO_VARIABLE})`;
+  return {
+    canvas: { left: insetLeft, width: `calc(${canvasWidth})` },
+    nodes: { left: `calc(${insetLeft}px + ${canvasWidth})`, right: insetRight },
+  };
+};
+
+export const getFooterFrame = (view: WorkspaceView): { className: string; style?: React.CSSProperties } => (
+  view.layout.footerScope === 'canvasPane' ? {
     className: 'pointer-events-none absolute inset-y-0 [&>*]:pointer-events-auto',
-    style: {
-      left: layout.insetLeft,
-      width: `calc((100% - ${layout.insetLeft + layout.insetRight}px) * var(${SPLIT_RATIO_VARIABLE}))`,
-    },
+    style: getPaneFrames(view).canvas,
   } : { className: 'contents' }
 );
