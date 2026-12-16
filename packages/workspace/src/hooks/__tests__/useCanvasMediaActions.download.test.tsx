@@ -3,6 +3,9 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CanvasImage } from '../../types';
 import { Tool } from '../../types';
+import { englishMessage, renderUiMessage, type UiMessage } from '../../localization/uiMessage';
+
+const textOf = (message: UiMessage | null | undefined) => message && renderUiMessage(message, englishMessage);
 
 const downloadMocks = vi.hoisted(() => ({
   downloadSelection: vi.fn(),
@@ -54,6 +57,14 @@ describe('useCanvasMediaActions downloads', () => {
     vi.useRealTimers();
   });
 
+  it('downloads the item it is given instead of the selection', async () => {
+    const args = createArgs([buildImage('first', 'first.png'), buildImage('second', 'second.png')], ['first']);
+    downloadMocks.downloadSelection.mockResolvedValue({ downloadedCount: 1, skipped: [] });
+    const { result } = renderHook(() => useCanvasMediaActions(args));
+    await act(async () => { result.current.handleDownload(['second']); });
+    expect(downloadMocks.downloadSelection.mock.calls[0][0].map(({ id }: CanvasImage) => id)).toEqual(['second']);
+  });
+
   it('preserves selection order, reports skipped files, and blocks a repeat click', async () => {
     const first = buildImage('first', 'first.png');
     const second = buildImage('second', 'second.png');
@@ -82,7 +93,7 @@ describe('useCanvasMediaActions downloads', () => {
     });
 
     await waitFor(() => expect(result.current.downloadProgress).toBeNull());
-    expect(args.setToastMessage).toHaveBeenCalledWith('Downloaded 1 selected item; skipped 1: first.png');
+    expect(textOf(args.setToastMessage.mock.lastCall?.[0])).toBe('Downloaded 1 selected item; skipped 1: first.png');
   });
 
   it('reports a direct single-item download as started', async () => {
@@ -95,7 +106,7 @@ describe('useCanvasMediaActions downloads', () => {
       result.current.handleDownload();
     });
 
-    await waitFor(() => expect(args.setToastMessage).toHaveBeenCalledWith('Download started'));
+    await waitFor(() => expect(textOf(args.setToastMessage.mock.lastCall?.[0])).toBe('Download started'));
   });
 
   it('does not let an earlier download expiry clear newer toast feedback', async () => {
@@ -116,7 +127,7 @@ describe('useCanvasMediaActions downloads', () => {
       result.current.actions.handleDownload();
       await Promise.resolve();
     });
-    expect(result.current.toastMessage).toBe('Download started');
+    expect(textOf(result.current.toastMessage)).toBe('Download started');
 
     act(() => {
       vi.advanceTimersByTime(1000);
@@ -128,7 +139,7 @@ describe('useCanvasMediaActions downloads', () => {
     act(() => {
       vi.advanceTimersByTime(2000);
     });
-    expect(result.current.toastMessage).toBe('Download started');
+    expect(textOf(result.current.toastMessage)).toBe('Download started');
 
     act(() => {
       result.current.setToastMessage('Newer toast');

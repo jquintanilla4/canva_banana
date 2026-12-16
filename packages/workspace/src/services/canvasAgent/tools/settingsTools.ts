@@ -8,11 +8,11 @@ import { describeActiveModel } from '../newestModels';
 export type SettingChange = { control: string; value: string };
 const MAX_SETTING_CHANGES = 20;
 
-type Unsupported = { control: string; value: string; reason: string; allowed?: string[] };
+export type Unsupported = { control: string; value: string; reason: string; allowed?: string[] };
 
 const listOption = ({ value, label }: AgentOption) => (label === value ? value : `${value} (${label})`);
 
-const describeControl = (control: AgentSettingsControl) => ({
+export const describeControl = (control: AgentSettingsControl) => ({
   id: control.id,
   label: control.label,
   value: control.value,
@@ -42,16 +42,18 @@ const findOption = (control: AgentSettingsControl, value: string) => {
   return control.options.find(option => !option.disabled && [option.value, option.label, listOption(option)].some(text => text.toLowerCase() === wanted));
 };
 
-const findControl = (host: CanvasAgentHost, controlId: string) => host.getSnapshot().settings.find(candidate => candidate.id === controlId);
+export type SettingsHost = Pick<CanvasAgentHost, 'setControl' | 'waitForRender'> & { getSnapshot: () => { settings: AgentSettingsControl[] } };
 
-const findControlOnceSettled = async (host: CanvasAgentHost, controlId: string) => {
+const findControl = (host: SettingsHost, controlId: string) => host.getSnapshot().settings.find(candidate => candidate.id === controlId);
+
+const findControlOnceSettled = async (host: SettingsHost, controlId: string) => {
   const control = findControl(host, controlId);
   if (control) return control;
   await host.waitForRender();
   return findControl(host, controlId);
 };
 
-const applyFreeValue = async (host: CanvasAgentHost, control: AgentSettingsControl, change: SettingChange): Promise<SettingChange | Unsupported> => {
+const applyFreeValue = async (host: SettingsHost, control: AgentSettingsControl, change: SettingChange): Promise<SettingChange | Unsupported> => {
   if (control.disabled) return { ...change, reason: 'control_disabled' };
   if (!host.setControl(control.id, change.value)) return { ...change, reason: 'value_not_allowed', allowed: [control.accepts ?? ''] };
   await host.waitForRender();
@@ -89,7 +91,7 @@ export const applyModelAndMode = async (host: CanvasAgentHost, { mode, modelId }
   }
 };
 
-const applyOption = async (host: CanvasAgentHost, control: AgentSettingsControl, change: SettingChange): Promise<SettingChange | Unsupported> => {
+const applyOption = async (host: SettingsHost, control: AgentSettingsControl, change: SettingChange): Promise<SettingChange | Unsupported> => {
   const option = findOption(control, change.value);
   if (!option) {
     return { ...change, reason: 'value_not_allowed', allowed: control.options.filter(candidate => !candidate.disabled).map(candidate => candidate.value) };
@@ -99,7 +101,7 @@ const applyOption = async (host: CanvasAgentHost, control: AgentSettingsControl,
   return { control: control.id, value: option.value };
 };
 
-export const applySettingChanges = async (host: CanvasAgentHost, settings: readonly SettingChange[]) => {
+export const applySettingChanges = async (host: SettingsHost, settings: readonly SettingChange[]) => {
   const applied: SettingChange[] = [];
   const unsupported: Unsupported[] = [];
   let pending: SettingChange[] = [...settings];

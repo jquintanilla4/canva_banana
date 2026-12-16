@@ -14,7 +14,7 @@ import { buildPromptBarModelControls } from '../../services/promptBarConfig';
 import { buildFooterPromptBarControlsInput } from '../../services/promptBarSettingsView';
 import { getInputModeChange, type VideoInputs } from '../../services/canvasAgent/videoInputMode';
 import { fakeCanvasItem } from '../../test/fakeAgentHost';
-import { describeSettingsControls } from '../useCanvasAgentHost';
+import { describeSettingsControls } from '../../services/canvasAgent/exposedSettings';
 import { useFalSettings } from '../useFalSettings';
 
 const ITEMS = [fakeCanvasItem('picture'), fakeCanvasItem('clip', { mediaType: 'video' })];

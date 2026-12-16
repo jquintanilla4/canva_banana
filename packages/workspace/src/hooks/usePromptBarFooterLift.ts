@@ -3,7 +3,7 @@ import { getPromptBarFooterLiftPx } from '../utils/promptBarFooterLayout';
 
 export const usePromptBarFooterLift = (
   footerRef: RefObject<HTMLElement | null>,
-  layout: 'footer' | 'inline',
+  layout: 'footer' | 'node',
   updateWidth: () => void,
 ): number => {
   const [liftPx, setLiftPx] = useState(0);

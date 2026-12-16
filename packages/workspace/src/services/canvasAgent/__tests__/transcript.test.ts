@@ -49,6 +49,14 @@ describe('canvas agent transcript', () => {
     expect(entries?.map(entry => 'status' in entry ? entry.status : null)).toEqual(['interrupted', 'expired']);
   });
 
+  it('keeps what a replace question said about copies and running nodes', () => {
+    const entries = [{ source: 'backup', safetyCopy: true, nodesRunning: true }, { source: 'backup', originalCopy: true }, { source: 'file' }].map((replaceCanvas, index) => ({
+      kind: 'approval', id: `a${index}`, toolCallId: `c${index}`, requestId: `r${index}`, status: 'denied',
+      summary: { tool: 'replace_canvas', toolClass: 'destructive', inputIds: [], details: [], replaceCanvas },
+    }));
+    expect(normalizeTranscriptEntries(entries)).toEqual(entries);
+  });
+
   it('drops malformed entries and clamps sizes', () => {
     const entries = normalizeTranscriptEntries([
       { kind: 'mystery', id: 'x' },

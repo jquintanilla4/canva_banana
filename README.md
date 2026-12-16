@@ -187,6 +187,7 @@ Hold `Option` or `Alt` while clicking the spy icon to use neutral aliases for se
 | `Shift + Y` | Redo while the canvas is focused |
 | `M` | Start or stop audio recording |
 | `Cmd/Ctrl + Enter` | Submit a focused prompt |
+| `Cmd + Option + 1`, `2`, `3` on a Mac, `Ctrl + Shift + 1`, `2`, `3` elsewhere | Open the canvas view, the split view or the node view |
 
 ## Troubleshooting
 

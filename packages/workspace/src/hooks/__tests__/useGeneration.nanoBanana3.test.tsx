@@ -13,6 +13,7 @@ import type { AppState } from '../useCanvasHistory';
 import { useFalSettings } from '../useFalSettings';
 import { useGeneration } from '../useGeneration';
 import { useSelectionState } from '../useSelectionState';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 vi.mock('../../services/falService', async () => {
   const actual = await vi.importActual<typeof import('../../services/falService')>('../../services/falService');
@@ -128,8 +129,7 @@ describe('NanoBanana 3 generation orchestration and Advanced popover UI', () => 
       images: [source],
       notes: [],
       paths: [],
-      videoPromptAreas: [],
-      videoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
     };
     const setState = vi.fn((updater: AppState | ((prev: AppState) => AppState)) => {
       state = typeof updater === 'function' ? updater(state) : updater;
@@ -213,8 +213,7 @@ describe('NanoBanana 3 generation orchestration and Advanced popover UI', () => 
       images: [video, refImg, secondImg],
       notes: [],
       paths: [],
-      videoPromptAreas: [],
-      videoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
     };
     const setState = vi.fn((updater: AppState | ((prev: AppState) => AppState)) => {
       state = typeof updater === 'function' ? updater(state) : updater;
@@ -307,8 +306,7 @@ describe('NanoBanana 3 generation orchestration and Advanced popover UI', () => 
       images: [source, video],
       notes: [],
       paths: [],
-      videoPromptAreas: [],
-      videoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
     };
     const setState = vi.fn((updater: AppState | ((prev: AppState) => AppState)) => {
       state = typeof updater === 'function' ? updater(state) : updater;

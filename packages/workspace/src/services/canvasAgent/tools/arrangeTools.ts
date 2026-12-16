@@ -12,7 +12,7 @@ const MIN_SELECTION_TO_ARRANGE = 2;
 export const arrangeItemsTool = defineTool({
   name: 'arrange_items',
   toolClass: 'free',
-  description: 'Arrange items on the canvas into tidy rows. by "recency" puts the newest first, "prompt" groups items with the same prompt, and "source" groups each item with the image it came from (edits, variations, and videos made from it). Works on ids, else the current selection when two or more items are selected, else every item. Moves that would take an item into or out of a video prompt area are skipped. The user can undo the whole arrangement in one step.',
+  description: 'Arrange items on the canvas into tidy rows. by "recency" puts the newest first, "prompt" groups items with the same prompt, and "source" groups each item with the image it came from (edits, variations, and videos made from it). Works on ids, else the current selection when two or more items are selected, else every item. The user can undo the whole arrangement in one step.',
   parameters: Type.Object({
     by: Type.Union([Type.Literal('recency'), Type.Literal('prompt'), Type.Literal('source')]),
     ids: Type.Optional(Type.Array(Type.String({ maxLength: 128 }), { maxItems: MAX_ARRANGE_IDS })),
@@ -26,14 +26,17 @@ export const arrangeItemsTool = defineTool({
     }
     const selected = snapshot.selection.selectedIds;
     const targetIds = ids ?? (selected.length >= MIN_SELECTION_TO_ARRANGE ? [...selected] : snapshot.items.map(item => item.id));
-    const plan = planArrangement(snapshot.items, targetIds, by, { columns, areas: host.getVideoPromptAreas() });
+    const plan = planArrangement(snapshot.items, targetIds, by, { columns });
     const groups = plan.groups.map(group => ({ key: group.key.slice(0, 80), count: group.ids.length }));
     if (plan.positions.size === 0) {
-      return { result: { moved: 0, groups, skipped: plan.skipped, message: 'Everything was already in place.' } };
+      return { result: { moved: 0, groups, message: 'Everything was already in place.' } };
     }
     const editId = await host.applyCanvasEdit({ kind: 'move', positions: plan.positions });
     return {
-      result: { moved: plan.positions.size, groups, skipped: plan.skipped, ...describeStrokesLeftBehind(host) },
+      result: {
+        moved: plan.positions.size, groups, ...describeStrokesLeftBehind(host),
+        ...(host.getWorkspaceView().mode === 'nodes' ? { canvasVisible: false } : {}),
+      },
       ...(editId ? { card: { kind: 'canvasEdit' as const, action: 'arrange' as const, itemCount: plan.positions.size, editId } } : {}),
     };
   },

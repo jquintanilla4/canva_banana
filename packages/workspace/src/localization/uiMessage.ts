@@ -1,6 +1,6 @@
 import { defaultLocale, formatMessage, type MessageKey, type MessageValues, type Translate } from '../../../localization/index.mjs';
 
-export type UiMessage = string | { key: MessageKey; values?: MessageValues };
+export type UiMessage = string | { key: MessageKey; values?: MessageValues; action?: 'openNodes' };
 
 export const englishMessage: Translate = (key, values) => formatMessage(defaultLocale, key, values);
 

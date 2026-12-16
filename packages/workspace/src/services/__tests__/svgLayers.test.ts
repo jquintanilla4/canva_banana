@@ -6,6 +6,7 @@ import { openSvgLayers, prepareSvgLayerEdit, renderSvgLayers, serializeSvgLayers
 import { createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../test/fakeAgentHost';
 import { listItemsTool } from '../canvasAgent/tools/inspectTools';
 import { editSvgLayersTool } from '../canvasAgent/tools/svgLayerTools';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 const art = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
   <defs><linearGradient id="gold"><stop stop-color="gold"/></linearGradient></defs>
@@ -86,7 +87,7 @@ describe('SVG layers', () => {
     const edited = await prepareSvgLayerEdit(input, original, renderSvgLayers(original, [{ id: 2, text: '音楽' }]));
     expect(edited).toMatchObject({ id: input.id, x: input.x, y: input.y, rotation: input.rotation, width: 200, height: 100 });
     expect(edited.file).not.toBe(input.file);
-    const binary = await buildSnapshotBinaryFromState({ images: [edited], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [], meta: {} as SnapshotMetaState });
+    const binary = await buildSnapshotBinaryFromState({ images: [edited], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH, meta: {} as SnapshotMetaState });
     const restored = await restoreSnapshotFromFile(new File([snapshotBinaryToBlob(binary)], 'art.bcsnap'), { brushSize: 20, eraserSize: 20, brushColor: '#000000' });
     const doc = await openSvgLayers(restored.images[0]);
     expect(doc.source.viewport).toEqual({ x: 10, y: 15, width: 200, height: 100 });

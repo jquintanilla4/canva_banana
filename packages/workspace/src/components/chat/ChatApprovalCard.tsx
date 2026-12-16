@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useLocale } from '../../localization/LocaleProvider';
-import type { ApprovalEntry } from '../../services/canvasAgent/transcriptTypes';
+import type { ApprovalBlock, ApprovalEntry, ApprovalStep } from '../../services/canvasAgent/transcriptTypes';
 import type { AgentItemPreview } from '../../services/canvasAgent/types';
 import { AgentMediaThumb } from './AgentMediaThumb';
 import { getApprovalDescription, getApprovalTitle, getConfirmLabel } from './agentToolLabels';
@@ -35,11 +35,45 @@ const StatusLine: React.FC<{ entry: ApprovalEntry; title: string }> = ({ entry, 
   );
 };
 
+const ApprovalSteps: React.FC<{ steps: readonly ApprovalStep[]; blocked?: readonly ApprovalBlock[]; getPreview: ApprovalCardActions['getPreview'] }> = ({ steps, blocked = [], getPreview }) => {
+  const { t } = useLocale();
+  const canRunTogether = steps.some(({ fromSteps }, index) => index > 0 && !fromSteps.includes(index));
+  return (
+    <>
+      <p className="text-xs leading-5 text-gray-400">{t(canRunTogether ? 'nodes.chain.paidParallel' : 'nodes.chain.paid')}</p>
+      <ol className="mt-1.5 space-y-2" aria-label={t('nodes.chain.steps')}>
+        {steps.map(({ name, modelLabel, details, prompt, inputIds, fromSteps }, index) => (
+          <li key={index} className="flex gap-2 text-sm leading-5 text-gray-200">
+            <span className="w-4 shrink-0 text-right text-xs leading-5 tabular-nums text-gray-500">{index + 1}</span>
+            <div className="min-w-0 flex-1">
+              <p className="break-words font-medium">{name}{modelLabel && <span className="font-normal text-gray-400"> · {modelLabel}</span>}</p>
+              {details.length > 0 && <p className="break-words text-xs leading-4 text-gray-400">{details.join(' · ')}</p>}
+              {prompt?.trim() && <p className="line-clamp-2 break-words text-xs leading-4 text-gray-300" title={prompt}>{prompt}</p>}
+              {(inputIds.length > 0 || fromSteps.length > 0) && (
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  {inputIds.map(id => <AgentMediaThumb key={id} preview={getPreview(id)} size="sm" />)}
+                  {fromSteps.map(step => <span key={step} className="text-xs text-gray-400">{t('nodes.chain.fromStep', { step })}</span>)}
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {blocked.length > 0 && (
+        <div className="mt-2 border-t border-white/10 pt-2 text-xs leading-4">
+          <p className="text-gray-400">{t('nodes.chain.blocked', { count: blocked.length })}</p>
+          {blocked.map(({ name, reason }, index) => <p key={index} className="mt-1 break-words text-gray-300">{name}. <span className="text-amber-200/90">{reason}</span></p>)}
+        </div>
+      )}
+    </>
+  );
+};
+
 export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: ApprovalCardActions }> = ({ entry, actions }) => {
   const { locale, t } = useLocale();
   const [expanded, setExpanded] = useState(false);
   const { summary } = entry;
-  const title = getApprovalTitle(summary.tool, t);
+  const title = getApprovalTitle(summary.tool, t, summary.outputCount);
   if (entry.status !== 'pending') return <StatusLine entry={entry} title={title} />;
   const destructive = summary.toolClass === 'destructive' && summary.tool !== 'open_canvas_file';
   const prompt = summary.prompt ?? '';
@@ -73,6 +107,7 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
           </div>
         </div>
       )}
+      {summary.steps && <ApprovalSteps steps={summary.steps} blocked={summary.blocked} getPreview={actions.getPreview} />}
       {summary.batch && (
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
           {[
@@ -106,6 +141,8 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
               : t('agent.approval.replace.file')}
           </p>
           {summary.replaceCanvas.safetyCopy && <p className="text-xs text-amber-200">{t('backups.safetyCopy')}</p>}
+          {summary.replaceCanvas.originalCopy && <p className="text-xs text-amber-200">{t('backups.originalCopy')}</p>}
+          {summary.replaceCanvas.nodesRunning && <p className="text-xs text-amber-200">{t('agent.approval.replace.nodesRunning')}</p>}
           <p className="text-xs text-red-200">{t('agent.approval.replace.safety')}</p>
         </div>
       )}

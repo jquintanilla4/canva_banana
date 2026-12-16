@@ -19,6 +19,9 @@ export type SecureBackendMode = 'managed' | 'external' | 'devExternal';
 
 export type DesktopServiceState = 'stopped' | 'starting' | 'stopping' | 'ready' | 'external' | 'unavailable';
 
+export type DesktopFolderStatus = 'ready' | 'missing' | 'unknown';
+type DesktopChosenFolder = { status: 'cancelled' } | { status: 'chosen'; folder: { id: string; name: string } };
+
 export type DesktopServiceStatus = {
   secureBackend: {
     state: DesktopServiceState;
@@ -76,6 +79,8 @@ export type DesktopSettingsStatus = {
   serviceStatus: DesktopServiceStatus;
   secretStorage?: DesktopSecretStorageStatus;
 };
+
+type DesktopSettingsChange = DesktopSettingsStatus & { notApplied?: true };
 
 export type DesktopSettingsPayload = Partial<Record<DesktopSettingsKey, string>>;
 
@@ -143,7 +148,7 @@ export type DesktopBeginBackupSnapshotPayload = {
   updatedAt: number;
   fileName: string;
   size: number;
-  kind?: 'safety';
+  kind?: 'safety' | 'original';
 };
 
 export type DesktopSnapshotWritePayload = {
@@ -183,7 +188,7 @@ export type DesktopSnapshotBackupSummary = {
   updatedAt: number;
   fileName: string;
   size: number;
-  kind?: 'safety';
+  kind?: 'safety' | 'original';
 };
 
 export type DesktopSnapshotWriteResult = {
@@ -213,9 +218,9 @@ declare global {
       getRuntimeConfig?: () => Partial<RuntimeConfig>;
       getServiceStatus?: () => Promise<DesktopServiceStatus>;
       getSettingsStatus?: () => Promise<DesktopSettingsStatus>;
-      saveSettings?: (payload: DesktopSettingsPayload) => Promise<DesktopSettingsStatus>;
-      clearSettings?: (keys: DesktopSettingsKey[]) => Promise<DesktopSettingsStatus>;
-      restartServices?: () => Promise<DesktopSettingsStatus>;
+      saveSettings?: (payload: DesktopSettingsPayload) => Promise<DesktopSettingsChange>;
+      clearSettings?: (keys: DesktopSettingsKey[]) => Promise<DesktopSettingsChange>;
+      restartServices?: () => Promise<DesktopSettingsChange>;
       onOpenManageKeys?: (callback: () => void) => () => void;
       locale?: {
         get: () => Promise<string>;
@@ -250,7 +255,7 @@ declare global {
         downloadSnapshotMedia?: (payload: { url: string }) => Promise<{ started: boolean }>;
         beginMediaArchiveWrite?: (payload: { suggestedName: string }) => Promise<DesktopBeginMediaArchiveWriteResult>;
         writeMediaArchiveChunk?: (payload: DesktopMediaArchiveWritePayload) => Promise<{ written: number }>;
-        finishMediaArchiveWrite?: (payload: DesktopMediaArchiveWriteIdPayload) => Promise<{ saved: boolean }>;
+        finishMediaArchiveWrite?: (payload: DesktopMediaArchiveWriteIdPayload) => Promise<{ saved: boolean; fileName?: string }>;
         abortMediaArchiveWrite?: (payload: DesktopMediaArchiveWriteIdPayload) => Promise<{ aborted: boolean }>;
         retainSnapshotRead?: (payload: { sourceId: string }) => Promise<{ retained: boolean }>;
         closeSnapshotRead?: (payload: { sourceId: string }) => Promise<{ closed: boolean }>;
@@ -262,6 +267,19 @@ declare global {
         load?: () => Promise<unknown>;
         save?: (snapshot: unknown) => Promise<unknown>;
         onCleared?: (callback: (payload?: DesktopChatHistoryClearedPayload) => void) => () => void;
+      };
+      nodeRuns?: {
+        setRunning?: (isRunning: boolean) => void;
+        isLeaving?: () => Promise<boolean>;
+      };
+      autoDownload?: {
+        chooseFolder?: () => Promise<DesktopChosenFolder>;
+        checkFolder?: (payload: { folderId: string }) => Promise<{ status: DesktopFolderStatus }>;
+        beginWrite?: (payload: { folderId: string; fileName: string }) => Promise<{ status: 'missing' | 'unknown' } | { status: 'ready'; writeId: string }>;
+      };
+      nodeTemplates?: {
+        load?: () => Promise<unknown>;
+        save?: (templates: unknown) => Promise<unknown>;
       };
     };
   }

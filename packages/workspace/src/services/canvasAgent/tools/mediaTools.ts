@@ -180,7 +180,7 @@ const setPlaying = async (host: CanvasAgentHost, itemId: string, playing: boolea
 export const mediaPlaybackTool = defineTool({
   name: 'media_playback',
   toolClass: 'free',
-  description: 'Play, pause or move through a video or audio item on the canvas, for the user to watch or hear. "play" starts, from atSeconds when given; "pause" stops, and shows the moment at atSeconds when given; "seek" jumps to atSeconds without starting or stopping; "status" reads the position. Clips loop. You cannot hear sound; get_transcript reads speech. To look at or save one moment of a video, use video_frame instead. Free.',
+  description: 'Play, pause or move through a video or audio item on the canvas or in a node, for the user to watch or hear. "play" starts, from atSeconds when given; "pause" stops, and shows the moment at atSeconds when given; "seek" jumps to atSeconds without starting or stopping; "status" reads the position. Clips loop. In the node view the user can also point at a video to preview it without sound, which changes nothing and is not in status. You cannot hear sound; get_transcript reads speech. To look at or save one moment of a video, use video_frame instead. Free.',
   parameters: Type.Object({
     action: Type.Union([Type.Literal('status'), Type.Literal('play'), Type.Literal('pause'), Type.Literal('seek')]),
     itemId: Type.String({ maxLength: 128 }),

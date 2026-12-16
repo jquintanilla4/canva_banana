@@ -1,10 +1,13 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { esmExternalRequirePlugin } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { scopeWorkspaceCss } from './scopeCss.ts';
 
+const REACT_EXTERNALS = ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client'];
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), {
+  plugins: [esmExternalRequirePlugin({ external: REACT_EXTERNALS }), react(), tailwindcss(), {
     name: 'scope-workspace-css', enforce: 'post',
     generateBundle(_options, bundle) {
       this.emitFile({ type: 'asset', fileName: 'style.css.d.ts', source: 'export {};\n' });
@@ -17,7 +20,6 @@ export default defineConfig({
   }],
   build: {
     lib: { entry: 'src/index.ts', formats: ['es'], fileName: 'workspace', cssFileName: 'style' },
-    rolldownOptions: { external: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client'] },
   },
   test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'] },
 });

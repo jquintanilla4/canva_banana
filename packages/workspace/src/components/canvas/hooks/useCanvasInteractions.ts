@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type React from 'react';
-import { type AppMode, type CanvasImage, type CanvasNote, type CanvasVideoPromptArea, type Path, type Point, Tool, type VideoModelCapabilityProfile } from '../../../types';
+import { type AppMode, type CanvasImage, type CanvasNote, type Path, type Point, Tool } from '../../../types';
 import { getImageBounds, getImageRotation, worldToImageLocal } from '../geometry';
 import {
   getCropActionForPoint,
@@ -12,9 +12,7 @@ import {
   type CropAction,
   type TransformAction,
 } from '../hitTest';
-import { DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR } from '../../../utils/canvasColorOptions';
 import { isCanvasInteractionBoundaryTarget, isCanvasInteractiveTarget, shouldIgnoreCanvasMouseDown } from '../../../utils/canvasInteractionBoundary';
-import { buildVideoPromptAreaLabel, clampAreaRect, isPointInRect, syncVideoPromptAreaMembership } from '../../../utils/videoPromptAreas';
 
 const MIN_DRAG_PREVIEW_PX = 3; // Match marquee selection so area previews only appear after a real drag starts.
 
@@ -38,13 +36,11 @@ type UseCanvasInteractionsArgs = {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   containerRef: RefObject<HTMLDivElement | null>;
   tool: Tool;
-  canCreateVideoPromptAreas: boolean;
+  drawingKey?: string;
   canUpdateSelection: boolean; // Allows clicks to mutate selected refs and canvas objects.
   appMode: AppMode;
   images: CanvasImage[];
   notes: CanvasNote[];
-  videoPromptAreas: CanvasVideoPromptArea[];
-  videoPromptAreaProfiles?: Record<string, VideoModelCapabilityProfile>;
   paths: Path[];
   pan: Point;
   scale: number;
@@ -61,13 +57,11 @@ type UseCanvasInteractionsArgs = {
   transformMode: TransformModeState;
   onImagesChange: (images: CanvasImage[]) => void;
   onNotesChange: (notes: CanvasNote[]) => void;
-  onVideoPromptAreasChange: (areas: CanvasVideoPromptArea[]) => void;
   onPathsChange: (paths: Path[]) => void;
-  onCommit: (overrides?: { images?: CanvasImage[]; paths?: Path[]; notes?: CanvasNote[]; videoPromptAreas?: CanvasVideoPromptArea[] }) => void;
+  onCommit: (overrides?: { images?: CanvasImage[]; paths?: Path[]; notes?: CanvasNote[] }) => void;
   onImageSelect: (id: string | null, options?: { multi?: boolean; reference?: boolean; lastFrame?: boolean; element?: boolean }) => void;
   onSelectionReplace: (imageIds: string[]) => void;
   onMediaPlaybackToggle: (imageId: string) => void;
-  onVideoPromptAreaSelect: (id: string | null) => void;
   onFilesDrop: (files: FileList, point: Point) => void;
   onAnchorNoteCreate: (point: Point) => void;
   onAnchorClick: (noteId: string) => void;
@@ -85,7 +79,6 @@ type UseCanvasInteractionsResult = {
   isDraggingOver: boolean;
   brushPreviewPosition: { x: number; y: number } | null;
   marqueeRect: { left: number; top: number; width: number; height: number } | null;
-  videoPromptAreaDraftRect: { left: number; top: number; width: number; height: number } | null;
   handleMouseDown: (e: React.MouseEvent<HTMLDivElement>) => void;
   handleMouseMove: (e: React.MouseEvent<HTMLDivElement>) => void;
   handleMouseUp: (e: React.MouseEvent<HTMLDivElement>) => void;
@@ -99,13 +92,11 @@ export function useCanvasInteractions({
   canvasRef,
   containerRef,
   tool,
-  canCreateVideoPromptAreas,
+  drawingKey,
   canUpdateSelection,
   appMode,
   images,
   notes,
-  videoPromptAreas,
-  videoPromptAreaProfiles,
   paths,
   pan,
   scale,
@@ -120,13 +111,11 @@ export function useCanvasInteractions({
   transformMode,
   onImagesChange,
   onNotesChange,
-  onVideoPromptAreasChange,
   onPathsChange,
   onCommit,
   onImageSelect,
   onSelectionReplace,
   onMediaPlaybackToggle,
-  onVideoPromptAreaSelect,
   onFilesDrop,
   onAnchorNoteCreate,
   onAnchorClick,
@@ -134,6 +123,7 @@ export function useCanvasInteractions({
   setPanSmoothly,
 }: UseCanvasInteractionsArgs): UseCanvasInteractionsResult {
   const [isDrawing, setIsDrawing] = useState(false);
+  useLayoutEffect(() => { setIsDrawing(false); }, [drawingKey]);
   const [isPanning, setIsPanning] = useState(false);
   const [panStart, setPanStart] = useState<Point>({ x: 0, y: 0 });
   const isPanningRef = useRef(false);
@@ -154,8 +144,6 @@ export function useCanvasInteractions({
   const [marqueeCurrent, setMarqueeCurrent] = useState<Point | null>(null);
   const pendingMultiSelectGestureRef = useRef<PendingMultiSelectGesture>(null);
   const [brushPreviewPosition, setBrushPreviewPosition] = useState<{ x: number; y: number } | null>(null);
-  const [videoPromptAreaStart, setVideoPromptAreaStart] = useState<Point | null>(null);
-  const [videoPromptAreaCurrent, setVideoPromptAreaCurrent] = useState<Point | null>(null);
 
   const [cropAction, setCropAction] = useState<CropAction | null>(null);
   const [cropDragStart, setCropDragStart] = useState<{ point: Point; rect: { x: number; y: number; width: number; height: number } } | null>(null);
@@ -291,13 +279,6 @@ export function useCanvasInteractions({
     };
   }, [clearKeyboardTemporaryToolOverride, containerRef, setKeyboardTemporaryToolOverride, tool]);
 
-  useEffect(() => {
-    if (!canCreateVideoPromptAreas) {
-      setVideoPromptAreaStart(null);
-      setVideoPromptAreaCurrent(null);
-    }
-  }, [canCreateVideoPromptAreas]);
-
   const marqueeRect = useMemo(() => {
     if ((!isMarqueeSelecting && !marqueeStart) || !marqueeStart || !marqueeCurrent) return null;
     const current = marqueeCurrent;
@@ -312,27 +293,6 @@ export function useCanvasInteractions({
       height: height * scale,
     };
   }, [isMarqueeSelecting, marqueeStart, marqueeCurrent, scale, pan]);
-
-  const videoPromptAreaDraftRect = useMemo(() => {
-    if (!videoPromptAreaStart || !videoPromptAreaCurrent) {
-      return null;
-    }
-    const widthPx = Math.abs(videoPromptAreaCurrent.x - videoPromptAreaStart.x) * scale;
-    const heightPx = Math.abs(videoPromptAreaCurrent.y - videoPromptAreaStart.y) * scale;
-    if (Math.max(widthPx, heightPx) <= MIN_DRAG_PREVIEW_PX) {
-      return null; // Clicking without dragging should not preview a minimum-sized area.
-    }
-    const minX = Math.min(videoPromptAreaStart.x, videoPromptAreaCurrent.x);
-    const minY = Math.min(videoPromptAreaStart.y, videoPromptAreaCurrent.y);
-    const width = Math.abs(videoPromptAreaCurrent.x - videoPromptAreaStart.x);
-    const height = Math.abs(videoPromptAreaCurrent.y - videoPromptAreaStart.y);
-    return {
-      left: minX * scale + pan.x,
-      top: minY * scale + pan.y,
-      width: width * scale,
-      height: height * scale,
-    };
-  }, [pan, scale, videoPromptAreaCurrent, videoPromptAreaStart]);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (shouldIgnoreCanvasMouseDown(e.nativeEvent)) return; // Interactive UI cannot start Canvas gestures.
@@ -393,7 +353,6 @@ export function useCanvasInteractions({
 
     if (canUpdateSelection && activeTool === Tool.FREE_SELECTION && e.button === 2) {
       e.preventDefault();
-      onVideoPromptAreaSelect(null); // Right-click is the explicit free-select deselect gesture.
       onImageSelect(null);
       return;
     }
@@ -408,18 +367,6 @@ export function useCanvasInteractions({
         return;
       }
       onAnchorNoteCreate(point);
-      return;
-    }
-
-    if (activeTool === Tool.VIDEO_PROMPT_AREA) {
-      if (!canCreateVideoPromptAreas) {
-        return;
-      }
-      if (canUpdateSelection) {
-        onVideoPromptAreaSelect(null);
-      }
-      setVideoPromptAreaStart(point);
-      setVideoPromptAreaCurrent(point);
       return;
     }
 
@@ -481,7 +428,6 @@ export function useCanvasInteractions({
       if (isMultiSelectKey && e.button === 0) {
         const image = getImageAtPoint(point, images);
         if (image) {
-          onVideoPromptAreaSelect(null);
           pendingMultiSelectGestureRef.current = {
             startPoint: point,
             startClientPoint: { x: e.clientX, y: e.clientY },
@@ -495,7 +441,6 @@ export function useCanvasInteractions({
       const image = getImageAtPoint(point, images);
       if (image) {
         if (isDirectPlayImage(image)) {
-          onVideoPromptAreaSelect(null);
           if (!selectedImageIds.includes(image.id)) {
             onImageSelect(image.id);
           }
@@ -503,48 +448,33 @@ export function useCanvasInteractions({
           return;
         } // The painted center Play affordance must work even when the lower action bar is obscured.
         if (wantsTailSelection) {
-          onVideoPromptAreaSelect(null);
           onImageSelect(image.id, { lastFrame: true });
           return;
         }
         if (isElementToggle) {
-          onVideoPromptAreaSelect(null);
           onImageSelect(image.id, { element: true });
           return;
         }
         if (isReferenceToggle) {
-          onVideoPromptAreaSelect(null);
           onImageSelect(image.id, { reference: true });
           return;
         }
         if (isMultiSelectKey) {
-          onVideoPromptAreaSelect(null);
           onImageSelect(image.id, { multi: true });
           return;
         }
 
         const imageAlreadySelected = selectedImageIds.includes(image.id);
         if (!imageAlreadySelected) {
-          onVideoPromptAreaSelect(null);
           onImageSelect(image.id);
         }
 
         const imageIdsToDrag = imageAlreadySelected ? selectedImageIds : [image.id];
-
-        onVideoPromptAreaSelect(null);
         beginDrag(imageIdsToDrag);
         return;
       }
 
-      const area = [...videoPromptAreas].reverse().find(currentArea => isPointInRect(point, currentArea));
-      if (area && !isMultiSelectKey) {
-        onImageSelect(null);
-        onVideoPromptAreaSelect(area.id);
-        return;
-      }
-
       if (!isMultiSelectKey && activeTool === Tool.SELECTION) {
-        onVideoPromptAreaSelect(null);
         onImageSelect(null);
       }
       if (isMultiSelectKey) {
@@ -569,17 +499,14 @@ export function useCanvasInteractions({
         const image = getImageAtPoint(point, images);
         if (image) {
           if (wantsTailSelection) {
-            onVideoPromptAreaSelect(null);
             onImageSelect(image.id, { lastFrame: true });
             return;
           }
           if (isElementToggle) {
-            onVideoPromptAreaSelect(null);
             onImageSelect(image.id, { element: true });
             return;
           }
           if (isReferenceToggle) {
-            onVideoPromptAreaSelect(null);
             onImageSelect(image.id, { reference: true });
             return;
           }
@@ -677,11 +604,6 @@ export function useCanvasInteractions({
 
     if (isMarqueeSelecting) {
       setMarqueeCurrent(hoverPoint);
-      return;
-    }
-
-    if (videoPromptAreaStart) {
-      setVideoPromptAreaCurrent(hoverPoint);
       return;
     }
 
@@ -994,52 +916,8 @@ export function useCanvasInteractions({
               b.maxY > bounds.minY;
           })
           .map(img => img.id);
-        onVideoPromptAreaSelect(null);
         onSelectionReplace(imageIdsInBounds); // Replace image selection without clearing source media.
       }
-    }
-
-    if (videoPromptAreaStart && videoPromptAreaCurrent) {
-      if (!canCreateVideoPromptAreas) {
-        setVideoPromptAreaStart(null);
-        setVideoPromptAreaCurrent(null);
-        return;
-      }
-      const pixelWidth = Math.abs(videoPromptAreaCurrent.x - videoPromptAreaStart.x) * scaleRef.current;
-      const pixelHeight = Math.abs(videoPromptAreaCurrent.y - videoPromptAreaStart.y) * scaleRef.current;
-      if (Math.max(pixelWidth, pixelHeight) <= MIN_DRAG_PREVIEW_PX) {
-        setVideoPromptAreaStart(null);
-        setVideoPromptAreaCurrent(null);
-        return;
-      }
-      const normalizedRect = clampAreaRect({
-        x: videoPromptAreaStart.x,
-        y: videoPromptAreaStart.y,
-        width: videoPromptAreaCurrent.x - videoPromptAreaStart.x,
-        height: videoPromptAreaCurrent.y - videoPromptAreaStart.y,
-      });
-      const nextSequence = videoPromptAreas.reduce((maxSequence, area) => Math.max(maxSequence, area.sequence), 0) + 1;
-      const nextAreaId = crypto.randomUUID();
-      const nextAreas = syncVideoPromptAreaMembership([
-        ...videoPromptAreas,
-        {
-          id: nextAreaId,
-          sequence: nextSequence,
-          label: buildVideoPromptAreaLabel(nextSequence),
-          borderColor: DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR,
-          promptBarId: null,
-          orderedMediaIds: [],
-          ...normalizedRect,
-        },
-      ], images);
-      onVideoPromptAreasChange(nextAreas);
-      onCommit({ videoPromptAreas: nextAreas });
-      if (canUpdateSelection) {
-        onVideoPromptAreaSelect(nextAreaId);
-      }
-      setVideoPromptAreaStart(null);
-      setVideoPromptAreaCurrent(null);
-      return;
     }
 
     if (isMarqueeSelecting) {
@@ -1053,7 +931,6 @@ export function useCanvasInteractions({
       if (e.type === 'mouseleave') {
         return;
       }
-      onVideoPromptAreaSelect(null);
       if (pendingMultiSelectGesture.targetImageId) {
         onImageSelect(pendingMultiSelectGesture.targetImageId, { multi: true });
       }
@@ -1099,12 +976,7 @@ export function useCanvasInteractions({
 
     if (wasActive) {
       if (draggedImageIds.length > 0) {
-        const nextAreas = syncVideoPromptAreaMembership(videoPromptAreas, images, {
-          profileByAreaId: videoPromptAreaProfiles,
-          modifiers: { shiftKey: e.shiftKey, altKey: e.altKey },
-        });
-        onVideoPromptAreasChange(nextAreas);
-        onCommit({ images, videoPromptAreas: nextAreas });
+        onCommit({ images });
         return;
       }
       onCommit();
@@ -1172,7 +1044,6 @@ export function useCanvasInteractions({
     isDraggingOver,
     brushPreviewPosition,
     marqueeRect,
-    videoPromptAreaDraftRect,
     handleMouseDown,
     handleMouseMove,
     handleMouseUp,

@@ -10,8 +10,6 @@ import type {
   AppMode,
   CanvasImage,
   CanvasNote,
-  CanvasVideoPromptArea,
-  CanvasVideoPromptBar,
   Path,
 } from '../types';
 import { Tool } from '../types';
@@ -26,6 +24,7 @@ import {
   isSnapshotMediaReadError,
   SnapshotMediaReadError,
   type SnapshotBinary,
+  type RestoredSnapshotState,
   type SnapshotByteSource,
   type SnapshotMediaBlob,
   type SnapshotMetaState,
@@ -90,7 +89,10 @@ import type { WanCreativity } from '../services/modelConfig';
 import type { UseFalSettingsResult } from './useFalSettings';
 import type { SelectionStateResult } from './useSelectionState';
 import type { AppState } from './useCanvasHistory';
+import type { NodeGraphState } from '../services/nodeGraph/types';
+import type { NodeViewPlace } from '../services/nodeGraph/nodeViewPlace';
 import { isCanvasContentEmpty, isSameCanvasContent, type CanvasContent } from './useCanvasContent';
+import { describeSnapshotFailure, isSameSnapshotFileName, trackOriginalSnapshot, type OriginalSnapshot } from '../services/originalSnapshotBackup';
 import { closeSnapshotByteSource, prepareSnapshotSource } from '../services/snapshotSourcePreparation';
 import { parseFlux3KeyframeTimings, resolveFlux3Settings } from '../utils/flux3';
 
@@ -113,7 +115,7 @@ type SnapshotUIBindings = {
   setPrompt: Dispatch<SetStateAction<string>>;
   setApiProvider: Dispatch<SetStateAction<ApiProvider>>;
   setError: (message: UiMessage | null) => void;
-  setToastMessage: (message: UiMessage | null) => void;
+  setToastMessage: Dispatch<SetStateAction<UiMessage | null>>;
   setIsFileMenuOpen: Dispatch<SetStateAction<boolean>>;
 };
 
@@ -122,11 +124,11 @@ type SnapshotIOArgs = {
   fal: UseFalSettingsResult;
   selection: SelectionStateResult;
   noteLabelCounterRef: MutableRefObject<number>;
+  nodeViewPlace?: Pick<NodeViewPlace, 'save' | 'restore'>;
   displayedImages: CanvasImage[];
   displayedNotes: CanvasNote[];
   displayedPaths: Path[];
-  displayedVideoPromptAreas: CanvasVideoPromptArea[];
-  displayedVideoPromptBars: CanvasVideoPromptBar[];
+  nodeGraph: NodeGraphState;
   resetHistory: (state: AppState) => void;
   providerAvailability: Record<ApiProvider, boolean>;
   availableProviders: ApiProvider[];
@@ -180,6 +182,7 @@ type AutosaveSessionInfo = {
   createdAt: number;
   fileName: string;
   primaryTarget: AutosavePrimaryTarget;
+  original?: OriginalSnapshot;
 };
 
 type DesktopAutosaveTarget = {
@@ -281,6 +284,34 @@ const getSnapshotExportToast = (fallbackCount: number): UiMessage =>
     ? { key: fallbackCount === 1 ? 'snapshot.exportedOnePreview' : 'snapshot.exportedPreviews', values: { count: fallbackCount } }
     : { key: 'snapshot.exported' };
 
+type ImportToast = { message: UiMessage; durationMs: number };
+
+const getImportToasts = ({ droppedLegacyNoteCount, migratedVideoAreaCount }: RestoredSnapshotState): ImportToast[] => {
+  const toasts: ImportToast[] = [
+    ...(droppedLegacyNoteCount > 0 ? [{
+      message: { key: droppedLegacyNoteCount === 1 ? 'snapshot.importedLostNote' : 'snapshot.importedLostNotes', values: { count: droppedLegacyNoteCount } } as const,
+      durationMs: 5000,
+    }] : []),
+    ...(migratedVideoAreaCount > 0 ? [{
+      message: {
+        key: migratedVideoAreaCount === 1 ? 'snapshot.videoAreaIsNode' : 'snapshot.videoAreasAreNodes',
+        values: { count: migratedVideoAreaCount },
+        action: 'openNodes',
+      } as const,
+      durationMs: 12000,
+    }] : []),
+  ];
+  return toasts.length > 0 ? toasts : [{ message: { key: 'snapshot.imported' }, durationMs: 2000 }];
+};
+
+const showImportToasts = ([toast, ...rest]: ImportToast[], setToastMessage: SnapshotUIBindings['setToastMessage'], isCurrent: () => boolean): void => {
+  setToastMessage(toast.message);
+  setTimeout(() => {
+    if (rest.length > 0 && isCurrent()) showImportToasts(rest, setToastMessage, isCurrent);
+    else setToastMessage(current => (current === toast.message ? null : current));
+  }, toast.durationMs);
+};
+
 const autosavePreviewWarningKeys = {
   preview: ['snapshot.autosaveOnePreview', 'snapshot.autosavePreviews'],
   backup: ['snapshot.autosaveOnePreviewNoBackup', 'snapshot.autosavePreviewsNoBackup'],
@@ -292,11 +323,11 @@ export function useSnapshotIO({
   fal,
   selection,
   noteLabelCounterRef,
+  nodeViewPlace,
   displayedImages,
   displayedNotes,
   displayedPaths,
-  displayedVideoPromptAreas,
-  displayedVideoPromptBars,
+  nodeGraph,
   resetHistory,
   providerAvailability,
   availableProviders,
@@ -334,6 +365,7 @@ export function useSnapshotIO({
   }, [isWorkspaceOpen]);
   const autosaveSessionRef = useRef<AutosaveSessionInfo | null>(null); // Keep document metadata and its write target together.
   const retainedSnapshotSourceClosersRef = useRef<Array<() => Promise<void>>>([]);
+  const originalSnapshotRef = useRef<OriginalSnapshot | null>(null);
   const latestSnapshotOperationIdRef = useRef(0); // Ignore stale import and export completions.
   const [activeSnapshotFileName, setActiveSnapshotFileName] = useState<string | null>(null);
   const activeImportCountRef = useRef(0);
@@ -535,8 +567,7 @@ export function useSnapshotIO({
       images: displayedImages,
       notes: displayedNotes,
       paths: displayedPaths,
-      videoPromptAreas: displayedVideoPromptAreas,
-      videoPromptBars: displayedVideoPromptBars,
+      nodeGraph,
     });
     const meta: SnapshotMetaState = {
       appMode,
@@ -629,14 +660,14 @@ export function useSnapshotIO({
       ...(elementImageIds.length ? { elementImageIds: [...elementImageIds] } : {}),
       ...(videoLastFrameImageId ? { videoLastFrameImageId } : {}),
       ...(sourceVideoId ? { sourceVideoId } : {}),
+      nodeView: nodeViewPlace?.save(),
     };
 
     return buildSnapshotBinaryFromState({
       images: snapshotState.images,
       notes: snapshotState.notes,
       paths: snapshotState.paths,
-      videoPromptAreas: snapshotState.videoPromptAreas,
-      videoPromptBars: snapshotState.videoPromptBars,
+      nodeGraph: snapshotState.nodeGraph,
       meta,
     }, { fallbackMediaIds });
   }, [
@@ -647,8 +678,7 @@ export function useSnapshotIO({
     displayedImages,
     displayedNotes,
     displayedPaths,
-    displayedVideoPromptAreas,
-    displayedVideoPromptBars,
+    nodeGraph,
     eraserSize,
     falAspectRatioSelection,
     falCreativity,
@@ -733,6 +763,7 @@ export function useSnapshotIO({
     seedanceReferenceOrderIds,
     selectedImageIds,
     noteLabelCounterRef,
+    nodeViewPlace,
     tool,
     videoLastFrameImageId,
     sourceVideoId,
@@ -848,18 +879,23 @@ export function useSnapshotIO({
       images: displayedImages,
       notes: displayedNotes,
       paths: displayedPaths,
-      videoPromptAreas: displayedVideoPromptAreas,
-      videoPromptBars: displayedVideoPromptBars,
+      nodeGraph,
     });
 
     const queuedMedia = snapshotState.images.map(image => image.file); // Keep lazy media on disk while this captured state waits its turn.
     const report: { savedTo: SnapshotSaveTarget | null } = { savedTo: null };
+    const heldOriginal = session.original?.holdOpen();
     const attempt = enqueueSnapshotAutosave(autosaveQueueRef.current, queuedMedia, async () => {
       if (!isWorkspaceOpen()) return; // Queued saves cannot start in a replacement workspace.
       const persistence = await persistAutosaveSnapshot({
         writeWithMediaFallbacks: writeAttempt => writeSnapshotWithMediaFallbacks(snapshotState, writeAttempt),
         writePrimary: session.primaryTarget
-          ? snapshotBinary => { assertWorkspaceOpen(); return writeSnapshotToPrimaryTarget(session.primaryTarget, snapshotBinary); }
+          ? async snapshotBinary => {
+              assertWorkspaceOpen();
+              await session.original?.keep();
+              assertWorkspaceOpen();
+              await writeSnapshotToPrimaryTarget(session.primaryTarget, snapshotBinary);
+            }
           : undefined,
         writeBackup: snapshotBinary => { assertWorkspaceOpen(); return saveBackupSessionBinary({
           id: session.id,
@@ -888,12 +924,11 @@ export function useSnapshotIO({
           : { key: backupUnavailable ? 'snapshot.autosaveNoBackup' : 'snapshot.autosaveNoCleanup' });
         setTimeout(() => setToastMessage(null), 2000);
       }
-    });
+    }).finally(async () => (await heldOriginal)?.());
     autosaveQueueRef.current = attempt.catch(err => {
       console.error(err);
       if (autosaveSessionRef.current?.id !== session.id) return;
-      const message: UiMessage = err instanceof Error ? err.message : { key: 'snapshot.autosaveFailed' };
-      setError(message);
+      setError(describeSnapshotFailure(err, { key: 'snapshot.autosaveFailed' }));
     });
     return { attempt, report };
   }, [
@@ -901,8 +936,7 @@ export function useSnapshotIO({
     displayedImages,
     displayedNotes,
     displayedPaths,
-    displayedVideoPromptAreas,
-    displayedVideoPromptBars,
+    nodeGraph,
     setError,
     setToastMessage,
     writeSnapshotWithMediaFallbacks,
@@ -958,6 +992,11 @@ export function useSnapshotIO({
     }
   }, []);
 
+  const keepOriginalBeforeReplacing = useCallback(async (fileName: string): Promise<void> => {
+    const original = originalSnapshotRef.current;
+    if (original && isSameSnapshotFileName(original.fileName, fileName)) await original.keep();
+  }, []);
+
   const exportSnapshot = useCallback(async (options?: SnapshotExportOptions): Promise<SnapshotExportOutcome> => {
     const operationId = reserveSnapshotOperation();
     let shouldClearError = true;
@@ -968,8 +1007,7 @@ export function useSnapshotIO({
         images: displayedImages,
         notes: displayedNotes,
         paths: displayedPaths,
-        videoPromptAreas: displayedVideoPromptAreas,
-        videoPromptBars: displayedVideoPromptBars,
+        nodeGraph,
       });
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
       const suggestedName = `banana-canvas-snapshot-${timestamp}.bcsnap`;
@@ -986,6 +1024,7 @@ export function useSnapshotIO({
           snapshotState,
           async (nextSnapshotBinary) => {
             try {
+              await keepOriginalBeforeReplacing(result.fileName);
               await writeSnapshotBinaryStreaming(nextSnapshotBinary, createDesktopSnapshotWritable(writeId, snapshotFileMenu));
               await finishDesktopSnapshotWrite(writeId, snapshotFileMenu);
             } catch (error) {
@@ -1023,6 +1062,7 @@ export function useSnapshotIO({
           const writeResult = await writeSnapshotWithMediaFallbacks(
             snapshotState,
             async (nextSnapshotBinary) => {
+              await keepOriginalBeforeReplacing(saveHandle.name ?? suggestedName);
               await writeSnapshotToHandle(saveHandle as FileSystemFileHandle, nextSnapshotBinary);
             },
           );
@@ -1066,8 +1106,7 @@ export function useSnapshotIO({
     } catch (err) {
       console.error(err);
       if (isSnapshotOperationCurrent(operationId)) {
-        const message: UiMessage = err instanceof Error ? err.message : { key: 'snapshot.exportFailed' };
-        setError(message);
+        setError(describeSnapshotFailure(err, { key: 'snapshot.exportFailed' }));
       }
       if (err instanceof Error && err.name === 'AbortError') return { status: 'cancelled' };
       return { status: 'failed', ...(err instanceof Error ? { message: err.message.slice(0, 200) } : {}) };
@@ -1080,9 +1119,9 @@ export function useSnapshotIO({
     displayedImages,
     displayedNotes,
     displayedPaths,
-    displayedVideoPromptAreas,
-    displayedVideoPromptBars,
+    nodeGraph,
     isSnapshotOperationCurrent,
+    keepOriginalBeforeReplacing,
     rememberExportedSnapshot,
     reserveSnapshotOperation,
     setError,
@@ -1145,8 +1184,7 @@ export function useSnapshotIO({
         images: restored.images,
         paths: restored.paths,
         notes: restored.notes,
-        videoPromptAreas: restored.videoPromptAreas,
-        videoPromptBars: restored.videoPromptBars,
+        nodeGraph: restored.nodeGraph,
         fluxImageLayout: restored.meta?.fluxImageBoundingBoxes?.length
           ? { anchor: restored.meta.fluxImageLayoutAnchor, regions: restored.meta.fluxImageBoundingBoxes } : undefined,
       };
@@ -1170,6 +1208,7 @@ export function useSnapshotIO({
       resetHistory(nextState);
 
       const meta = restored.meta;
+      nodeViewPlace?.restore(meta?.nodeView);
       storedContentRef.current = !options?.hostManagedPersistence && typeof meta?.prompt === 'string' ? { ...nextState, prompt: meta.prompt } : null;
       const fluxImageSettings = resolveFlux3ImageSettings(meta);
       setFlux3ImageAspectRatio?.(fluxImageSettings.flux3ImageAspectRatio);
@@ -1467,13 +1506,16 @@ export function useSnapshotIO({
         setVideoLastFrameImageId(null);
       }
 
-      if (restored.sourceRetention === 'not-required' && retainedSourceCloser) {
+      const hasMigratedAreas = restored.migratedVideoAreaCount > 0;
+      if (restored.sourceRetention === 'not-required' && retainedSourceCloser && !hasMigratedAreas) {
         void retainedSourceCloser().catch(error => console.error(error)); // Legacy JSON media is fully materialized after restore.
         retainedSourceCloser = null;
       }
       const previousClosers = retainedSnapshotSourceClosersRef.current;
       retainedSnapshotSourceClosersRef.current = retainedSourceCloser ? [retainedSourceCloser] : [];
       const importedFileName = getSnapshotSourceFileName(file);
+      const original = hasMigratedAreas ? trackOriginalSnapshot(file, importedFileName) : undefined;
+      originalSnapshotRef.current = original ?? null;
       const importedAutosaveTarget = restored.sourceFormat === 'binary-v2' && isCurrentSnapshotFileName(importedFileName)
         ? options?.autosaveTarget ?? null
         : null; // Only content verified as the current binary format may be overwritten in place.
@@ -1483,6 +1525,7 @@ export function useSnapshotIO({
             createdAt: Date.now(),
             fileName: importedFileName,
             primaryTarget: importedAutosaveTarget,
+            original,
           }
         : null; // Read-only and legacy imports must not inherit the previous file destination.
       setActiveSnapshotFileName(importedFileName);
@@ -1490,13 +1533,7 @@ export function useSnapshotIO({
       setError(!options?.hostManagedPersistence && isCurrentSnapshotFileName(importedFileName) && !importedAutosaveTarget
         ? { key: 'snapshot.readOnly' }
         : null); // Keep every targetless .bcsnap import visibly read-only, regardless of its detected format.
-      setToastMessage(restored.droppedLegacyNoteCount > 0
-        ? {
-            key: restored.droppedLegacyNoteCount === 1 ? 'snapshot.importedLostNote' : 'snapshot.importedLostNotes',
-            values: { count: restored.droppedLegacyNoteCount },
-          }
-        : { key: 'snapshot.imported' });
-      setTimeout(() => setToastMessage(null), restored.droppedLegacyNoteCount > 0 ? 5000 : 2000);
+      showImportToasts(getImportToasts(restored), setToastMessage, () => isSnapshotOperationCurrent(operationId));
       void Promise.all(previousClosers.map(close => close().catch(error => console.error(error)))); // Cleanup cannot delay document activation.
       return true;
     } catch (err) {
@@ -1718,16 +1755,14 @@ export function useSnapshotIO({
       images: displayedImages,
       notes: displayedNotes,
       paths: displayedPaths,
-      videoPromptAreas: displayedVideoPromptAreas,
-      videoPromptBars: displayedVideoPromptBars,
+      nodeGraph,
     });
     if (isCanvasContentEmpty(snapshotState)) return 'skipped_empty';
     const content: CanvasContent = {
       images: displayedImages,
       paths: displayedPaths,
       notes: displayedNotes,
-      videoPromptAreas: displayedVideoPromptAreas,
-      videoPromptBars: displayedVideoPromptBars,
+      nodeGraph,
       fluxImageLayout,
       prompt,
     };
@@ -1757,8 +1792,7 @@ export function useSnapshotIO({
     displayedImages,
     displayedNotes,
     displayedPaths,
-    displayedVideoPromptAreas,
-    displayedVideoPromptBars,
+    nodeGraph,
     fluxImageLayout,
     prompt,
     writeSnapshotWithMediaFallbacks,
@@ -1766,6 +1800,7 @@ export function useSnapshotIO({
 
   const writeSnapshot = useCallback((destination: SnapshotStreamingWritable): Promise<void> =>
     withSnapshotMediaLeases(displayedImages.map(image => image.file), async () => {
+      await originalSnapshotRef.current?.keep().catch(error => console.warn('The original snapshot could not be backed up.', error));
       await writeSnapshotBinaryStreaming(await buildSnapshotBinary(), destination);
     }), [displayedImages, buildSnapshotBinary]); // Host persistence uses the same bounded writer as native exports.
 
@@ -1773,6 +1808,7 @@ export function useSnapshotIO({
     detachSnapshotTarget: () => {
       reserveSnapshotOperation();
       autosaveSessionRef.current = null;
+      originalSnapshotRef.current = null;
       setActiveSnapshotFileName(null);
     }, // Host edits must never autosave into a previously opened document.
     writeSnapshot,

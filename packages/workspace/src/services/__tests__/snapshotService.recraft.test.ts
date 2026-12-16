@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildSnapshotBinaryFromState, getSnapshotBinaryByteLength, normalizeSnapshotImageMetadata, parseBinarySnapshotFile, restoreSnapshotFromFile, snapshotBinaryToBlob, writeSnapshotBinaryStreaming, type SnapshotByteSource, type SnapshotMetaState } from '../snapshotService';
 import { createDesktopSnapshotSource } from '../desktopSnapshotSource';
 import type { CanvasImageMetadata } from '../../types';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 const audioServiceMocks = vi.hoisted(() => ({
   generateWaveformImage: vi.fn(),
@@ -509,8 +510,7 @@ describe('snapshotService (binary metadata bounds)', () => {
       }],
       notes: [],
       paths: [],
-      videoPromptAreas: [],
-      videoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       meta: {} as SnapshotMetaState,
     });
 
@@ -544,8 +544,7 @@ describe('snapshotService (binary metadata bounds)', () => {
       }],
       notes: [],
       paths: [],
-      videoPromptAreas: [],
-      videoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       meta: {} as SnapshotMetaState,
     });
     const snapshotFile = new File([snapshotBinaryToBlob(binary)], 'favorite.bcsnap', { type: 'application/octet-stream' });
@@ -1158,258 +1157,6 @@ describe('snapshotService (Jimeng metadata)', () => {
       multiframeResolution: '1080p',
       sessionId: 42,
     });
-  });
-
-  it('restores embedded Jimeng prompt bar channel values from snapshots', async () => {
-    const snapshot = {
-      version: 1,
-      createdAt: new Date().toISOString(),
-      state: {
-        images: [],
-        notes: [],
-        paths: [],
-        videoPromptAreas: [],
-        videoPromptBars: [{
-          id: 'bar-1',
-          assignedAreaId: 'area-1',
-          x: 0,
-          y: 0,
-          width: 320,
-          height: 72,
-          prompt: 'jimeng area prompt',
-          modelId: 'jimeng-cli/seedance-2',
-          seedance2Variant: 'reference',
-          seedance2JimengModelVersion: 'seedance2.0_vip',
-          seedance2AspectRatio: '16:9',
-          seedance2Resolution: '1080p',
-          seedance2Duration: '10',
-          seedance2GenerateAudio: false,
-          seedance2CameraFixed: false,
-        }],
-      },
-    };
-    const snapshotJson = JSON.stringify(snapshot);
-    const file = new File([snapshotJson], 'canvas.json', { type: 'application/json' }) as File & { text: () => Promise<string> };
-    file.text = () => Promise.resolve(snapshotJson); // Node's test File polyfill does not always include text().
-
-    const restored = await restoreSnapshotFromFile(file, {
-      brushSize: 20,
-      eraserSize: 20,
-      brushColor: '#ff0000',
-    });
-
-    expect(restored.videoPromptBars[0]?.seedance2JimengModelVersion).toBe('seedance2.0_vip');
-  });
-
-  it('restores Auto duration on embedded Volcengine Seedance 2.0 bars', async () => {
-    const snapshot = {
-      version: 1,
-      createdAt: new Date().toISOString(),
-      state: {
-        images: [],
-        notes: [],
-        paths: [],
-        videoPromptAreas: [],
-        videoPromptBars: [{
-          id: 'bar-volcengine-auto',
-          assignedAreaId: 'area-1',
-          x: 0,
-          y: 0,
-          width: 320,
-          height: 72,
-          prompt: 'volcengine area prompt',
-          modelId: 'volcengine/seedance-2',
-          seedance2Variant: 'smart',
-          seedance2VolcengineModel: 'standard',
-          seedance2AspectRatio: '16:9',
-          seedance2Resolution: '720p',
-          seedance2Duration: 'auto',
-          seedance2GenerateAudio: false,
-          seedance2CameraFixed: false,
-        }],
-      },
-    };
-    const snapshotJson = JSON.stringify(snapshot);
-    const file = new File([snapshotJson], 'canvas.json', { type: 'application/json' }) as File & { text: () => Promise<string> };
-    file.text = () => Promise.resolve(snapshotJson); // Node's test File polyfill does not always include text().
-
-    const restored = await restoreSnapshotFromFile(file, {
-      brushSize: 20,
-      eraserSize: 20,
-      brushColor: '#ff0000',
-    });
-
-    expect(restored.videoPromptBars[0]?.seedance2Duration).toBe('auto');
-  });
-
-  it('preserves removed Hailuo ids on restored embedded prompt bars', async () => {
-    const hailuoModelId = 'fal-ai/minimax/hailuo-2.3/pro/image-to-video';
-    const snapshot = {
-      version: 1,
-      createdAt: new Date().toISOString(),
-      state: {
-        images: [],
-        notes: [],
-        paths: [],
-        videoPromptAreas: [],
-        videoPromptBars: [{
-          id: 'bar-hailuo',
-          assignedAreaId: 'area-1',
-          x: 0,
-          y: 0,
-          width: 320,
-          height: 72,
-          prompt: 'legacy Hailuo prompt',
-          modelId: hailuoModelId,
-          seedance2Variant: 'reference',
-          seedance2AspectRatio: '16:9',
-          seedance2Resolution: '720p',
-          seedance2Duration: '5',
-          seedance2GenerateAudio: false,
-          seedance2CameraFixed: false,
-        }],
-      },
-    };
-    const snapshotJson = JSON.stringify(snapshot);
-    const file = new File([snapshotJson], 'canvas.json', { type: 'application/json' }) as File & { text: () => Promise<string> };
-    file.text = () => Promise.resolve(snapshotJson); // Node's test File polyfill does not always include text().
-
-    const restored = await restoreSnapshotFromFile(file, {
-      brushSize: 20,
-      eraserSize: 20,
-      brushColor: '#ff0000',
-    });
-
-    expect(restored.videoPromptBars[0]?.modelId).toBe(hailuoModelId);
-  });
-
-  it.each([
-    'fal-ai/one-to-all-animation/14b',
-    'jimeng-cli/multiframe',
-  ])('preserves unavailable model %s on restored embedded prompt bars', async modelId => {
-    const snapshot = {
-      version: 1,
-      createdAt: new Date().toISOString(),
-      state: {
-        images: [],
-        notes: [],
-        paths: [],
-        videoPromptAreas: [],
-        videoPromptBars: [{
-          id: 'bar-unavailable',
-          assignedAreaId: 'area-1',
-          x: 0,
-          y: 0,
-          width: 320,
-          height: 72,
-          prompt: 'legacy video prompt',
-          modelId,
-          seedance2Variant: 'reference',
-          seedance2AspectRatio: '16:9',
-          seedance2Resolution: '720p',
-          seedance2Duration: '5',
-          seedance2GenerateAudio: false,
-          seedance2CameraFixed: false,
-        }],
-      },
-    };
-    const snapshotJson = JSON.stringify(snapshot);
-    const file = new File([snapshotJson], 'canvas.json', { type: 'application/json' }) as File & { text: () => Promise<string> };
-    file.text = () => Promise.resolve(snapshotJson); // Node's test File polyfill does not always include text().
-
-    const restored = await restoreSnapshotFromFile(file, {
-      brushSize: 20,
-      eraserSize: 20,
-      brushColor: '#ff0000',
-    });
-
-    expect(restored.videoPromptBars[0]?.modelId).toBe(modelId);
-  });
-
-  it('restores legacy embedded Jimeng prompt bar channel values from fal options', async () => {
-    const snapshot = {
-      version: 1,
-      createdAt: new Date().toISOString(),
-      state: {
-        images: [],
-        notes: [],
-        paths: [],
-        videoPromptAreas: [],
-        videoPromptBars: [{
-          id: 'bar-1',
-          assignedAreaId: 'area-1',
-          x: 0,
-          y: 0,
-          width: 320,
-          height: 72,
-          prompt: 'legacy jimeng area prompt',
-          modelId: 'jimeng-cli/seedance-2',
-          seedance2Variant: 'reference',
-          seedance2AspectRatio: '16:9',
-          seedance2Resolution: '1080p',
-          seedance2Duration: '10',
-          seedance2GenerateAudio: false,
-          seedance2CameraFixed: false,
-          falOptions: {
-            seedance2JimengModelVersion: 'seedance2.0_vip',
-          },
-        }],
-      },
-    };
-    const snapshotJson = JSON.stringify(snapshot);
-    const file = new File([snapshotJson], 'canvas.json', { type: 'application/json' }) as File & { text: () => Promise<string> };
-    file.text = () => Promise.resolve(snapshotJson); // Node's test File polyfill does not always include text().
-
-    const restored = await restoreSnapshotFromFile(file, {
-      brushSize: 20,
-      eraserSize: 20,
-      brushColor: '#ff0000',
-    });
-
-    expect(restored.videoPromptBars[0]?.seedance2JimengModelVersion).toBe('seedance2.0_vip');
-    expect(restored.videoPromptBars[0]?.seedance2Resolution).toBe('1080p');
-  });
-
-  it('normalizes restored embedded Jimeng values that the CLI cannot submit', async () => {
-    const snapshot = {
-      version: 1,
-      createdAt: new Date().toISOString(),
-      state: {
-        images: [],
-        notes: [],
-        paths: [],
-        videoPromptAreas: [],
-        videoPromptBars: [{
-          id: 'bar-1',
-          assignedAreaId: 'area-1',
-          x: 0,
-          y: 0,
-          width: 320,
-          height: 72,
-          prompt: 'stale jimeng area prompt',
-          modelId: 'jimeng-cli/seedance-2',
-          seedance2Variant: 'reference',
-          seedance2JimengModelVersion: 'seedance2.0fast',
-          seedance2AspectRatio: 'adaptive',
-          seedance2Resolution: '1080p',
-          seedance2Duration: '5',
-          seedance2GenerateAudio: false,
-          seedance2CameraFixed: false,
-        }],
-      },
-    };
-    const snapshotJson = JSON.stringify(snapshot);
-    const file = new File([snapshotJson], 'canvas.json', { type: 'application/json' }) as File & { text: () => Promise<string> };
-    file.text = () => Promise.resolve(snapshotJson); // Node's test File polyfill does not always include text().
-
-    const restored = await restoreSnapshotFromFile(file, {
-      brushSize: 20,
-      eraserSize: 20,
-      brushColor: '#ff0000',
-    });
-
-    expect(restored.videoPromptBars[0]?.seedance2AspectRatio).toBe('16:9');
-    expect(restored.videoPromptBars[0]?.seedance2Resolution).toBe('720p');
   });
 
   it('normalizes Jimeng generation metadata values that the CLI cannot resubmit', () => {

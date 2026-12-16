@@ -14,6 +14,7 @@ import { useCanvasHistory } from '../useCanvasHistory';
 import { useFalSettings } from '../useFalSettings';
 import { useFluxImageLayout } from '../useFluxImageLayout';
 import { useSelectionState } from '../useSelectionState';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 const NOOP = () => {};
 const t: Translate = (key, values) => formatMessage('en', key as MessageKey, values);
@@ -24,7 +25,7 @@ const picture = {
 
 const setup = () => {
   const rendered = renderHook(() => {
-    const history = useCanvasHistory({ images: [picture], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+    const history = useCanvasHistory({ images: [picture], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH });
     const [appMode, setAppMode] = useState<AppMode>('CANVAS');
     const fal = useFalSettings({ apiProvider: 'fal' });
     const selection = useSelectionState({ images: history.images, apiProvider: 'fal', fal, onError: NOOP, onReferenceLimit: NOOP });

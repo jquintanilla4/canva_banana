@@ -208,7 +208,21 @@ export const resizeCanvasImage = async (img: CanvasImage, nextWidth: number, nex
   };
 };
 
-export const removeImageBackground = async (image: CanvasImage): Promise<CanvasImage> => {
+export type BackgroundPlacement = 'replace' | 'add';
+export type BackgroundResult = { image: CanvasImage; asCopy: boolean };
+
+const BACKGROUND_COPY_GAP = 32;
+
+const placeBackgroundResult = (source: CanvasImage, result: CanvasImage, placement: BackgroundPlacement): BackgroundResult => {
+  const copy = { ...result, id: crypto.randomUUID(), x: source.x + source.width + BACKGROUND_COPY_GAP, y: source.y };
+  if (placement === 'add') {
+    const { isFavorite: _isFavorite, addedAt: _addedAt, ...added } = copy;
+    return { image: { ...added, metadata: { source: 'derived' } }, asCopy: true };
+  }
+  return preservesOriginalImage(source) ? { image: copy, asCopy: true } : { image: result, asCopy: false };
+};
+
+export const removeImageBackground = async (image: CanvasImage, placement: BackgroundPlacement): Promise<BackgroundResult> => {
   if (image.mediaType !== 'image' || !(image.element instanceof HTMLImageElement)) throw new Error('Background removal is only available for images.');
   const { imageBase64 } = await removeFalBackground(image.element);
   const blob = await (await fetch(`data:image/png;base64,${imageBase64}`)).blob();
@@ -216,10 +230,10 @@ export const removeImageBackground = async (image: CanvasImage): Promise<CanvasI
   const { naturalWidth, naturalHeight } = getNaturalSize(element);
   const fileNameBase = image.file?.name?.replace(/\.[^.]+$/, '') || 'image';
   const file = new File([blob], `${fileNameBase}-nobg.png`, { type: blob.type || image.file.type || 'image/png' });
-  return {
+  return placeBackgroundResult(image, {
     ...image, element, file, naturalWidth, naturalHeight,
     width: element.width || naturalWidth,
     height: element.height || naturalHeight,
     metadata: { ...image.metadata, source: 'derived' as const },
-  };
+  }, placement);
 };

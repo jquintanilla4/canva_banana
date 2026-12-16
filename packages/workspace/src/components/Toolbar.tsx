@@ -19,7 +19,6 @@ import {
   MicrophoneIcon,
   StopIcon,
   CameraSettingsIcon,
-  VideoPromptAreaIcon,
   BoundingBoxesIcon,
 } from "./Icons";
 import { MAX_STROKE_SIZE, MIN_STROKE_SIZE } from "./canvas/constants";
@@ -42,8 +41,8 @@ const DOWNLOAD_PHASE_LABELS: Record<CanvasMediaDownloadProgress["phase"], Messag
 interface ToolbarProps {
   activeTool: Tool;
   onToolChange: (tool: Tool) => void;
-  isVideoPromptAreaToolEnabled: boolean;
   isBoundingBoxesToolEnabled?: boolean;
+  areModelNamesHidden?: boolean;
   appMode: AppMode;
   onModeChange: (mode: AppMode) => void;
   brushSize: number;
@@ -75,9 +74,10 @@ interface ToolbarProps {
   cameraSettings: CameraSettingsSelection;
   onCameraSettingsChange: (selection: CameraSettingsSelection) => void;
   cameraSettingsEnabled: boolean;
+  limits?: { tools: ReadonlySet<Tool>; reason: string };
 }
 
-const ToolButton: React.FC<{
+export const ToolButton: React.FC<{
   label: string;
   shortcut?: string;
   detail?: string;
@@ -104,6 +104,48 @@ const ToolButton: React.FC<{
         {children}
       </button>
     </Tooltip>
+  );
+};
+
+export const DownloadButton: React.FC<{
+  itemCount: number;
+  progress: CanvasMediaDownloadProgress | null;
+  onDownload: () => void;
+}> = ({ itemCount, progress, onDownload }) => {
+  const { t } = useLocale();
+  const count = progress?.totalItems ?? itemCount;
+  return (
+    <>
+      <ToolButton
+        label={count > 1 ? t('canvas.downloadMany', { count }) : t('canvas.downloadOne')}
+        detail={progress ? `${progress.completedItems}/${progress.totalItems}` : undefined}
+        onClick={onDownload}
+        disabled={itemCount === 0 || progress !== null}
+        isActive={false}
+      >
+        {progress ? (
+          <svg
+            className="h-4 w-4 animate-spin"
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+          </svg>
+        ) : (
+          <DownloadIcon className="h-4 w-4" />
+        )}
+      </ToolButton>
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {progress ? t('canvas.downloadProgress', {
+          phase: t(DOWNLOAD_PHASE_LABELS[progress.phase]),
+          completed: progress.completedItems,
+          total: progress.totalItems,
+        }) : ''}
+      </span>
+    </>
   );
 };
 
@@ -141,8 +183,8 @@ const ModeButton: React.FC<{
 export const Toolbar: React.FC<ToolbarProps> = ({
   activeTool,
   onToolChange,
-  isVideoPromptAreaToolEnabled,
   isBoundingBoxesToolEnabled,
+  areModelNamesHidden = false,
   appMode,
   onModeChange,
   brushSize,
@@ -174,8 +216,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   cameraSettings,
   onCameraSettingsChange,
   cameraSettingsEnabled,
+  limits,
 }) => {
   const { t } = useLocale();
+  const limitTool = (tool: Tool, isUnavailable = false, detail?: string) => (
+    limits ? { disabled: !limits.tools.has(tool), detail: limits.tools.has(tool) ? undefined : limits.reason } : { disabled: isUnavailable, detail }
+  );
   // Main control bar: switches modes/tools and exposes canvas actions (undo, clear, upload, background removal).
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
   const closeTimeoutRef = useRef<number | null>(null);
@@ -192,27 +238,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   };
   const inactiveMode = isCanvasMode ? "ANNOTATE" : "CANVAS";
   const inactiveModeLabel = isCanvasMode ? t('canvas.annotate') : t('canvas.canvas');
-  const inactiveModeTitle = isCanvasMode ? t('canvas.annotateMode') : t('canvas.canvasMode');
-  const isInactiveModeDisabled = isCanvasMode ? isAnnotateModeDisabled : false;
+  const inactiveModeTitle = limits?.reason ?? (isCanvasMode ? t('canvas.annotateMode') : t('canvas.canvasMode'));
+  const isInactiveModeDisabled = limits !== undefined || (isCanvasMode && isAnnotateModeDisabled);
   const activeModeLabel = isCanvasMode ? t('canvas.canvas') : t('canvas.annotate');
   const activeModeTitle = isCanvasMode ? t('canvas.canvasMode') : t('canvas.annotateMode');
-  const videoPromptAreaToolDetail = isVideoPromptAreaToolEnabled
-    ? undefined
-    : t('canvas.switchVideo');
-  const downloadItemCount = downloadProgress?.totalItems ?? selectedMediaCount;
-  const downloadLabel = downloadItemCount > 1
-    ? t('canvas.downloadMany', { count: downloadItemCount })
-    : t('canvas.downloadOne');
-  const downloadDetail = downloadProgress
-    ? `${downloadProgress.completedItems}/${downloadProgress.totalItems}`
-    : undefined;
-  const downloadStatus = downloadProgress
-    ? t('canvas.downloadProgress', {
-        phase: t(DOWNLOAD_PHASE_LABELS[downloadProgress.phase]),
-        completed: downloadProgress.completedItems,
-        total: downloadProgress.totalItems,
-      })
-    : "";
   const modeMenuVisibility = isModeMenuOpen
     ? "opacity-100 pointer-events-auto"
     : "opacity-0 pointer-events-none";
@@ -320,6 +349,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           shortcut={KEYBOARD_SHORTCUT_LABELS.select}
           isActive={activeTool === Tool.SELECTION}
           onClick={() => onToolChange(Tool.SELECTION)}
+          {...limitTool(Tool.SELECTION)}
         >
           <SelectionIcon className="w-4 h-4" />
         </ToolButton>
@@ -328,6 +358,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           shortcut={KEYBOARD_SHORTCUT_LABELS.freeSelect}
           isActive={activeTool === Tool.FREE_SELECTION}
           onClick={() => onToolChange(Tool.FREE_SELECTION)}
+          {...limitTool(Tool.FREE_SELECTION)}
         >
           <FreeSelectionIcon className="w-4 h-4" />
         </ToolButton>
@@ -336,6 +367,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           shortcut={KEYBOARD_SHORTCUT_LABELS.pan}
           isActive={activeTool === Tool.PAN}
           onClick={() => onToolChange(Tool.PAN)}
+          {...limitTool(Tool.PAN)}
         >
           <PanIcon className="w-4 h-4" />
         </ToolButton>
@@ -344,6 +376,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           shortcut={KEYBOARD_SHORTCUT_LABELS.note}
           isActive={activeTool === Tool.NOTE}
           onClick={() => onToolChange(Tool.NOTE)}
+          {...limitTool(Tool.NOTE)}
         >
           <NoteIcon className="w-4 h-4" />
         </ToolButton>
@@ -365,21 +398,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </button>
         </Tooltip>
         <ToolButton
-          label={t('canvas.videoPromptArea')}
-          shortcut={KEYBOARD_SHORTCUT_LABELS.videoPromptArea}
-          detail={videoPromptAreaToolDetail}
-          isActive={activeTool === Tool.VIDEO_PROMPT_AREA}
-          onClick={() => onToolChange(Tool.VIDEO_PROMPT_AREA)}
-          disabled={!isVideoPromptAreaToolEnabled}
-        >
-          <VideoPromptAreaIcon className="w-5 h-5" />
-        </ToolButton>
-        <ToolButton
           label={t('boundingBoxes.tool')}
-          detail={isBoundingBoxesToolEnabled ? undefined : t('boundingBoxes.switchModel')}
           isActive={activeTool === Tool.BOUNDING_BOXES}
-          onClick={() => onToolChange(activeTool === Tool.BOUNDING_BOXES ? Tool.SELECTION : Tool.BOUNDING_BOXES)}
-          disabled={!isBoundingBoxesToolEnabled}
+          onClick={() => onToolChange(activeTool === Tool.BOUNDING_BOXES && !limits ? Tool.SELECTION : Tool.BOUNDING_BOXES)}
+          {...limitTool(Tool.BOUNDING_BOXES, !isBoundingBoxesToolEnabled, isBoundingBoxesToolEnabled ? undefined : t(areModelNamesHidden ? 'boundingBoxes.unsupportedModel' : 'boundingBoxes.switchModel'))}
         >
           <BoundingBoxesIcon className="h-5 w-5" />
         </ToolButton>
@@ -414,17 +436,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           shortcut={KEYBOARD_SHORTCUT_LABELS.brush}
           isActive={activeTool === Tool.BRUSH}
           onClick={() => onToolChange(Tool.BRUSH)}
-          disabled={appMode === "CANVAS"}
+          {...limitTool(Tool.BRUSH, appMode === 'CANVAS')}
         >
           <BrushIcon className="w-4 h-4" />
         </ToolButton>
         <ToolButton
           label={t('canvas.erase')}
           shortcut={KEYBOARD_SHORTCUT_LABELS.erase}
-          detail={appMode === 'CANVAS' ? t('canvas.annotateOnly') : undefined}
           isActive={activeTool === Tool.ERASE}
           onClick={() => onToolChange(Tool.ERASE)}
-          disabled={appMode === "CANVAS"}
+          {...limitTool(Tool.ERASE, appMode === 'CANVAS', appMode === 'CANVAS' ? t('canvas.annotateOnly') : undefined)}
         >
           <EraseIcon className="w-4 h-4" />
         </ToolButton>
@@ -552,31 +573,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <UploadIcon className="w-4 h-4" />
           </button>
         </Tooltip>
-        <ToolButton
-          label={downloadLabel}
-          detail={downloadDetail}
-          onClick={onDownload}
-          disabled={selectedMediaCount === 0 || downloadProgress !== null}
-          isActive={false}
-        >
-          {downloadProgress ? (
-            <svg
-              className="h-4 w-4 animate-spin"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-            </svg>
-          ) : (
-            <DownloadIcon className="w-4 h-4" />
-          )}
-        </ToolButton>
-        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {downloadStatus}
-        </span>
+        <DownloadButton itemCount={selectedMediaCount} progress={downloadProgress} onDownload={onDownload} />
         <Tooltip label={t('canvas.deleteSelected')} shortcut={KEYBOARD_SHORTCUT_LABELS.deleteObject}>
           <button
             onClick={onDelete}

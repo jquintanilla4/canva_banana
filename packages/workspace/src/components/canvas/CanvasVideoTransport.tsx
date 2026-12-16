@@ -5,18 +5,22 @@ import { PauseIcon, PlayIcon } from '../Icons';
 import { getVideoScrubTime, requestVideoScrub } from './render/videoScrub';
 
 interface CanvasVideoTransportProps {
-  video: HTMLVideoElement;
+  video: HTMLMediaElement;
   savedDuration?: number;
   isPlaying: boolean;
   visible: boolean;
   compact: boolean;
+  isPreview?: boolean;
   onTogglePlayback: () => void;
   onDraw: () => void;
   onScrubbingChange: (scrubbing: boolean) => void;
+  onSeek?: (seconds: number) => void;
 }
 
-const readPosition = (video: HTMLVideoElement, savedDuration?: number) => ({
-  time: getVideoScrubTime(video) ?? (Number.isFinite(video.currentTime) ? video.currentTime : 0),
+const getScrubTime = (media: HTMLMediaElement): number | undefined => (media instanceof HTMLVideoElement ? getVideoScrubTime(media) : undefined);
+
+const readPosition = (video: HTMLMediaElement, savedDuration?: number) => ({
+  time: getScrubTime(video) ?? (Number.isFinite(video.currentTime) ? video.currentTime : 0),
   duration: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : savedDuration && Number.isFinite(savedDuration) && savedDuration > 0 ? savedDuration : 0,
   playing: !video.paused,
   failed: Boolean(video.error),
@@ -24,7 +28,7 @@ const readPosition = (video: HTMLVideoElement, savedDuration?: number) => ({
 
 const formatTime = (time: number) => `${Math.floor(time / 60)}:${Math.floor(time % 60).toString().padStart(2, '0')}`;
 
-export function CanvasVideoTransport({ video, savedDuration, isPlaying, visible, compact, onTogglePlayback, onDraw, onScrubbingChange }: CanvasVideoTransportProps) {
+export function CanvasVideoTransport({ video, savedDuration, isPlaying, visible, compact, isPreview = false, onTogglePlayback, onDraw, onScrubbingChange, onSeek }: CanvasVideoTransportProps) {
   const { t } = useLocale();
   const [position, setPosition] = useState(() => readPosition(video, savedDuration));
   const drawRef = useRef(onDraw);
@@ -62,13 +66,15 @@ export function CanvasVideoTransport({ video, savedDuration, isPlaying, visible,
     if (!Number.isFinite(requested) || position.duration <= 0 || position.failed) return;
     const lastFrameTime = position.duration - Math.min(0.000001, position.duration / 2);
     const next = Math.max(0, Math.min(lastFrameTime, requested));
-    requestVideoScrub(video, next, () => {
+    if (onSeek) onSeek(next);
+    else if (video instanceof HTMLVideoElement) requestVideoScrub(video, next, () => {
       setPosition(readPosition(video, savedDuration));
       drawRef.current();
     });
     setPosition(readPosition(video, savedDuration));
   };
-  const playing = position.playing || (video.readyState === 0 && isPlaying);
+  const playing = !isPreview && (position.playing || (video.readyState === 0 && isPlaying));
+  const toggleLabel = t(isPreview ? 'nodes.preview.keepPlaying' : playing ? 'common.pause' : 'common.play');
 
   return (
     <div
@@ -87,7 +93,8 @@ export function CanvasVideoTransport({ video, savedDuration, isPlaying, visible,
       <button
         type="button"
         onClick={onTogglePlayback}
-        aria-label={t(playing ? 'common.pause' : 'common.play')}
+        aria-label={toggleLabel}
+        title={isPreview ? toggleLabel : undefined}
         className="flex h-7 w-6 max-w-full shrink-0 items-center justify-center rounded text-white/90 outline-none hover:text-white focus-visible:ring-1 focus-visible:ring-white"
       >
         {playing ? <PauseIcon className="h-3 w-3" /> : <PlayIcon className="h-3 w-3" />}

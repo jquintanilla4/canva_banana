@@ -7,15 +7,15 @@ import { SvgLayerEditor } from './components/canvas/SvgLayerEditor';
 import { useSvgLayerEditor } from './hooks/useSvgLayerEditor';
 import { useWorkspaceApi } from './hooks/useWorkspaceApi';
 import type { WorkspaceHandle, WorkspaceProps } from './workspaceTypes';
-import React, { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { type ValueStore } from './utils/valueStore';
 import { Toolbar } from './components/Toolbar';
-import { Canvas, type CanvasViewApi } from './components/Canvas';
-import type { AgentChrome, AgentFiles, AgentViewOption } from './services/canvasAgent/types';
-import { listBackupSessions } from './services/backupService';
-import { openBackupSource } from './hooks/useBackupsManager';
-import { prepareSnapshotSource } from './services/snapshotSourcePreparation';
-import { isCanvasContentEmpty, useCanvasContent } from './hooks/useCanvasContent';
+import { Canvas, type CanvasEditApi } from './components/Canvas';
+import type { AgentChrome, AgentViewOption } from './services/canvasAgent/types';
+import { useAgentFiles } from './hooks/useAgentFiles';
+import { useCanvasContent } from './hooks/useCanvasContent';
+import { useCanvasAutosave } from './hooks/useCanvasAutosave';
 import { useCanvasLoadGuard } from './hooks/useCanvasLoadGuard';
 import type { SnapshotByteSource } from './services/snapshotService';
 import { KEYBOARD_SHORTCUT_LABELS } from './utils/keyboardShortcutLabels';
@@ -29,7 +29,6 @@ import {
   type CanvasImage,
   type CanvasNote,
   type CanvasRect,
-  type CanvasVideoPromptBar,
   type GenerationInputs,
   type GenerationPlacedPayload,
 } from './types';
@@ -43,7 +42,6 @@ import { findJimengCanvasAttempt } from './services/jimengCanvasGeneration';
 import { PromptChatPanel } from './components/PromptChatPanel';
 import { NotesPanel } from './components/NotesPanel';
 import {
-  WAN_VISION_ENHANCER_MODEL_ID,
   JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
   SEEDANCE_2_VIDEO_MODEL_ID,
   getFalModelLabel,
@@ -75,13 +73,14 @@ import { FileMenu } from './components/FileMenu';
 import { WindowsTitleBar, WINDOWS_TITLE_BAR_HEIGHT } from './components/WindowsTitleBar';
 import { ViewToolbar } from './components/ViewToolbar';
 import { StatusBanner } from './components/StatusBanner';
+import { StatusBanners } from './components/app/StatusBanners';
 import { ImageResizeToast } from './components/ImageResizeToast';
-import { GenerationCanvasNotifications } from './components/GenerationCanvasNotifications';
+import { GenerationCanvasNotifications, GenerationNoticePill } from './components/GenerationCanvasNotifications';
 import { SnapshotFileName } from './components/SnapshotFileName';
 import { useGeneration, type GenerationRunObserver } from './hooks/useGeneration';
 import { getHappyWanAction, getHappyWanInputConflict, HAPPY_WAN_SUBMIT_LABELS, isHappyWanVideoModel, usesHappyWanReferences } from './services/happyWanConfig';
 import { useCanvasReferenceLabels } from './hooks/useCanvasReferenceLabels';
-import { useCanvasHistory, type AppState } from './hooks/useCanvasHistory';
+import { useCanvasHistory } from './hooks/useCanvasHistory';
 import { useSelectionState } from './hooks/useSelectionState';
 import { useFalSettings } from './hooks/useFalSettings';
 import { useSnapshotIO } from './hooks/useSnapshotIO';
@@ -117,15 +116,28 @@ import { AppModals } from './components/app/AppModals';
 import { AppFooter } from './components/app/AppFooter';
 import { useDesktopIntegration } from './hooks/useDesktopIntegration';
 import { useZoomControls } from './hooks/useZoomControls';
-import { getNewVideoPromptBarDefaults } from './utils/videoPromptBarDefaults';
-import { useVideoPromptBars } from './hooks/useVideoPromptBars';
+import { createNodeEditors } from './services/nodeGraph/nodeEditors';
+import { createNodeRunStore } from './services/nodeGraph/runStore';
+import { createNodeViewPlace } from './services/nodeGraph/nodeViewPlace';
+import { useCanvasItemActions } from './hooks/useCanvasItemActions';
+import { useNodeModels } from './hooks/useNodeModels';
+import { useNodeEditSession } from './hooks/useNodeEditSession';
+import { useNodeWorkspace } from './hooks/useNodeWorkspace';
+import { BackToNodeChip } from './components/app/BackToNodeChip';
+import { useTopRailFit } from './hooks/useTopRailFit';
+import { useWorkspaceView } from './hooks/useWorkspaceView';
+import { getPlaceAboveMap } from './components/nodes/NodeMap';
+import { NodeToolbar } from './components/app/NodeToolbar';
+import { WorkspaceSplit, getFooterFrame, getWorkspaceLayoutStyle } from './components/app/WorkspaceSplit';
+import { ViewSwitcher } from './components/app/ViewSwitcher';
+import { NodeSettingsScratch, type NodeSettingsScratchHandle } from './components/nodes/NodeSettingsScratch';
+import { NodeView } from './components/nodes/NodeView';
 import { writeClipboardText } from './services/clipboardService';
 import type { FalModelMode } from './services/modelConfig';
 import { buildEffectiveSeedanceReferenceIds } from './utils/seedanceReferences';
-import { getEmbeddedVideoPromptBarModelId } from './utils/videoPromptAreas';
 import type { SeedanceFinalResolution } from './services/seedanceDraft/draft';
-import { isJimengEmbeddedVideoModel } from './utils/embeddedVideoRouting';
-import { buildEmbeddedVideoRunInputs, getUnavailableVideoModelOption } from './utils/embeddedVideoPromptBarView';
+import { getUnavailableVideoModelOption, usesJimengVideoModel } from './services/nodeGraph/recipeModel';
+import { isProducingNode } from './services/nodeGraph/types';
 import { markCanvasMediaStoppedByIds, stopCanvasMediaPlaybackByIds } from './utils/canvasMediaPlayback';
 import { getCanvasImagePrompt } from './utils/canvasImagePrompt';
 import { applyGenerationPlacementSelection } from './utils/generationPlacementSelection';
@@ -156,14 +168,17 @@ const formatZoomPercentage = (scale: number): string => {
 
 // Reads the zoom level from an external store so wheel-zoom updates re-render only this
 // badge instead of the whole App tree.
-function ZoomLevelBadge({ store, trackpadMode }: { store: ValueStore<number>; trackpadMode: boolean }) {
+function ZoomLevelBadge({ store, trackpadMode, forNodes }: { store: ValueStore<number>; trackpadMode: boolean; forNodes: boolean }) {
   const { t } = useLocale();
   const canvasScale = useSyncExternalStore(store.subscribe, store.get);
   const zoom = formatZoomPercentage(canvasScale);
+  const [plainLabel, trackpadLabel] = forNodes
+    ? ['view.nodesZoom', 'view.nodesZoomTrackpad'] as const
+    : ['view.canvasZoom', 'view.canvasZoomTrackpad'] as const;
   return (
     <div
       className="pointer-events-none flex shrink-0 items-center rounded-full border border-white/10 bg-gray-900/78 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-gray-100 shadow-lg backdrop-blur-sm"
-      aria-label={t(trackpadMode ? 'view.canvasZoomTrackpad' : 'view.canvasZoom', { zoom })}
+      aria-label={t(trackpadMode ? trackpadLabel : plainLabel, { zoom })}
     >
       <span>{t('view.zoomBadge', { zoom })}</span>
       {trackpadMode && (
@@ -177,6 +192,7 @@ function ZoomLevelBadge({ store, trackpadMode }: { store: ValueStore<number>; tr
 
 // Root component wires up canvas state, generation controls, and provider-specific settings.
 const PRESENTATION_HINT_MS = 6000;
+const COMPACT_FOOTER_WIDTH = 560;
 
 export default function App({ editorRef, standalone = true, onStateChange }: { editorRef?: React.Ref<WorkspaceHandle>; standalone?: boolean; onStateChange?: WorkspaceProps['onStateChange'] } = {}) {
   const { locale, t, setBrowserLocale } = useLocale();
@@ -203,7 +219,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const [brushSize, setBrushSize] = useState(20);
   const [eraserSize, setEraserSize] = useState(20);
   const [brushColor, setBrushColor] = useState('#ff0000');
-  const [activeEmbeddedPromptBarId, setActiveEmbeddedPromptBarId] = useState<string | null>(null);
   const [cameraSettings, setCameraSettings] = useState<CameraSettingsSelection>(
     () => cloneCameraSelection(EMPTY_CAMERA_SELECTION),
   );
@@ -215,20 +230,14 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     fluxImageLayout,
     images,                // Committed canvas images
     paths,                 // Committed drawing paths (brush/annotate)
-    notes,                 // Committed notes
-    videoPromptAreas,      // Committed video prompt areas
-    videoPromptBars,       // Committed video prompt bars
+    nodeGraph,
     displayedImages,       // Images currently displayed (may include live edits)
     displayedPaths,        // Paths currently displayed (may include live edits)
     displayedNotes,        // Notes currently displayed (may include live edits)
-    displayedVideoPromptAreas, // Areas currently displayed (may include live edits)
-    displayedVideoPromptBars, // Bars currently displayed (may include live edits)
     setState,              // Update state with undo/redo support
     setLiveImages,         // Stage in-progress edits to images
     setLivePaths,          // Stage in-progress edits to paths
     setLiveNotes,          // Stage in-progress edits to notes
-    setLiveVideoPromptAreas, // Stage in-progress area edits
-    setLiveVideoPromptBars, // Stage in-progress prompt bar edits
     commit: handleCommit,  // Commit staged (live) edits as a new history entry
     replaceState,          // Replace current snapshot without adding undo depth
     updateImagesMetadata,
@@ -241,9 +250,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     retainedStates,
     historyStatesRef,
     resetHistory,          // Reset canvas state and undo/redo stack
-  } = useCanvasHistory({ images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+  } = useCanvasHistory();
   const placeFluxBatchImage = useFluxBatchCanvasPlacement(getCanvasDocument, setState);
   const canvasDocumentVersion = getCanvasDocument().version;
+  const [nodeViewPlace] = useState(() => createNodeViewPlace(() => getCanvasDocument().version));
   const handleDeleteFluxImageLayout = useCallback(() => {
     setTool(current => current === Tool.BOUNDING_BOXES ? Tool.SELECTION : current);
   }, []);
@@ -270,7 +280,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     noteLabelCounterRef,
     handleNoteTextChange,
     focusNoteInPanel,
-    createNote,
+    createNote, createPin,
     handleAddPanelNote,
     handleDeleteNote,
     handleJumpToAnchor,
@@ -318,50 +328,13 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   // FAL model and option state/handlers (image/video mode, variants, sliders, etc.)
   const fal = useFalSettings({ apiProvider });
   const jimengCanvas = useJimengCanvas();
-  const isEmbeddedJimengSeedanceModelActive = displayedVideoPromptBars.some(bar => (
-    isJimengEmbeddedVideoModel(getEmbeddedVideoPromptBarModelId(bar.modelId))
-  )); // Embedded bars can use JM CLI even when the footer model does not.
+  const isJimengNodePresent = nodeGraph.nodes.some(node => isProducingNode(node) && usesJimengVideoModel(node.recipe));
   const isJimengSeedanceModelSelected = apiProvider === 'fal' && fal.isJimengSeedance2VideoModel;
   const [isJimengCanvasSetupOpen, setIsJimengCanvasSetupOpen] = useState(false);
   const isJimengCanvasImageSelected = apiProvider === 'fal' && fal.falModelId === SEEDREAM_55_JIMENG_CANVAS_MODEL_ID;
   const isJimengCanvasVideoCatalogPending = isJimengSeedanceModelSelected
     && fal.falVideoModelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID
     && jimengCanvas.resolveVideoModel(fal.seedance2JimengModelVersion) === null;
-
-  // On-canvas video prompt areas/bars: selection, creation, memberships, and the
-  // embedded control builder.
-  const {
-    selectedVideoPromptAreaId,
-    setSelectedVideoPromptAreaId,
-    handleVideoPromptAreasChange,
-    handleVideoPromptBarsChange,
-    handleCreateVideoPromptBar,
-    handleEmbeddedPromptBarUpdate,
-    handleVideoPromptAreaBorderColorChange,
-    videoPromptAreaProfiles,
-    videoPromptAreaMemberships,
-    videoPromptAreaLabelMap,
-    ignoredVideoPromptMediaIds,
-    acceptedVideoPromptImageIds,
-    acceptedVideoPromptVideoIds,
-    acceptedVideoPromptAudioIds,
-    acceptedVideoPromptElementIds,
-    embeddedVideoPromptBarModelOptions,
-    getEmbeddedVideoPromptBarSubmitError,
-    buildEmbeddedVideoPromptBarControls,
-    buildEmbeddedVideoPromptBarControlsFor,
-  } = useVideoPromptBars({
-    displayedImages,
-    displayedVideoPromptAreas,
-    displayedVideoPromptBars,
-    setLiveVideoPromptAreas,
-    setLiveVideoPromptBars,
-    setState,
-    setError,
-    fal,
-    tokenHubSeedanceEnabled: runtimeConfig.tokenHubSeedanceEnabled,
-    isLoading,
-  });
 
   const {
     videoNegativePrompt,
@@ -395,6 +368,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setIsDesktopSettingsOpen,
     isDesktopAppIconOpen,
     setIsDesktopAppIconOpen,
+    isAboutOpen,
+    setIsAboutOpen,
     desktopSettingsMode,
     setDesktopSettingsMode,
     openAppOwnedBlockingOverlay,
@@ -415,16 +390,16 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   // Increment after each successful generation to trigger autosave.
   const [generationTick, setGenerationTick] = useState(0);
 
-  const handleAdjustStrokeSize = useCallback((delta: number) => {
+  const handleAdjustStrokeSize = useCallback((delta: number, activeTool: Tool) => {
     const adjustedDelta = delta * KEYBOARD_STROKE_STEP;
-    if (tool === Tool.BRUSH) {
+    if (activeTool === Tool.BRUSH) {
       setBrushSize(prev => clampStrokeSize(prev + adjustedDelta));
       return;
     }
-    if (tool === Tool.ERASE) {
+    if (activeTool === Tool.ERASE) {
       setEraserSize(prev => clampStrokeSize(prev + adjustedDelta));
     }
-  }, [tool]);
+  }, []);
 
   // Shows a toast when the reference image limit is reached for the current model.
   // Copy lives in the model capability registry; unknown models get the generic line.
@@ -479,7 +454,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setReferenceImageIds,
     setReferenceVideoIds,
     setReferenceAudioIds,
-    setSeedanceReferenceOrderIds,
     setElementImageIds,
     setVideoLastFrameImageId,
     setSourceVideoId,
@@ -503,8 +477,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setPrompt,
     transferFluxImageLayout,
     setCameraSettings,
-    setActiveEmbeddedPromptBarId,
-    setSelectedVideoPromptAreaId,
     setVideoNegativePromptForModel,
     setToastMessage,
     resetEditContext: resetMetadataEditContext,
@@ -572,7 +544,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     requestZoomToSelection,
     handleToggleZoomLevelBadge,
   } = useZoomControls({ hasSelection: selectedImageIds.length > 0 });
-  const canvasViewApiRef = useRef<CanvasViewApi | null>(null);
+  const canvasViewApiRef = useRef<CanvasEditApi | null>(null);
 
   const selectedStillImageCount = useMemo(
     () => selectedImageIds.filter(id => images.find(img => img.id === id)?.mediaType === 'image').length,
@@ -616,12 +588,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     },
     fal,
     selection,
-    noteLabelCounterRef,
-    displayedImages,
-    displayedNotes,
-    displayedPaths,
-    displayedVideoPromptAreas,
-    displayedVideoPromptBars,
+    noteLabelCounterRef, nodeViewPlace,
+    displayedImages, displayedNotes, displayedPaths,
+    nodeGraph,
     resetHistory,
     providerAvailability,
     availableProviders: AVAILABLE_PROVIDERS,
@@ -629,22 +598,26 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     happyWanAction: inferredHappyWanAction,
     setRestoredHappyWan,
   });
-  const handleExportSnapshot = useCallback(async () => { await exportSnapshot(); }, [exportSnapshot]);
+  const [nodeEditors] = useState(createNodeEditors);
+  const latestExportSnapshot = useRef(exportSnapshot);
+  useLayoutEffect(() => { latestExportSnapshot.current = exportSnapshot; });
+  const handleExportSnapshot = useCallback(async () => {
+    flushSync(nodeEditors.flush);
+    await latestExportSnapshot.current();
+  }, [nodeEditors]);
   const getCanvasContent = useCanvasContent({
     images: displayedImages,
     paths: displayedPaths,
     notes: displayedNotes,
-    videoPromptAreas: displayedVideoPromptAreas,
-    videoPromptBars: displayedVideoPromptBars,
+    nodeGraph,
     fluxImageLayout,
     prompt,
   });
-  const protectCanvas = useCanvasLoadGuard({ getCanvasContent, saveSafetyBackup, setToastMessage });
+  const [nodeRunStore] = useState(createNodeRunStore);
+  const protectCanvas = useCanvasLoadGuard({ getCanvasContent, saveSafetyBackup, setToastMessage, areNodesRunning: nodeRunStore.hasUnfinishedWork });
   const restoreBackupSource = useCallback((source: SnapshotByteSource, backupId: string) => (
     handleImportSnapshotFromFile(source, { beforeActivate: isCurrent => protectCanvas(isCurrent, [backupId]) })
   ), [handleImportSnapshotFromFile, protectCanvas]);
-  // Keep latest autosave function in a ref to avoid effect churn.
-  const autosaveSnapshotRef = useRef(autosaveSnapshot);
 
   // Canvas media utilities: uploads, cropping, transforms, downloads, and background removal.
   const {
@@ -656,7 +629,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     handleFileChange,
     handleDownload,
     downloadItems,
-    handleBackgroundRemoval,
+    handleBackgroundRemoval, addWithoutBackground,
     handleStartCrop,
     handleCropRectChange,
     handleConfirmCrop,
@@ -728,7 +701,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     // Model mode changes can invalidate reference selections, so reset them.
     setReferenceImageIds([]);
   }, [fal.handleModelModeChange, setReferenceImageIds]);
-  const canCreateVideoPromptAreas = fal.isVideoMode && fal.falVideoModelId !== WAN_VISION_ENHANCER_MODEL_ID;
   const canUseBoundingBoxes = apiProvider === 'fal' && fal.isFlux3ImageModel && appMode === 'CANVAS';
   const hasCanvasVisualContent = displayedImages.length > 0 || displayedNotes.some(note => note.anchor)
     || (canUseBoundingBoxes && Boolean(fluxImageLayout?.regions.length));
@@ -754,7 +726,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     onSave: saveBoundingBox, onDelete: deleteBoundingBox,
     onChangeBounds: changeBoundingBoxBounds, onDeleteLayout: deleteBoundingBoxLayout,
   } : undefined;
-  const shouldShowVideoPromptBarAccessory = fal.isVideoMode && displayedVideoPromptAreas.length > 0;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const snapshotInputRef = useRef<HTMLInputElement>(null);
@@ -784,10 +755,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setState(prevState => ({
       ...prevState,
       images: prevState.images.filter(img => !removed.has(img.id)),
-      videoPromptAreas: prevState.videoPromptAreas.map(area => ({
-        ...area,
-        orderedMediaIds: area.orderedMediaIds.filter(mediaId => !removed.has(mediaId)),
-      })),
     }));
   }, [images, setState]);
 
@@ -862,6 +829,20 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     });
   }, [setState]);
 
+  const showBriefToast = useCallback((message: UiMessage) => {
+    setToastMessage(message);
+    setTimeout(() => setToastMessage(null), 2000);
+  }, [setToastMessage]);
+
+  const copyPromptText = useCallback((text: string) => {
+    writeClipboardText(text)
+      .then(() => showBriefToast({ key: 'canvas.promptCopied' }))
+      .catch(err => {
+        console.error('Failed to copy prompt: ', err);
+        showBriefToast({ key: 'canvas.promptCopyFailed' });
+      });
+  }, [showBriefToast]);
+
   const handleImagePromptCopy = useCallback((imageId: string) => {
     const image = displayedImages.find(img => img.id === imageId);
     const promptText = getCanvasImagePrompt(image);
@@ -872,17 +853,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       return;
     }
 
-    writeClipboardText(promptText)
-      .then(() => {
-        setToastMessage({ key: 'canvas.promptCopied' });
-        setTimeout(() => setToastMessage(null), 2000);
-      })
-      .catch(err => {
-        console.error('Failed to copy prompt: ', err);
-        setToastMessage({ key: 'canvas.promptCopyFailed' });
-        setTimeout(() => setToastMessage(null), 2000);
-      });
-  }, [displayedImages]);
+    copyPromptText(promptText);
+  }, [copyPromptText, displayedImages]);
 
   const handleSnapshotFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -930,7 +902,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       setVideoLastFrameImageId,
       setSourceVideoId,
       setSourceAudioId,
-      setSelectedVideoPromptAreaId,
       setTool, // Click-to-view returns the canvas to direct selection.
     }, { mediaIds: existingTargetIds, preserveVideoSourceState: notification.mediaType === 'video' });
     triggerZoomToSelection();
@@ -943,7 +914,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setReferenceImageIds,
     setReferenceVideoIds,
     setSelectedImageIds,
-    setSelectedVideoPromptAreaId,
     setSourceAudioId,
     setSourceVideoId,
     setTool,
@@ -957,6 +927,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const openBackupsModal = useCallback(() => {
     openAppOwnedBlockingOverlay('backups');
   }, [openAppOwnedBlockingOverlay]); // Backup listing/restore state lives inside AppModals.
+
+  const openAbout = useCallback(() => openAppOwnedBlockingOverlay('about'), [openAppOwnedBlockingOverlay]);
+  const closeAbout = useCallback(() => setIsAboutOpen(false), [setIsAboutOpen]);
 
   const openJimengCanvasSetup = useCallback(() => {
     closeFileMenu();
@@ -1019,23 +992,19 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   }, [cancelResizeToast, cropMode, isResizeToastOpen, transformMode]);
 
   const handleToolChange = useCallback((newTool: Tool) => {
-    if (newTool === Tool.VIDEO_PROMPT_AREA && !canCreateVideoPromptAreas) {
-      return;
-    }
     if (newTool === Tool.BOUNDING_BOXES && !canUseBoundingBoxes) return;
     // Changing tools finalizes any in-progress crop sessions to keep state consistent.
     setTool(newTool);
     if (cropMode) {
       handleCancelCrop();
     }
-  }, [canCreateVideoPromptAreas, canUseBoundingBoxes, cropMode, handleCancelCrop]);
+  }, [canUseBoundingBoxes, cropMode, handleCancelCrop]);
 
   useEffect(() => {
-    if ((!canCreateVideoPromptAreas && tool === Tool.VIDEO_PROMPT_AREA)
-      || (!canUseBoundingBoxes && tool === Tool.BOUNDING_BOXES)) {
+    if (!canUseBoundingBoxes && tool === Tool.BOUNDING_BOXES) {
       handleToolChange(Tool.SELECTION);
     }
-  }, [canCreateVideoPromptAreas, canUseBoundingBoxes, handleToolChange, tool]);
+  }, [canUseBoundingBoxes, handleToolChange, tool]);
 
   const isCameraSettingsEnabled = modelCapabilities.supportsCameraSettings;
 
@@ -1078,7 +1047,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     getCanvasDocument, setState, updateImagesMetadata, setFalJobs, setError, onGenerationPlaced: handleGenerationPlaced,
   });
 
-  const isEmbeddedPromptBarActive = activeEmbeddedPromptBarId !== null;
   const acceptsRepeatClick = useRepeatClickGuard();
   const submitPromptBar = useCallback((runObserver?: GenerationRunObserver) => {
     const layoutFrame = canUseBoundingBoxes && !isPresentationMode && fluxImageBoundingBoxes.length ? fluxImageLayoutFrame : undefined;
@@ -1108,46 +1076,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     });
   }, [fal.falModelId, handleGenerate, layerizeProvider, layerizeSourceId, prompt]);
 
-  useEffect(() => {
-    autosaveSnapshotRef.current = autosaveSnapshot;
-  }, [autosaveSnapshot]);
+  useCanvasAutosave({ autosaveSnapshot, generationTick, images, nodeGraph, documentVersion: canvasDocumentVersion });
 
-  useEffect(() => {
-    if (!activeEmbeddedPromptBarId) {
-      return;
-    }
-    const activeBar = displayedVideoPromptBars.find(bar => bar.id === activeEmbeddedPromptBarId);
-    if (!activeBar?.assignedAreaId) {
-      setActiveEmbeddedPromptBarId(null);
-    }
-  }, [activeEmbeddedPromptBarId, displayedVideoPromptBars]);
-
-  useEffect(() => {
-    if (generationTick === 0) {
-      return;
-    }
-    // Autosave after the generation is committed to state.
-    autosaveSnapshotRef.current();
-  }, [generationTick]);
-
-  useKeyboardShortcuts({
-    disabled: hasBlockingOverlay,
-    onGenerate: handlePromptSubmit,
-    appMode,
-    onToolChange: handleToolChange,
-    requestZoomIn,
-    requestZoomOut,
-    onZoomToFit: handleZoomToFit,
-    onZoomToSelection: requestZoomToSelection,
-    onDelete: handleDelete,
-    onRecordToggle: handleRecordToggle,
-    onAdjustStrokeSize: handleAdjustStrokeSize,
-    onUndo: undo,
-    onRedo: redo,
-    onTogglePresentationMode: handleTogglePresentationMode,
-    isPresentationMode,
-  });
-
+  const { isStacked: isRailStacked, toolbarScale, attachRail } = useTopRailFit();
+  const isCanvasEditSession = cropMode !== null || transformMode !== null;
   const handleUploadClick = () => {
     fileInputRef.current?.click();
   };
@@ -1219,6 +1151,96 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     }
   }, [falJobs, getCanvasDocument, handleGenerate, setError, setToastMessage]);
 
+  const workspaceView = useWorkspaceView({ chatOpen: isPromptChatOpen, notesOpen: isNotesPanelOpen, presentation: isPresentationMode });
+  const workspaceMode = workspaceView.layout.effectiveMode;
+  const canvasItemActions = useCanvasItemActions({
+    images, setLiveImages, commit: handleCommit,
+    onImageOrderChange: handleImageOrderChange,
+    onEditSvg: svgEditor.open,
+    onStartCrop: handleStartCrop,
+    onStartTransform: handleStartTransform,
+    onImagePromptCopy: handleImagePromptCopy,
+    onMetadataToPromptBar: handleMetadataToPromptBar,
+    getMetadataTransferBlockReason,
+    onImageDuplicate: handleDuplicateImage,
+    onOpenInNodes: workspaceView.focusItem,
+    onRerunGeneration: handleRerunGeneration,
+    onRenderSeedanceDraft: handleRenderSeedanceDraft,
+    onClearUnconfirmedSeedanceRender: clearUnconfirmedRender,
+    onRetryVolcengineLastFrame: retryLastFrame,
+    downloadingLastFrames,
+    transcribingIds,
+    onTranscribeItem: handleTranscribeItem,
+  });
+  const showItemOnCanvas = (itemId: string) => {
+    setSelectedImageIds([itemId]);
+    requestAnimationFrame(() => canvasViewApiRef.current?.zoomToItems([itemId]));
+  };
+  const nodeModels = useNodeModels({
+    mapModelOptions, blindTestMapping: blindTestEnabled ? blindTestMapping : undefined,
+    tokenHubSeedanceEnabled: runtimeConfig.tokenHubSeedanceEnabled, hasJimengSeedream55: jimengCanvas.hasSeedream55,
+    hasGoogle: providerAvailability.google, imageModelId: fal.falImageModelId, videoModelId: fal.falVideoModelId,
+    seedance2VolcengineModel: fal.seedance2VolcengineModel, t,
+  });
+  const nodeSettingsScratchRef = useRef<NodeSettingsScratchHandle>(null);
+  const nodeWorkspace = useNodeWorkspace({
+    view: workspaceView, getCanvasDocument, setState, replaceState, handleGenerate, retryFalJob: handleRetryFalJob, falJobs,
+    editors: nodeEditors, runStore: nodeRunStore, projectName: activeSnapshotFileName, models: nodeModels, itemActions: canvasItemActions,
+    downloadItems: handleDownload, resizeItems: openResizeToast, removeBackground: itemId => { void handleBackgroundRemoval(itemId); }, addWithoutBackground,
+    deleteItems: deleteCanvasItems, showItemOnCanvas, canvasViewApiRef, onFilesDrop: handleFilesDrop, copyText: copyPromptText, showMessage: showBriefToast,
+    isItemBusy: isRemovingBackground || isResizing, showsDetails: showMetadataOverlay,
+    images, nodeGraph, selectedImageIds, soundItemIds, notes: displayedNotes, createNote, openNote: focusNoteInPanel, panCanvasTo: handleJumpToAnchor,
+    chatOpen: isPromptChatOpen, notesOpen: isNotesPanelOpen, presentation: isPresentationMode, trackpadMode,
+    locked: isCanvasEditSession,
+    onSplitUnavailable: () => showBriefToast({ key: 'view.splitNoRoom' }),
+    canvasZoom: {
+      zoomIn: requestZoomIn, zoomOut: requestZoomOut, zoomToFit: handleZoomToFit, zoomToSelection: requestZoomToSelection,
+      scaleStore: canvasScaleStore, hasContent: hasCanvasVisualContent,
+    },
+    viewPlace: nodeViewPlace, settingsScratchRef: nodeSettingsScratchRef, openKeys: hasDesktopSettingsBridge ? openDesktopSettings : undefined,
+    t, locale,
+  });
+  const { showAnchor, showGenerated, showNode } = nodeWorkspace;
+  const openGenerationNotice = (notice: GenerationCanvasNotification) => showGenerated(
+    notice.mediaIds, () => handleGenerationNotificationActivate(notice), () => dismissGenerationNotification(notice.id),
+  );
+  const nodeEdit = useNodeEditSession({
+    view: workspaceView,
+    chat: { isOpen: isPromptChatOpen, setOpen: setIsPromptChatOpen },
+    notes: { isOpen: isNotesPanelOpen, setOpen: setIsNotesPanelOpen },
+    presentation: isPresentationMode, isSuspended: hasBlockingOverlay,
+    edits: nodeWorkspace.nodeViewProps.edits, images: displayedImages, nodeGraph, documentVersion: canvasDocumentVersion,
+    canvasViewApiRef, nodeViewApiRef: nodeWorkspace.nodeViewApiRef, openingViewportRef: nodeWorkspace.nodeViewProps.openingViewportRef,
+    selectedItemIds: selectedImageIds, selectItems: setSelectedImageIds,
+    editors: {
+      crop: { itemId: cropMode?.imageId, start: handleStartCrop, confirm: () => { void handleConfirmCrop(); }, cancel: handleCancelCrop },
+      transform: { itemId: transformMode?.imageId, start: handleStartTransform, finish: handleExitTransform },
+      svg: { itemId: svgEditor.image?.id, start: svgEditor.open, close: svgEditor.close },
+      timeline: { isOpen: isVideoTimelineOpen },
+    },
+    setState, onCommit: handleCommit, notify: key => showBriefToast({ key }), t,
+  });
+
+  useKeyboardShortcuts({
+    disabled: hasBlockingOverlay,
+    onGenerate: nodeEdit.isDrawing ? () => {} : handlePromptSubmit,
+    appMode: nodeEdit.appMode ?? appMode,
+    onToolChange: nodeEdit.tool === null ? handleToolChange : nodeEdit.changeTool,
+    requestZoomIn: nodeWorkspace.zoom.zoomIn,
+    requestZoomOut: nodeWorkspace.zoom.zoomOut,
+    onZoomToFit: nodeWorkspace.zoom.zoomToFit,
+    onZoomToSelection: nodeWorkspace.zoom.zoomToSelection,
+    onDelete: nodeEdit.isDrawing ? undefined : handleDelete,
+    onRecordToggle: handleRecordToggle,
+    onAdjustStrokeSize: delta => handleAdjustStrokeSize(delta, nodeEdit.tool ?? tool),
+    onUndo: undo,
+    onRedo: redo,
+    onTogglePresentationMode: handleTogglePresentationMode,
+    isPresentationMode,
+    isNodePaneActive: nodeWorkspace.isNodePaneActive,
+    onViewModeChange: nodeWorkspace.changeMode,
+    onRunNode: nodeWorkspace.runSelected,
+  });
 
   const selectedImageIndex = primaryImageId ? images.findIndex(img => img.id === primaryImageId) : -1;
   const isImageOverlapping = primaryImageId && selectedImageIndex !== -1 ? images.some(other => other.id !== primaryImageId && isOverlapping(images[selectedImageIndex], other)) : false;
@@ -1297,14 +1319,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     sourceVideoId,
     videoLastFrameImageId,
     flux3CanvasLabels,
-    videoPromptAreaLabelMap,
-    acceptedVideoPromptImageIds,
-    acceptedVideoPromptVideoIds,
-    acceptedVideoPromptAudioIds,
-    acceptedVideoPromptElementIds,
   });
   const videoFrameRoles = getVideoFrameRoles({
-    enabled: apiProvider === 'fal' && fal.isVideoMode && !isEmbeddedPromptBarActive,
+    enabled: apiProvider === 'fal' && fal.isVideoMode,
     model: modelCapabilities,
     context: modelCapabilityContext,
     hasFrameConflictingReferences: happyWanHasReferences || (capabilitySelection.klingV4GenerateMode && (
@@ -1313,18 +1330,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     )),
   });
 
-  const handleEmbeddedVideoPromptSubmit = useCallback(async (barId: string) => {
-    const targetBar = displayedVideoPromptBars.find(bar => bar.id === barId);
-    const membership = targetBar?.assignedAreaId ? videoPromptAreaMemberships[targetBar.assignedAreaId] : undefined;
-    const inputs = targetBar && membership ? buildEmbeddedVideoRunInputs(targetBar, membership) : null;
-    if (!inputs) return;
-    if (!acceptsRepeatClick(`embedded-submit:${barId}`)) return;
-    void handleGenerate(inputs);
-  }, [acceptsRepeatClick, displayedVideoPromptBars, handleGenerate, videoPromptAreaMemberships]);
   const renderSeedanceDraftForAgent = useCallback((id: string, resolution: SeedanceFinalResolution, runObserver: GenerationRunObserver) => (
     handleRenderSeedanceDraft(id, resolution, undefined, runObserver)
   ), [handleRenderSeedanceDraft]);
-  const submitEmbeddedVideoRun = useCallback((inputs: GenerationInputs, runObserver: GenerationRunObserver) => (
+  const runSavedGeneration = useCallback((inputs: GenerationInputs, runObserver: GenerationRunObserver) => (
     handleGenerate(inputs, { runObserver })
   ), [handleGenerate]);
 
@@ -1477,7 +1486,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     disablePromptInput,
     shouldValidateFalOptions,
     isNumImagesInvalid,
-    isTextToImage,
   } = useGenerationGuards({ ...buildGenerationGuardArgs({
     apiProvider,
     appMode,
@@ -1565,9 +1573,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     nextLabel: () => noteLabelCounterRef.current++,
     show: (note: CanvasNote) => {
       focusNoteInPanel(note.id);
-      if (note.anchor) handleJumpToAnchor(note.anchor);
+      if (note.anchor) showAnchor(note.anchor);
+      else if (note.nodeId) showNode(note.nodeId);
     },
-  }), [displayedNotes, focusNoteInPanel, handleCommit, handleJumpToAnchor, noteLabelCounterRef]);
+  }), [displayedNotes, focusNoteInPanel, handleCommit, noteLabelCounterRef, showAnchor, showNode]);
   const agentCamera = useMemo(() => ({
     available: isCameraSettingsEnabled,
     selection: cameraSettings,
@@ -1588,14 +1597,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       primaryImageId: layerizeSourceId,
     }, { runObserver }) : Promise.resolve()),
   };
-  const agentVideoBars = useMemo(() => ({
-    canCreateAreas: canCreateVideoPromptAreas,
-    modelOptions: embeddedVideoPromptBarModelOptions,
-    newBarDefaults: () => getNewVideoPromptBarDefaults(fal),
-    buildControls: buildEmbeddedVideoPromptBarControlsFor,
-    getSubmitError: getEmbeddedVideoPromptBarSubmitError,
-    submit: submitEmbeddedVideoRun,
-  }), [buildEmbeddedVideoPromptBarControlsFor, canCreateVideoPromptAreas, embeddedVideoPromptBarModelOptions, fal, getEmbeddedVideoPromptBarSubmitError, submitEmbeddedVideoRun]);
   const showPresentationExitHint = () => {
     if (presentationHintTimerRef.current) clearTimeout(presentationHintTimerRef.current);
     setShowPresentationHint(true);
@@ -1612,6 +1613,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         manage_keys: isDesktopSettingsOpen,
         app_icon: isDesktopAppIconOpen,
         jimeng_setup: isJimengCanvasSetupOpen,
+        about: isAboutOpen,
       },
       availablePanels: [
         'notes',
@@ -1621,8 +1623,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         ...(hasDesktopSettingsBridge ? ['manage_keys' as const] : []),
         ...(hasDesktopAppIconBridge ? ['app_icon' as const] : []),
         'jimeng_setup',
+        'about',
       ],
-      blockingPanels: ['backups', 'debug_log', 'manage_keys', 'app_icon'],
+      blockingPanels: ['backups', 'debug_log', 'manage_keys', 'app_icon', 'about'],
       presentation: isPresentationMode,
       language: locale,
       languages: localeOptions.map(option => ({ id: option.id, name: option.name })),
@@ -1633,7 +1636,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         tool,
         tools: [
           Tool.SELECTION, Tool.FREE_SELECTION, Tool.PAN, Tool.NOTE,
-          ...(canCreateVideoPromptAreas ? [Tool.VIDEO_PROMPT_AREA] : []),
           ...(canUseBoundingBoxes ? [Tool.BOUNDING_BOXES] : []),
           ...(appMode === 'ANNOTATE' ? [Tool.BRUSH, Tool.ERASE] : []),
         ],
@@ -1657,6 +1659,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       } else if (panel === 'manage_keys') {
         if (open) openDesktopSettings();
         else setIsDesktopSettingsOpen(false);
+      } else if (panel === 'about') {
+        if (open) openAbout();
+        else closeAbout();
       } else if (open) openDesktopAppIcon();
       else setIsDesktopAppIconOpen(false);
     },
@@ -1680,34 +1685,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       if (nextColor) setBrushColor(nextColor);
     },
   };
-  const agentFiles: AgentFiles = {
-    state: { fileName: activeSnapshotFileName, savesToFile: hasSnapshotFileTarget(), autosave: autosaveEnabled },
-    saveNow: saveSnapshotNow,
-    exportSnapshot: () => exportSnapshot({ allowPicker: false }),
-    setAutosave: setAutosaveEnabled,
-    listBackups: async () => (await listBackupSessions()).map(({ id, fileName, updatedAt, size, kind }) => ({ id, fileName, updatedAt, size, ...(kind ? { kind } : {}) })),
-    saveSafetyBackup,
-    isImporting: isSnapshotImporting,
-    getContentToken: getCanvasContent,
-    isCanvasEmpty: () => isCanvasContentEmpty(getCanvasContent()),
-    pickerNeedsClick: snapshotPickerNeedsClick,
-    replaceCanvas: async (request, beforeReplace, assertUnchanged) => {
-      if (request.source === 'file') {
-        const outcome = await importSnapshotWithPicker(() => {}, { beforeImport: beforeReplace, beforeActivate: assertUnchanged, forAgent: true });
-        if (outcome.status === 'imported') return { status: 'replaced', fileName: outcome.fileName };
-        if (outcome.status === 'failed') throw new Error('Another file operation took over, so this file was not opened.');
-        if (outcome.status === 'fallback') return { status: 'unavailable' };
-        return { status: outcome.status };
-      }
-      const backup = (await listBackupSessions()).find(session => session.id === request.backupId);
-      if (!backup) return { status: 'not_found' };
-      const source = await openBackupSource(backup.id);
-      if (!source) return { status: 'not_found' };
-      await prepareSnapshotSource(source, () => beforeReplace(backup.fileName));
-      await handleImportSnapshotFromFile(source, { throwOnError: true, beforeActivate: assertUnchanged });
-      return { status: 'replaced', fileName: backup.fileName };
-    },
-  };
+  const agentFiles = useAgentFiles({
+    activeSnapshotFileName, hasSnapshotFileTarget, autosaveEnabled, setAutosaveEnabled, saveSnapshotNow, exportSnapshot, saveSafetyBackup,
+    isSnapshotImporting, getCanvasContent, snapshotPickerNeedsClick, importSnapshotWithPicker, importSnapshotFromFile: handleImportSnapshotFromFile,
+  });
   const canvasAgentHost = useCanvasAgentHost({
     getCanvasDocument, prompt, setPrompt, apiProvider, fal, selection, falJobs, videoFrameRoles,
     selectedModelId: selectedPromptBarModel,
@@ -1715,11 +1696,13 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     getModelOptions: mode => mapModelOptions(getAvailableModelOptions(mode)),
     blindTestMapping: blindTestEnabled ? blindTestMapping : undefined,
     onModeChange: handleModelModeChange,
-    generationReady: !submitDisabled && !isJimengCanvasVideoCatalogPending,
-    generationBlockedReason: isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : generationBlockedReason,
+    generationReady: !submitDisabled && !isJimengCanvasVideoCatalogPending && !nodeEdit.isDrawing,
+    generationBlockedReason: nodeEdit.isDrawing ? t('nodes.edit.finishFirst') : isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : generationBlockedReason,
     happyWanAction: inferredHappyWanAction,
     openDebugLog: showDebugLog,
     viewApiRef: canvasViewApiRef,
+    workspace: nodeWorkspace.agentWorkspace,
+    nodeEditing: nodeEdit,
     viewOptions: agentViewOptions,
     negativePrompt: agentNegativePrompt,
     soundCaptions,
@@ -1728,7 +1711,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     submitPromptBar,
     deleteItems: deleteCanvasItems,
     ensureSelectionTool,
-    retryJob: handleRetryFalJob,
+    retryJob: nodeWorkspace.retryJob,
     loadItemSettings: handleMetadataToPromptBar,
     mutateCanvas: setState,
     undoCanvas: undo,
@@ -1746,10 +1729,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     camera: agentCamera,
     downloadItems,
     openUploadPicker,
-    canvasBusy: svgEditor.image !== null || cropMode !== null || transformMode !== null || isResizing || isVideoTimelineOpen || displayedImages !== images || displayedPaths !== paths
-      || displayedVideoPromptAreas !== videoPromptAreas || displayedVideoPromptBars !== videoPromptBars,
-    videoBars: agentVideoBars,
-    runSavedGeneration: submitEmbeddedVideoRun,
+    canvasBusy: svgEditor.image !== null || cropMode !== null || transformMode !== null || isResizing || nodeWorkspace.isDragging || isVideoTimelineOpen || displayedImages !== images || displayedPaths !== paths,
+    runSavedGeneration,
     getSavedRunFallbacks: () => ({
       appMode,
       tool,
@@ -1790,7 +1771,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const blindSelectedModelLabel = promptBarModelOptions.find(option => option.value === selectedPromptBarModel)?.label;
   const footerText = (text: string) => (blindFooterNames ? blindFooterNames.scrub(text, blindSelectedModelLabel) : text);
   const footerSubmitDisabledReason = isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : submitDisabledReason;
-  const footerModelControls = blindFooterNames ? promptBarModelControls.map(control => scrubPromptBarControl(control, footerText)) : promptBarModelControls;
+  const footerModelControls = blindFooterNames ? promptBarModelControls.map(control => scrubPromptBarControl(control, footerText, t)) : promptBarModelControls;
   const shouldShowNegativePrompt = modelCapabilities.showNegativePrompt;
   const isCameraPromptAccentActive = isCameraSettingsEnabled && hasCameraSettings(cameraSettings);
   const promptOutlineColor = isCameraPromptAccentActive
@@ -1799,17 +1780,18 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const negativePromptOutlineColor = shouldShowNegativePrompt ? '#f87171' : undefined;
   const activeNegativePrompt = videoNegativePrompt;
   const activeNegativePromptSetter = setVideoNegativePrompt;
-  const isTopToolbarSuppressed = cropMode !== null || transformMode !== null; // Keep its grid width while crop or transform controls take over.
+  const isTopToolbarSuppressed = isCanvasEditSession;
 
   useWorkspaceApi({ editorRef, state: { images: displayedImages, paths: displayedPaths, notes: displayedNotes,
-    videoPromptAreas: displayedVideoPromptAreas, videoPromptBars: displayedVideoPromptBars, fluxImageLayout }, prompt, busy: isLoading,
+    nodeGraph, fluxImageLayout }, prompt, busy: isLoading,
     error, setPrompt, replaceState: resetHistory, retainedStates, historyStatesRef, detachSnapshotTarget, writeSnapshot, importSnapshot: async source => { await handleImportSnapshotFromFile(source, { throwOnError: true, hostManagedPersistence: true }); },
     clearSelection: () => { setSelectedImageIds([]); setReferenceImageIds([]); }, zoomToFit: handleZoomToFit, onStateChange });
 
   const canvas = (
     <div
-      className="relative h-full w-full bg-gray-800 text-white flex flex-col overflow-hidden"
-      style={showTitleBarMenu ? { height: `calc(100% - ${WINDOWS_TITLE_BAR_HEIGHT})` } : undefined}
+      className={`relative h-full w-full ${workspaceMode === 'canvas' ? 'bg-gray-800' : 'bg-gray-900'} text-white flex flex-col overflow-hidden`}
+      style={{ ...(showTitleBarMenu ? { height: `calc(100% - ${WINDOWS_TITLE_BAR_HEIGHT})` } : {}), ...getWorkspaceLayoutStyle(workspaceView) }}
+      data-workspace-layout={workspaceMode}
     >
       {/* Hidden file input for image/video/audio uploads */}
       <input type="file" ref={fileInputRef} onChange={handleFileChange} accept="image/*,video/*,audio/*" className="hidden" />
@@ -1832,7 +1814,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       {!isPresentationMode && (
         <div
           data-testid="top-control-rail"
-          className="pointer-events-none absolute inset-x-0 top-4 z-30 grid h-12 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center"
+          ref={attachRail}
+          className={`pointer-events-none absolute inset-x-0 top-4 z-30 grid items-center ${isRailStacked ? 'grid-cols-[minmax(0,1fr)_auto] gap-y-2' : 'h-12 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]'}`}
           style={topControlRailStyle}
         >
           <div
@@ -1858,23 +1841,40 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
                 onOpenDebugLog={openDebugLogPanel}
                 onOpenDesktopSettings={hasDesktopSettingsBridge ? openDesktopSettings : undefined}
                 onOpenJimengCanvasSetup={openJimengCanvasSetup}
+                onOpenAbout={openAbout}
               />
             )}
             {usesNativeFileMenu && showFileName && activeSnapshotFileName && (
               <SnapshotFileName fileName={activeSnapshotFileName} />
             )}
+            {workspaceView.layout.effectiveMode !== 'canvas' && (
+              <GenerationNoticePill notifications={generationCanvasNotifications} onActivate={openGenerationNotice} onDismiss={dismissGenerationNotification} />
+            )}
           </div>
           <div
             aria-hidden={isTopToolbarSuppressed || undefined}
-            className={`flex items-center justify-center ${isTopToolbarSuppressed ? 'invisible' : ''}`}
+            className={`flex items-center justify-center ${isRailStacked ? 'col-span-2 row-start-2 origin-top' : ''} ${isTopToolbarSuppressed ? 'invisible' : ''}`}
+            style={toolbarScale < 1 ? { transform: `scale(${toolbarScale})` } : undefined}
             data-testid="top-control-rail-toolbar"
             ref={node => { node?.toggleAttribute('inert', isTopToolbarSuppressed); }}
           >
+            {nodeWorkspace.isNodePaneActive ? (
+              <NodeToolbar
+                selection={nodeWorkspace.selection}
+                isRecording={isRecording}
+                downloadProgress={downloadProgress}
+                canUndo={canUndo}
+                canRedo={canRedo}
+                onRecordToggle={handleRecordToggle}
+                onUpload={nodeWorkspace.openUpload}
+                onUndo={undo}
+                onRedo={redo}
+              />
+            ) : (
             <Toolbar
               activeTool={tool}
               onToolChange={handleToolChange}
-              isVideoPromptAreaToolEnabled={canCreateVideoPromptAreas}
-              isBoundingBoxesToolEnabled={canUseBoundingBoxes}
+              isBoundingBoxesToolEnabled={canUseBoundingBoxes} areModelNamesHidden={blindTestEnabled}
               appMode={appMode}
               onModeChange={handleModeChange}
               brushSize={brushSize}
@@ -1890,14 +1890,14 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
               onRedo={redo}
               canUndo={canUndo}
               canRedo={canRedo}
-              onDownload={handleDownload}
+              onDownload={() => handleDownload()}
               selectedMediaCount={selectedImageIds.length}
               downloadProgress={downloadProgress}
               isObjectSelected={selectedImageIds.length > 0}
               onDelete={handleDelete}
-              onResize={openResizeToast}
+              onResize={() => openResizeToast()}
               isResizeDisabled={!canResize || isRemovingBackground || isResizing || isLoading}
-              onRemoveBackground={handleBackgroundRemoval}
+              onRemoveBackground={() => { void handleBackgroundRemoval(); }}
               isBackgroundRemovalDisabled={!hasSingleImageSelected || isRemovingBackground || isLoading}
               isBackgroundRemovalLoading={isRemovingBackground}
               isAnnotateModeDisabled={isAnnotateModeDisabled}
@@ -1906,11 +1906,21 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
               cameraSettings={cameraSettings}
               onCameraSettingsChange={setCameraSettings}
               cameraSettingsEnabled={isCameraSettingsEnabled}
+              {...nodeEdit.toolbarProps}
             />
+            )}
           </div>
-          <div className="flex items-center justify-end">
+          <div className="flex items-center justify-end gap-2 pl-2">
+            {!isCanvasEditSession && (
+              <ViewSwitcher
+                mode={workspaceMode}
+                chatOpen={isPromptChatOpen}
+                notesOpen={isNotesPanelOpen}
+                onModeChange={nodeWorkspace.changeMode}
+              />
+            )}
             {showZoomLevelBadge && (
-              <ZoomLevelBadge store={canvasScaleStore} trackpadMode={trackpadMode} />
+              <ZoomLevelBadge store={nodeWorkspace.zoom.scaleStore} trackpadMode={trackpadMode} forNodes={nodeWorkspace.isNodePaneActive} />
             )}
           </div>
         </div>
@@ -1920,22 +1930,22 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       <RecordingOverlay duration={recordingDuration} visible={isRecording} />
 
       {/* Main drawing area */}
-      <main className="relative z-0 flex-1 min-h-0">
-        <Canvas
+      <main
+        className="relative z-0 flex-1 min-h-0"
+        style={{ marginLeft: workspaceView.layout.insetLeft, marginRight: workspaceView.layout.insetRight }}
+      >
+        <NodeSettingsScratch ref={nodeSettingsScratchRef} />
+        <WorkspaceSplit
+          view={workspaceView}
+          canvasViewApiRef={canvasViewApiRef}
+          nodes={<NodeView {...nodeWorkspace.nodeViewProps} editing={nodeEdit} />}
+          canvas={<Canvas
           documentVersion={canvasDocumentVersion}
           promptFooterRef={promptFooterRef}
           images={displayedImages}
           onImagesChange={setLiveImages}
           notes={displayedNotes}
           onNotesChange={setLiveNotes}
-          videoPromptAreas={displayedVideoPromptAreas}
-          onVideoPromptAreasChange={handleVideoPromptAreasChange}
-          videoPromptBars={displayedVideoPromptBars}
-          onVideoPromptBarsChange={handleVideoPromptBarsChange}
-          selectedVideoPromptAreaId={selectedVideoPromptAreaId}
-          onVideoPromptAreaSelect={setSelectedVideoPromptAreaId}
-          videoPromptAreaMemberships={videoPromptAreaMemberships}
-          videoPromptAreaProfiles={videoPromptAreaProfiles}
           tool={tool}
           boundingBoxes={boundingBoxesControls}
           ideogramContextWindow={ideogram46PrimaryImage && ideogram46OverlayBox ? {
@@ -1944,7 +1954,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
             onChange: fal.handleIdeogram46ContextWindowBoxChange,
             onReset: handleResetIdeogram46ContextWindowBox,
           } : undefined}
-          canCreateVideoPromptAreas={canCreateVideoPromptAreas}
           appMode={appMode}
           paths={displayedPaths}
           onPathsChange={setLivePaths}
@@ -1956,7 +1965,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           referenceVideoIds={canvasReferenceVideoIds}
           referenceAudioIds={canvasReferenceAudioIds}
           referenceImageOrderLabels={canvasReferenceOrderLabels}
-          disabledMediaIds={ignoredVideoPromptMediaIds}
           elementImageIds={canvasElementImageIds}
           elementImageOrderLabels={canvasElementOrderLabels}
           videoLastFrameImageId={videoLastFrameImageId}
@@ -1988,52 +1996,31 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           panToAnchorRequest={panToAnchorRequest}
           onScaleChange={canvasScaleStore.set}
           viewApiRef={canvasViewApiRef}
-          onAnchorNoteCreate={createNote}
+          onAnchorNoteCreate={createPin}
           onAnchorClick={focusNoteInPanel}
-          onImageOrderChange={handleImageOrderChange}
+          itemActions={canvasItemActions}
           isImageOverlapping={isImageOverlapping}
           canMoveUp={canMoveUp}
           canMoveDown={canMoveDown}
           cropMode={cropMode}
-          onEditSvg={svgEditor.open}
-          onStartCrop={handleStartCrop}
           onCropRectChange={handleCropRectChange}
           onConfirmCrop={handleConfirmCrop}
           onCancelCrop={handleCancelCrop}
-          onVideoPromptAreaBorderColorChange={handleVideoPromptAreaBorderColorChange}
-          onImagePromptCopy={handleImagePromptCopy}
-          onMetadataToPromptBar={handleMetadataToPromptBar}
-          getMetadataTransferBlockReason={getMetadataTransferBlockReason}
-          onImageDuplicate={handleDuplicateImage}
-          onRerunGeneration={handleRerunGeneration}
-          onRenderSeedanceDraft={handleRenderSeedanceDraft}
-          onClearUnconfirmedSeedanceRender={clearUnconfirmedRender}
-          onRetryVolcengineLastFrame={retryLastFrame}
-          downloadingLastFrames={downloadingLastFrames}
+          outlinedItemIds={nodeWorkspace.graph.outlinedItemIds}
           showMetadataOverlay={showMetadataOverlay}
           soundItemIds={soundItemIds}
-          transcribingIds={transcribingIds}
-          onTranscribeItem={handleTranscribeItem}
           blindTestMapping={blindTestEnabled ? blindTestMapping : undefined}
           transformMode={transformMode}
-          onStartTransform={handleStartTransform}
           onExitTransform={handleExitTransform}
-          isLoading={isLoading}
-          onVideoPromptBarFocus={setActiveEmbeddedPromptBarId}
-          onVideoPromptBarBlur={(barId) => {
-            setActiveEmbeddedPromptBarId(currentId => (currentId === barId ? null : currentId));
-          }}
-          onVideoPromptBarUpdate={handleEmbeddedPromptBarUpdate}
-          onVideoPromptBarSubmit={handleEmbeddedVideoPromptSubmit}
-          buildVideoPromptBarControls={buildEmbeddedVideoPromptBarControls}
-          getVideoPromptBarSubmitError={getEmbeddedVideoPromptBarSubmitError}
-          embeddedVideoPromptBarModelOptions={embeddedVideoPromptBarModelOptions}
           isPresentationMode={isPresentationMode}
+          {...nodeEdit.canvasProps}
+          />}
         />
+        {nodeEdit.chip && <BackToNodeChip chip={nodeEdit.chip} isLowered={isRailStacked} />}
         {!isPresentationMode && (
           <ViewToolbar
-            onZoomToFit={handleZoomToFit}
-            disabled={!hasCanvasVisualContent}
+            onZoomToFit={nodeWorkspace.zoom.zoomToFit}
+            disabled={!nodeWorkspace.zoom.hasContent}
             metadataVisible={showMetadataOverlay}
             onToggleMetadata={() => setShowMetadataOverlay(prev => !prev)}
             blindTestEnabled={blindTestEnabled}
@@ -2051,7 +2038,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         blindTestKey={blindTestKeyOf(blindTestEnabled ? blindTestMapping : undefined)}
       />
       {isPresentationMode && showPresentationHint && (
-        <StatusBanner message={t('agent.presentationExitHint', { shortcut: KEYBOARD_SHORTCUT_LABELS.presentationMode })} variant="success" />
+        <StatusBanner message={t('agent.presentationExitHint', { shortcut: KEYBOARD_SHORTCUT_LABELS.presentationMode })} variant="success" isLowered={isRailStacked} />
       )}
       {/* App chrome: every overlay below hides in presentation mode. RecordingOverlay (above)
           deliberately stays visible so presentations can be recorded. */}
@@ -2066,23 +2053,31 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           onTextCommit={handleCommit}
           onAddNote={handleAddPanelNote}
           onDeleteNote={handleDeleteNote}
-          onJumpToAnchor={handleJumpToAnchor}
+          onJumpToAnchor={showAnchor} onJumpToNode={showNode} nodeNames={nodeWorkspace.noteNodeNames}
         />
 
       {/* Error/status banners */}
-      {error && (
-        <StatusBanner message={error} variant="error" onClose={() => setError(null)} />
-      )}
-      {toastMessage && (
-        <StatusBanner message={displayMessage(toastMessage)} variant="success" />
-      )}
-      <GenerationCanvasNotifications
-        notifications={generationCanvasNotifications}
-        blindTestMapping={blindTestEnabled ? blindTestMapping : undefined}
-        onActivate={handleGenerationNotificationActivate}
-        onDismiss={dismissGenerationNotification}
+      <StatusBanners
+        error={error}
+        toast={toastMessage}
+        displayMessage={displayMessage}
+        isLowered={isRailStacked}
+        isBelowChip={nodeEdit.chip !== null}
+        onDismissError={() => setError(null)}
+        onDismissToast={() => setToastMessage(null)}
+        onOpenNodes={workspaceView.openNodes}
       />
+      {workspaceView.layout.effectiveMode === 'canvas' && (
+        <GenerationCanvasNotifications
+          notifications={generationCanvasNotifications}
+          blindTestMapping={blindTestEnabled ? blindTestMapping : undefined}
+          onActivate={handleGenerationNotificationActivate}
+          onDismiss={dismissGenerationNotification}
+        />
+      )}
       <AppModals
+        isAboutOpen={isAboutOpen}
+        closeAbout={closeAbout}
         isImageExportOpen={isImageExportOpen}
         resolveSvgExportFormat={resolveSvgExportFormat}
         isBackupsOpen={isBackupsOpen}
@@ -2123,15 +2118,16 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       <FalQueuePanel
         jobs={falJobs}
         onDismiss={handleDismissFalJob}
-        onRetry={handleRetryFalJob}
+        onRetry={nodeWorkspace.retryJob}
         blindTestEnabled={blindTestEnabled}
         openSourceAliasEnabled={openSourceAliasEnabled}
         blindTestMapping={blindTestMapping}
         collapsed={isQueueCollapsed}
         onCollapsedChange={setIsQueueCollapsed}
+        nodePanePlace={workspaceMode === 'canvas' ? undefined : getPlaceAboveMap({ isMapOpen: workspaceView.isMapOpen, insetRight: workspaceView.layout.insetRight })}
       />
 
-      {(isJimengSeedanceModelSelected || isEmbeddedJimengSeedanceModelActive || isJimengCanvasImageSelected) && !isJimengCanvasSetupOpen && (
+      {(isJimengSeedanceModelSelected || isJimengNodePresent || isJimengCanvasImageSelected) && !isJimengCanvasSetupOpen && (
         <button
           type="button"
           onClick={openJimengCanvasSetup}
@@ -2157,9 +2153,15 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       )}
 
       {/* Provider switcher + prompt bar (hidden while cropping/transforming) */}
+      <div
+        {...getFooterFrame(workspaceView)}
+        onPointerDownCapture={workspaceMode === 'split' ? () => workspaceView.setActivePane('canvas') : undefined}
+        onFocusCapture={workspaceMode === 'split' ? () => workspaceView.setActivePane('canvas') : undefined}
+      >
       <AppFooter
         footerRef={promptFooterRef}
-        hidden={Boolean(cropMode) || Boolean(transformMode)}
+        compact={workspaceMode === 'split' && workspaceView.availableWidth * workspaceView.splitRatio < COMPACT_FOOTER_WIDTH}
+        hidden={isCanvasEditSession || workspaceView.layout.footerScope === 'hidden'}
         providers={AVAILABLE_PROVIDERS}
         apiProvider={apiProvider}
         providerLabels={providerLabels}
@@ -2168,7 +2170,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         fal={fal}
         prompt={prompt}
         onPromptChange={setPrompt}
-        promptAttachments={fal.isVideoMode && apiProvider === 'fal' && !isEmbeddedPromptBarActive ? (
+        promptAttachments={fal.isVideoMode && apiProvider === 'fal' ? (
           <PromptFrameInputs
             images={images}
             startId={videoFrameRoles.includes('start') ? activePrimaryImage?.id : undefined}
@@ -2181,11 +2183,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         ) : undefined}
         onSubmit={handlePromptSubmit}
         onLayerize={layerizeSourceId ? handleLayerize : undefined}
-        isEmbeddedPromptBarActive={isEmbeddedPromptBarActive}
         disablePromptInput={disablePromptInput}
         submitLabel={happyWanAction ? t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) : undefined}
-        submitDisabled={submitDisabled || isJimengCanvasVideoCatalogPending}
-        submitDisabledReason={footerSubmitDisabledReason && footerText(footerSubmitDisabledReason)}
+        submitDisabled={submitDisabled || isJimengCanvasVideoCatalogPending || nodeEdit.isDrawing}
+        submitDisabledReason={nodeEdit.isDrawing ? t('nodes.edit.finishFirst') : footerSubmitDisabledReason && footerText(footerSubmitDisabledReason)}
         modelOptions={promptBarModelOptions}
         selectedModel={selectedPromptBarModel}
         onModelModeChange={handleModelModeChange}
@@ -2205,10 +2206,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           ...arkAssetMentions.map(({ mention }) => mention),
           ...(canUseBoundingBoxes ? fluxImageBoundingBoxes.map(({ label }) => `@${label}`) : []),
         ]}
-        showCreateVideoPromptBarButton={shouldShowVideoPromptBarAccessory}
-        onCreateVideoPromptBar={handleCreateVideoPromptBar}
         focusRequestToken={promptFocusRequestToken}
       />
+      </div>
       </>)}
     </div>
   );

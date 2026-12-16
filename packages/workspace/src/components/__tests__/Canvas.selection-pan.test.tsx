@@ -1,13 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Canvas, type CanvasViewApi } from '../Canvas';
-import { Tool, type CanvasImage, type CanvasNote, type CanvasVideoPromptArea, type CanvasVideoPromptBar } from '../../types';
+import { Canvas, type CanvasEditApi } from '../Canvas';
+import { Tool, type CanvasImage, type CanvasNote } from '../../types';
 import { createLazyVideoFromUrl, isVideoPlaybackUnavailable, markVideoPlaybackUnavailable } from '../../services/mediaService';
 import { getGenerationTransferBlockReason } from '../../utils/generationPromptBarTransfer';
 import * as canvasRenderer from '../canvas/render/drawCanvas';
 import * as imageLodCache from '../canvas/render/imageLodCache';
 import * as videoFrameService from '../../services/videoFrame';
+import { useCanvasItemActions } from '../../hooks/useCanvasItemActions';
+import { createItemActions } from '../../test/canvasItemActions';
 
 type CanvasProps = ComponentProps<typeof Canvas>;
 
@@ -16,13 +18,6 @@ const buildCanvasProps = (overrides: Partial<CanvasProps> = {}): CanvasProps => 
   onImagesChange: vi.fn(),
   notes: [],
   onNotesChange: vi.fn(),
-  videoPromptAreas: [],
-  onVideoPromptAreasChange: vi.fn(),
-  videoPromptBars: [],
-  onVideoPromptBarsChange: vi.fn(),
-  selectedVideoPromptAreaId: null,
-  onVideoPromptAreaSelect: vi.fn(),
-  videoPromptAreaMemberships: {},
   tool: Tool.SELECTION,
   appMode: 'CANVAS',
   paths: [],
@@ -61,30 +56,17 @@ const buildCanvasProps = (overrides: Partial<CanvasProps> = {}): CanvasProps => 
   onFilesDrop: vi.fn(),
   onAnchorNoteCreate: vi.fn(),
   onAnchorClick: vi.fn(),
-  onImageOrderChange: vi.fn(),
+  itemActions: createItemActions(),
   isImageOverlapping: false,
   canMoveUp: false,
   canMoveDown: false,
   cropMode: null,
   onCropRectChange: vi.fn(),
-  onStartCrop: vi.fn(),
   onConfirmCrop: vi.fn(),
   onCancelCrop: vi.fn(),
-  onImagePromptCopy: vi.fn(),
-  onImageDuplicate: vi.fn(),
-  onRerunGeneration: vi.fn(),
-  onMetadataToPromptBar: vi.fn(),
   showMetadataOverlay: false,
   transformMode: null,
-  onStartTransform: vi.fn(),
   onExitTransform: vi.fn(),
-  isLoading: false,
-  onVideoPromptBarFocus: vi.fn(),
-  onVideoPromptBarBlur: vi.fn(),
-  onVideoPromptBarUpdate: vi.fn(),
-  onVideoPromptBarSubmit: vi.fn(),
-  buildVideoPromptBarControls: vi.fn(() => []),
-  embeddedVideoPromptBarModelOptions: [{ value: 'volcengine/seedance-2', label: 'Seedance 2' }],
   onCommit: vi.fn(),
   ...overrides,
 });
@@ -172,36 +154,6 @@ const buildNote = (id = 'note-1'): CanvasNote => ({
   anchor: { x: 240, y: 140 },
 });
 
-const buildVideoPromptArea = (): CanvasVideoPromptArea => ({
-  id: 'area-1',
-  sequence: 1,
-  label: 'Video prompt area 01',
-  x: 20,
-  y: 20,
-  width: 360,
-  height: 220,
-  promptBarId: 'bar-1',
-  orderedMediaIds: [],
-}); // Minimal area fixture for presentation-mode chrome checks.
-
-const buildVideoPromptBar = (): CanvasVideoPromptBar => ({
-  id: 'bar-1',
-  assignedAreaId: 'area-1',
-  x: 20,
-  y: 20,
-  width: 360,
-  height: 72,
-  prompt: 'Embedded prompt',
-  negativePrompt: '',
-  seedance2Variant: 'smart',
-  seedance2VolcengineModel: 'standard',
-  seedance2AspectRatio: '16:9',
-  seedance2Resolution: '720p',
-  seedance2Duration: '5',
-  seedance2GenerateAudio: false,
-  seedance2CameraFixed: false,
-}); // Minimal embedded prompt bar fixture.
-
 describe('Canvas selection temporary pan', () => {
   afterEach(cleanup); // Unmount every Canvas so gesture timers and animation frames are canceled.
 
@@ -270,7 +222,7 @@ describe('Canvas selection temporary pan', () => {
     render(<Canvas {...buildCanvasProps({
       images: [draftVideo],
       selectedImageIds: [draftVideo.id],
-      onRenderSeedanceDraft: vi.fn(),
+      itemActions: createItemActions({ onRenderSeedanceDraft: vi.fn() }),
     })} />);
     return screen.getByRole('group', { name: 'Render Seedance Draft' }).parentElement?.parentElement as HTMLElement;
   };
@@ -295,7 +247,7 @@ describe('Canvas selection temporary pan', () => {
     const svg = { ...buildImage('vector'), file: new File(['<svg/>'], 'art.svg', { type: 'image/svg+xml' }) };
     const raster = buildImage('photo');
     const onEditSvg = vi.fn();
-    const props = buildCanvasProps({ images: [raster, svg], selectedImageIds: [svg.id], onEditSvg });
+    const props = buildCanvasProps({ images: [raster, svg], selectedImageIds: [svg.id], itemActions: createItemActions({ onEditSvg }) });
     const { rerender } = render(<Canvas {...props} />);
     const actions = within(screen.getByRole('group', { name: 'Selected SVG vector image' }));
     const edit = actions.getByRole('button', { name: 'Edit SVG layers' });
@@ -328,7 +280,7 @@ describe('Canvas selection temporary pan', () => {
     render(<Canvas {...buildCanvasProps({
       images: [generatedImage],
       selectedImageIds: ['generated-1'],
-      onImagePromptCopy,
+      itemActions: createItemActions({ onImagePromptCopy }),
     })} />);
 
     const copyButton = screen.getByRole('button', { name: 'Copy Generation Prompt' }) as HTMLButtonElement;
@@ -357,7 +309,7 @@ describe('Canvas selection temporary pan', () => {
     const { container } = render(<Canvas {...buildCanvasProps({
       images: [generatedImage],
       selectedImageIds: ['generated-1'],
-      onMetadataToPromptBar,
+      itemActions: createItemActions({ onMetadataToPromptBar }),
     })} />);
 
     const metadataButton = within(container).getByRole('button', { name: 'Metadata to Prompt Bar' }) as HTMLButtonElement;
@@ -394,7 +346,7 @@ describe('Canvas selection temporary pan', () => {
     const { container } = render(<Canvas {...buildCanvasProps({
       images: [generated],
       selectedImageIds: ['generated-1'],
-      getMetadataTransferBlockReason: () => getGenerationTransferBlockReason(generated.metadata?.generation, { google: true, fal: true }),
+      itemActions: createItemActions({ getMetadataTransferBlockReason: () => getGenerationTransferBlockReason(generated.metadata?.generation, { google: true, fal: true }) }),
     })} />);
 
     const button = within(container).getByRole('button', { name: 'Metadata to Prompt Bar' }) as HTMLButtonElement;
@@ -409,12 +361,11 @@ describe('Canvas selection temporary pan', () => {
     const image = buildImage();
     const onImagesChange = vi.fn();
     const onCommit = vi.fn();
-    const { container, rerender } = render(<Canvas {...buildCanvasProps({
-      images: [image],
-      selectedImageIds: [image.id],
-      onImagesChange,
-      onCommit,
-    })} />);
+    const FavoriteCanvas = ({ images }: { images: CanvasImage[] }) => {
+      const itemActions = useCanvasItemActions({ ...createItemActions(), images, setLiveImages: onImagesChange, commit: onCommit });
+      return <Canvas {...buildCanvasProps({ images, selectedImageIds: [image.id], onImagesChange, onCommit, itemActions })} />;
+    };
+    const { container, rerender } = render(<FavoriteCanvas images={[image]} />);
     const view = within(container);
 
     fireEvent.click(view.getByRole('button', { name: 'Add to Favorites' }));
@@ -423,12 +374,7 @@ describe('Canvas selection temporary pan', () => {
     expect(favoriteImages[0]?.isFavorite).toBe(true);
     expect(onCommit).toHaveBeenCalledWith({ images: favoriteImages });
 
-    rerender(<Canvas {...buildCanvasProps({
-      images: favoriteImages,
-      selectedImageIds: [image.id],
-      onImagesChange,
-      onCommit,
-    })} />);
+    rerender(<FavoriteCanvas images={favoriteImages} />);
     fireEvent.click(view.getByRole('button', { name: 'Remove from Favorites' }));
 
     expect(onImagesChange).toHaveBeenLastCalledWith([
@@ -463,31 +409,12 @@ describe('Canvas selection temporary pan', () => {
     expect(view.queryByRole('button', { name: 'Add to Favorites' })).toBeNull();
   });
 
-  it('hides video prompt bar controls in presentation mode', () => {
-    const area = buildVideoPromptArea();
-    const bar = buildVideoPromptBar();
-
-    const { container } = render(<Canvas {...buildCanvasProps({
-      videoPromptAreas: [area],
-      videoPromptBars: [bar],
-      selectedVideoPromptAreaId: area.id,
-      isPresentationMode: true,
-    })} />);
-    const view = within(container);
-
-    expect(view.queryByText(area.label)).toBeNull();
-    expect(view.queryByTestId('prompt-bar-inline')).toBeNull();
-    expect(view.queryByLabelText(`Delete ${area.label}`)).toBeNull();
-  });
-
   it('pans without changing selection modifiers in presentation mode', () => {
     const onImageSelect = vi.fn();
-    const onVideoPromptAreaSelect = vi.fn();
     const { container } = render(<Canvas {...buildCanvasProps({
       images: [buildImage()],
       notes: [buildNote()],
       onImageSelect,
-      onVideoPromptAreaSelect,
       tailSelectionEnabled: true,
       isPresentationMode: true,
     })} />);
@@ -500,7 +427,6 @@ describe('Canvas selection temporary pan', () => {
 
     expect(root.dataset.canvasPan).toBe('470 385');
     expect(onImageSelect).not.toHaveBeenCalled();
-    expect(onVideoPromptAreaSelect).not.toHaveBeenCalled();
   });
 
   it('pauses an unselected playing video from its hover controls without selecting it', () => {
@@ -539,14 +465,11 @@ describe('Canvas selection temporary pan', () => {
 
   it('does not clear selection with Escape in presentation mode', () => {
     const onImageSelect = vi.fn();
-    const onVideoPromptAreaSelect = vi.fn();
     const { container } = render(<Canvas {...buildCanvasProps({
       images: [buildImage()],
       notes: [buildNote()],
       selectedImageIds: ['image-1'],
-      selectedVideoPromptAreaId: 'area-1',
       onImageSelect,
-      onVideoPromptAreaSelect,
       isPresentationMode: true,
     })} />);
     const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
@@ -554,7 +477,6 @@ describe('Canvas selection temporary pan', () => {
     fireEvent.keyDown(root, { key: 'Escape' });
 
     expect(onImageSelect).not.toHaveBeenCalled();
-    expect(onVideoPromptAreaSelect).not.toHaveBeenCalled();
   });
 
   it('temporarily pans while space is held and returns to selection on keyup', () => {
@@ -576,52 +498,8 @@ describe('Canvas selection temporary pan', () => {
     expect(root.dataset.canvasPan).toBe('50 65');
   });
 
-  it('does not activate temporary pan when an embedded prompt bar textarea owns focus', () => {
-    const { container } = render(
-      <Canvas
-        {...buildCanvasProps({
-          videoPromptAreas: [{
-            id: 'area-1',
-            sequence: 1,
-            label: 'Video prompt area 01',
-            x: 40,
-            y: 60,
-            width: 920,
-            height: 420,
-            promptBarId: 'bar-1',
-            orderedMediaIds: [],
-          }],
-          videoPromptBars: [{
-            id: 'bar-1',
-            assignedAreaId: 'area-1',
-            prompt: 'Describe this shot',
-            negativePrompt: '',
-            seedance2Variant: 'reference',
-            seedance2VolcengineModel: 'standard',
-            seedance2AspectRatio: '16:9',
-            seedance2Resolution: '720p',
-            seedance2Duration: '5',
-            seedance2GenerateAudio: false,
-            seedance2CameraFixed: false,
-            x: 80,
-            y: 240,
-            width: 920,
-            height: 190,
-          }],
-          videoPromptAreaMemberships: {
-            'area-1': {
-              orderedMediaIds: [],
-              acceptedImageIds: [],
-              acceptedVideoIds: [],
-              acceptedAudioIds: [],
-              elementImageIds: [],
-              ignoredMediaIds: [],
-              orderLabels: {},
-            },
-          },
-        })}
-      />,
-    );
+  it('does not activate temporary pan when a prompt textarea owns focus', () => {
+    const { container } = render(<><Canvas {...buildCanvasProps()} /><textarea aria-label="Prompt input" /></>);
 
     const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
     const promptInput = container.querySelector('textarea[aria-label="Prompt input"]') as HTMLTextAreaElement;
@@ -662,20 +540,16 @@ describe('Canvas selection temporary pan', () => {
   ])('selects multiple canvas items with $label marquee from empty canvas', ({ tool, modifiers }) => {
     const onImageSelect = vi.fn();
     const onSelectionReplace = vi.fn();
-    const onVideoPromptAreaSelect = vi.fn();
     const secondImage = { ...buildImage('image-2'), x: 240, y: 150 };
     const { container } = render(<Canvas {...buildCanvasProps({
       tool,
       images: [buildImage(), secondImage],
       onImageSelect,
       onSelectionReplace,
-      onVideoPromptAreaSelect,
     })} />);
     const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
 
     dragCanvas(root, { x: 0, y: 0 }, { x: 420, y: 320 }, 0, modifiers);
-
-    expect(onVideoPromptAreaSelect).toHaveBeenCalledWith(null);
     expect(onSelectionReplace).toHaveBeenCalledWith(['image-1', 'image-2']);
     expect(onImageSelect).not.toHaveBeenCalled();
   });
@@ -753,15 +627,12 @@ describe('Canvas selection temporary pan', () => {
 
   it('keeps free-selection selections while left-dragging empty canvas', () => {
     const onImageSelect = vi.fn();
-    const onVideoPromptAreaSelect = vi.fn();
     const { container } = render(<Canvas {...buildCanvasProps({
       tool: Tool.FREE_SELECTION,
       images: [buildImage()],
       notes: [buildNote()],
       selectedImageIds: ['image-1'],
-      selectedVideoPromptAreaId: 'area-1',
       onImageSelect,
-      onVideoPromptAreaSelect,
     })} />);
     const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
 
@@ -769,18 +640,14 @@ describe('Canvas selection temporary pan', () => {
 
     expect(root.dataset.canvasPan).toBe('50 60');
     expect(onImageSelect).not.toHaveBeenCalled();
-    expect(onVideoPromptAreaSelect).not.toHaveBeenCalled();
   });
 
   it('keeps free-selection selections on left-click empty canvas', () => {
     const onImageSelect = vi.fn();
-    const onVideoPromptAreaSelect = vi.fn();
     const { container } = render(<Canvas {...buildCanvasProps({
       tool: Tool.FREE_SELECTION,
       selectedImageIds: ['image-1'],
-      selectedVideoPromptAreaId: 'area-1',
       onImageSelect,
-      onVideoPromptAreaSelect,
     })} />);
     const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
 
@@ -788,47 +655,37 @@ describe('Canvas selection temporary pan', () => {
     fireEvent.mouseUp(root, { clientX: 260, clientY: 240, button: 0 });
 
     expect(root.dataset.canvasPan).toBe('0 0');
-    expect(onVideoPromptAreaSelect).not.toHaveBeenCalled();
     expect(onImageSelect).not.toHaveBeenCalled();
   });
 
   it('clears free-selection selections with right-click anywhere on the canvas surface', () => {
     const onImageSelect = vi.fn();
-    const onVideoPromptAreaSelect = vi.fn();
     const { container } = render(<Canvas {...buildCanvasProps({
       tool: Tool.FREE_SELECTION,
       images: [buildImage()],
       notes: [buildNote()],
       selectedImageIds: ['image-1'],
-      selectedVideoPromptAreaId: 'area-1',
       onImageSelect,
-      onVideoPromptAreaSelect,
     })} />);
     const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
 
     fireEvent.mouseDown(root, { clientX: 20, clientY: 20, button: 2 });
     fireEvent.mouseUp(root, { clientX: 20, clientY: 20, button: 2 });
-
-    expect(onVideoPromptAreaSelect).toHaveBeenCalledWith(null);
     expect(onImageSelect).toHaveBeenCalledWith(null);
   });
 
   it('clears free-selection selections with right-drag without panning', () => {
     const onImageSelect = vi.fn();
-    const onVideoPromptAreaSelect = vi.fn();
     const { container } = render(<Canvas {...buildCanvasProps({
       tool: Tool.FREE_SELECTION,
       selectedImageIds: ['image-1'],
-      selectedVideoPromptAreaId: 'area-1',
       onImageSelect,
-      onVideoPromptAreaSelect,
     })} />);
     const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
 
     dragCanvas(root, { x: 260, y: 240 }, { x: 330, y: 310 }, 2);
 
     expect(root.dataset.canvasPan).toBe('0 0');
-    expect(onVideoPromptAreaSelect).toHaveBeenCalledTimes(1);
     expect(onImageSelect).toHaveBeenCalledTimes(1);
   });
 
@@ -844,18 +701,13 @@ describe('Canvas selection temporary pan', () => {
 
   it('still clears selections on selection-tool left-click empty canvas', () => {
     const onImageSelect = vi.fn();
-    const onVideoPromptAreaSelect = vi.fn();
     const { container } = render(<Canvas {...buildCanvasProps({
       selectedImageIds: ['image-1'],
-      selectedVideoPromptAreaId: 'area-1',
       onImageSelect,
-      onVideoPromptAreaSelect,
     })} />);
     const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
 
     fireEvent.mouseDown(root, { clientX: 260, clientY: 240, button: 0 });
-
-    expect(onVideoPromptAreaSelect).toHaveBeenCalledWith(null);
     expect(onImageSelect).toHaveBeenCalledWith(null);
   });
 
@@ -912,7 +764,7 @@ describe('Canvas selection temporary pan', () => {
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   });
 
-  it.each([Tool.BRUSH, Tool.ERASE, Tool.NOTE, Tool.VIDEO_PROMPT_AREA])('does not overlay video transport while using %s', tool => {
+  it.each([Tool.BRUSH, Tool.ERASE, Tool.NOTE])('does not overlay video transport while using %s', tool => {
     const video = { ...buildVideo(), width: 320, height: 240, isPlaying: false };
     const { container } = render(<Canvas {...buildCanvasProps({ images: [video], tool })} />);
     const root = container.querySelector('[data-canvas-root]') as HTMLElement;
@@ -1151,12 +1003,12 @@ describe('Canvas selection temporary pan', () => {
     const video = { ...buildVideo(), isPlaying: false, metadata: { source: 'generated', volcengineLastFrameTaskId: 'ark-final' } } satisfies CanvasImage;
     const frame = { ...buildImage('last-frame'), metadata: video.metadata };
     const onRetryVolcengineLastFrame = vi.fn();
-    const props = buildCanvasProps({ images: [video], selectedImageIds: [video.id], onRetryVolcengineLastFrame });
+    const props = buildCanvasProps({ images: [video], selectedImageIds: [video.id], itemActions: createItemActions({ onRetryVolcengineLastFrame }) });
     const { rerender } = render(<Canvas {...props} />);
     const retry = () => screen.getByRole('button', { name: 'Retry last frame' }) as HTMLButtonElement;
     fireEvent.click(retry());
     expect(onRetryVolcengineLastFrame).toHaveBeenCalledWith(video.id);
-    rerender(<Canvas {...props} downloadingLastFrames={new Set(['ark-final'])} />);
+    rerender(<Canvas {...props} itemActions={{ ...props.itemActions, downloadingLastFrames: new Set(['ark-final']) }} />);
     expect(retry().disabled).toBe(true);
     rerender(<Canvas {...props} images={[video, frame]} />);
     expect(screen.queryByRole('button', { name: 'Retry last frame' })).toBeNull();
@@ -1272,7 +1124,7 @@ describe('Canvas selection temporary pan', () => {
   it('offers Transcribe on sound items only with Sound Captions on, then shows the transcript', () => {
     const onTranscribeItem = vi.fn();
     const video = { ...buildVideo(), isPlaying: false, videoDuration: 12 };
-    const props = buildCanvasProps({ images: [video], selectedImageIds: ['video-1'], onTranscribeItem });
+    const props = buildCanvasProps({ images: [video], selectedImageIds: ['video-1'], itemActions: createItemActions({ onTranscribeItem }) });
     const { rerender } = render(<Canvas {...props} />);
     expect(screen.queryByRole('button', { name: 'Transcribe' })).toBeNull();
 
@@ -1280,7 +1132,7 @@ describe('Canvas selection temporary pan', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
     expect(onTranscribeItem).toHaveBeenCalledWith('video-1');
 
-    rerender(<Canvas {...props} soundItemIds={new Set(['video-1'])} transcribingIds={new Set(['video-1'])} />);
+    rerender(<Canvas {...props} soundItemIds={new Set(['video-1'])} itemActions={{ ...props.itemActions, transcribingIds: new Set(['video-1']) }} />);
     expect((screen.getByRole('button', { name: 'Transcribe' }) as HTMLButtonElement).disabled).toBe(true);
 
     const transcript = { text: 'Hi there', segments: [{ start: 0, end: 1, text: 'Hi there' }], modelId: 'fal-ai/wizper', createdAt: 1 };
@@ -1290,7 +1142,7 @@ describe('Canvas selection temporary pan', () => {
   });
 
   it('exposes an imperative view API that zooms without touching the selection', () => {
-    const viewApiRef: { current: CanvasViewApi | null } = { current: null };
+    const viewApiRef: { current: CanvasEditApi | null } = { current: null };
     const onScaleChange = vi.fn();
     const onImageSelect = vi.fn();
     const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
@@ -1333,5 +1185,63 @@ describe('Canvas selection temporary pan', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Close video timeline' }));
     expect(onTimelineOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('opens any picture, clip, sound or drawing in the node view from its action row', () => {
+    const svg = { ...buildImage('drawing'), file: new File(['<svg/>'], 'drawing.svg', { type: 'image/svg+xml' }) };
+    const sound = { ...buildImage('sound'), mediaType: 'audio' as const, audioElement: document.createElement('audio') };
+    const items: CanvasImage[] = [buildImage('picture'), buildVideo(), sound, svg];
+    const onOpenInNodes = vi.fn();
+    const props = buildCanvasProps({ images: items, itemActions: createItemActions({ onOpenInNodes }) });
+    const { rerender } = render(<Canvas {...props} />);
+    items.forEach(({ id }) => {
+      rerender(<Canvas {...props} selectedImageIds={[id]} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open in node view' }));
+    });
+    expect(onOpenInNodes.mock.calls).toEqual(items.map(({ id }) => [id]));
+    expect(props.onImageSelect).not.toHaveBeenCalled();
+  });
+
+  it('passes outlined items to the drawing without selecting them, and keeps the middle in place when its width changes', () => {
+    const draw = vi.spyOn(canvasRenderer, 'drawCanvas').mockImplementation(() => {});
+    const grid = vi.spyOn(canvasRenderer, 'drawDotGridLayer').mockImplementation(() => {});
+    const context = vi.mocked(HTMLCanvasElement.prototype.getContext);
+    context.mockReturnValue({ clearRect: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+    let width = 800;
+    const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const viewApiRef: { current: CanvasEditApi | null } = { current: null };
+    const outlinedItemIds = new Set(['a']);
+    const props = buildCanvasProps({ images: [buildImage('a')], outlinedItemIds, viewApiRef });
+    render(<Canvas {...props} />);
+    const scenes = draw.mock.calls.map(call => call.find(argument => typeof argument === 'object' && argument !== null && 'outlinedItemIds' in argument));
+    expect(scenes.at(-1)).toMatchObject({ outlinedItemIds, selectedImageIds: [] });
+    expect(props.onImageSelect).not.toHaveBeenCalled();
+    expect(props.onSelectionReplace).not.toHaveBeenCalled();
+
+    width = 400;
+    act(() => viewApiRef.current?.keepCentered());
+    expect(viewApiRef.current?.getView()?.pan).toEqual({ x: -200, y: 0 });
+    widthSpy.mockRestore();
+    heightSpy.mockRestore();
+    draw.mockRestore();
+    grid.mockRestore();
+    context.mockReset();
+  });
+
+  it.each(['volcengine', 'fal'] as const)('hides the provider of a %s draft in a blind test', async provider => {
+    const seedanceDraft = { provider, requestId: 'cgt-1', expiresAt: Date.now() + 86_400_000, finalizations: { '4k': { kind: 'submitting' } } } as const;
+    const draft: CanvasImage = { ...buildVideo('draft'), metadata: { source: 'generated', generation: { kind: 'video', prompt: '', provider, seedanceDraft } } };
+    const readActions = () => {
+      const group = screen.getByRole('group', { name: /render/i }).parentElement;
+      return [group, ...(group?.querySelectorAll('*') ?? [])].map(element => [...(element?.attributes ?? [])].map(({ value }) => value).join(' ')).join(' ') + group?.textContent;
+    };
+    const props = { images: [draft], selectedImageIds: ['draft'], itemActions: createItemActions({ onRenderSeedanceDraft: vi.fn(), onClearUnconfirmedSeedanceRender: vi.fn() }) };
+    const { rerender } = render(<Canvas {...buildCanvasProps(props)} />);
+    const recover = within(await screen.findByRole('group', { name: /render/i })).getAllByRole('button')[1];
+    fireEvent.click(recover);
+    expect(readActions()).toMatch(/\b(fal|ark|volcengine|byteplus)\b/i);
+    rerender(<Canvas {...buildCanvasProps({ ...props, blindTestMapping: new Map([['volcengine/seedance-2', 'Codename 1']]) })} />);
+    expect(readActions()).not.toMatch(/\b(fal|ark|volcengine|byteplus)\b/i);
   });
 });

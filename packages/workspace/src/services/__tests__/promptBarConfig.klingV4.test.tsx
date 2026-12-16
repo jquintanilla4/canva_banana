@@ -2,12 +2,11 @@ import { act, fireEvent, render, renderHook, screen } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest';
 import { useFalSettings } from '../../hooks/useFalSettings';
 import { PromptBarModelControlList, type PromptBarSelectControl } from '../../components/promptBarControls';
-import type { CanvasVideoPromptBar, GenerationInputs } from '../../types';
-import { getNewVideoPromptBarDefaults } from '../../utils/videoPromptBarDefaults';
+import type { GenerationInputs } from '../../types';
 import { resolveGenerationTransferOptions } from '../../utils/generationTransferSettings';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID, isKlingV4VideoModel } from '../klingV4Config';
 import { buildPromptBarModelControls, getPromptBarModelOptions } from '../promptBarConfig';
-import { buildEmbeddedPromptBarControlsInput, buildFooterPromptBarControlsInput } from '../promptBarSettingsView';
+import { buildFooterPromptBarControlsInput } from '../promptBarSettingsView';
 
 const savedGeneration: GenerationInputs = {
   kind: 'video', provider: 'fal', modelId: KLING_V4_VIDEO_MODEL_ID, modelMode: 'video', prompt: 'A moving subject',
@@ -65,43 +64,6 @@ describe('Kling v4 prompt settings and controls', () => {
     for (const overrides of [{ usingFal: false, apiProvider: 'google' as const }, { isVideoMode: false }, { falModelId: 'kling/v3' }]) {
       expect(getSelects({ ...input, ...overrides }).some(control => control.id.startsWith('kling-v4-'))).toBe(false);
     }
-  });
-
-  it('keeps embedded defaults and edits independent of live settings and other bars', () => {
-    const { result } = renderHook(() => useFalSettings({ apiProvider: 'fal' }));
-    act(() => result.current.applyGenerationSettings({ ...savedGeneration, falOptions: { klingV4Variant: 'edit', klingV4Resolution: '720p', klingV4Duration: '30' } }));
-    const defaults = getNewVideoPromptBarDefaults(result.current);
-    expect(defaults).toMatchObject({ modelId: KLING_V4_VIDEO_MODEL_ID, falOptions: KLING_V4_DEFAULTS });
-    let bar: CanvasVideoPromptBar = { ...defaults, id: 'bar-a', assignedAreaId: null, x: 0, y: 0, width: 400, height: 100, falOptions: undefined };
-    const otherBar: CanvasVideoPromptBar = { ...bar, id: 'bar-b' };
-    const build = (target = bar) => buildEmbeddedPromptBarControlsInput({
-      bar: target,
-      barMembership: { orderedMediaIds: [], acceptedImageIds: [], acceptedVideoIds: [], acceptedAudioIds: [], elementImageIds: [], ignoredMediaIds: [], orderLabels: {} },
-      fal: result.current, isLoading: false,
-      updateBar: (id, updater) => { expect(id).toBe(bar.id); bar = updater(bar); },
-    });
-    expect(build()).toMatchObject({ isKlingV4VideoModel: true, ...KLING_V4_DEFAULTS });
-    expect(getSelects(build()).map(control => control.id)).toEqual(['variant', 'aspect-ratio', 'resolution', 'duration'].map(name => `bar-a-kling-v4-${name}-select`));
-    build().onKlingV4VariantChange('edit');
-    expect(bar.falOptions).toMatchObject({ klingV4Variant: 'edit', klingV4Duration: 'source' });
-    build().onKlingV4ResolutionChange('720p');
-    build().onKlingV4DurationChange('30');
-    build().onKlingV4AspectRatioChange('21:9');
-    expect(build()).toMatchObject({ klingV4Variant: 'edit', klingV4Resolution: '720p', klingV4Duration: '30', klingV4AspectRatio: '21:9' });
-    build().onKlingV4VariantChange('generate');
-    expect(bar.falOptions?.klingV4Duration).toBe('30');
-    build().onKlingV4VariantChange('edit');
-    build().onKlingV4VariantChange('generate');
-    expect(bar.falOptions?.klingV4Duration).toBe('5');
-    const beforeInvalid = bar;
-    build().onKlingV4VariantChange('reference');
-    build().onKlingV4ResolutionChange('4k');
-    build().onKlingV4AspectRatioChange('source');
-    build().onKlingV4DurationChange('31');
-    build().onKlingV4DurationChange('source');
-    expect(bar).toBe(beforeInvalid);
-    expect(build(otherBar)).toMatchObject(KLING_V4_DEFAULTS);
-    expect(result.current).toMatchObject({ klingV4Variant: 'edit', klingV4Resolution: '720p', klingV4Duration: '30' });
   });
 
   it.each(['source', '30'] as const)('restores Edit duration %s and resets missing saved values instead of inheriting live settings', duration => {

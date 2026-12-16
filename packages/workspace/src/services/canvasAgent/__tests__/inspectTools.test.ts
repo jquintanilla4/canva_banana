@@ -31,6 +31,22 @@ describe('inspect tools', () => {
     });
   });
 
+  it('says which view is in use and which nodes are selected', async () => {
+    expect((await inspectCanvasTool.run({}, context())).result).toMatchObject({ view: { mode: 'canvas', activePane: 'canvas', visiblePanes: ['canvas'] } });
+    expect((await inspectCanvasTool.run({}, context())).result).not.toHaveProperty('selectedNodeIds');
+    const workspaceView = {
+      mode: 'split' as const, requestedMode: 'split' as const, activePane: 'nodes' as const, visiblePanes: ['canvas' as const, 'nodes' as const],
+      selectedNodeIds: ['n1'], showSettings: true, mapOpen: false, selectedNodeItemIds: ['b'], focusItemId: 'b',
+    };
+    expect((await inspectCanvasTool.run({}, context({ workspaceView }))).result).toMatchObject({
+      view: { mode: 'split', activePane: 'nodes', visiblePanes: ['canvas', 'nodes'] },
+      selection: { selectedIds: ['c'] },
+      selectedNodeIds: ['n1'],
+      selectedNodeItemIds: ['b'],
+      focusItemId: 'b',
+    });
+  });
+
   it('lists newest items first with source links and filters', async () => {
     const all = (await listItemsTool.run({}, context())).result as { total: number; items: Array<{ id: string; sourceItemId?: string; selected?: boolean; x: number }> };
     expect(all.items.map(entry => entry.id)).toEqual(['c', 'b', 'a']);
@@ -43,6 +59,9 @@ describe('inspect tools', () => {
 
     const byPrompt = (await listItemsTool.run({ promptContains: 'CAT' }, context())).result as { items: Array<{ id: string }> };
     expect(byPrompt.items.map(entry => entry.id)).toEqual(['b']);
+
+    const byName = (await listItemsTool.run({ nameContains: 'NO-SUCH-FILE' }, context())).result as { total: number };
+    expect(byName.total).toBe(0);
 
     const paged = (await listItemsTool.run({ sort: 'oldest', limit: 2 }, context())).result as { items: Array<{ id: string }>; nextOffset: number | null };
     expect(paged.items.map(entry => entry.id)).toEqual(['a', 'b']);
@@ -124,11 +143,5 @@ describe('list_items size budget', () => {
     expect(first.nextOffset).toBe(first.items.length);
     const second = (await listItemsTool.run({ limit: 30, offset: first.nextOffset }, toolContext)).result as { items: unknown[] };
     expect(second.items.length).toBeGreaterThan(0);
-  });
-
-  it('includes prompt area membership in listed items', async () => {
-    const toolContext = context({ videoPromptAreas: [{ id: 'area-1', x: 0, y: 0, width: 10, height: 10, memberIds: ['b'] }] });
-    const { result } = await listItemsTool.run({ areaId: 'area-1' }, toolContext);
-    expect(result).toMatchObject({ total: 1, items: [{ id: 'b', areaId: 'area-1' }] });
   });
 });

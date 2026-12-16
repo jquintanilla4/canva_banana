@@ -2,6 +2,7 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Canvas } from '../Canvas';
 import { Tool, type CanvasNote } from '../../types';
+import { createItemActions } from '../../test/canvasItemActions';
 
 const buildAnchoredNote = (): CanvasNote => ({
   id: 'note-1',
@@ -35,13 +36,6 @@ const renderCanvas = (overrides: HarnessOverrides = {}) => {
       onImagesChange={vi.fn()}
       notes={notes}
       onNotesChange={onNotesChange}
-      videoPromptAreas={[]}
-      onVideoPromptAreasChange={vi.fn()}
-      videoPromptBars={[]}
-      onVideoPromptBarsChange={vi.fn()}
-      selectedVideoPromptAreaId={null}
-      onVideoPromptAreaSelect={vi.fn()}
-      videoPromptAreaMemberships={{}}
       tool={tool}
       appMode="CANVAS"
       paths={[]}
@@ -79,30 +73,17 @@ const renderCanvas = (overrides: HarnessOverrides = {}) => {
       onFilesDrop={vi.fn()}
       onAnchorNoteCreate={onAnchorNoteCreate}
       onAnchorClick={onAnchorClick}
-      onImageOrderChange={vi.fn()}
+      itemActions={createItemActions()}
       isImageOverlapping={false}
       canMoveUp={false}
       canMoveDown={false}
       cropMode={null}
       onCropRectChange={vi.fn()}
-      onStartCrop={vi.fn()}
       onConfirmCrop={vi.fn()}
       onCancelCrop={vi.fn()}
-      onImagePromptCopy={vi.fn()}
-      onImageDuplicate={vi.fn()}
-      onRerunGeneration={vi.fn()}
-      onMetadataToPromptBar={vi.fn()}
       showMetadataOverlay={false}
       transformMode={null}
-      onStartTransform={vi.fn()}
       onExitTransform={vi.fn()}
-      isLoading={false}
-      onVideoPromptBarFocus={vi.fn()}
-      onVideoPromptBarBlur={vi.fn()}
-      onVideoPromptBarUpdate={vi.fn()}
-      onVideoPromptBarSubmit={vi.fn()}
-      buildVideoPromptBarControls={vi.fn(() => [])}
-      embeddedVideoPromptBarModelOptions={[{ value: 'volcengine/seedance-2', label: 'Seedance 2' }]}
       onCommit={onCommit}
     />
   );

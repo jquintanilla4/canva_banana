@@ -18,6 +18,7 @@ export interface IdeogramContextWindowOverlayProps {
   interactive: boolean;
   onChange: (box: Ideogram46ContextWindowBox) => void;
   onReset: () => void;
+  onCommit?: () => void;
 }
 
 interface DragState {
@@ -131,6 +132,7 @@ export const IdeogramContextWindowOverlay: React.FC<IdeogramContextWindowOverlay
   interactive,
   onChange,
   onReset,
+  onCommit,
 }) => {
   const { t } = useLocale();
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -198,6 +200,7 @@ export const IdeogramContextWindowOverlay: React.FC<IdeogramContextWindowOverlay
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     setDrag(null);
+    onCommit?.();
   };
 
   return (

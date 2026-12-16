@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { CanvasMediaType } from '../types';
 
-type KlingReferenceHelpersInput = {
+export type KlingReferenceHelpersInput = {
   labelReferences: boolean;
   primaryImageId?: string | null;
   primaryImageMediaType?: CanvasMediaType | null;
@@ -19,8 +19,9 @@ type KlingReferenceHelpersInput = {
   tailImageId?: string | null;
 };
 
-// Handles Kling-specific reference and element labeling so App.tsx stays lean.
-export const useKlingReferenceHelpers = ({
+type ReferenceLabels = Record<string, string>;
+
+export const buildReferenceOrderLabels = ({
   labelReferences,
   primaryImageId,
   primaryImageMediaType = null,
@@ -28,56 +29,56 @@ export const useKlingReferenceHelpers = ({
   referenceImageIds,
   referenceVideoIds = [],
   referenceAudioIds = [],
-  labelElements = false,
-  elementImageIds = [],
   isEditMode = false,
   sourceVideoId = null,
   sourceVideoLabel = 'Video',
   videoReferenceOffset = 0,
   includeTailFrame = false,
   tailImageId = null,
+}: KlingReferenceHelpersInput): ReferenceLabels | null => {
+  if (!labelReferences) return null;
+  const isPrimaryLabelled = includePrimaryImageAsReference && !isEditMode && primaryImageMediaType === 'image';
+  const imageIds = new Set([
+    ...(isPrimaryLabelled && primaryImageId ? [primaryImageId] : []),
+    ...(includeTailFrame && tailImageId ? [tailImageId] : []),
+    ...referenceImageIds,
+  ]);
+  const labels: ReferenceLabels = Object.fromEntries([
+    ...[...imageIds].map((id, index) => [id, `@Image${index + 1}`]),
+    ...referenceVideoIds.map((id, index) => [id, `@Video${index + 1 + videoReferenceOffset}`]),
+    ...referenceAudioIds.map((id, index) => [id, `@Audio${index + 1}`]),
+    ...(isEditMode && sourceVideoId ? [[sourceVideoId, sourceVideoLabel]] : []),
+  ]);
+  return Object.keys(labels).length > 0 ? labels : null;
+};
+
+export const buildElementOrderLabels = ({ labelElements = false, elementImageIds = [] }: Pick<KlingReferenceHelpersInput, 'labelElements' | 'elementImageIds'>): ReferenceLabels | null => (
+  labelElements && elementImageIds.length > 0 ? Object.fromEntries(elementImageIds.map((id, index) => [id, `@Element${index + 1}`])) : null
+);
+
+const NO_IDS: string[] = [];
+
+export const useKlingReferenceHelpers = ({
+  labelReferences,
+  primaryImageId,
+  primaryImageMediaType,
+  includePrimaryImageAsReference,
+  referenceImageIds,
+  referenceVideoIds = NO_IDS,
+  referenceAudioIds = NO_IDS,
+  labelElements,
+  elementImageIds = NO_IDS,
+  isEditMode,
+  sourceVideoId,
+  sourceVideoLabel,
+  videoReferenceOffset,
+  includeTailFrame,
+  tailImageId,
 }: KlingReferenceHelpersInput) => {
-  const referenceOrderLabels = useMemo(() => {
-    if (!labelReferences) {
-      return null;
-    }
-    const shouldLabelPrimary = includePrimaryImageAsReference && !isEditMode && primaryImageMediaType === 'image' && !!primaryImageId; // Most models treat the primary image as @Image1.
-    const shouldLabelTailFrame = includeTailFrame && !!tailImageId; // FFLF flows expose the last frame as another @ImageN token.
-    const orderedIds = Array.from(new Set([
-      ...(shouldLabelPrimary ? [primaryImageId] : []),
-      ...(shouldLabelTailFrame ? [tailImageId as string] : []),
-      ...referenceImageIds,
-    ]));
-    // In edit mode, don't include primaryImageId (which is the source video) in labels
-    // Reference images start from @Image1
-    const labels: Record<string, string> = orderedIds.reduce<Record<string, string>>((acc, id, index) => {
-      acc[id] = `@Image${index + 1}`;
-      return acc;
-    }, {});
-    referenceVideoIds.forEach((id, index) => {
-      labels[id] = `@Video${index + 1 + videoReferenceOffset}`; // Seedance can mix video references into the same prompt.
-    });
-    referenceAudioIds.forEach((id, index) => {
-      labels[id] = `@Audio${index + 1}`; // Seedance can mix audio references into the same prompt.
-    });
-    if (isEditMode && sourceVideoId) {
-      labels[sourceVideoId] = sourceVideoLabel; // Each model keeps its native source-video token.
-    }
-    if (Object.keys(labels).length === 0) {
-      return null;
-    }
-    return labels;
-  }, [includePrimaryImageAsReference, includeTailFrame, isEditMode, labelReferences, primaryImageId, primaryImageMediaType, referenceAudioIds, referenceImageIds, referenceVideoIds, sourceVideoId, sourceVideoLabel, tailImageId, videoReferenceOffset]);
-
-  const elementOrderLabels = useMemo(() => {
-    if (!labelElements || elementImageIds.length === 0) {
-      return null;
-    }
-    return elementImageIds.reduce<Record<string, string>>((acc, id, index) => {
-      acc[id] = `@Element${index + 1}`;
-      return acc;
-    }, {});
-  }, [elementImageIds, labelElements]);
-
+  const referenceOrderLabels = useMemo(() => buildReferenceOrderLabels({
+    labelReferences, primaryImageId, primaryImageMediaType, includePrimaryImageAsReference, referenceImageIds, referenceVideoIds, referenceAudioIds,
+    isEditMode, sourceVideoId, sourceVideoLabel, videoReferenceOffset, includeTailFrame, tailImageId,
+  }), [includePrimaryImageAsReference, includeTailFrame, isEditMode, labelReferences, primaryImageId, primaryImageMediaType, referenceAudioIds, referenceImageIds, referenceVideoIds, sourceVideoId, sourceVideoLabel, tailImageId, videoReferenceOffset]);
+  const elementOrderLabels = useMemo(() => buildElementOrderLabels({ labelElements, elementImageIds }), [elementImageIds, labelElements]);
   return { referenceOrderLabels, elementOrderLabels };
 };

@@ -146,7 +146,7 @@ const buildWindowMenu = (t, mac) => ({
   ],
 });
 
-const buildStandardApplicationMenuTemplate = ({ handlers, nativeWindowsMenu, t, ...options }) => [
+const buildStandardApplicationMenuTemplate = ({ appName, handlers, nativeWindowsMenu, t, ...options }) => [
   {
     id: 'file',
     label: t('menu.file'),
@@ -165,6 +165,8 @@ const buildStandardApplicationMenuTemplate = ({ handlers, nativeWindowsMenu, t, 
     submenu: [
       { label: `${t('menu.manageKeys')}...`, click: handlers.openManageKeys },
       { label: `${t('menu.changeIcon')}...`, click: handlers.openChangeIcon },
+      { type: 'separator' },
+      { role: 'about', label: t('menu.about', { app: appName }) },
     ],
   }] : []),
 ];
@@ -178,6 +180,8 @@ const buildMacApplicationMenuTemplate = ({
   {
     label: appName,
     submenu: [
+      { role: 'about', label: t('menu.about', { app: appName }) },
+      { type: 'separator' },
       { label: `${t('menu.manageKeys')}...`, click: handlers.openManageKeys },
       { label: `${t('menu.changeIcon')}...`, click: handlers.openChangeIcon },
       { type: 'separator' },

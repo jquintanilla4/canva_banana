@@ -20,12 +20,15 @@ export type ModelNames = {
   scrub: (text: string, replacement?: string) => string;
 };
 
-const PROVIDER_WORDS = ['Jimeng', 'Volcengine', 'TokenHub', 'Ark', 'Qianwen', 'BytePlus', 'ByteDance', 'Doubao', 'JM', 'VE', 'QW', 'FAL', 'Veo', 'Nano Banana'];
+export const PROVIDER_WORDS = ['Jimeng', 'Volcengine', 'TokenHub', 'Ark', 'Qianwen', 'BytePlus', 'ByteDance', 'Doubao', 'JM', 'VE', 'QW', 'FAL', 'Fal', 'Veo', 'Nano Banana', '即梦', '火山引擎', '千问'];
 const MODEL_REPLACEMENT = 'the model';
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const nameBeforeVersion = (label: string) => /^(.+?)\s+v?\d/i.exec(label)?.[1] ?? [];
+
 const brandWordsOf = (labels: readonly string[]) => [...new Set([
+  ...labels.flatMap(nameBeforeVersion),
   ...labels.map(label => label.split(/\s+/)[0]).filter(word => /[a-z]/i.test(word) && word.length >= 3),
   ...PROVIDER_WORDS,
 ])].sort((a, b) => b.length - a.length);
@@ -33,9 +36,23 @@ const brandWordsOf = (labels: readonly string[]) => [...new Set([
 const brandPattern = (words: readonly string[], flags: string) => (words.length === 0 ? null
   : new RegExp(`(?<![A-Za-z0-9])(?:${words.map(escapeRegExp).join('|')})(?:[\\s-]*v?\\d+(?:\\.\\d+)*[a-z]*)?(?:\\s*\\([^)]*\\))?(?![A-Za-z])`, flags));
 
-export const createModelNameScrubber = (labels: readonly string[]) => {
+const fullNamePattern = (labels: readonly string[]) => {
+  const names = labels.filter(label => label.includes(' ')).sort((a, b) => b.length - a.length);
+  return names.length === 0 ? null : new RegExp(`(?<![A-Za-z0-9])(?:${names.map(escapeRegExp).join('|')})(?![A-Za-z0-9])`, 'gi');
+};
+
+const ENDPOINT_OWNERS = ['fal-ai', 'jimeng-cli'];
+
+const endpointPattern = (modelIds: readonly string[]) => {
+  const owners = [...new Set([...ENDPOINT_OWNERS, ...modelIds.filter(id => id.includes('/')).map(id => id.split('/')[0])])].map(escapeRegExp).join('|');
+  return new RegExp(`(?:https?://)?(?:[\\w-]+\\.)*fal\\.(?:run|ai|media)(?:/[\\w./-]*)?|(?<![\\w-])(?:${owners})(?:/[\\w.-]*\\w)+|(?<![\\w-])fal-ai(?![\\w-])`, 'gi');
+};
+
+export const createModelNameScrubber = (labels: readonly string[], modelIds: readonly string[] = []) => {
   const words = brandWordsOf(labels);
   const patterns = [
+    endpointPattern(modelIds),
+    fullNamePattern(labels),
     brandPattern(words.filter(word => word.length >= 4), 'gi'),
     brandPattern(words.filter(word => word.length < 4), 'g'),
   ].filter((pattern): pattern is RegExp => pattern !== null);
@@ -49,7 +66,10 @@ export const createModelNameScrubber = (labels: readonly string[]) => {
 let defaultScrubber: ((text: string, replacement?: string) => string) | null = null;
 
 const scrubModelNames = (text: string, replacement?: string) => {
-  defaultScrubber ??= createModelNameScrubber([...getPromptBarModelOptions('image', true), ...getPromptBarModelOptions('video', true)].map(option => option.label));
+  if (!defaultScrubber) {
+    const options = [...getPromptBarModelOptions('image', true), ...getPromptBarModelOptions('video', true)];
+    defaultScrubber = createModelNameScrubber(options.map(({ label }) => label), options.map(({ value }) => value));
+  }
   return defaultScrubber(text, replacement);
 };
 

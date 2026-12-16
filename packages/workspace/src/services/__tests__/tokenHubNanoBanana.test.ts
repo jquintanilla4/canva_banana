@@ -11,6 +11,7 @@ import { buildFooterPromptBarControlsInput } from '../promptBarSettingsView';
 import { buildSnapshotBinaryFromState, normalizeSnapshotImageMetadata, restoreSnapshotFromFile, snapshotBinaryToBlob, type SnapshotMetaState } from '../snapshotService';
 import { TOKENHUB_NANO_BANANA_21_MODEL_ID, TOKENHUB_NANO_BANANA_21_PROVIDER_MODEL } from '../tokenHubNanoBananaConfig';
 import { resolveTokenHubNanoBananaRunSettings, serializeTokenHubNanoBananaGenerationOptions, serializeTokenHubNanoBananaInput } from '../tokenHubNanoBananaRunSettings';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 const modelId = TOKENHUB_NANO_BANANA_21_MODEL_ID;
 const options = {
@@ -151,7 +152,7 @@ describe('TokenHub NanoBanana 2.1', () => {
           file: new File(['image'], 'image.png', { type: 'image/png' }),
           metadata: { source: 'generated', generation },
         }],
-        notes: [], paths: [], videoPromptAreas: [], videoPromptBars: [], meta: {} as SnapshotMetaState,
+        notes: [], paths: [], nodeGraph: EMPTY_NODE_GRAPH, meta: {} as SnapshotMetaState,
       });
       const restored = await restoreSnapshotFromFile(new File([snapshotBinaryToBlob(binary)], 'tokenhub-nano.bcsnap'), {
         brushSize: 20, eraserSize: 20, brushColor: '#000000',

@@ -19,6 +19,7 @@ import {
 import { NANO_BANANA_DEFAULTS, isNanoBananaThinkingLevel } from '../services/nanoBananaConfig';
 import { NANO_BANANA_3_DEFAULTS, resolveNanoBanana3Settings, type NanoBanana3Settings } from '../services/nanoBanana3Config';
 import { getNanoBananaAspectRatioOptionsForProvider } from '../services/nanoBananaAspectRatioPolicy';
+import { normalizeSeedanceSelections } from '../services/seedanceSelections';
 import { GPT_IMAGE_25_IMAGE_SIZE_OPTIONS } from '../services/gptImage25Config';
 import { TOKENHUB_GPT_IMAGE_25_DEFAULTS, TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS, isTokenHubGptImage25Model, isTokenHubGptImage25Variant, isTokenHubGptImage25Background, isTokenHubGptImage25Quality, type TokenHubGptImage25Variant, type TokenHubGptImage25Background, type TokenHubGptImage25Quality } from '../services/tokenHubGptImage25Config';
 import { TOKENHUB_NANO_BANANA_DEFAULTS, isTokenHubNanoBananaThinkingLevel } from '../services/tokenHubNanoBananaConfig';
@@ -107,14 +108,12 @@ import {
   isVeo31Variant,
   normalizeVeo31Variant,
   isSeedance2AspectRatioSelectionValue,
-  isSeedance2DurationSelectionValue,
   isSeedance2OutputFormatSelectionValue,
   isSeedance2VolcengineDurationSelectionValue,
   isJimengSeedance2ModelVersion,
   isSeedance2VolcengineModel,
   isSeedance2ResolutionSelectionValue,
   isSeedance2Variant,
-  getProviderSafeSeedance2Variant,
   getVolcengineSafeSeedance2Settings,
   isSeedance2VideoModel as isSeedance2VideoModelId,
   isFalSeedance25VideoModel,
@@ -137,8 +136,6 @@ import {
   isFlux3Duration,
   isFlux3Resolution,
   isFlux3Variant,
-  normalizeJimengSeedance25AspectRatio,
-  normalizeJimengSeedance25Duration,
   isUnavailableLegacyTransferModelId,
   normalizeMiniMaxH3AspectRatioForVariant,
   RECRAFT_V4_PRO_DEFAULT_BACKGROUND_COLOR,
@@ -150,6 +147,8 @@ import {
   applyGenerationTransferOptions,
   resolveGenerationTransferModelId,
   resolveGenerationTransferOptions,
+  type GenerationTransferOptionSetters,
+  type GenerationTransferOptions,
 } from '../utils/generationTransferSettings';
 import { getFlux3ModePolicy } from '../utils/flux3';
 import type {
@@ -209,6 +208,21 @@ import type {
   Seedance25ResolutionSelectionValue,
   Seedance25Variant,
 } from '../services/modelConfig';
+
+type OptionKeyWithoutSetter =
+  | 'canvasModel'
+  | 'flux2MaxImageSize'
+  | 'fluxImageBoundingBoxes'
+  | 'heygenEndTime'
+  | 'heygenStartTime'
+  | 'heygenTimingResolved'
+  | 'ideogram45EditPrecision'
+  | 'ideogram45Quality'
+  | 'klingO1KeepAudio'
+  | 'klingO1Variant'
+  | 'negativePrompt';
+
+export type GenerationSetterKey = Exclude<keyof GenerationTransferOptions, OptionKeyWithoutSetter>;
 
 type UseFalSettingsArgs = {
   apiProvider: ApiProviderId;
@@ -808,44 +822,19 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     }
   }, [falVideoModelId]);
 
-  useEffect(() => { // Multi-frame reads only jimengMultiframe* state, so it needs no normalization in this effect.
-    if (isSeedance2VideoModelId(falVideoModelId) && getProviderSafeSeedance2Variant(falVideoModelId, seedance2Variant) !== seedance2Variant) {
-      setSeedance2Variant('reference'); // Edit/Extend only exist on Volcengine; other Seedance 2 providers fall back to Reference.
-    }
-    if (falVideoModelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID && seedance2JimengModelVersion !== 'seedance2.0_vip' && (seedance2Resolution === '1080p' || seedance2Resolution === '4k')) {
-      setSeedance2Resolution('720p');
-    }
-    if (falVideoModelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID && seedance2Resolution === '480p') {
-      setSeedance2Resolution('720p');
-    }
-    if (falVideoModelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID && seedance2AspectRatio === 'adaptive') {
-      setSeedance2AspectRatio('16:9');
-    }
-    if (falVideoModelId === JIMENG_SEEDANCE_25_VIDEO_MODEL_ID && seedance25AspectRatio === 'adaptive') {
-      setSeedance25AspectRatio(normalizeJimengSeedance25AspectRatio(seedance25AspectRatio));
-    }
-    if (falVideoModelId === JIMENG_SEEDANCE_25_VIDEO_MODEL_ID && seedance25Duration === 'auto') {
-      setSeedance25Duration(normalizeJimengSeedance25Duration(seedance25Duration));
-    }
-    const supportsVolcengineAutoDuration = isVolcengineSeedance2VideoModel(falVideoModelId);
-    if (isVolcengineSeedance2VideoModel(falVideoModelId)) {
-      const safe = getVolcengineSafeSeedance2Settings(seedance2VolcengineModel, {
-        seedance2Variant,
-        seedance2AspectRatio,
-        seedance2Resolution,
-        seedance2Duration,
-        seedance2CameraFixed,
-      });
-      if (safe.seedance2AspectRatio !== seedance2AspectRatio) setSeedance2AspectRatio(safe.seedance2AspectRatio);
-      if (safe.seedance2Resolution !== seedance2Resolution) setSeedance2Resolution(safe.seedance2Resolution);
-      if (safe.seedance2Duration !== seedance2Duration) setSeedance2Duration(safe.seedance2Duration);
-      if (safe.seedance2CameraFixed !== seedance2CameraFixed) setSeedance2CameraFixed(safe.seedance2CameraFixed);
-    } else if (isSeedance2VideoModelId(falVideoModelId) && falVideoModelId !== JIMENG_SEEDANCE_2_VIDEO_MODEL_ID && seedance2Resolution === '4k') {
-      setSeedance2Resolution('1080p');
-    }
-    if (isSeedance2VideoModelId(falVideoModelId) && !supportsVolcengineAutoDuration && !isSeedance2DurationSelectionValue(seedance2Duration)) {
-      setSeedance2Duration('5'); // Fal and Jimeng still require an explicit Seedance 2.0 duration.
-    }
+  useEffect(() => {
+    const current = {
+      seedance2Variant, seedance2JimengModelVersion, seedance2VolcengineModel, seedance2AspectRatio, seedance2Resolution,
+      seedance2Duration, seedance2CameraFixed, seedance25AspectRatio, seedance25Duration,
+    };
+    const safe = normalizeSeedanceSelections(falVideoModelId, current);
+    if (safe.seedance2Variant !== seedance2Variant) setSeedance2Variant(safe.seedance2Variant);
+    if (safe.seedance2AspectRatio !== seedance2AspectRatio) setSeedance2AspectRatio(safe.seedance2AspectRatio);
+    if (safe.seedance2Resolution !== seedance2Resolution) setSeedance2Resolution(safe.seedance2Resolution);
+    if (safe.seedance2Duration !== seedance2Duration) setSeedance2Duration(safe.seedance2Duration);
+    if (safe.seedance2CameraFixed !== seedance2CameraFixed) setSeedance2CameraFixed(safe.seedance2CameraFixed);
+    if (safe.seedance25AspectRatio !== seedance25AspectRatio) setSeedance25AspectRatio(safe.seedance25AspectRatio);
+    if (safe.seedance25Duration !== seedance25Duration) setSeedance25Duration(safe.seedance25Duration);
   }, [falVideoModelId, seedance2AspectRatio, seedance2CameraFixed, seedance2JimengModelVersion, seedance2VolcengineModel, seedance2Resolution, seedance2Variant, seedance2Duration, seedance25AspectRatio, seedance25Duration]);
 
   useEffect(() => {
@@ -1784,7 +1773,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       recraftImageSize: setRecraftImageSize,
       recraftBackgroundColor: value => setRecraftBackgroundColor({ ...value }),
       recraftColors: value => setRecraftColors(value.map(color => ({ ...color }))),
-    }); // Each restorable control names its setter once; the shared walker skips options the metadata omits.
+    } satisfies Required<Pick<GenerationTransferOptionSetters, GenerationSetterKey>>);
 
     return true; // The supported model and every saved visible control are now restored.
   }, [falVideoModelId]);

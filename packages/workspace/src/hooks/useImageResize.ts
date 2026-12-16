@@ -3,6 +3,7 @@ import type { CanvasImage } from '../types';
 import type { AppState, CommitOverrides } from './useCanvasHistory';
 import { resizeCanvasImage } from '../services/imageOperations';
 import { preservesOriginalImage } from '../services/stillImagePolicy';
+import type { UiMessage } from '../localization/uiMessage';
 
 type UseImageResizeArgs = {
   images: CanvasImage[];
@@ -10,8 +11,8 @@ type UseImageResizeArgs = {
   setState: (updater: (prevState: AppState) => AppState) => void;
   // handleCommit may accept overrides from callers that already mutated slices.
   handleCommit: (overrides?: CommitOverrides) => void;
-  setToastMessage: (message: string | null) => void;
-  setError: (message: string | null) => void;
+  setToastMessage: (message: UiMessage | null) => void;
+  setError: (message: UiMessage | null) => void;
 };
 
 type UseImageResizeResult = {
@@ -21,8 +22,8 @@ type UseImageResizeResult = {
   keepAspect: boolean;
   isProcessing: boolean;
   canResize: boolean;
-  sourceSizeHint?: string;
-  open: () => void;
+  sourceSizeHint?: UiMessage;
+  open: (itemIds?: readonly string[]) => void;
   cancel: () => void;
   setWidth: (value: string) => void;
   setHeight: (value: string) => void;
@@ -44,9 +45,12 @@ export function useImageResize({
   const [keepAspect, setKeepAspect] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
 
+  const [targetIds, setTargetIds] = useState<readonly string[] | null>(null);
+  const imageIds = targetIds ?? selectedImageIds;
+
   const selectedImages = useMemo(
-    () => images.filter(img => selectedImageIds.includes(img.id)),
-    [images, selectedImageIds],
+    () => images.filter(img => imageIds.includes(img.id)),
+    [images, imageIds],
   );
   const resizableImages = useMemo(
     () => selectedImages.filter(img => img.mediaType === 'image'),
@@ -64,6 +68,7 @@ export function useImageResize({
   useEffect(() => {
     if (isOpen && !canResize) {
       setIsOpen(false);
+      setTargetIds(null);
     }
   }, [canResize, isOpen]);
 
@@ -77,28 +82,32 @@ export function useImageResize({
     setHeight(nextHeight.toString());
   }, [aspectRatio, isOpen, keepAspect, width]);
 
-  const showToast = useCallback((message: string) => {
+  const showToast = useCallback((message: UiMessage) => {
     setToastMessage(message);
     window.setTimeout(() => setToastMessage(null), 2000);
   }, [setToastMessage]);
 
-  const open = useCallback(() => {
-    if (!resizableImages.length) {
-      setError('Select an image to resize.');
+  const open = useCallback((itemIds?: readonly string[]) => {
+    const wanted = itemIds ?? selectedImageIds;
+    const targets = images.filter(img => wanted.includes(img.id));
+    const [referenceImage] = targets.filter(img => img.mediaType === 'image');
+    if (!referenceImage) {
+      setError({ key: 'resize.selectImage' });
       return;
     }
-    if (resizableImages.length !== selectedImages.length) {
-      setError('Resize is available for images only. Deselect videos to continue.');
+    if (targets.some(img => img.mediaType !== 'image')) {
+      setError({ key: 'resize.imagesOnly' });
       return;
     }
-    const referenceImage = resizableImages[0];
+    setTargetIds(itemIds ?? null);
     setWidth(Math.round(referenceImage.width).toString());
     setHeight(Math.round(referenceImage.height).toString());
     setIsOpen(true);
-  }, [resizableImages, selectedImages.length, setError]);
+  }, [images, selectedImageIds, setError]);
 
-  const cancel = useCallback(() => {
+  const close = useCallback(() => {
     setIsOpen(false);
+    setTargetIds(null);
   }, []);
 
   const updateWidth = useCallback((value: string) => {
@@ -129,12 +138,12 @@ export function useImageResize({
     const hasValidWidth = Number.isFinite(nextWidth) && nextWidth > 0;
     const hasValidHeight = Number.isFinite(nextHeight) && nextHeight > 0;
     if (!hasValidWidth || !hasValidHeight) {
-      setError('Enter width and height in pixels greater than zero.');
+      setError({ key: 'resize.invalidSize' });
       return;
     }
     if (!resizableImages.length) {
-      setIsOpen(false);
-      setError('Select an image to resize.');
+      close();
+      setError({ key: 'resize.selectImage' });
       return;
     }
 
@@ -151,15 +160,14 @@ export function useImageResize({
         }),
       }));
 
-      setIsOpen(false);
-      showToast(resized.length > 1 ? 'Resized selected images' : 'Resized image');
+      close();
+      showToast({ key: resized.length > 1 ? 'resize.doneMany' : 'resize.doneOne' });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to resize image.';
-      setError(message);
+      setError(err instanceof Error ? err.message : { key: 'resize.failed' });
     } finally {
       setIsProcessing(false);
     }
-  }, [handleCommit, height, resizableImages, setError, setState, showToast, width]);
+  }, [close, handleCommit, height, resizableImages, setError, setState, showToast, width]);
 
   return {
     isOpen,
@@ -168,9 +176,9 @@ export function useImageResize({
     keepAspect,
     isProcessing,
     canResize,
-    sourceSizeHint: resizableImages.some(preservesOriginalImage) ? 'SVG and GIF resize changes canvas dimensions. Original downloads keep the source dimensions and animation.' : undefined,
+    sourceSizeHint: resizableImages.some(preservesOriginalImage) ? { key: 'resize.originalHint' } : undefined,
     open,
-    cancel,
+    cancel: close,
     setWidth: updateWidth,
     setHeight: updateHeight,
     setKeepAspect,

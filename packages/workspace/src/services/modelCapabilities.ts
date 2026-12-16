@@ -1,3 +1,4 @@
+import { getVideoModelProvider } from './videoModelInputProfiles';
 import { getSeedance2VolcengineModelCapabilities } from './volcengineModels';
 import type { MessageKey, MessageValues, Translate } from '../../../localization/index.mjs';
 import { englishMessage } from '../localization/uiMessage';
@@ -57,7 +58,6 @@ import type { NanoBanana3Mode } from './nanoBanana3Config';
 import { isKlingV4VideoModel } from './klingV4Config';
 import { Tool } from '../types';
 import { getModelReferenceCapabilities } from './modelReferenceCapabilities';
-import { getEmbeddedVideoProvider } from '../utils/embeddedVideoRouting';
 import {
   SEEDANCE_REFERENCE_AUDIO_LIMIT,
   SEEDANCE_REFERENCE_IMAGE_LIMIT,
@@ -78,14 +78,8 @@ import {
 // toast copy, prompt placeholder, annotate/camera gates, negative-prompt visibility,
 // and the canvas selection affordance flags. Adding a model means adding ONE rule
 // here instead of editing scattered if-chains.
-//
-// This registry covers the UI-affordance layer only. Media roles and per-area limits
-// stay in VideoModelCapabilityProfile (utils/videoPromptAreas.ts) — compose, don't
-// duplicate.
 // -----------------------------------------------------------------------------------
 
-// Mode/variant state that refines a model's capabilities, mirroring the falOptions
-// argument of getVideoPromptAreaCapabilityProfile.
 export type ModelUiCapabilityContext = {
   klingVariant?: KlingVariant;
   klingO3Variant?: KlingO3Variant;
@@ -518,7 +512,7 @@ export const getModelUiCapabilities = (
     || selection.flux3KeyframesMode;
   const merged = {
     id: modelId,
-    provider: getSeedream55ModelProvider(modelId) ?? getEmbeddedVideoProvider(modelId),
+    provider: getSeedream55ModelProvider(modelId) ?? getVideoModelProvider(modelId),
     supportsTailFrame: false,
     maxReferenceImages: getMaxReferenceImages(modelId as FalModelId),
     referenceLimitToast: null,

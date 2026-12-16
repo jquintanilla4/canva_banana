@@ -9,6 +9,7 @@ import { beginWorkspaceSession } from '../../services/workspaceSession';
 import { isOverlapping } from '../../utils/canvasGeometry';
 import { useCanvasHistory } from '../useCanvasHistory';
 import { useSeedanceDraftFinalization } from '../useSeedanceDraftFinalization';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 vi.mock('../../services/volcengineService', async importOriginal => ({
   ...await importOriginal<typeof import('../../services/volcengineService')>(),
@@ -54,7 +55,7 @@ const falDraftVideo = (id: string): CanvasImage => ({
 });
 
 const renderDraft = (images: CanvasImage[]) => renderHook(() => {
-  const history = useCanvasHistory({ images, paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+  const history = useCanvasHistory({ images, paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH });
   const [, setFalJobs] = useState<FalQueueJob[]>([]);
   const [error, setError] = useState<string | null>(null);
   const { renderDraft: finalize, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames } = useSeedanceDraftFinalization({ ...history, setFalJobs, setError });
@@ -167,7 +168,7 @@ describe('Seedance Draft finalization', () => {
     expect(render.mock.calls[0]?.[0]).toEqual({ kind: 'resume', requestId: 'expired-final' });
     expect(result.current.error).toContain('You can render it again');
     expect(render).toHaveBeenCalledOnce();
-    act(() => result.current.resetHistory({ images: [source], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
+    act(() => result.current.resetHistory({ images: [source], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH }));
 
     await act(async () => result.current.finalize(source.id, '4k'));
     expect(render.mock.calls[1]?.[0]).toMatchObject({ kind: 'finalize', draftTaskId: 'draft-task', resolution: '4k' });
@@ -200,7 +201,7 @@ describe('Seedance Draft finalization', () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('final', { headers: { 'Content-Type': 'video/mp4' } })));
 
     await act(async () => result.current.finalize(saved.id, '4k'));
-    act(() => result.current.resetHistory({ images: [earlier], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
+    act(() => result.current.resetHistory({ images: [earlier], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH }));
     await act(async () => result.current.finalize(earlier.id, '4k'));
 
     expect(render.mock.calls.map(([command]) => command)).toEqual([
@@ -260,12 +261,12 @@ describe('Seedance Draft finalization', () => {
     expect(restoredDraft.metadata?.generation?.seedanceDraft?.finalizations?.['4k'])
       .toEqual({ kind: 'submitting', restoredRequestId: 'older-final' });
 
-    act(() => result.current.resetHistory({ images: [source], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
+    act(() => result.current.resetHistory({ images: [source], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH }));
     await act(async () => result.current.finalize(source.id, '4k'));
     expect(render).toHaveBeenCalledTimes(2);
 
     localStorage.clear();
-    act(() => result.current.resetHistory({ images: [restoredDraft], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
+    act(() => result.current.resetHistory({ images: [restoredDraft], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH }));
     await act(async () => result.current.finalize(source.id, '4k'));
     expect(render).toHaveBeenCalledTimes(2);
 
@@ -316,7 +317,7 @@ describe('Seedance Draft finalization', () => {
       let pending!: Promise<void>;
       await act(async () => { pending = result.current.finalize('original', '4k'); });
       if (closeMode === 'closed') closeWorkspace();
-      else act(() => result.current.resetHistory({ images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
+      else act(() => result.current.resetHistory({ images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH }));
       await act(async () => {
         acquireLock();
         await pending;
@@ -343,7 +344,7 @@ describe('Seedance Draft finalization', () => {
     let pending!: Promise<void>;
     await act(async () => { pending = result.current.finalize('original', '1080p'); });
     expect(fetchMock).toHaveBeenCalledOnce();
-    act(() => result.current.resetHistory({ images: [draftVideo('other-document')], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
+    act(() => result.current.resetHistory({ images: [draftVideo('other-document')], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH }));
     await act(async () => {
       finishDownload(new Response('final', { headers: { 'Content-Type': 'video/mp4' } }));
       await pending;
@@ -351,7 +352,7 @@ describe('Seedance Draft finalization', () => {
     expect(result.current.images.map(image => image.id)).toEqual(['other-document']);
     expect(result.current.images[0].metadata?.generation?.seedanceDraft?.finalizations).toBeUndefined();
 
-    act(() => result.current.resetHistory({ images: [source], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
+    act(() => result.current.resetHistory({ images: [source], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH }));
     await act(async () => result.current.finalize('original', '1080p'));
     expect(render.mock.calls[1]?.[0]).toEqual({ kind: 'resume', requestId: 'final-task' });
     expect(result.current.images).toHaveLength(2);
@@ -370,12 +371,12 @@ describe('Seedance Draft finalization', () => {
     await act(async () => { pending = result.current.finalize(source.id, '1080p'); });
     const saved = result.current.images;
     expect(saved[0].metadata?.generation?.seedanceDraft?.finalizations?.['1080p']).toEqual({ kind: 'submitting' });
-    act(() => result.current.resetHistory({ images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
+    act(() => result.current.resetHistory({ images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH }));
     await act(async () => {
       rejectSubmission(new VolcengineDraftSubmissionRejected('Rate limited'));
       await pending;
     });
-    act(() => result.current.resetHistory({ images: saved, paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }));
+    act(() => result.current.resetHistory({ images: saved, paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH }));
     await act(async () => result.current.finalize(source.id, '1080p'));
     expect(render).toHaveBeenCalledTimes(2);
   });

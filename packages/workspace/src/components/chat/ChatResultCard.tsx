@@ -50,6 +50,7 @@ const EDIT_LABEL_KEYS: Record<CanvasEditCard['action'], { one: MessageKey; other
   boundingBoxes: { one: 'agent.result.edit.boundingBoxes.one', other: 'agent.result.edit.boundingBoxes.other' },
   videoArea: { one: 'agent.result.edit.videoArea.one', other: 'agent.result.edit.videoArea.other' },
   videoBar: { one: 'agent.result.edit.videoBar.one', other: 'agent.result.edit.videoBar.other' },
+  nodes: { one: 'agent.result.edit.nodes.one', other: 'agent.result.edit.nodes.other' },
   removeBackground: { one: 'agent.result.edit.removeBackground.one', other: 'agent.result.edit.removeBackground.other' },
 };
 
@@ -133,7 +134,9 @@ const MediaCardView: React.FC<{ card: MediaCard; actions: ResultCardActions }> =
   return (
     <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5">
       <p className="mb-2 text-[11px] font-semibold text-gray-400">
-        {t('agent.result.media.added', { count: card.mediaIds.length, model: card.modelLabel })}
+        {card.modelLabel
+          ? t('agent.result.media.added', { count: card.mediaIds.length, model: card.modelLabel })
+          : t('agent.result.media.addedMixed', { count: card.mediaIds.length })}
       </p>
       {present.length > 0 ? (
         <>

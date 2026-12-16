@@ -300,8 +300,6 @@ const drawPathLayer = (
 
 // One pattern-filled rect replaces the CSS radial-gradient background, whose
 // backgroundPosition changes forced a full-viewport DOM repaint on every pan frame.
-// This paints its own canvas, which sits UNDER the DOM overlays (video prompt area
-// panels) that the CSS background used to sit under — the scene canvas is above them.
 export const drawDotGridLayer = (
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
@@ -531,6 +529,10 @@ const drawVideoPlaceholder = (
   ctx.fill(); // Mark the placeholder as playable media.
 };
 
+const PASSIVE_OUTLINE_COLOR = 'rgb(103 232 249 / 0.7)';
+const PASSIVE_OUTLINE_WIDTH_PX = 1.5;
+const PASSIVE_OUTLINE_GAP_PX = 8;
+
 type DrawCanvasArgs = {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
@@ -568,6 +570,7 @@ type DrawCanvasArgs = {
   gifPlayback?: GifPlayback;
   audioPlaybackTimes?: Readonly<Record<string, number>>;
   soundItemIds?: ReadonlySet<string> | null;
+  outlinedItemIds?: ReadonlySet<string>;
   isPresentationMode?: boolean;
   // True while a view gesture (pan or zoom) is in flight; expensive reconciliation (LOD
   // tier jobs, path scale-drift re-raster) is deferred to the settle frame that follows.
@@ -611,6 +614,7 @@ export function drawCanvas({
   gifPlayback,
   audioPlaybackTimes,
   soundItemIds = null,
+  outlinedItemIds,
   isPresentationMode = false,
   isViewGesture = false,
 }: DrawCanvasArgs) {
@@ -863,6 +867,15 @@ export function drawCanvas({
       ctx.lineWidth = 4 / scale;
       ctx.setLineDash([6 / scale, 4 / scale]);
       ctx.strokeRect(baseX - padding, baseY - padding, image.width + padding * 2, image.height + padding * 2);
+      ctx.setLineDash([]);
+    }
+
+    if (shouldShowCanvasChrome && outlinedItemIds?.has(image.id)) {
+      const gap = PASSIVE_OUTLINE_GAP_PX / scale;
+      ctx.strokeStyle = PASSIVE_OUTLINE_COLOR;
+      ctx.lineWidth = PASSIVE_OUTLINE_WIDTH_PX / scale;
+      ctx.setLineDash([5 / scale, 4 / scale]);
+      ctx.strokeRect(baseX - gap, baseY - gap, image.width + gap * 2, image.height + gap * 2);
       ctx.setLineDash([]);
     }
 

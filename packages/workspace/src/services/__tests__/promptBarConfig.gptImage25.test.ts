@@ -7,6 +7,7 @@ import { buildSnapshotBinaryFromState, snapshotBinaryToBlob, restoreSnapshotFrom
 import type { GenerationInputs } from '../../types';
 import { getGptImage25Endpoint } from '../gptImage25Config';
 import { resolveGenerationTransferOptions } from '../../utils/generationTransferSettings';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 const generation: GenerationInputs = { kind: 'text_to_image', prompt: 'A subject', provider: 'fal', modelId: GPT_IMAGE_25_MODEL_ID, modelMode: 'image' };
 
@@ -92,7 +93,7 @@ describe('GPT Image 2.5 controls and saved settings', () => {
       const savedGeneration: GenerationInputs = { ...generation, falOptions: { gptImage25Variant: 'flare', gptImage25Quality: 'max', gptImage25Background: 'transparent', imageSizeSelection, numImages: 4 } };
       const binary = await buildSnapshotBinaryFromState({
         images: [{ id: 'gpt25-image', element: document.createElement('img'), mediaType: 'image', x: 0, y: 0, width: 1024, height: 1024, rotation: 0, naturalWidth: 1024, naturalHeight: 1024, file: new File(['image'], 'image.png', { type: 'image/png' }), metadata: { source: 'generated', generation: savedGeneration } }],
-        notes: [], paths: [], videoPromptAreas: [], videoPromptBars: [], meta: {} as SnapshotMetaState,
+        notes: [], paths: [], nodeGraph: EMPTY_NODE_GRAPH, meta: {} as SnapshotMetaState,
       });
       const restored = await restoreSnapshotFromFile(new File([snapshotBinaryToBlob(binary)], 'gpt25.bcsnap', { type: 'application/octet-stream' }), { brushSize: 20, eraserSize: 20, brushColor: '#000000' });
       expect(restored.images[0]?.metadata?.generation).toMatchObject(savedGeneration);

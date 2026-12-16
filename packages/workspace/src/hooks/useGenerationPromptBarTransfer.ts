@@ -37,8 +37,6 @@ interface UseGenerationPromptBarTransferArgs {
   setPrompt: Dispatch<SetStateAction<string>>;
   transferFluxImageLayout?: (regions: readonly FluxImageBoundingBox[], prompt: string) => void;
   setCameraSettings: Dispatch<SetStateAction<CameraSettingsSelection>>;
-  setActiveEmbeddedPromptBarId: Dispatch<SetStateAction<string | null>>;
-  setSelectedVideoPromptAreaId: Dispatch<SetStateAction<string | null>>;
   setVideoNegativePromptForModel: (modelId: FalVideoModelId, value: string) => void;
   setToastMessage: Dispatch<SetStateAction<string | null>>;
   resetEditContext: () => void;
@@ -76,8 +74,6 @@ export const useGenerationPromptBarTransfer = ({
   setPrompt,
   transferFluxImageLayout,
   setCameraSettings,
-  setActiveEmbeddedPromptBarId,
-  setSelectedVideoPromptAreaId,
   setVideoNegativePromptForModel,
   setToastMessage,
   resetEditContext,
@@ -130,7 +126,6 @@ export const useGenerationPromptBarTransfer = ({
 
     const generation = restoreNanoBanana3Prompt(saved);
     setCameraSettings(cloneCameraSelection(EMPTY_CAMERA_SELECTION)); // Saved prompts already include any camera prefix.
-    setActiveEmbeddedPromptBarId(null);
     setPromptFocusRequestToken(token => token + 1);
 
     const requestedApiProvider: ApiProviderId = generation.provider === 'google' ? 'google' : 'fal';
@@ -156,7 +151,6 @@ export const useGenerationPromptBarTransfer = ({
     setVideoLastFrameImageId(restoredSelection.videoLastFrameImageId);
     setSourceVideoId(restoredSelection.sourceVideoId);
     setSourceAudioId(restoredSelection.sourceAudioId);
-    setSelectedVideoPromptAreaId(null);
 
     const normalizedModelId = generation.provider === 'fal' ? normalizeFalModelId(generation.modelId) : undefined;
     if (transferFluxImageLayout && getFlux3ImageSelectorModelId(normalizedModelId)) {
@@ -185,7 +179,6 @@ export const useGenerationPromptBarTransfer = ({
     displayedImages,
     providerAvailability,
     resetEditContext,
-    setActiveEmbeddedPromptBarId,
     setApiProvider,
     setCameraSettings,
     setElementImageIds,
@@ -196,7 +189,6 @@ export const useGenerationPromptBarTransfer = ({
     setReferenceVideoIds,
     setSeedanceReferenceOrderIds,
     setSelectedImageIds,
-    setSelectedVideoPromptAreaId,
     setSourceAudioId,
     setSourceVideoId,
     showTransferToast,

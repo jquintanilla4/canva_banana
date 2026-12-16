@@ -35,10 +35,12 @@ import {
 } from './secret-storage-state.mjs';
 import { SecretStoreReadError, createSettingsSecretStore, resolveDesktopSecretsPath } from './settings-secret-store.mjs';
 import { discardStaleSettingsCopies, migratePlaintextSecrets, removeOrphanedSettingsTempFiles } from './settings-secret-migration.mjs';
+import { buildAboutPanelOptions } from './about-panel.mjs';
 import { APPLICATION_MENU_ITEM_IDS, FILE_MENU_COMMANDS, buildApplicationMenuTemplate } from './application-menu.mjs';
 import { readLocalePreference, writeLocalePreference } from './locale-preference.mjs';
 import { buildPromptContextMenuTemplate, isTextEntryContextMenuTarget } from './prompt-context-menu.mjs';
 import { createAppQuitBarrier } from './app-quit-barrier.mjs';
+import { createLeaveGuard, createSettingsChange } from './leave-guard.mjs';
 import { createBoundedHttpServerShutdown } from './bounded-http-server-shutdown.mjs';
 import { createManagedServiceLifecycle } from './managed-service-lifecycle.mjs';
 import { buildPythonBackendEnv } from './python-backend-env.mjs';
@@ -51,6 +53,8 @@ import {
   writeSelectedAppIconId,
 } from './app-icon-store.mjs';
 import { createChatHistoryStore } from './chat-history-store.mjs';
+import { claimFreeFile, cleanAutoDownloadFileName, createAutoDownloadFolders } from './auto-download-folders.mjs';
+import { createNodeTemplateStore } from './node-template-store.mjs';
 import { writeClipboardText } from './clipboard-service.mjs';
 import { createSnapshotBackupCoordinator } from './snapshot-backup-coordinator.mjs';
 import { openSnapshotBackupSource } from './snapshot-backup-open.mjs';
@@ -82,7 +86,9 @@ import {
   assertSnapshotDataCanBeWritten,
   assertSnapshotFileCanBeOpened,
   getAttachmentContentDisposition,
+  getSnapshotBackupKind,
   getSnapshotBackupKindLimits,
+  MAX_SNAPSHOT_ORIGINAL_BACKUP_COUNT,
   getSnapshotBackupTransactionBaseBytes,
   selectSnapshotBackupsToPrune,
   isAutosaveEligibleSnapshotFileName,
@@ -220,10 +226,38 @@ const desktopTrialGate = createDesktopTrialGate({
     BrowserWindow.getAllWindows().forEach(window => window.hide()); // Hide app content before the blocking dialog appears.
     Menu.setApplicationMenu(null);
   },
-  quit: () => app.quit(), // The existing quit barrier performs service and snapshot cleanup.
+  quit: () => {
+    leaveGuard.reset();
+    app.quit();
+  },
 });
 
 const chatHistoryStore = createChatHistoryStore({ getHistoryPath: getChatHistoryPath });
+const autoDownloadFolders = createAutoDownloadFolders({
+  getStorePath: () => join(app.getPath('userData'), 'auto-download-folders.json'),
+  pickFolder: async () => {
+    const options = { title: t('desktop.autoDownload.chooseFolder'), buttonLabel: t('desktop.autoDownload.useFolder'), properties: ['openDirectory', 'createDirectory'] };
+    const result = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? undefined : result.filePaths[0];
+  },
+});
+const nodeTemplateStore = createNodeTemplateStore({ getStorePath: () => join(app.getPath('userData'), 'node-templates.json') });
+const LEAVE_BUTTON = 1;
+const leaveGuard = createLeaveGuard({
+  ask: reason => {
+    const isSettingsChange = reason === 'settings';
+    const options = {
+      type: 'warning',
+      buttons: [t('desktop.leaveRunning.stay'), t(isSettingsChange ? 'desktop.leaveRunning.apply' : 'desktop.leaveRunning.leave')],
+      defaultId: 0,
+      cancelId: 0,
+      message: t('desktop.leaveRunning.message'),
+      detail: t(isSettingsChange ? 'desktop.leaveRunning.applyDetail' : 'desktop.leaveRunning.detail'),
+    };
+    const answer = mainWindow && !mainWindow.isDestroyed() ? dialog.showMessageBoxSync(mainWindow, options) : dialog.showMessageBoxSync(options);
+    return answer === LEAVE_BUTTON;
+  },
+});
 const snapshotAutosaveTargets = new Map();
 const snapshotWriteSessions = new Map();
 const snapshotWriteOperations = new Set();
@@ -393,13 +427,14 @@ const normalizeBackupSummary = (payload, size = payload?.size) => {
   const id = assertSnapshotSessionId(payload?.id, 'Backup id is invalid.');
   const createdAt = Number.isFinite(payload?.createdAt) ? payload.createdAt : Date.now();
   const updatedAt = Number.isFinite(payload?.updatedAt) ? payload.updatedAt : Date.now();
+  const kind = getSnapshotBackupKind(payload);
   return {
     id,
     createdAt,
     updatedAt,
     fileName: sanitizeSnapshotFileName(payload?.fileName),
     size: Number.isSafeInteger(size) && size >= 0 ? size : 0,
-    ...(payload?.kind === 'safety' ? { kind: 'safety' } : {}),
+    ...(kind ? { kind } : {}),
   };
 };
 
@@ -1464,6 +1499,7 @@ const clearChatHistoryFromMenu = async () => {
 };
 
 const installApplicationMenu = () => {
+  app.setAboutPanelOptions(buildAboutPanelOptions({ appName: app.name, version: app.getVersion(), appInfo: localization.appInfo, t }));
   const template = buildApplicationMenuTemplate({
     platform: process.platform,
     appName: app.name,
@@ -1584,15 +1620,19 @@ const createMainWindow = async () => {
     }
   });
 
+  createdWindow.webContents.on('will-prevent-unload', leaveGuard.handleUnload);
   createdWindow.webContents.on('render-process-gone', () => {
+    leaveGuard.reset();
     void releaseRendererSnapshotResources(rendererOwnerId); // A crash destroys the document that owns open snapshot resources.
   });
   createdWindow.webContents.on('did-navigate', () => {
+    leaveGuard.reset();
     void releaseRendererSnapshotResources(rendererOwnerId); // A reload replaces the document and its resource closer list.
   });
 
   await createdWindow.loadURL(getRendererUrl());
   createdWindow.on('closed', () => {
+    leaveGuard.reset();
     void releaseRendererSnapshotResources(rendererOwnerId); // A reopened window must not inherit resources from the old one.
     if (mainWindow === createdWindow) {
       mainWindow = null; // Avoid clearing a newer window if an older one closes late.
@@ -1639,7 +1679,7 @@ const startDesktopApp = async () => {
   if (!await desktopTrialGate.initialize()) return;
   await loadDesktopEnv();
   await reconcileSnapshotBackupDirectory(getSnapshotBackupDir()).catch(error => console.error('Snapshot backup recovery failed.', error));
-  await pruneSnapshotBackups({ safetyLimit: MAX_SNAPSHOT_SAFETY_BACKUP_COUNT }).catch(error => console.error('Snapshot backup pruning failed.', error));
+  await pruneSnapshotBackups({ safetyLimit: MAX_SNAPSHOT_SAFETY_BACKUP_COUNT, originalLimit: MAX_SNAPSHOT_ORIGINAL_BACKUP_COUNT }).catch(error => console.error('Snapshot backup pruning failed.', error));
   session.defaultSession.protocol.handle(SNAPSHOT_MEDIA_PROTOCOL, handleSnapshotMediaProtocolRequest);
   session.defaultSession.on('will-download', (_event, item, webContents) => {
     snapshotDownloadCoordinator.claim({
@@ -2007,6 +2047,27 @@ ipcMain.handle('canva-banana:save-chat-history', async (event, snapshot) => {
   return chatHistoryStore.save(snapshot ?? { revision: -1, conversations: [], folders: [] });
 });
 
+ipcMain.on('canva-banana:set-node-runs', (_event, isRunning) => leaveGuard.setRunning(isRunning));
+
+ipcMain.handle('canva-banana:is-leaving', () => leaveGuard.isLeaving());
+
+ipcMain.handle('canva-banana:load-node-templates', () => nodeTemplateStore.load());
+
+ipcMain.handle('canva-banana:save-node-templates', (_event, payload) => nodeTemplateStore.save(payload));
+
+ipcMain.handle('canva-banana:auto-download-choose-folder', () => autoDownloadFolders.choose());
+
+ipcMain.handle('canva-banana:auto-download-check-folder', (_event, payload) => autoDownloadFolders.check(payload?.folderId));
+
+ipcMain.handle('canva-banana:auto-download-begin-write', async (event, payload) => {
+  const owner = rendererResourceEpochs.capture(event.sender.id);
+  const fileName = cleanAutoDownloadFileName(payload?.fileName);
+  const { status, path } = await autoDownloadFolders.locate(payload?.folderId);
+  if (status !== 'ready') return { status };
+  const { writeId } = await mediaArchiveWriteController.begin({ targetPath: join(path, fileName), owner, claimTarget: claimFreeFile });
+  return { status, writeId };
+});
+
 ipcMain.handle('canva-banana:get-settings-status', () => buildSettingsStatus());
 
 ipcMain.handle('canva-banana:clipboard-write-text', (_event, text) => writeClipboardText(clipboard, text));
@@ -2026,15 +2087,20 @@ ipcMain.handle('canva-banana:app-icon-set-selected', async (event, iconId) => {
   return buildCurrentAppIconState();
 });
 
-ipcMain.handle('canva-banana:restart-services', async (event) => {
+const changeSettings = createSettingsChange({
+  leaveGuard,
+  getStatus: () => buildSettingsStatus(),
+  reload: sender => {
+    const targetWindow = BrowserWindow.fromWebContents(sender);
+    setTimeout(() => targetWindow?.webContents.reload(), 150).unref();
+  },
+});
+
+ipcMain.handle('canva-banana:restart-services', event => changeSettings(event.sender, async () => {
   const wasTokenHubEnabled = runtimeConfig?.tokenHubSeedanceEnabled;
   await runSettingsMutationThenRestart(() => reloadStoredSecrets());
-  if (wasTokenHubEnabled !== runtimeConfig?.tokenHubSeedanceEnabled) {
-    const targetWindow = BrowserWindow.fromWebContents(event.sender);
-    setTimeout(() => targetWindow?.webContents.reload(), 150).unref();
-  }
-  return buildSettingsStatus();
-});
+  return wasTokenHubEnabled !== runtimeConfig?.tokenHubSeedanceEnabled;
+}));
 
 const readEnvFileForUpdate = async (envPath) => {
   const failures = await settleTargetStaleFiles(envPath);
@@ -2114,16 +2180,13 @@ const runSettingsMutationThenRestart = async (mutation) => {
   return result;
 };
 
-ipcMain.handle('canva-banana:clear-settings', async (event, keys) => {
+ipcMain.handle('canva-banana:clear-settings', (event, keys) => changeSettings(event.sender, async () => {
   const requestedKeys = Array.isArray(keys) ? keys : [];
   await runSettingsMutationThenRestart(() => (
     app.isPackaged ? clearPackagedDesktopSettings(requestedKeys) : clearSettingsFromEnvFile(requestedKeys)
   ));
-  const status = buildSettingsStatus();
-  const targetWindow = BrowserWindow.fromWebContents(event.sender);
-  setTimeout(() => targetWindow?.webContents.reload(), 150).unref();
-  return status;
-});
+  return true;
+}));
 
 const saveSettingsToEnvFile = async (updates) => {
   const content = await readEnvFileForUpdate(getDesktopSettingsPath());
@@ -2230,19 +2293,17 @@ const savePackagedDesktopSettings = async (updates) => {
   }
 };
 
-ipcMain.handle('canva-banana:save-settings', async (event, payload) => {
+ipcMain.handle('canva-banana:save-settings', (event, payload) => changeSettings(event.sender, async () => {
   const updates = payload && typeof payload === 'object' ? payload : {};
   const warning = await runSettingsMutationThenRestart(() => (
     app.isPackaged ? savePackagedDesktopSettings(updates) : saveSettingsToEnvFile(updates)
   ));
-  const status = buildSettingsStatus();
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
   if (warning && targetWindow && !targetWindow.isDestroyed()) {
     await dialog.showMessageBox(targetWindow, { type: 'warning', message: warning });
   }
-  setTimeout(() => targetWindow?.webContents.reload(), 150).unref();
-  return status;
-});
+  return true;
+}));
 
 app.on('window-all-closed', () => {
   if (!isMac()) {
@@ -2267,7 +2328,7 @@ const cleanupBeforeQuit = async () => {
   });
 };
 
-app.on('before-quit', createAppQuitBarrier({
+app.on('before-quit', leaveGuard.handleQuit(createAppQuitBarrier({
   cleanup: cleanupBeforeQuit,
   quit: () => app.quit(),
-}));
+})));

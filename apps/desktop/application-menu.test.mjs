@@ -94,6 +94,18 @@ describe('application menu template', () => {
     expect(labels).not.toContain('Clear Chat History...');
   });
 
+  it('starts the Mac app menu with the standard About item', () => {
+    const template = buildApplicationMenuTemplate({ appName: 'The Institute', fileMenuState: {}, handlers: buildHandlers() });
+
+    expect(template[0].submenu[0]).toEqual({ role: 'about', label: 'About The Institute' });
+  });
+
+  it('ends the Windows Help menu with the standard About item', () => {
+    const template = buildApplicationMenuTemplate({ platform: 'win32', appName: 'The Institute', fileMenuState: {}, handlers: buildHandlers() });
+
+    expect(template.at(-1).submenu.at(-1)).toEqual({ role: 'about', label: 'About The Institute' });
+  });
+
   it('wires Change Icon to its app menu handler', () => {
     const handlers = buildHandlers();
     const template = buildApplicationMenuTemplate({

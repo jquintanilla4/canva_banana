@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApprovalSummary } from '../transcriptTypes';
-import { createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../../test/fakeAgentHost';
+import { createFakeAgentHost, createToolContext, fakeCanvasItem, fakeNode } from '../../../test/fakeAgentHost';
 import { replaceCanvasTool } from '../tools/replaceCanvasTools';
 
 const BACKUP = { id: 'backup-1', fileName: 'scene.bcsnap', updatedAt: Date.UTC(2026, 11, 1), size: 100 };
@@ -153,5 +153,30 @@ describe('replace_canvas', () => {
     };
     expect((await errorOf(replaceCanvasTool.run({ action: 'open_file' }, context))).code).toBe('canvas_changed');
     expect(state.items.map(item => item.id)).toEqual(['late']);
+  });
+
+  it.each([['a full', false], ['an empty', true]])('says in the approval that a node is running, also on %s canvas', async (_label, isEmpty) => {
+    const { context, approvals, state } = setup('denied');
+    if (isEmpty) state.items = [];
+    state.nodes = [fakeNode('node', { state: 'running' })];
+    expect((await replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context)).result).toMatchObject({ denied: true });
+    expect(approvals).toMatchObject([{ replaceCanvas: { source: 'backup', nodesRunning: true } }]);
+    expect(state.safetyBackups).toBe(0);
+  });
+
+  it('replaces nothing when a node run started after the user was asked', async () => {
+    const { context, state } = setup(async () => {
+      state.nodes = [fakeNode('node', { state: 'running' })];
+      return 'approved';
+    });
+    expect((await errorOf(replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context))).code).toBe('nodes_running');
+    expect(state.items).toHaveLength(1);
+  });
+
+  it('tells the user when the backup is the original of an older file', async () => {
+    const { context, approvals, state } = setup();
+    state.backups = [{ ...BACKUP, kind: 'original' }];
+    await replaceCanvasTool.run({ action: 'restore_backup', backupId: 'backup-1' }, context);
+    expect(approvals[0].replaceCanvas).toMatchObject({ originalCopy: true });
   });
 });

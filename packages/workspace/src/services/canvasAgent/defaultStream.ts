@@ -3,8 +3,8 @@ import { getSecureBackendApiBaseUrl, getSecureBackendAuthHeaders } from '../secu
 import { workspaceFetch } from '../workspaceSession';
 import { createCanvasAgentStreamFn } from './proxyStream';
 
-export const createDefaultCanvasAgentStreamFn = (): StreamFn => createCanvasAgentStreamFn({
+export const createDefaultCanvasAgentStreamFn = (fetchImpl: typeof fetch = workspaceFetch): StreamFn => createCanvasAgentStreamFn({
   getBaseUrl: getSecureBackendApiBaseUrl,
   getHeaders: getSecureBackendAuthHeaders,
-  fetchImpl: workspaceFetch,
+  fetchImpl,
 });

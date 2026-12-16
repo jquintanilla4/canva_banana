@@ -135,33 +135,6 @@ const renderPromptBar = (overrides: Partial<React.ComponentProps<typeof PromptBa
   />
 );
 
-const renderInlinePromptBar = (
-  maxInlineWidthPx?: number,
-  overrides: Partial<React.ComponentProps<typeof PromptBar>> = {},
-) => render(
-  <PromptBar
-    layout="inline"
-    prompt="Animate the subject"
-    onPromptChange={vi.fn()}
-    onSubmit={vi.fn()}
-    isLoading={false}
-    inputDisabled={false}
-    submitDisabled={false}
-    modelOptions={[
-      { value: 'seedance-2', label: 'Seedance 2' },
-      { value: 'wan-2.7', label: 'Wan 2.7' },
-    ]}
-    selectedModel="seedance-2"
-    onModelChange={vi.fn()}
-    modelSelectDisabled={false}
-    modelMode="video"
-    onModelModeChange={vi.fn()}
-    modelControls={modelControls}
-    maxInlineWidthPx={maxInlineWidthPx}
-    {...overrides}
-  />
-);
-
 const renderHeygenPromptBar = () => render(
   <PromptBar
     prompt=""
@@ -644,12 +617,12 @@ describe('PromptBar layout', () => {
     expect(parseFloat(footer.style.maxWidth)).toBeCloseTo(BASE_PROMPT_BAR_MAX_WIDTH_PX + 320, 1);
   });
 
-  it.each(['footer', 'inline'] as const)('shrinks %s controls after GIF changes to PNG and expands again', async (layout) => {
+  it('shrinks footer controls after GIF changes to PNG and expands again', async () => {
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
       configurable: true,
       get(this: HTMLElement) {
         if (this.getAttribute?.('data-testid') === 'prompt-bar-control-viewport') {
-          const shell = this.closest<HTMLElement>(`[data-testid="prompt-bar-${layout}"]`);
+          const shell = this.closest<HTMLElement>('[data-testid="prompt-bar-footer"]');
           const shellWidth = Number.parseFloat(shell?.style.maxWidth ?? '');
           return 620 + shellWidth - BASE_PROMPT_BAR_MAX_WIDTH_PX;
         }
@@ -670,7 +643,6 @@ describe('PromptBar layout', () => {
       const [format, setFormat] = React.useState('gif');
       return (
         <PromptBar
-          layout={layout}
           prompt="Design an image"
           onPromptChange={vi.fn()}
           onSubmit={vi.fn()}
@@ -696,17 +668,16 @@ describe('PromptBar layout', () => {
     };
     render(<Harness />);
     await flushPromptBarLayout();
-    const shell = screen.getByTestId(`prompt-bar-${layout}`);
+    const shell = screen.getByTestId('prompt-bar-footer');
     expect(parseFloat(shell.style.maxWidth)).toBeCloseTo(BASE_PROMPT_BAR_MAX_WIDTH_PX + 320, 1);
 
     for (const format of ['PNG', 'GIF', 'PNG']) {
       fireEvent.click(screen.getByRole('combobox', { name: 'Select output format' }));
       fireEvent.click(screen.getByRole('option', { name: format }));
       await flushPromptBarLayout();
-      expect(screen.getByTestId(`prompt-bar-${layout}`)).toBe(shell);
+      expect(screen.getByTestId('prompt-bar-footer')).toBe(shell);
       const expectedWidth = BASE_PROMPT_BAR_MAX_WIDTH_PX + (format === 'GIF' ? 320 : 0);
       expect(parseFloat(shell.style.maxWidth)).toBeCloseTo(expectedWidth, 1);
-      if (layout === 'inline') expect(parseFloat(shell.style.width)).toBeCloseTo(expectedWidth, 1);
     }
   });
 
@@ -749,32 +720,6 @@ describe('PromptBar layout', () => {
 
     expect(parseFloat(footer.style.maxWidth)).toBeCloseTo(expectedViewportClampPx, 1);
     expect(parseFloat(footer.style.maxWidth)).toBeLessThan(BASE_PROMPT_BAR_MAX_WIDTH_PX + 320);
-  });
-
-  it('reuses the shared computed width for inline full-size prompt bars', async () => {
-    installControlWidthMocks({ viewportWidth: 620, stripWidth: 940 });
-    renderInlinePromptBar();
-    await flushPromptBarLayout();
-
-    const inline = screen.getByTestId('prompt-bar-inline');
-
-    expect(parseFloat(inline.style.width)).toBeCloseTo(BASE_PROMPT_BAR_MAX_WIDTH_PX + 320, 1);
-    expect(parseFloat(inline.style.maxWidth)).toBeCloseTo(BASE_PROMPT_BAR_MAX_WIDTH_PX + 320, 1);
-  });
-
-  it('caps inline prompt bars to the provided width while keeping the controls scrollable', async () => {
-    installControlWidthMocks({ viewportWidth: 620, stripWidth: 940 });
-    renderInlinePromptBar(540);
-    await flushPromptBarLayout();
-
-    const inline = screen.getByTestId('prompt-bar-inline');
-    const controlsViewport = screen.getByTestId('prompt-bar-control-viewport');
-    const controlsStrip = screen.getByTestId('prompt-bar-control-strip');
-
-    expect(parseFloat(inline.style.width)).toBe(540);
-    expect(parseFloat(inline.style.maxWidth)).toBe(540);
-    expect(controlsViewport.className).toContain('overflow-x-auto');
-    expect(controlsStrip.className).toContain('flex-nowrap');
   });
 
   it('restores picker controls after returning from mini mode', async () => {

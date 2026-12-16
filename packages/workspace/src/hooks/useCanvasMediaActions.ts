@@ -1,4 +1,4 @@
-import { type SvgDownloadFormat, cropCanvasImage, removeImageBackground } from '../services/imageOperations';
+import { type SvgDownloadFormat, cropCanvasImage, removeImageBackground, type BackgroundPlacement, type BackgroundResult } from '../services/imageOperations';
 import { isGifFile, isGifImage } from '../services/gifMedia';
 import { confirmRasterCopies, preservesOriginalImage } from '../services/stillImagePolicy';
 import { isSvgFile, isSvgImage, normalizeImageFile } from '../services/svgMedia';
@@ -19,7 +19,10 @@ import {
   downloadCanvasMediaSelection,
   type CanvasMediaDownloadProgress,
 } from '../services/canvasMediaDownloadService';
+import { placeImagesAfterCanvasTail } from '../utils/canvasGeometry';
 import type { AppState, CommitOverrides } from './useCanvasHistory';
+import type { GenerationRunObserver } from './useGeneration';
+import type { UiMessage } from '../localization/uiMessage';
 
 type CropModeState = { imageId: string; rect: { x: number; y: number; width: number; height: number; }; };
 type TransformModeState = { imageId: string; };
@@ -36,23 +39,26 @@ type UseCanvasMediaActionsArgs = {
   setSelectedImageIds: (ids: string[]) => void;
   setReferenceImageIds: (ids: string[]) => void;
   setTool: (tool: Tool) => void;
-  setError: (message: string | null) => void;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setError: (message: UiMessage | null) => void;
+  setToastMessage: Dispatch<SetStateAction<UiMessage | null>>;
   setLiveImages: (images: CanvasImage[] | null) => void;
   // handleCommit can take overrides when a caller already has the next slices computed.
   handleCommit: (overrides?: CommitOverrides) => void;
 };
+
+export type PlaceUploads = (state: AppState, added: CanvasImage[]) => AppState;
 
 type UseCanvasMediaActionsResult = {
   cropMode: CropModeState | null;
   transformMode: TransformModeState | null;
   isRemovingBackground: boolean;
   downloadProgress: CanvasMediaDownloadProgress | null;
-  handleFilesDrop: (files: FileList, point: Point) => void;
+  handleFilesDrop: (files: FileList, point: Point, place?: PlaceUploads) => void;
   handleFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  handleDownload: () => void;
+  handleDownload: (itemIds?: readonly string[]) => void;
   downloadItems: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
-  handleBackgroundRemoval: () => Promise<void>;
+  handleBackgroundRemoval: (imageId?: string) => Promise<void>;
+  addWithoutBackground: (imageId: string, observer?: Pick<GenerationRunObserver, 'onPlaced' | 'onError'>) => Promise<void>;
   handleStartCrop: (imageId: string) => void;
   handleCropRectChange: (rect: { x: number; y: number; width: number; height: number; }) => void;
   handleConfirmCrop: () => Promise<void>;
@@ -68,6 +74,18 @@ export type CanvasDownloadOutcome = {
   status: 'done' | 'cancelled' | 'busy';
   downloaded: number;
   skipped: ReadonlyArray<{ id: string; fileName: string; message: string }>;
+};
+
+const describeDownload = (requested: number, { downloaded, skipped }: CanvasDownloadOutcome): UiMessage => {
+  const values = {
+    count: downloaded,
+    skipped: skipped.length,
+    names: skipped.slice(0, 3).map(item => item.fileName).join(', '),
+    more: skipped.length - 3,
+  };
+  const outcome = requested === 1 ? 'started' : downloaded === 1 ? 'one' : 'many';
+  if (skipped.length > 3) return { key: `media.download.${outcome}.skippedMore`, values };
+  return skipped.length > 0 ? { key: `media.download.${outcome}.skipped`, values } : { key: `media.download.${outcome}`, values };
 };
 
 export function useCanvasMediaActions({
@@ -125,7 +143,7 @@ export function useCanvasMediaActions({
   }, [images]);
 
   // Adds dropped/uploaded images, videos, and audio to the canvas and selects the last one placed.
-  const handleFilesDrop = useCallback((files: FileList, point: Point) => {
+  const handleFilesDrop = useCallback((files: FileList, point: Point, place?: PlaceUploads) => {
     const lifetime = uploadLifetimeRef.current;
     if (!lifetime || lifetime.signal.aborted) return;
     const mediaFiles = Array.from(files).filter(file =>
@@ -301,14 +319,15 @@ export function useCanvasMediaActions({
       mediaProcessed++;
       if (mediaProcessed === mediaFiles.length) {
         if (newMedia.length === 0 && mediaFiles.some(isSvgFile)) return;
-        setState(prevState => ({
+        if (place && newMedia.length === 0) return;
+        setState(prevState => (place ? place(prevState, newMedia) : {
           ...prevState,
           images: [...prevState.images, ...newMedia],
           paths: [],
         }));
         setSelectedImageIds(lastAddedMediaId ? [lastAddedMediaId] : []);
         setReferenceImageIds([]);
-        setTool(Tool.SELECTION);
+        if (!place) setTool(Tool.SELECTION);
       }
     };
 
@@ -346,23 +365,14 @@ export function useCanvasMediaActions({
     }
   }, [images, requestSvgExportFormat]);
 
-  const handleDownload = useCallback(async () => {
-    const selectedCount = selectedImageIds.filter(id => images.some(image => image.id === id)).length;
+  const handleDownload = useCallback(async (itemIds: readonly string[] = selectedImageIds) => {
+    const selectedCount = itemIds.filter(id => images.some(image => image.id === id)).length;
     if (selectedCount === 0 || isDownloadingRef.current) return;
     try {
       setError(null);
-      const result = await downloadItems(selectedImageIds);
+      const result = await downloadItems(itemIds);
       if (result.status !== 'done') return;
-      const skippedNames = result.skipped.slice(0, 3).map(item => item.fileName).join(', ');
-      const skippedSuffix = result.skipped.length > 3 ? `, +${result.skipped.length - 3} more` : '';
-      const successMessage = selectedCount === 1
-        ? 'Download started'
-        : result.downloaded === 1
-          ? 'Downloaded 1 selected item'
-          : `Downloaded ${result.downloaded} selected items as ZIP`;
-      const toastMessage = result.skipped.length > 0
-        ? `${successMessage}; skipped ${result.skipped.length}: ${skippedNames}${skippedSuffix}`
-        : successMessage;
+      const toastMessage = describeDownload(selectedCount, result);
       const downloadToastId = ++downloadToastIdRef.current;
       setToastMessage(toastMessage);
       setTimeout(() => {
@@ -370,50 +380,70 @@ export function useCanvasMediaActions({
         setToastMessage(currentMessage => currentMessage === toastMessage ? null : currentMessage);
       }, 3000);
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'No downloadable source found for this item.');
+      setError(error instanceof Error ? error.message : { key: 'media.downloadNoSource' });
     }
   }, [downloadItems, images, selectedImageIds, setError, setToastMessage]);
 
-  const handleBackgroundRemoval = useCallback(async () => {
-    if (backgroundPendingRef.current) return;
-    if (!hasSingleImageSelected || !primaryImageId) {
-      setError('Select an image to remove its background.');
-      return;
-    }
-    const targetImage = displayedImages.find(img => img.id === primaryImageId);
-    if (!targetImage || !isImageCanvasMedia(targetImage)) {
-      setError('Background removal is only available for images.');
-      return;
-    }
-
+  const removeBackgroundOnce = useCallback(async (
+    source: CanvasImage, placement: BackgroundPlacement, place: (result: BackgroundResult) => void,
+  ): Promise<UiMessage | undefined> => {
     const lifetime = uploadLifetimeRef.current;
-    if (!lifetime || lifetime.signal.aborted || !confirmRasterCopies([targetImage], 'Remove background')) return;
-    handleCommit();
+    if (backgroundPendingRef.current) return { key: 'media.backgroundBusy' };
+    if (!lifetime || lifetime.signal.aborted) return undefined;
     backgroundPendingRef.current = true;
+    setIsRemovingBackground(true);
     try {
-      setIsRemovingBackground(true);
-      const derived = await removeImageBackground(targetImage);
-      if (lifetime.signal.aborted || !committedImagesRef.current.some(image => image.id === targetImage.id && image.file === targetImage.file)) return;
-      if (preservesOriginalImage(targetImage)) {
-        const result = { ...derived, id: crypto.randomUUID(), x: targetImage.x + targetImage.width + 32, y: targetImage.y };
-        setState(prev => prev.images.some(image => image.id === targetImage.id && image.file === targetImage.file)
-          ? { ...prev, images: [...prev.images, result] } : prev);
-      } else {
-        setState(prev => ({ ...prev, images: prev.images.map(image => image.id === targetImage.id ? derived : image) }));
-      }
-      setLiveImages(null);
-      setError(null);
-      setToastMessage('Background removed');
-      setTimeout(() => setToastMessage(null), 2000);
-    } catch (err) {
-      console.error(err);
-      const message = err instanceof Error ? err.message : 'Failed to remove background.';
-      setError(message);
+      const result = await removeImageBackground(source, placement);
+      if (!lifetime.signal.aborted) place(result);
+      return undefined;
+    } catch (error) {
+      console.error(error);
+      return error instanceof Error ? error.message : { key: 'media.backgroundFailed' };
     } finally {
       backgroundPendingRef.current = false;
       setIsRemovingBackground(false);
     }
-  }, [displayedImages, handleCommit, hasSingleImageSelected, primaryImageId, setError, setLiveImages, setState, setToastMessage]);
+  }, []);
+
+  const handleBackgroundRemoval = useCallback(async (imageId?: string) => {
+    if (backgroundPendingRef.current) return;
+    const targetId = imageId ?? (hasSingleImageSelected ? primaryImageId : null);
+    if (!targetId) {
+      setError({ key: 'media.backgroundSelect' });
+      return;
+    }
+    const targetImage = displayedImages.find(img => img.id === targetId);
+    if (!targetImage || !isImageCanvasMedia(targetImage)) {
+      setError({ key: 'media.backgroundImagesOnly' });
+      return;
+    }
+    if (!uploadLifetimeRef.current || uploadLifetimeRef.current.signal.aborted || !confirmRasterCopies([targetImage], 'Remove background')) return;
+    handleCommit();
+    const isTarget = (image: CanvasImage) => image.id === targetImage.id && image.file === targetImage.file;
+    const failure = await removeBackgroundOnce(targetImage, 'replace', ({ image: result, asCopy }) => {
+      if (!committedImagesRef.current.some(isTarget)) return;
+      if (asCopy) setState(prev => prev.images.some(isTarget) ? { ...prev, images: [...prev.images, result] } : prev);
+      else setState(prev => ({ ...prev, images: prev.images.map(image => image.id === targetImage.id ? result : image) }));
+      setLiveImages(null);
+      setError(null);
+      setToastMessage({ key: 'media.backgroundRemoved' });
+      setTimeout(() => setToastMessage(null), 2000);
+    });
+    if (failure) setError(failure);
+  }, [displayedImages, handleCommit, hasSingleImageSelected, primaryImageId, removeBackgroundOnce, setError, setLiveImages, setState, setToastMessage]);
+
+  const addWithoutBackground = useCallback(async (imageId: string, observer?: Pick<GenerationRunObserver, 'onPlaced' | 'onError'>) => {
+    const source = committedImagesRef.current.find(image => image.id === imageId);
+    if (!source) return;
+    const failure = await removeBackgroundOnce(source, 'add', ({ image }) => {
+      setState(prev => {
+        const anchor = prev.images.some(({ id }) => id === source.id) ? { x: image.x, y: image.y } : undefined;
+        return { ...prev, images: [...prev.images, ...placeImagesAfterCanvasTail(prev.images, [image], anchor)] };
+      });
+      observer?.onPlaced?.({ mediaIds: [image.id], mediaType: 'image' });
+    });
+    if (failure) observer?.onError?.(failure);
+  }, [removeBackgroundOnce, setState]);
 
   const handleStartCrop = useCallback((imageId: string) => {
     const targetImage = displayedImages.find(img => img.id === imageId);
@@ -497,6 +527,7 @@ export function useCanvasMediaActions({
     handleDownload,
     downloadItems,
     handleBackgroundRemoval,
+    addWithoutBackground,
     handleStartCrop,
     handleCropRectChange,
     handleConfirmCrop,

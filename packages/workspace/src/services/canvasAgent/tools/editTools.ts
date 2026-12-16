@@ -57,20 +57,10 @@ const planTransforms = (host: CanvasAgentHost, requests: readonly ItemTransformR
   return { changes, unchanged };
 };
 
-const describeAreaChanges = (host: CanvasAgentHost, before: ReadonlyArray<{ id: string; memberIds?: readonly string[] }>, ids: ReadonlySet<string>) => {
-  const owner = (areas: ReadonlyArray<{ id: string; memberIds?: readonly string[] }>, id: string) => areas.find(area => area.memberIds?.includes(id))?.id ?? null;
-  const after = host.getVideoPromptAreas();
-  return [...ids].flatMap(id => {
-    const from = owner(before, id);
-    const to = owner(after, id);
-    return from === to ? [] : [{ id, from, to }];
-  });
-};
-
 export const transformItemsTool = defineTool({
   name: 'transform_items',
   toolClass: 'free',
-  description: `Move, resize or rotate items. x and y are the top-left corner in canvas units, as list_items reports. Give only width or only height to keep the aspect ratio; a resized item without x and y keeps its centre. Sizes run from ${MIN_ITEM_SIZE} to ${MAX_ITEM_SIZE}. rotationDegrees is absolute and clockwise. This changes how big an item is drawn, not its pixels. Moving an item into or out of a video prompt area changes its membership, as dragging does. One undo reverts the whole call.`,
+  description: `Move, resize or rotate items. x and y are the top-left corner in canvas units, as list_items reports. Give only width or only height to keep the aspect ratio; a resized item without x and y keeps its centre. Sizes run from ${MIN_ITEM_SIZE} to ${MAX_ITEM_SIZE}. rotationDegrees is absolute and clockwise. This changes how big an item is drawn, not its pixels. One undo reverts the whole call.`,
   parameters: Type.Object({
     changes: Type.Array(Type.Object({
       id: Type.String({ maxLength: 128 }),
@@ -86,11 +76,9 @@ export const transformItemsTool = defineTool({
     assertCanvasIdle(host);
     const { changes, unchanged } = planTransforms(host, requests);
     if (changes.size === 0) return { result: { changed: [], unchanged, message: 'Everything was already like that.' } };
-    const areasBefore = host.getVideoPromptAreas();
     const editId = await host.applyCanvasEdit({ kind: 'images', update: images => applyGeometry(images, changes) });
-    const areaChanges = describeAreaChanges(host, areasBefore, new Set(changes.keys()));
     return {
-      result: { changed: [...changes].map(([id, geometry]) => describeGeometry(id, geometry)), unchanged, ...(areaChanges.length > 0 ? { areaChanges } : {}), ...describeStrokesLeftBehind(host) },
+      result: { changed: [...changes].map(([id, geometry]) => describeGeometry(id, geometry)), unchanged, ...describeStrokesLeftBehind(host) },
       ...(editId ? { card: { kind: 'canvasEdit' as const, action: 'transform' as const, itemCount: changes.size, editId } } : {}),
     };
   },
@@ -151,7 +139,8 @@ const failure = (id: string, error: unknown): SkippedEdit => ({ id, reason: 'fai
 export const commitPrepared = async (host: CanvasAgentHost, prepared: PreparedEdit[], action: 'duplicate' | 'crop' | 'resize' | 'removeBackground' | 'captureFrame' | 'svgLayers') => {
   if (prepared.length === 0) return { applied: [] as PreparedEdit[], changedMeanwhile: [] as string[], card: undefined as ResultCard | undefined };
   assertCanvasIdle(host);
-  const editId = await host.applyCanvasEdit({ kind: 'images', update: applyPrepared(prepared) });
+  const copies = action === 'duplicate' ? new Map(prepared.map(edit => [edit.source.id, [edit.image.id]])) : undefined;
+  const editId = await host.applyCanvasEdit({ kind: 'images', update: applyPrepared(prepared), ...(copies ? { copies } : {}) });
   const after = new Map(host.getSnapshot().items.map(item => [item.id, item.file]));
   const landed = (edit: PreparedEdit) => after.get(edit.image.id) === edit.image.file;
   const applied = prepared.filter(landed);

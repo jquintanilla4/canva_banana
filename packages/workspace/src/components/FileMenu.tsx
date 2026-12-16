@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { HamburgerIcon } from './Icons';
 import { LanguageMenu } from './LanguageMenu';
+import { appInfo } from '../../../localization/index.mjs';
 import { useLocale } from '../localization/LocaleProvider';
 import { focusMenuOption } from './focusMenuOption';
 
@@ -22,6 +23,7 @@ type FileMenuProps = {
   onOpenDebugLog: () => void;
   onOpenDesktopSettings?: () => void;
   onOpenJimengCanvasSetup: () => void;
+  onOpenAbout: () => void;
 };
 
 export const FileMenu: React.FC<FileMenuProps> = ({
@@ -42,6 +44,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
   onOpenDebugLog,
   onOpenDesktopSettings,
   onOpenJimengCanvasSetup,
+  onOpenAbout,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<HTMLDivElement>(null);
@@ -209,6 +212,14 @@ export const FileMenu: React.FC<FileMenuProps> = ({
             className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
           >
             {t('menu.jimeng')}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={onOpenAbout}
+            className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
+          >
+            {t('menu.about', { app: appInfo.name })}
           </button>
         </div>
       )}

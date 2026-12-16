@@ -12,9 +12,10 @@ type CanvasLoadGuardArgs = {
   getCanvasContent: () => CanvasContent;
   saveSafetyBackup: (keepIds?: readonly string[]) => Promise<SafetyBackupOutcome>;
   setToastMessage: (message: UiMessage | null) => void;
+  areNodesRunning: () => boolean;
 };
 
-export function useCanvasLoadGuard({ getCanvasContent, saveSafetyBackup, setToastMessage }: CanvasLoadGuardArgs) {
+export function useCanvasLoadGuard({ getCanvasContent, saveSafetyBackup, setToastMessage, areNodesRunning }: CanvasLoadGuardArgs) {
   const { t } = useLocale();
   const latestSave = useRef(saveSafetyBackup);
   useLayoutEffect(() => { latestSave.current = saveSafetyBackup; }, [saveSafetyBackup]);
@@ -29,6 +30,13 @@ export function useCanvasLoadGuard({ getCanvasContent, saveSafetyBackup, setToas
   }, [getCanvasContent]);
 
   return useCallback(async (isCurrent: () => boolean, keepIds: readonly string[] = []): Promise<boolean> => {
+    const cancelLoad = (): false => {
+      setToastMessage({ key: 'snapshot.loadCancelled' });
+      setTimeout(() => setToastMessage(null), CANCELLED_NOTICE_MS);
+      return false;
+    };
+    const hasAskedAboutRuns = areNodesRunning();
+    if (hasAskedAboutRuns && !window.confirm(t('snapshot.nodesRunning'))) return cancelLoad();
     let showedProgress = false;
     const progressTimer = setTimeout(() => {
       if (!isCurrent()) return;
@@ -42,15 +50,13 @@ export function useCanvasLoadGuard({ getCanvasContent, saveSafetyBackup, setToas
     try {
       await copyCurrentCanvas(isCurrent, keepIds);
       stopProgress();
-      return isCurrent();
     } catch (error) {
       stopProgress();
       if (!isCurrent()) return false;
       console.error(error);
-      if (window.confirm(t('snapshot.safetyCopyFailed'))) return true;
-      setToastMessage({ key: 'snapshot.loadCancelled' });
-      setTimeout(() => setToastMessage(null), CANCELLED_NOTICE_MS);
-      return false;
+      if (!window.confirm(t('snapshot.safetyCopyFailed'))) return cancelLoad();
     }
-  }, [copyCurrentCanvas, setToastMessage, t]);
+    if (!isCurrent()) return false;
+    return hasAskedAboutRuns || !areNodesRunning() || window.confirm(t('snapshot.nodesRunning')) || cancelLoad();
+  }, [areNodesRunning, copyCurrentCanvas, setToastMessage, t]);
 }

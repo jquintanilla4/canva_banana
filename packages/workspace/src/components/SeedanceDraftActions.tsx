@@ -1,3 +1,4 @@
+import type { Translate } from '../../../localization/index.mjs';
 import { useLocale } from '../localization/LocaleProvider';
 import { useEffect, useState } from 'react';
 import {
@@ -12,13 +13,20 @@ import { getSavedDraftFinalization, hasSeedanceFinalVideo } from '../services/se
 import type { CanvasImage } from '../types';
 import { CANVAS_INTERACTION_BOUNDARY_PROPS } from '../utils/canvasInteractionBoundary';
 
-export const SeedanceDraftActions = ({ draft, images, onRender, onClearPending }: {
+const LOWERCASE_PROVIDER = /\bfal\b/g;
+
+export const SeedanceDraftActions = ({ draft, images, onRender, onClearPending, scrub }: {
   draft: SeedanceDraft;
   images: readonly CanvasImage[];
   onRender: (resolution: SeedanceFinalResolution, recoveryId?: string) => void;
   onClearPending?: (resolution: SeedanceFinalResolution) => void;
+  scrub?: (text: string) => string;
 }) => {
-  const { t } = useLocale();
+  const { t: translate } = useLocale();
+  const t: Translate = (key, values) => {
+    const text = translate(key, values);
+    return scrub ? scrub(text.replace(LOWERCASE_PROVIDER, 'FAL')) : text;
+  };
   const { providerLabel } = getSeedanceDraftFinalizer(draft.provider);
   const taskIdLabel = t(draft.provider === 'volcengine' ? 'draft.arkTaskId' : 'draft.falRequestId');
   const [recovery, setRecovery] = useState<{ resolution: SeedanceFinalResolution; taskId: string; confirmClear?: boolean }>();

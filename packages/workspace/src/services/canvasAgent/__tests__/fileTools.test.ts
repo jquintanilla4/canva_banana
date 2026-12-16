@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../../test/fakeAgentHost';
+import { createFakeAgentHost, createToolContext, fakeCanvasItem, fakeNode } from '../../../test/fakeAgentHost';
 import { AgentToolError } from '../tools/defineTool';
 import { canvasFilesTool } from '../tools/fileTools';
 
@@ -43,5 +43,26 @@ describe('canvas_files', () => {
     expect((await canvasFilesTool.run({ action: 'open_upload_picker' }, context)).result).toMatchObject({ opened: true });
     state.uploadPicker = 'needs_user_click';
     expect((await canvasFilesTool.run({ action: 'open_upload_picker' }, context)).result).toMatchObject({ opened: false, needsUserClick: true });
+  });
+
+  it('opens the folder picker of an Auto download node and saves on request', async () => {
+    const { context, state } = setup();
+    state.nodes = [fakeNode('saver', { kind: 'autoDownload', autoDownload: { folder: 'Campaign', savedSinceOpened: 0 } }), fakeNode('other')];
+    expect((await canvasFilesTool.run({ action: 'choose_save_folder', nodeId: 'saver' }, context)).result).toMatchObject({ chosen: true, folder: 'Campaign' });
+    expect((await canvasFilesTool.run({ action: 'save_now', nodeId: 'saver' }, context)).result).toMatchObject({ saving: true });
+    const choose = async () => JSON.stringify((await canvasFilesTool.run({ action: 'choose_save_folder', nodeId: 'saver' }, context)).result);
+    expect(await choose()).toContain('No file was waiting');
+    state.nodes = [fakeNode('saver', { kind: 'autoDownload', autoDownload: { folder: 'Campaign', savedSinceOpened: 0, waiting: 2 } }), fakeNode('other')];
+    expect(await choose()).toContain('do not call save_now');
+    state.saveFolderChoice = 'cancelled';
+    expect((await canvasFilesTool.run({ action: 'choose_save_folder', nodeId: 'saver' }, context)).result).toMatchObject({ chosen: false, cancelled: true });
+    state.saveFolderChoice = 'needs_user_click';
+    expect((await canvasFilesTool.run({ action: 'choose_save_folder', nodeId: 'saver' }, context)).result).toMatchObject({ needsUserClick: true });
+    state.saveNowResult = 'no_folder';
+    expect(await errorCode(canvasFilesTool.run({ action: 'save_now', nodeId: 'saver' }, context))).toBe('no_folder');
+    state.saveNowResult = 'nothing_to_save';
+    expect(await errorCode(canvasFilesTool.run({ action: 'save_now', nodeId: 'saver' }, context))).toBe('nothing_to_save');
+    expect(await errorCode(canvasFilesTool.run({ action: 'save_now', nodeId: 'other' }, context))).toBe('not_an_auto_download_node');
+    expect(await errorCode(canvasFilesTool.run({ action: 'choose_save_folder' }, context))).toBe('missing_node_id');
   });
 });

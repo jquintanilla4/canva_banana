@@ -32,6 +32,12 @@ describe('replacing the canvas', () => {
     expect(screen.getByText('Replace the whole canvas with a canvas file you choose next.')).toBeTruthy();
   });
 
+  it('says that a running node puts its result in the canvas that opens', () => {
+    const note = 'A node is still running. Media it makes will be added to the canvas that opens. Text it is writing and steps that have not started are dropped.';
+    withLocale(<ChatApprovalCard entry={approval({ source: 'file', nodesRunning: true })} actions={actions} />);
+    expect(screen.getByText(note)).toBeTruthy();
+  });
+
   it('asks for a plain click when a browser needs one to show the files', () => {
     const entry = approval(undefined);
     const { container } = withLocale(<ChatApprovalCard entry={{ ...entry, summary: { ...entry.summary, tool: 'open_canvas_file' } }} actions={actions} />);
@@ -40,7 +46,7 @@ describe('replacing the canvas', () => {
     expect(container.textContent).not.toContain('Undo cannot');
   });
 
-  it('labels safety copies in the Backups window', () => {
+  it('labels safety copies and original files in the Backups window', () => {
     withLocale(
       <BackupsModal
         isOpen
@@ -50,9 +56,11 @@ describe('replacing the canvas', () => {
         sessions={[
           { id: 'a', createdAt: 1, updatedAt: 1, fileName: 'safe.bcsnap', size: 10, kind: 'safety' },
           { id: 'b', createdAt: 1, updatedAt: 1, fileName: 'normal.bcsnap', size: 10 },
+          { id: 'c', createdAt: 1, updatedAt: 1, fileName: 'old.bcsnap', size: 10, kind: 'original' },
         ]}
       />,
     );
-    expect(screen.getAllByText('Safety copy, saved before the canvas was replaced')).toHaveLength(1);
+    expect(screen.getAllByText('Safety copy, saved before it was replaced')).toHaveLength(1);
+    expect(screen.getAllByText('Original file, as it was before its first save in this version')).toHaveLength(1);
   });
 });

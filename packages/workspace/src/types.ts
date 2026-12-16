@@ -11,7 +11,6 @@ export enum Tool {
   FREE_SELECTION = 'FREE_SELECTION',
   NOTE = 'NOTE',
   ERASE = 'ERASE',
-  VIDEO_PROMPT_AREA = 'VIDEO_PROMPT_AREA',
   BOUNDING_BOXES = 'BOUNDING_BOXES',
 }
 
@@ -345,7 +344,7 @@ export type GenerationFalOptions = Partial<{
   seedance2Duration: Seedance2VolcengineDuration;
   seedance2GenerateAudio: boolean;
   seedance2JimengModelVersion: JimengSeedance2ModelVersion;
-  seedance2VolcengineModel: Seedance2VolcengineModel; // Volcengine-only picker value; embedded bars mirror it into falOptions.
+  seedance2VolcengineModel: Seedance2VolcengineModel;
   seedance2OutputFormat: Seedance2OutputFormat; // Volcengine Seedance 2.5 only; ignored by 2.0 sub-models.
   seedanceArkSettings: import('./services/volcengineSettings').VolcengineSettings;
   seedance25Variant: Seedance25Variant;
@@ -422,7 +421,7 @@ export interface GenerationPlacedPayload {
   modelId?: string;
 }
 
-export type VideoPromptAreaMediaRole =
+export type VideoInputRole =
   | 'primary'
   | 'reference'
   | 'element'
@@ -446,6 +445,7 @@ export interface CanvasImage {
   file: File;
   isPlaying?: boolean;
   isFavorite?: boolean;
+  isCopy?: boolean;
   addedAt?: number;
   hasAudio?: boolean;
   videoDuration?: number; // Saved seconds keep lazy snapshot videos metadata-free on restore.
@@ -460,7 +460,8 @@ export interface CanvasImage {
 export interface CanvasNote {
   id: string;
   text: string;
-  label?: number; // Sequential pin number — present iff anchored.
+  label?: number;
+  nodeId?: string;
   anchor?: Point; // World coords of the pin tip — present iff anchored.
 }
 
@@ -473,64 +474,14 @@ export interface CanvasRect {
 
 export type FluxImageLayoutAnchor = Pick<CanvasRect, 'x' | 'y' | 'width'>;
 
-export interface CanvasVideoPromptArea extends CanvasRect {
+export interface VideoModelInputProfile {
   id: string;
-  sequence: number;
-  label: string;
-  borderColor?: string; // Hex border color for the prompt area shell.
-  orderedMediaIds: string[]; // Preserves entry order even when some items are ignored.
-  mediaRoles?: Record<string, VideoPromptAreaMediaRole>; // Optional per-media role chosen by modifier keys.
-  promptBarId: string | null; // Each area can own at most one embedded prompt bar.
-}
-
-export interface CanvasVideoPromptBar extends CanvasRect {
-  id: string;
-  assignedAreaId: string | null; // Null means the bar is still a draggable draft.
-  modelId?: string; // Missing means the legacy Volcengine Seedance 2 bar.
-  prompt: string;
-  negativePrompt: string;
-  falOptions?: GenerationFalOptions; // Embedded bars store model-specific FAL controls here.
-  klingV3MultiPrompt?: string;
-  klingV3Duration?: '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15';
-  klingV3GenerateAudio?: boolean;
-  klingV3CfgScale?: '0' | '0.25' | '0.5' | '0.75' | '1';
-  klingV3MultiPromptEnabled?: boolean;
-  klingV3Shot1Duration?: '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15';
-  klingV3Shot2Duration?: '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15';
-  seedance2Variant: Seedance2Variant;
-  seedance2JimengModelVersion?: JimengSeedance2ModelVersion;
-  seedance2VolcengineModel: Seedance2VolcengineModel;
-  seedance2AspectRatio: GenerationVolcengineOptions['seedance2AspectRatio'];
-  seedance2Resolution: GenerationVolcengineOptions['seedance2Resolution'];
-  seedance2Duration: GenerationVolcengineOptions['seedance2Duration'];
-  seedance2GenerateAudio: boolean;
-  seedance2CameraFixed: boolean;
-  seedance2OutputFormat?: Seedance2OutputFormat; // Seedance 2.5 embedded bars keep their container choice.
-  seedanceArkSettings?: import('./services/volcengineSettings').VolcengineSettings;
-}
-
-export interface VideoPromptAreaMembership {
-  orderedMediaIds: string[];
-  primaryImageId?: string;
-  acceptedImageIds: string[];
-  acceptedVideoIds: string[];
-  acceptedAudioIds: string[];
-  elementImageIds: string[];
-  tailImageId?: string;
-  sourceVideoId?: string;
-  sourceAudioId?: string;
-  ignoredMediaIds: string[];
-  orderLabels: Record<string, string>;
-}
-
-export interface VideoModelCapabilityProfile {
-  id: string;
-  defaultImageRole: VideoPromptAreaMediaRole | null;
-  defaultVideoRole: VideoPromptAreaMediaRole | null;
+  defaultImageRole: VideoInputRole | null;
+  defaultVideoRole: VideoInputRole | null;
   videoReferencesAfterSource?: boolean;
-  defaultAudioRole: VideoPromptAreaMediaRole | null;
-  shiftImageRole: VideoPromptAreaMediaRole | null;
-  altImageRole: VideoPromptAreaMediaRole | null;
+  defaultAudioRole: VideoInputRole | null;
+  shiftImageRole: VideoInputRole | null;
+  altImageRole: VideoInputRole | null;
   supportedMediaTypes: ReadonlyArray<CanvasMediaType>;
   maxImages: number;
   maxVideos: number;

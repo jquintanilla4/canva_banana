@@ -26,6 +26,7 @@ describe('FileMenu', () => {
         onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -62,6 +63,7 @@ describe('FileMenu', () => {
         onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -92,6 +94,7 @@ describe('FileMenu', () => {
         onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -125,6 +128,7 @@ describe('FileMenu', () => {
         onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -158,6 +162,7 @@ describe('FileMenu', () => {
         onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={handleOpenJimengCanvasSetup}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -188,6 +193,7 @@ describe('FileMenu', () => {
         onOpenDebugLog={vi.fn()}
         onOpenDesktopSettings={handleOpenDesktopSettings}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -216,6 +222,7 @@ describe('FileMenu', () => {
         onToggleSoundCaptions={handleToggleSoundCaptions}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 

@@ -4,7 +4,7 @@ import { getEditSizeChanges } from '../../services/canvasAgent/editOutputSize';
 import { FAL_IMAGE_MODEL_OPTIONS } from '../../services/modelConfig';
 import { buildPromptBarModelControls } from '../../services/promptBarConfig';
 import { buildFooterPromptBarControlsInput } from '../../services/promptBarSettingsView';
-import { describeSettingsControls } from '../useCanvasAgentHost';
+import { describeSettingsControls } from '../../services/canvasAgent/exposedSettings';
 import { useFalSettings } from '../useFalSettings';
 
 const readControls = (label: string) => {

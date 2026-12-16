@@ -17,3 +17,14 @@ export const describeModelNote = (host: CanvasAgentHost, modelId: string): { not
   const note = host.modelNamesHidden() ? undefined : MODEL_NOTES.get(modelId);
   return note ? { note } : {};
 };
+
+const NODE_MODEL_NOTES: ReadonlyMap<string, string> = new Map([
+  [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, 'When the user names colours, pass them as settings too, not only in the prompt: recraft-colors takes up to 5 hex colours ("#c0392b, #d4af37") and recraft-background-color-picker takes one.'],
+  [FLUX_3_VIDEO_MODEL_ID, 'For keyframes, set flux3-variant-select to keyframes and wire the images into references in order. Each wired image then has its own time in seconds: flux3-keyframes-button-1, flux3-keyframes-button-2 and so on.'],
+  [NANO_BANANA_3_MODEL_ID, 'fal-nano-banana-3-mode-select picks what this node does: create (from text, or an edit when an image is wired into source), upsample, segment, layers or perception. All but create need an image in source. For segment, name up to 10 objects, one per prompt line. For layers, set fal-nano-banana-3-num-layers-select or list 3 to 6 layers in the prompt, one per line, background first. Changing the mode changes the other settings, so read the node again afterwards.'],
+]);
+
+export const describeNodeModelNote = (host: CanvasAgentHost, modelId: string): { note?: string } => {
+  const note = host.modelNamesHidden() ? undefined : NODE_MODEL_NOTES.get(modelId);
+  return note ? { note } : {};
+};

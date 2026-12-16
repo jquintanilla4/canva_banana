@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GenerationCanvasNotifications } from '../GenerationCanvasNotifications';
+import { GenerationCanvasNotifications, GenerationNoticePill } from '../GenerationCanvasNotifications';
 import type { GenerationCanvasNotification } from '../../hooks/useGenerationCanvasNotifications';
 import { SEEDREAM_55_VOLCENGINE_MODEL_ID } from '../../services/seedream55Config';
 
@@ -58,5 +58,27 @@ describe('GenerationCanvasNotifications', () => {
 
     expect(onActivate).toHaveBeenCalledWith(imageNotification);
     expect(onDismiss).toHaveBeenCalledWith('notification-video');
+  });
+});
+
+describe('GenerationNoticePill', () => {
+  afterEach(cleanup);
+
+  it('shows the newest result, counts the rest and names no model', () => {
+    const [onActivate, onDismiss] = [vi.fn(), vi.fn()];
+    const newest = buildNotification({ id: 'new', modelLabel: 'Secret Model' });
+    const { container } = render(<GenerationNoticePill notifications={[newest, buildNotification({ id: 'old' })]} onActivate={onActivate} onDismiss={onDismiss} />);
+    expect(container.textContent).toContain('+1');
+    expect(container.textContent).not.toContain('Secret Model');
+    const [open, dismiss] = screen.getAllByRole('button');
+    fireEvent.click(open);
+    expect(onActivate).toHaveBeenCalledWith(newest);
+    fireEvent.click(dismiss);
+    expect(onDismiss).toHaveBeenCalledWith('new');
+  });
+
+  it('takes no room without results', () => {
+    render(<GenerationNoticePill notifications={[]} onActivate={vi.fn()} onDismiss={vi.fn()} />);
+    expect(screen.queryByTestId('generation-notice-pill')).toBeNull();
   });
 });

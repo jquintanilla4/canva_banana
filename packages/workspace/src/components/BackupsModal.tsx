@@ -121,6 +121,9 @@ export const BackupsModal: React.FC<BackupsModalProps> = ({
                       {session.kind === 'safety' && (
                         <p className="text-xs text-amber-200">{t('backups.safetyCopy')}</p>
                       )}
+                      {session.kind === 'original' && (
+                        <p className="text-xs text-amber-200">{t('backups.originalCopy')}</p>
+                      )}
                       <p className="text-xs text-gray-400">
                         {t('common.updated')} {new Date(session.updatedAt).toLocaleString(locale)}
                       </p>

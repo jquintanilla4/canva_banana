@@ -30,6 +30,13 @@ describe('tool groups', () => {
     expect(groupOfTool('generate_image')).toBeUndefined();
   });
 
+  it('offers the node tools as one group of a limited size', () => {
+    expect(TOOL_GROUPS.find(({ name }) => name === 'nodes')?.tools).toEqual(['node_graph', 'edit_nodes', 'remove_nodes', 'run_node', 'workflows']);
+    const schemas = JSON.stringify(canvasAgentToolSpecs.filter(({ name }) => groupOfTool(name) === 'nodes'));
+    expect(schemas.length).toBeLessThan(13_500);
+    expect(groupsFromEntries([toolEntry('run_node')])).toEqual(['nodes']);
+  });
+
   it('works out loaded groups from a saved conversation', () => {
     expect(groupsFromEntries([
       toolEntry('generate_image'),

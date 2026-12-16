@@ -70,7 +70,7 @@ const COMPRESSED_MEDIA_TYPES = new Set([
   'video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska', 'video/x-ms-wmv',
 ]);
 
-const getDownloadName = (image: CanvasImage): string => {
+export const getDownloadName = (image: CanvasImage): string => {
   if (image.file?.name) return image.file.name;
   if (image.mediaType === 'video') return 'video.mp4';
   if (image.mediaType === 'audio') return 'audio.webm';

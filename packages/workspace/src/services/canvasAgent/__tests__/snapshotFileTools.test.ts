@@ -49,7 +49,7 @@ describe('snapshot_file', () => {
 
   it('lists at most ten backups with short names', async () => {
     const fake = createFakeAgentHost();
-    fake.state.backups = Array.from({ length: 12 }, (_, index) => ({ id: `b${index}`, fileName: `${'x'.repeat(200)}${index}`, updatedAt: Date.UTC(2026, 0, 1 + index), size: 10, ...(index === 1 ? { kind: 'safety' as const } : {}) }));
+    fake.state.backups = Array.from({ length: 12 }, (_, index) => ({ id: `b${index}`, fileName: `${'x'.repeat(200)}${index}`, updatedAt: Date.UTC(2026, 0, 1 + index), size: 10, ...(index === 1 ? { kind: 'safety' as const } : {}), ...(index === 2 ? { kind: 'original' as const } : {}) }));
     const { result } = await run(fake, { action: 'list_backups' }) as { result: { total: number; backups: Array<{ id: string; fileName: string; savedAt: string }> } };
     expect(result.total).toBe(12);
     expect(result.backups).toHaveLength(10);
@@ -57,5 +57,7 @@ describe('snapshot_file', () => {
     expect(result.backups[0].fileName).toHaveLength(120);
     expect(result.backups[0]).not.toHaveProperty('safetyCopy');
     expect(result.backups[1]).toMatchObject({ safetyCopy: true });
+    expect(result.backups[2]).toMatchObject({ originalCopy: true });
+    expect(result.backups[2]).not.toHaveProperty('safetyCopy');
   });
 });

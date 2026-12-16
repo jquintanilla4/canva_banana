@@ -99,6 +99,23 @@ describe('useKeyboardShortcuts', () => {
     expect(onZoomToSelection).toHaveBeenCalledTimes(1);
   });
 
+  it('runs the selected node instead of the prompt bar while the node pane is in use', () => {
+    const onGenerate = vi.fn();
+    const onRunNode = vi.fn();
+    const onDelete = vi.fn();
+    const args = { onGenerate, onRunNode, onDelete, appMode: 'CANVAS' as const, onToolChange: vi.fn(), requestZoomIn: vi.fn(), requestZoomOut: vi.fn() };
+    const { rerender } = renderHook(({ isNodePaneActive }: { isNodePaneActive: boolean }) => useKeyboardShortcuts({ ...args, isNodePaneActive }), { initialProps: { isNodePaneActive: true } });
+    const press = (init: KeyboardEventInit) => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', init)); });
+    press({ key: 'Enter', metaKey: true });
+    press({ key: 'Enter', ctrlKey: true });
+    press({ key: 'Delete' });
+    expect([onRunNode.mock.calls.length, onGenerate.mock.calls.length, onDelete.mock.calls.length]).toEqual([2, 0, 0]);
+    rerender({ isNodePaneActive: false });
+    press({ key: 'Enter', metaKey: true });
+    press({ key: 'Delete' });
+    expect([onRunNode.mock.calls.length, onGenerate.mock.calls.length, onDelete.mock.calls.length]).toEqual([2, 1, 1]);
+  });
+
   it('triggers zoom to fit on "."', () => {
     const onZoomToFit = vi.fn();
     const onGenerate = vi.fn();
@@ -212,38 +229,114 @@ describe('useKeyboardShortcuts', () => {
     textarea.remove();
   });
 
-  it('does not activate the video prompt area shortcut when the gated handler blocks it', () => {
-    const toolChanges: string[] = [];
-    const onGenerate = vi.fn();
-    const requestZoomIn = vi.fn();
-    const requestZoomOut = vi.fn();
-    let canCreateVideoPromptAreas = false;
+  it('leaves the G key free now that nodes replaced video prompt areas', () => {
+    const onToolChange = vi.fn();
+    renderHook(() => useKeyboardShortcuts({ onGenerate: vi.fn(), appMode: 'CANVAS', onToolChange, requestZoomIn: vi.fn(), requestZoomOut: vi.fn() }));
+    const press = new KeyboardEvent('keydown', { key: 'g', cancelable: true });
+    act(() => { window.dispatchEvent(press); });
+    expect(onToolChange).not.toHaveBeenCalled();
+    expect(press.defaultPrevented).toBe(false);
+  });
 
-    renderHook(() => useKeyboardShortcuts({
-      onGenerate,
-      appMode: 'CANVAS',
-      onToolChange: (tool) => {
-        if (tool === 'VIDEO_PROMPT_AREA' && !canCreateVideoPromptAreas) {
-          return;
-        }
-        toolChanges.push(tool);
-      },
-      requestZoomIn,
-      requestZoomOut,
-    }));
+  describe('with the node view', () => {
+    const setup = (isNodePaneActive: boolean, isPresentationMode = false) => {
+      const handlers = {
+        onGenerate: vi.fn(), onToolChange: vi.fn(), requestZoomIn: vi.fn(), requestZoomOut: vi.fn(), onZoomToFit: vi.fn(), onZoomToSelection: vi.fn(),
+        onDelete: vi.fn(), onRecordToggle: vi.fn(), onAdjustStrokeSize: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn(), onViewModeChange: vi.fn(),
+      };
+      const { unmount } = renderHook(() => useKeyboardShortcuts({ ...handlers, appMode: 'ANNOTATE', isNodePaneActive, isPresentationMode }));
+      return { handlers, unmount };
+    };
+    const press = (init: KeyboardEventInit, target: EventTarget = window) => act(() => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
+    });
+    const CANVAS_KEYS = ['v', 'f', 'h', 'n', 'b', 'e', '[', ']', 'Delete', 'Backspace'];
 
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g' }));
+    it('keeps canvas tools, delete and stroke size for the canvas pane', () => {
+      const nodes = setup(true);
+      CANVAS_KEYS.forEach(key => press({ key }));
+      press({ key: 'Enter', metaKey: true });
+      expect(nodes.handlers.onToolChange).not.toHaveBeenCalled();
+      expect(nodes.handlers.onDelete).not.toHaveBeenCalled();
+      expect(nodes.handlers.onAdjustStrokeSize).not.toHaveBeenCalled();
+      expect(nodes.handlers.onGenerate).not.toHaveBeenCalled();
+      nodes.unmount();
+
+      const canvas = setup(false);
+      CANVAS_KEYS.forEach(key => press({ key }));
+      press({ key: 'Enter', metaKey: true });
+      expect(canvas.handlers.onToolChange).toHaveBeenCalledTimes(6);
+      expect(canvas.handlers.onDelete).toHaveBeenCalledTimes(2);
+      expect(canvas.handlers.onAdjustStrokeSize).toHaveBeenCalledTimes(2);
+      expect(canvas.handlers.onGenerate).toHaveBeenCalledOnce();
     });
 
-    expect(toolChanges).toEqual([]);
-
-    canCreateVideoPromptAreas = true;
-
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g' }));
+    it('passes zoom and recording keys through once from the node pane', () => {
+      const { handlers } = setup(true);
+      ['+', '-', '.', ',', 'm'].forEach(key => press({ key }));
+      [handlers.requestZoomIn, handlers.requestZoomOut, handlers.onZoomToFit, handlers.onZoomToSelection, handlers.onRecordToggle]
+        .forEach(handler => expect(handler).toHaveBeenCalledOnce());
     });
 
-    expect(toolChanges).toEqual(['VIDEO_PROMPT_AREA']);
+    it('undoes and redoes while the node view has focus', () => {
+      const { handlers } = setup(true);
+      const root = document.createElement('div');
+      root.tabIndex = -1;
+      root.dataset.nodeViewRoot = 'true';
+      document.body.append(root);
+      press({ key: 'Z', shiftKey: true });
+      expect(handlers.onUndo).not.toHaveBeenCalled();
+      root.focus();
+      press({ key: 'Z', shiftKey: true }, root);
+      press({ key: 'Y', shiftKey: true }, root);
+      expect(handlers.onUndo).toHaveBeenCalledOnce();
+      expect(handlers.onRedo).toHaveBeenCalledOnce();
+      root.remove();
+    });
+
+    it.each([
+      { platform: 'MacIntel', modifiers: { metaKey: true, altKey: true }, others: [{ metaKey: true, shiftKey: true }, { ctrlKey: true, shiftKey: true }, { altKey: true }] },
+      { platform: 'Win32', modifiers: { ctrlKey: true, shiftKey: true }, others: [{ ctrlKey: true, altKey: true }, { ctrlKey: true }, { metaKey: true, shiftKey: true }] },
+    ])('switches views on any keyboard layout, also from a text box, on $platform', ({ platform, modifiers, others }) => {
+      vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+      const { handlers, unmount } = setup(false);
+      press({ key: '¡', code: 'Digit1', ...modifiers });
+      press({ key: '"', code: 'Digit2', ...modifiers });
+      others.forEach(other => press({ key: '3', code: 'Digit3', ...other }));
+      const input = document.createElement('input');
+      document.body.append(input);
+      press({ key: '#', code: 'Digit3', ...modifiers }, input);
+      input.remove();
+      expect(handlers.onViewModeChange.mock.calls).toEqual([['canvas'], ['split'], ['nodes']]);
+      unmount();
+
+      const presenting = setup(false, true);
+      press({ key: '#', code: 'Digit3', ...modifiers });
+      expect(presenting.handlers.onViewModeChange).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+    });
+
+    it('submits the prompt bar when the node pane has nothing to run', () => {
+      const onRunNode = vi.fn(() => false);
+      const onGenerate = vi.fn();
+      renderHook(() => useKeyboardShortcuts({ onGenerate, appMode: 'CANVAS', onToolChange: vi.fn(), requestZoomIn: vi.fn(), requestZoomOut: vi.fn(), isNodePaneActive: true, onRunNode }));
+      press({ key: 'Enter', metaKey: true });
+      expect(onGenerate).toHaveBeenCalledOnce();
+      onRunNode.mockReturnValue(true);
+      press({ key: 'Enter', metaKey: true });
+      expect(onGenerate).toHaveBeenCalledOnce();
+    });
+
+    it('listens once and always uses the latest handlers', () => {
+      const listen = vi.spyOn(window, 'addEventListener');
+      const base = { appMode: 'CANVAS', onToolChange: vi.fn(), requestZoomIn: vi.fn(), requestZoomOut: vi.fn() } as const;
+      const onGenerate = vi.fn();
+      const { rerender } = renderHook(({ generate }) => useKeyboardShortcuts({ ...base, onGenerate: generate }), { initialProps: { generate: vi.fn() } });
+      rerender({ generate: onGenerate });
+      press({ key: 'Enter', ctrlKey: true });
+      expect(onGenerate).toHaveBeenCalledOnce();
+      expect(listen.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1);
+      listen.mockRestore();
+    });
   });
 });
