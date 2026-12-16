@@ -14,8 +14,6 @@ const writeLiveRatio = (element: Element | null, ratio: number): void => {
   element?.closest<HTMLElement>(LAYOUT_ROOT_SELECTOR)?.style.setProperty(SPLIT_RATIO_VARIABLE, String(ratio));
 };
 
-const ActiveEdge = () => <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-cyan-300/40" />;
-
 type DividerProps = {
   ratio: number;
   availableWidth: number;
@@ -92,7 +90,7 @@ type WorkspaceSplitProps = {
 };
 
 export const WorkspaceSplit = ({ view, canvasViewApiRef, canvas, nodes }: WorkspaceSplitProps) => {
-  const { layout, splitRatio, activePane, focus, availableWidth, setActivePane, setSplitRatio } = view;
+  const { layout, splitRatio, focus, availableWidth, setActivePane, setSplitRatio } = view;
   const mode = layout.effectiveMode;
   const isSplit = mode === 'split';
   const recenterCanvas = useCallback(() => canvasViewApiRef.current?.keepCentered(), [canvasViewApiRef]);
@@ -118,7 +116,6 @@ export const WorkspaceSplit = ({ view, canvasViewApiRef, canvas, nodes }: Worksp
         onFocusCapture={isSplit ? () => setActivePane('canvas') : undefined}
       >
         {canvas}
-        {isSplit && activePane === 'canvas' && <ActiveEdge />}
       </div>
       {mode !== 'canvas' && (
         <div
@@ -129,7 +126,6 @@ export const WorkspaceSplit = ({ view, canvasViewApiRef, canvas, nodes }: Worksp
           onFocusCapture={isSplit ? () => setActivePane('nodes') : undefined}
         >
           {nodes}
-          {isSplit && activePane === 'nodes' && <ActiveEdge />}
         </div>
       )}
       {isSplit && <SplitDivider ratio={splitRatio} availableWidth={availableWidth} onDrag={recenterCanvas} onChange={setSplitRatio} />}

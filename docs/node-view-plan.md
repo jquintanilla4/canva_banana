@@ -328,7 +328,7 @@ A single node runs without a confirmation, like the prompt bar's submit button.
 - **Node button.** A node icon button in the selected item's action row (`components/Canvas.tsx`, next to Duplicate, about line 2153), for images, videos, audio and SVG. It sets focus to that item and opens split, or nodes when split has no room.
 - **Focus.** The focus set is the item's node and everything upstream of it. Other nodes and wires dim. A "Show all" chip at the top of the node pane and `Esc` clear it. The view fits the focus set.
 - **Divider.** `role="separator"`, draggable, 30 to 70 percent, arrow keys move it 2 percent, double click resets to 50. Each pane is at least 420 px.
-- **Active pane.** The pane that last received a pointer down or focus. It gets a one-pixel `cyan-300/40` inner top border.
+- **Active pane.** The pane that last received a pointer down or focus. A soft glow in the prompt bar blue (`blue-500`) appears below and beside its toolbar for about a second and a half when it becomes active, then fades (`.pane-focus-glow`).
 
 ### Layout and side panes
 
@@ -444,7 +444,7 @@ Phase 1 is M4 to M12. Phase 2 rows state why.
 | Delete | Item action "Delete item" (asks as today). `Delete` on a stored node removes the node only. | `deleteCanvasItems` | M5 ✓ |
 | Camera settings button | See above | | M7 ✓ |
 
-In nodes view the top toolbar is replaced by `components/app/NodeToolbar.tsx`, which has upload, record, undo, redo, and favourite, download, group and delete for the selected nodes. Canvas-only tools (Select, Free select, Pan, Note, Brush, Erase, Bounding boxes, mode switch) are not shown there. In split view the toolbar follows the active pane.
+In nodes view the top toolbar is replaced by `components/app/NodeToolbar.tsx`, which has upload, record, undo, redo, and favourite, download, group and delete for the selected nodes. Canvas-only tools (Select, Free select, Pan, Note, Brush, Erase, Bounding boxes, mode switch) are not shown there. In split view each side has its own toolbar (see **Split view** under the visual design).
 
 ### Selected-item actions
 

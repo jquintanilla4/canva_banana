@@ -43,7 +43,10 @@ export const TopRail = ({ railRef, fit, view, isToolbarHidden, leadingClassName,
       onPointerDownCapture={() => view.setActivePane(pane)}
       onFocusCapture={() => view.setActivePane(pane)}
     >
-      <div className="shrink-0" style={{ ...NO_WINDOW_DRAG_STYLE, transform: `translateX(var(--rail-${pane}-shift, 0px)) scale(var(--rail-${pane}-scale, 1))` }}>{toolbar}</div>
+      <div className="shrink-0" style={{ ...NO_WINDOW_DRAG_STYLE, transform: `translateX(var(--rail-${pane}-shift, 0px)) scale(var(--rail-${pane}-scale, 1))` }}>
+        {toolbar}
+        {view.activePane === pane && <div aria-hidden="true" className="pane-focus-glow pointer-events-none absolute inset-0 rounded-lg" data-testid="pane-focus-glow" />}
+      </div>
     </div>
   );
 

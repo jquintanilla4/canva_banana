@@ -57,6 +57,19 @@ describe('TopRail', () => {
     expect(within(screen.getByTestId('top-control-rail-notice')).getByText('New image')).toBeTruthy();
   });
 
+  it('glows under the toolbar of the active side, and only in the split view', () => {
+    showRail('split', 'canvas');
+    expect(within(screen.getByRole('group', { name: 'Canvas view' })).getByTestId('pane-focus-glow')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Node view' })).queryByTestId('pane-focus-glow')).toBeNull();
+    cleanup();
+    showRail('split', 'nodes');
+    expect(within(screen.getByRole('group', { name: 'Node view' })).getByTestId('pane-focus-glow')).toBeTruthy();
+    expect(screen.getAllByTestId('pane-focus-glow')).toHaveLength(1);
+    cleanup();
+    showRail('nodes', 'nodes');
+    expect(screen.queryByTestId('pane-focus-glow')).toBeNull();
+  });
+
   it('puts both away while an item is cropped or transformed', () => {
     showRail('split', 'canvas', true);
     for (const pane of ['canvas', 'nodes']) {
