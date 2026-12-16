@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Translate } from '../../../localization/index.mjs';
+import { hasSameDrawnGeometry } from '../services/drawnGeometry';
 import { deriveGraphView, type GraphView } from '../services/nodeGraph/deriveGraph';
 import { buildFlowElements, highlightEdges, highlightNodes, type FlowEdge, type FlowNode } from '../services/nodeGraph/flowElements';
 import { buildFlowIds, type FlowIds } from '../services/nodeGraph/flowIds';
@@ -55,11 +56,14 @@ const hasSameGraphItems = (current: readonly CanvasImage[], next: readonly Canva
   }))
 );
 
-const useGraphItems = (images: CanvasImage[], enabled: boolean): CanvasImage[] => {
-  const [items, setItems] = useState(NO_ITEMS);
-  const wanted = enabled ? images : NO_ITEMS;
-  if (hasSameGraphItems(items, wanted)) return items;
-  setItems(wanted);
+const hasSameSentItems = (current: readonly CanvasImage[], next: readonly CanvasImage[]): boolean => (
+  hasSameGraphItems(current, next) && current.every((item, index) => hasSameDrawnGeometry(item, next[index]))
+);
+
+const useSteadyList = <List extends readonly unknown[]>(wanted: List, isSame: (current: List, next: List) => boolean): List => {
+  const [list, setList] = useState(wanted);
+  if (isSame(list, wanted)) return list;
+  setList(wanted);
   return wanted;
 };
 
@@ -68,16 +72,19 @@ const hasSameIds = (current: readonly string[], next: readonly string[]): boolea
 );
 
 export function useNodeGraph({ enabled, images, nodeGraph, openState, canvasSelectedIds, focusItemId, runs, mapModels, t }: NodeGraphArgs): NodeGraphModel {
-  const items = useGraphItems(images, enabled);
+  const wantedItems = enabled ? images : NO_ITEMS;
+  const items = useSteadyList<CanvasImage[]>(wantedItems, hasSameGraphItems);
+  const sentItems = useSteadyList<CanvasImage[]>(wantedItems, hasSameSentItems);
   const view = useMemo(() => (enabled ? deriveGraphView(items, nodeGraph, openState) : null), [enabled, items, nodeGraph, openState]);
   const ids = useMemo(() => (view ? buildFlowIds(view) : NO_FLOW_IDS), [view]);
   const elements = useMemo(() => (view ? buildFlowElements({
     view, itemsById: new Map(items.map(item => [item.id, item])), mapModels, t,
   }) : null), [items, mapModels, t, view]);
 
-  const staleNodeIds = useMemo(() => (
-    view ? new Set([...findStaleNodeIds({ view, graph: nodeGraph, images: items })].map(ids.toFlowId)) : NO_ID_SET
-  ), [ids, items, nodeGraph, view]);
+  const staleIds = useSteadyList(useMemo(() => (
+    view ? [...findStaleNodeIds({ view, graph: nodeGraph, images: sentItems })].map(ids.toFlowId) : NO_IDS
+  ), [ids, nodeGraph, sentItems, view]), hasSameIds);
+  const staleNodeIds = useMemo<ReadonlySet<string>>(() => new Set(staleIds), [staleIds]);
 
   const [pickedNodeIds, setPickedNodeIds] = useState(NO_IDS);
   const latestIds = useRef(ids);

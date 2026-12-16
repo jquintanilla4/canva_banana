@@ -120,6 +120,7 @@ const normalizeDraftInfo = (value: unknown): TextDraftInfo => {
   if (!isRecord(value)) return {};
   return {
     ...(typeof value.signature === 'string' ? { signature: value.signature } : {}),
+    ...(typeof value.modelId === 'string' ? { modelId: value.modelId } : {}),
     ...(value.isEdited === true ? { isEdited: true } : {}),
   };
 };

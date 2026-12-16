@@ -48,7 +48,7 @@ export type ImageToolKind = 'upscale' | 'removeBackground' | 'layerize';
 
 export type MediaSlotNode = GraphNodeBase & { kind: 'media'; itemId: null; accepts?: CanvasMediaType };
 export type TextNode = GraphNodeBase & { kind: 'text'; text: string };
-export type TextDraftInfo = { signature?: string; isEdited?: true };
+export type TextDraftInfo = { signature?: string; modelId?: string; isEdited?: true };
 export type AiTextNode = GraphNodeBase & {
   kind: 'aiText';
   instruction: string;

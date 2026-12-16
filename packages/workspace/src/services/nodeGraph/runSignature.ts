@@ -1,6 +1,5 @@
 import type { GenerationInputs } from '../../types';
-import { isGifFile } from '../gifMedia';
-import { isSvgFile } from '../svgMedia';
+import { getDrawnGeometry } from '../drawnGeometry';
 import { isProducingView, type AiTextNodeView, type GraphNodeView, type GraphView, type ProducingNodeView } from './deriveGraph';
 import { buildNodeRunInputs, completeRecipe, resolveNodeInputs, type NodeRunPlan, type RunItem, type TextRequest } from './recipe';
 import { hashRecipeSignature, stableJson } from './recipeSignature';
@@ -12,23 +11,13 @@ export type NodeRunReading = { view: GraphView; graph: Pick<NodeGraphState, 'run
 type ReadyPlan = Extract<NodeRunPlan, { ok: true }>;
 type SavedItem = RunItem & { metadata?: { generation?: GenerationInputs } };
 
-const FULL_TURN = Math.PI * 2;
-const ANGLE_STEPS = 1000;
-
-const readAngle = (rotation = 0): number => {
-  const turned = ((rotation % FULL_TURN) + FULL_TURN) % FULL_TURN;
-  return Math.round(turned * ANGLE_STEPS) % Math.round(FULL_TURN * ANGLE_STEPS);
-};
-
 const describeFile = ({ file, metadata }: RunItem): unknown[] => [
   file?.name, file?.size, ...(metadata?.revision ? [{ revision: metadata.revision }] : []),
 ];
 
 const describePlacedFile = (item: RunItem): unknown[] => {
-  const { mediaType, file, rotation, width, height } = item;
-  const angle = readAngle(rotation);
-  const isDrawnAgain = mediaType === 'image' && (angle !== 0 || (file !== undefined && (isSvgFile(file) || isGifFile(file))));
-  return [...describeFile(item), ...(isDrawnAgain ? [{ angle, width, height }] : [])];
+  const geometry = getDrawnGeometry(item);
+  return [...describeFile(item), ...(geometry ? [geometry] : [])];
 };
 
 export const signNodeRun = (
@@ -50,10 +39,12 @@ export const signTextInputs = ({ instruction, text, imageIds }: TextRequest, ima
 );
 
 const isDraftStale = ({ view, images }: NodeRunReading, { id, node }: AiTextNodeView): boolean => {
-  const { signature } = getPickedDraftInfo(node);
+  const { signature, modelId } = getPickedDraftInfo(node);
   if (signature === undefined) return false;
   const plan = buildNodeRunInputs(view, id, images);
-  return plan.ok && plan.textRequest !== undefined && signTextInputs(plan.textRequest, images) !== signature;
+  if (!plan.ok || !plan.textRequest) return false;
+  const isFromOtherModel = modelId !== undefined && modelId !== plan.textRequest.modelId;
+  return isFromOtherModel || signTextInputs(plan.textRequest, images) !== signature;
 };
 
 const withRecipe = (view: GraphView, nodeId: string, recipe: NodeRecipe): GraphView => ({

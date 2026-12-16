@@ -43,7 +43,7 @@ describe('snapshotService node graph', () => {
   it('keeps AI text nodes with their drafts through a file', async () => {
     const written = graphOf({
       nodes: [
-        { id: 'writer', kind: 'aiText', instruction: 'Describe a storm', llmModelId: 'vendor/writer', drafts: ['one', 'two'], pickedDraft: 1, draftInfo: [{ signature: 's1' }, { signature: 's1', isEdited: true }] },
+        { id: 'writer', kind: 'aiText', instruction: 'Describe a storm', llmModelId: 'vendor/writer', drafts: ['one', 'two'], pickedDraft: 1, draftInfo: [{ signature: 's1' }, { signature: 's1', modelId: 'vendor/writer', isEdited: true }] },
         generateNode('image'),
       ],
       edges: [wire('w1', { nodeId: 'writer' }, 'image', 'prompt'), wire('w2', { nodeId: 'media:photo' }, 'writer', 'pictures')],

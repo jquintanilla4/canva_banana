@@ -208,11 +208,11 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       liveTexts.set(next);
     };
 
-    const keepDraft = ({ nodeId, version }: RunLink, text: string, signature: string): NodeRunOutcome => {
+    const keepDraft = ({ nodeId, version }: RunLink, text: string, info: { signature: string; modelId: string }): NodeRunOutcome => {
       const { edits, editors } = latest.current;
       if (edits.read().version !== version) return { status: 'cancelled' };
       editors.flush();
-      return edits.addDraft(nodeId, { text, signature })
+      return edits.addDraft(nodeId, { text, ...info })
         ? { status: 'written', text }
         : { status: 'failed', message: { key: 'nodes.write.nodeRemoved' }, itemIds: [] };
     };
@@ -221,13 +221,13 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       const { edits, writeText = writeTextWithModel } = latest.current;
       const { images } = edits.read();
       const controller = new AbortController();
-      const draftSignature = signTextInputs(request, images);
+      const draftInfo = { signature: signTextInputs(request, images), modelId: request.modelId };
       let outcome: NodeRunOutcome;
       startRun(run);
       abortableRuns.current.set(run.nodeId, controller);
       try {
         const written = await writeText({ request, items: images, signal: controller.signal, onText: text => setLiveText(run.nodeId, text) });
-        if (written.status === 'written' && !controller.signal.aborted) outcome = keepDraft(run, written.text, draftSignature);
+        if (written.status === 'written' && !controller.signal.aborted) outcome = keepDraft(run, written.text, draftInfo);
         else if (written.status === 'failed') outcome = { ...written, itemIds: [] };
         else outcome = { status: 'cancelled' };
       } catch {

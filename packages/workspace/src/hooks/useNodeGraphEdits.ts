@@ -44,7 +44,7 @@ export type NodeGraphEdits = {
   updateTool: (id: string, update: (settings: MediaToolSettings) => MediaToolSettings) => void;
   update: (id: string, changes: NodeChanges) => boolean;
   setText: (id: string, text: string) => void;
-  addDraft: (id: string, draft: { text: string; signature: string }) => boolean;
+  addDraft: (id: string, draft: { text: string; signature: string; modelId: string }) => boolean;
   pickResult: (id: string, itemId: string) => void;
   connect: (from: ConnectionSource, to: ConnectionTarget, recipe?: NodeRecipe) => ConnectResult;
   disconnect: (edgeId: string) => boolean;
@@ -256,9 +256,9 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
         const edited = editNode(graph, view, resolveIn(view, id) ?? id, { kind: 'text', update: node => (node.text === text ? node : { ...node, text }) }, createId);
         if (edited) write(edited.graph);
       },
-      addDraft: (id, { text, signature }) => {
+      addDraft: (id, { text, ...info }) => {
         const { graph, view } = read();
-        const edited = editNode(graph, view, resolveIn(view, id) ?? id, { kind: 'aiText', update: node => addDraft(node, text, { signature }) }, createId);
+        const edited = editNode(graph, view, resolveIn(view, id) ?? id, { kind: 'aiText', update: node => addDraft(node, text, info) }, createId);
         if (edited) write(edited.graph);
         return edited !== null;
       },

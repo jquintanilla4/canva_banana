@@ -7,7 +7,8 @@ import { materializeNode, recordRun } from '../graphEdits';
 import { createGroup } from '../groups';
 import { buildNodeRunInputs } from '../recipe';
 import { findStaleNodeIds, isNodeStale, signNodeRun, signTextInputs } from '../runSignature';
-import type { GraphEdge, GraphNode, NodeGraphState, NodeInputPortId, ProducingNode } from '../types';
+import { addDraft, createAiTextNode } from '../textDrafts';
+import type { GraphEdge, GraphNode, NodeGraphState, NodeInputPortId, ProducingNode, TextDraftInfo } from '../types';
 import { generateNode, graphOf, imageRecipe, item, made, nodeOf, sequentialIds, videoNode } from './fixtures';
 
 const wire = (from: string, to: string, port: NodeInputPortId, itemId?: string): GraphEdge => ({
@@ -201,6 +202,21 @@ describe('a node that is out of date', () => {
     const signature = signTextInputs(request, [photo]);
     expect(signTextInputs(request, [{ ...photo, rotation: 1 }])).toBe(signature);
     expect(signTextInputs(request, [{ ...photo, metadata: { revision: 'r2' } }])).not.toBe(signature);
+  });
+
+  it('writes a draft again after its writing model changes, but not a draft saved without its model', () => {
+    const writer = createAiTextNode('writer', { instruction: 'Describe a storm' });
+    const ready = buildNodeRunInputs(read(graphOf({ nodes: [writer] })).view, 'writer', []);
+    if (!ready.ok || !ready.textRequest) throw new Error('not ready');
+    const signature = signTextInputs(ready.textRequest, []);
+    const { modelId } = ready.textRequest;
+    const stepsFor = (info: TextDraftInfo, llmModelId: string) => (
+      idsOf(plan(graphOf({ nodes: [{ ...addDraft(writer, 'Rain', info), llmModelId }] }), ALL))
+    );
+    const otherModelId = 'vendor/other-writer';
+    expect(stepsFor({ signature, modelId }, modelId)).toEqual([]);
+    expect(stepsFor({ signature, modelId }, otherModelId)).toEqual(['writer']);
+    expect(stepsFor({ signature }, otherModelId)).toEqual([]);
   });
 
   it('runs a step again after its input was turned, and stops a chain whose input is turned', () => {
