@@ -1,4 +1,6 @@
 import type { GenerationInputs } from '../../types';
+import { isGifFile } from '../gifMedia';
+import { isSvgFile } from '../svgMedia';
 import { isProducingView, type AiTextNodeView, type GraphNodeView, type GraphView, type ProducingNodeView } from './deriveGraph';
 import { buildNodeRunInputs, completeRecipe, resolveNodeInputs, type NodeRunPlan, type RunItem, type TextRequest } from './recipe';
 import { hashRecipeSignature, stableJson } from './recipeSignature';
@@ -10,16 +12,37 @@ export type NodeRunReading = { view: GraphView; graph: Pick<NodeGraphState, 'run
 type ReadyPlan = Extract<NodeRunPlan, { ok: true }>;
 type SavedItem = RunItem & { metadata?: { generation?: GenerationInputs } };
 
-export const signNodeRun = (planSignature: string, images: readonly RunItem[], itemIds: readonly string[]): string => {
+const FULL_TURN = Math.PI * 2;
+const ANGLE_STEPS = 1000;
+
+const readAngle = (rotation = 0): number => {
+  const turned = ((rotation % FULL_TURN) + FULL_TURN) % FULL_TURN;
+  return Math.round(turned * ANGLE_STEPS) % Math.round(FULL_TURN * ANGLE_STEPS);
+};
+
+const describeFile = ({ file, metadata }: RunItem): unknown[] => [
+  file?.name, file?.size, ...(metadata?.revision ? [{ revision: metadata.revision }] : []),
+];
+
+const describePlacedFile = (item: RunItem): unknown[] => {
+  const { mediaType, file, rotation, width, height } = item;
+  const angle = readAngle(rotation);
+  const isDrawnAgain = mediaType === 'image' && (angle !== 0 || (file !== undefined && (isSvgFile(file) || isGifFile(file))));
+  return [...describeFile(item), ...(isDrawnAgain ? [{ angle, width, height }] : [])];
+};
+
+export const signNodeRun = (
+  planSignature: string, images: readonly RunItem[], itemIds: readonly string[], describe: (item: RunItem) => unknown[] = describePlacedFile,
+): string => {
   const files = itemIds.map(itemId => {
-    const file = images.find(image => image.id === itemId)?.file;
-    return [itemId, file?.name, file?.size];
+    const item = images.find(({ id }) => id === itemId);
+    return [itemId, ...(item ? describe(item) : [undefined, undefined])];
   });
   return hashRecipeSignature(stableJson([planSignature, files]));
 };
 
 export const signTextInputs = ({ instruction, text, imageIds }: TextRequest, images: readonly RunItem[]): string => (
-  signNodeRun(stableJson({ instruction, text, imageIds }), images, imageIds)
+  signNodeRun(stableJson({ instruction, text, imageIds }), images, imageIds, describeFile)
 );
 
 const isDraftStale = ({ view, images }: NodeRunReading, { id, node }: AiTextNodeView): boolean => {
@@ -79,8 +102,8 @@ const knownStaleness = new WeakMap<ProducingNode, KnownStaleness>();
 const readKnownStaleness = (reading: NodeRunReading, node: ProducingNodeView, itemsById: ReadonlyMap<string, RunItem>): boolean => {
   const { promptText, ids, emptyInput } = resolveNodeInputs(reading.view, node.id, reading.images);
   const files = Object.values(ids).flat().map(id => {
-    const { file, naturalWidth, naturalHeight } = itemsById.get(id) ?? {};
-    return [file?.name, file?.size, naturalWidth, naturalHeight];
+    const item = itemsById.get(id);
+    return item ? [...describePlacedFile(item), item.naturalWidth, item.naturalHeight] : null;
   });
   const inputs = stableJson([node.pickedItemId, promptText, ids, emptyInput, files]);
   const records = reading.graph.runs[node.id];

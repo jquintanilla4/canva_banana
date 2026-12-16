@@ -6,7 +6,7 @@ import { deriveGraphView } from '../deriveGraph';
 import { materializeNode, recordRun } from '../graphEdits';
 import { createGroup } from '../groups';
 import { buildNodeRunInputs } from '../recipe';
-import { findStaleNodeIds, isNodeStale, signNodeRun } from '../runSignature';
+import { findStaleNodeIds, isNodeStale, signNodeRun, signTextInputs } from '../runSignature';
 import type { GraphEdge, GraphNode, NodeGraphState, NodeInputPortId, ProducingNode } from '../types';
 import { generateNode, graphOf, imageRecipe, item, made, nodeOf, sequentialIds, videoNode } from './fixtures';
 
@@ -178,6 +178,37 @@ describe('a node that is out of date', () => {
     const other = item('other');
     expect(isStale({ ...cut.graph, edges: [wire('media:other', 'cut', 'source')] }, [...cut.images, other], 'cut')).toBe(true);
     expect(isStale({ ...cut.graph, edges: [] }, cut.images, 'cut')).toBe(false);
+  });
+
+  it('notices an input that was turned, edited in place or drawn at another size', () => {
+    const { graph, images } = finish(GRAPH, 'cut', [photo]);
+    const withPhoto = (change: Partial<CanvasImage>) => images.map(image => (image.id === 'photo' ? { ...image, ...change } : image));
+    expect(isStale(graph, withPhoto({ rotation: Math.PI / 2 }), 'cut')).toBe(true);
+    expect(isStale(graph, withPhoto({ rotation: Math.PI * 2 }), 'cut')).toBe(false);
+    expect(isStale(graph, withPhoto({ metadata: { source: 'derived', revision: 'r2' } }), 'cut')).toBe(true);
+    expect(isStale(graph, withPhoto({ x: 900, y: 40, width: 50, height: 50, isFavorite: true }), 'cut')).toBe(false);
+    expect(isStale(graph, images, 'cut')).toBe(false);
+
+    const drawing = { ...photo, file: new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }) };
+    const traced = finish(GRAPH, 'cut', [drawing]);
+    const resized = traced.images.map(image => (image.id === 'photo' ? { ...image, width: image.width * 2, height: image.height * 2 } : image));
+    expect(isStale(traced.graph, traced.images, 'cut')).toBe(false);
+    expect(isStale(traced.graph, resized, 'cut')).toBe(true);
+  });
+
+  it('signs the images of a text node as they are sent, without their placement', () => {
+    const request = { modelId: 'deepseek/deepseek-v4.1-flash' as const, instruction: 'Describe', text: '', imageIds: ['photo'] };
+    const signature = signTextInputs(request, [photo]);
+    expect(signTextInputs(request, [{ ...photo, rotation: 1 }])).toBe(signature);
+    expect(signTextInputs(request, [{ ...photo, metadata: { revision: 'r2' } }])).not.toBe(signature);
+  });
+
+  it('runs a step again after its input was turned, and stops a chain whose input is turned', () => {
+    const { graph, images } = finish(GRAPH, 'cut', [photo]);
+    const turned = images.map(image => (image.id === 'photo' ? { ...image, rotation: 0.4 } : image));
+    expect(plan(graph, ALL, images).steps.map(({ nodeId }) => nodeId)).not.toContain('cut');
+    expect(plan(graph, ALL, turned).steps.map(({ nodeId }) => nodeId)).toContain('cut');
+    expect(signChainStep(read(graph, turned), 'cut', new Set(['cut']))).not.toBe(signChainStep(read(graph, images), 'cut', new Set(['cut'])));
   });
 
   it('compares adopted history with what made it', () => {

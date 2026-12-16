@@ -167,7 +167,7 @@ export const cropCanvasImage = async (image: CanvasImage, crop: LocalImageCrop):
   return { ...image, file, element, ...natural, width: crop.width, height: crop.height,
     x: image.x + image.width / 2 + Math.cos(rotation) * offsetX - Math.sin(rotation) * offsetY - crop.width / 2,
     y: image.y + image.height / 2 + Math.sin(rotation) * offsetX + Math.cos(rotation) * offsetY - crop.height / 2,
-    metadata: { ...image.metadata, source: image.metadata?.source ?? 'derived' } };
+    metadata: { ...image.metadata, source: image.metadata?.source ?? 'derived', revision: crypto.randomUUID() } };
 };
 
 const RESIZE_EXTENSIONS: ReadonlyArray<[string, string]> = [['png', '.png'], ['jpeg', '.jpg'], ['jpg', '.jpg'], ['image/webp', '.webp']];
@@ -204,7 +204,7 @@ export const resizeCanvasImage = async (img: CanvasImage, nextWidth: number, nex
     file: resizedFile,
     x: centerX - nextWidth / 2,
     y: centerY - nextHeight / 2,
-    metadata: { ...img.metadata, source: img.metadata?.source ?? 'derived' },
+    metadata: { ...img.metadata, source: img.metadata?.source ?? 'derived', revision: crypto.randomUUID() },
   };
 };
 
@@ -234,6 +234,6 @@ export const removeImageBackground = async (image: CanvasImage, placement: Backg
     ...image, element, file, naturalWidth, naturalHeight,
     width: element.width || naturalWidth,
     height: element.height || naturalHeight,
-    metadata: { ...image.metadata, source: 'derived' as const },
+    metadata: { ...image.metadata, source: 'derived' as const, revision: crypto.randomUUID() },
   }, placement);
 };

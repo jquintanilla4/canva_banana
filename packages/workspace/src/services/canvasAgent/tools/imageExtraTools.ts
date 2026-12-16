@@ -62,7 +62,7 @@ const mergeRemovedBackground = (current: CanvasImage, result: CanvasImage): Canv
   naturalHeight: result.naturalHeight,
   width: result.width,
   height: result.height,
-  metadata: { ...current.metadata, source: 'derived' as const },
+  metadata: { ...current.metadata, source: 'derived' as const, revision: result.metadata?.revision },
 });
 
 export const removeBackgroundTool = defineTool({

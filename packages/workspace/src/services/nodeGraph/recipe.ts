@@ -1,4 +1,4 @@
-import { Tool, type CanvasImage, type CanvasMediaType, type GenerationInputs } from '../../types';
+import { Tool, type CanvasImage, type CanvasImageMetadata, type CanvasMediaType, type GenerationInputs } from '../../types';
 import {
   resolveGenerationTransferModelId,
   resolveGenerationTransferOptions,
@@ -31,7 +31,11 @@ export type NodeRunWork =
 
 export type TextRequest = { modelId: CanvasAgentModelId; instruction: string; text?: string; imageIds: string[] };
 
-export type RunItem = Pick<CanvasImage, 'id' | 'mediaType' | 'width' | 'height' | 'naturalWidth' | 'naturalHeight'> & { file?: File };
+export type RunItem = Pick<CanvasImage, 'id' | 'mediaType' | 'width' | 'height' | 'naturalWidth' | 'naturalHeight'> & {
+  file?: File;
+  rotation?: number;
+  metadata?: Pick<CanvasImageMetadata, 'revision'>;
+};
 
 export type NodeRunPlan =
   | ({ ok: true; inputItemIds: string[]; signature: string } & NodeRunWork)

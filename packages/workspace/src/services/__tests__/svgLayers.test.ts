@@ -89,6 +89,9 @@ describe('SVG layers', () => {
     expect(edited.file).not.toBe(input.file);
     const binary = await buildSnapshotBinaryFromState({ images: [edited], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH, meta: {} as SnapshotMetaState });
     const restored = await restoreSnapshotFromFile(new File([snapshotBinaryToBlob(binary)], 'art.bcsnap'), { brushSize: 20, eraserSize: 20, brushColor: '#000000' });
+    expect(edited.metadata?.revision).toBeTruthy();
+    expect(edited.metadata?.revision).not.toBe(input.metadata?.revision);
+    expect(restored.images[0].metadata?.revision).toBe(edited.metadata?.revision);
     const doc = await openSvgLayers(restored.images[0]);
     expect(doc.source.viewport).toEqual({ x: 10, y: 15, width: 200, height: 100 });
     expect(doc.layers[1].text).toBe('音楽');

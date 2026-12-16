@@ -49,6 +49,7 @@ export interface CanvasImageMetadata {
   volcengineLastFrameTaskId?: string;
   videoFrame?: { sourceVideoId: string; time: number };
   transcript?: CanvasTranscript;
+  revision?: string;
 }
 
 export interface CanvasTranscriptSegment {

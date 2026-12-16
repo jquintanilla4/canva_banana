@@ -2400,6 +2400,7 @@ export const normalizeSnapshotImageMetadata = (
       ? { volcengineLastFrameTaskId: rawMetadata.volcengineLastFrameTaskId }
       : {}),
     ...(transcript ? { transcript } : {}),
+    ...(typeof rawMetadata.revision === 'string' && rawMetadata.revision.length > 0 ? { revision: rawMetadata.revision } : {}),
   };
 
   return metadata;
