@@ -12,11 +12,13 @@ export type Unsupported = { control: string; value: string; reason: string; allo
 
 const listOption = ({ value, label }: AgentOption) => (label === value ? value : `${value} (${label})`);
 
+const pickRange = ({ min, max }: AgentSettingsControl) => ({ ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) });
+
 export const describeControl = (control: AgentSettingsControl) => ({
   id: control.id,
   label: control.label,
   value: control.value,
-  ...(control.accepts ? { accepts: control.accepts } : {
+  ...(control.accepts ? { accepts: control.accepts, ...pickRange(control) } : {
     options: control.options.filter(option => !option.disabled).map(listOption),
   }),
   ...(control.itemId ? { itemId: control.itemId } : {}),

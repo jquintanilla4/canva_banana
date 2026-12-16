@@ -1,10 +1,11 @@
 import type { CanvasImage, Point } from '../../types';
-import { canConnect, canReach, getViewPorts, type ConnectionRefusal, type ConnectionSource, type ConnectionTarget } from './connections';
-import { deriveGraphView, getDeliveredItemId, type GraphView } from './deriveGraph';
+import { canConnect, canReach, getViewPorts, getWireSource, type ConnectionRefusal, type ConnectionSource, type ConnectionTarget } from './connections';
+import { deriveGraphView, getDeliveredItemId, isProducingView, type GraphView } from './deriveGraph';
 import { buildFlowIds } from './flowIds';
 import { addToGroupOf, dropGroupMembers, listGroups, replaceGroupMember } from './groups';
 import { groupKeyOfNodeId, mediaNodeId } from './nodeIds';
 import { cleanNodeName, moveMediaName, nameMedia, nameStoredNode } from './nodeNames';
+import { buildToolLookup, followToolNodes } from './toolWires';
 import { isProducingNode, type GraphEdge, type GraphNode, type NodeGraphState, type NodeRunRecord } from './types';
 
 export type CreateId = () => string;
@@ -49,7 +50,7 @@ export const materializeNode = (
   if (findNode(graph, nodeId)) return { graph, nodeId, edgeIds: new Map() };
   const derived = view.nodes.find(node => node.id === nodeId);
   const groupKey = groupKeyOfNodeId(nodeId);
-  if (!derived || !groupKey || (derived.kind !== 'generate' && derived.kind !== 'imageTool')) return null;
+  if (!derived || !groupKey || !isProducingView(derived) || derived.node.kind === 'mediaTool') return null;
 
   const newId = createId();
   const createdAt = derived.results.reduce((oldest, run) => Math.min(oldest, run.at), Number.POSITIVE_INFINITY);
@@ -118,7 +119,7 @@ export const connect = (
     .filter(edge => edge.to.nodeId === stored.nodeId && edge.to.port === wire.to.port)
     .map(edge => edge.to.order);
   const order = check.replaces[0]?.to.order ?? Math.max(-1, ...portOrders) + 1;
-  const edge: GraphEdge = { id: edgeId, from: wire.from, to: { nodeId: stored.nodeId, port: wire.to.port, order } };
+  const edge: GraphEdge = { id: edgeId, from: getWireSource(view, wire.from), to: { nodeId: stored.nodeId, port: wire.to.port, order } };
   return {
     ok: true,
     nodeId: stored.nodeId,
@@ -176,6 +177,18 @@ export const recordRun = (graph: NodeGraphState, nodeId: string, record: NodeRun
   };
 };
 
+export const recordToolRun = (
+  graph: NodeGraphState, nodeId: string, { itemId, ...record }: Omit<NodeRunRecord, 'itemIds'> & { itemId: string },
+): NodeGraphState => {
+  const target = findNode(graph, nodeId);
+  if (target?.kind !== 'mediaTool') return graph;
+  return {
+    ...graph,
+    nodes: graph.nodes.map(node => (node === target ? { ...target, pickedItemId: itemId } : node)),
+    runs: { ...graph.runs, [nodeId]: [{ ...record, itemIds: [itemId] }] },
+  };
+};
+
 export const fillSlot = (
   graph: NodeGraphState,
   view: GraphView,
@@ -204,9 +217,9 @@ export const fillSlot = (
     graph: replaceGroupMember({
       ...named,
       nodes: graph.nodes.filter(node => node !== slot),
-      edges: graph.edges.map(edge => (
+      edges: followToolNodes(graph.edges.map(edge => (
         edge.from.nodeId === slotId ? { ...edge, from: { nodeId: sourceNodeId, itemId: item.id } } : edge
-      )),
+      )), buildToolLookup(graph.nodes)),
       positions: {
         ...omitKeys(graph.positions, new Set([slotId])),
         ...(takesSlotPosition ? { [sourceNodeId]: slotPosition } : {}),
@@ -306,7 +319,8 @@ export const removeUnusedWires = (graph: NodeGraphState, view: GraphView, nodeId
 
 export const recordCopies = (graph: NodeGraphState, copies: ReadonlyMap<string, readonly string[]>): NodeGraphState => {
   let hasChanged = false;
-  const runs = Object.fromEntries(Object.entries(graph.runs).map(([nodeId, records]) => [nodeId, records.map(record => {
+  const singleResultIds = new Set(graph.nodes.filter(({ kind }) => kind === 'mediaTool').map(({ id }) => id));
+  const runs = Object.fromEntries(Object.entries(graph.runs).map(([nodeId, records]) => [nodeId, singleResultIds.has(nodeId) ? records : records.map(record => {
     const itemIds = record.itemIds.flatMap(itemId => [itemId, ...(copies.get(itemId) ?? [])]);
     if (itemIds.length === record.itemIds.length) return record;
     hasChanged = true;

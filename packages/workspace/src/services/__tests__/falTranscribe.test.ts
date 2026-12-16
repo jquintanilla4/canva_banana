@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fal } from '@fal-ai/client';
 import { mapWizperChunks, transcribeMediaWithFal, WIZPER_MODEL_ID } from '../fal/transcribe';
 import { resolveTranscriptLanguage } from '../transcript';
+import { beginWorkspaceSession } from '../workspaceSession';
 
 vi.mock('@fal-ai/client', () => ({ fal: { config: vi.fn(), storage: { upload: vi.fn() }, subscribe: vi.fn() } }));
 
@@ -40,6 +41,24 @@ describe('Wizper transcription', () => {
   it('wraps provider failures', async () => {
     vi.mocked(fal.subscribe).mockRejectedValue(new Error('quota'));
     await expect(transcribeMediaWithFal(clip, { language: null })).rejects.toThrow();
+  });
+
+  it.each([
+    ['the workspace closes', (endSession: () => void, _caller: AbortController) => endSession()],
+    ['the caller stops', (_endSession: () => void, caller: AbortController) => caller.abort()],
+  ])('stops the request when %s', async (_name, stop) => {
+    const endSession = beginWorkspaceSession();
+    const caller = new AbortController();
+    vi.mocked(fal.subscribe).mockImplementation((_model, options) => new Promise((_resolve, reject) => {
+      options.abortSignal?.addEventListener('abort', () => reject(new Error('stopped')), { once: true });
+      stop(endSession, caller);
+      if (!options.abortSignal?.aborted) reject(new Error('kept running'));
+    }));
+    try {
+      await expect(transcribeMediaWithFal(clip, { language: null, abortSignal: caller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      endSession();
+    }
   });
 
   it('prefers an explicit language, then the prompt script, then auto-detect', () => {

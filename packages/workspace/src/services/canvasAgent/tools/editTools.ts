@@ -15,6 +15,7 @@ import {
   type LayerMove,
 } from '../canvasEdits';
 import { describeStrokesLeftBehind } from '../strokeNotes';
+import { MAX_PIXEL_SIZE } from '../../nodeGraph/toolGeometry';
 import type { CanvasAgentHost } from '../types';
 import type { ResultCard } from '../transcriptTypes';
 import { AgentToolError, defineTool } from './defineTool';
@@ -118,7 +119,6 @@ export type PreparedEdit = { source: CanvasImage; image: CanvasImage; asCopy: bo
 type SkippedEdit = { id: string; reason: string; message?: string };
 
 const MAX_FILE_EDIT_IDS = 20;
-const MAX_PIXEL_SIZE = 8192;
 
 const isStillCurrent = (edit: PreparedEdit, current: ReadonlyMap<string, CanvasImage>) => {
   const image = current.get(edit.source.id);

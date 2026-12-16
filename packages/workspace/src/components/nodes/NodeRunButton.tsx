@@ -40,10 +40,10 @@ export const NodeRunButton = ({ label, reasonId, isRunning, isDraftMode = false,
   );
 };
 
-export const StopWritingButton = ({ onStop }: { onStop: () => void }) => {
+export const StopButton = ({ hint, onStop }: { hint: string; onStop: () => void }) => {
   const { t } = useLocale();
   return (
-    <Tooltip label={t('nodes.write.stopHint')}>
+    <Tooltip label={hint}>
       <button type="button" onClick={onStop} className={`${NODE_BUTTON_CLASS_NAME} whitespace-nowrap`}>
         <StopIcon className="size-[8px]" aria-hidden="true" />
         {t('nodes.write.stop')}

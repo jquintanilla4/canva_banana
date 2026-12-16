@@ -5,6 +5,7 @@ import { getRunLane, listDependents, MAX_PARALLEL_STEPS, type RunLane } from '..
 import type { ChainEnding, ChainOutcome, ChainState, ChainStepState } from '../services/nodeGraph/chainState';
 import { findNodeId } from '../services/nodeGraph/flowIds';
 import type { NodeEditors } from '../services/nodeGraph/nodeEditors';
+import { getTranscribedText } from '../services/nodeGraph/recipe';
 import { signNodeRun } from '../services/nodeGraph/runSignature';
 import { getPickedDraft } from '../services/nodeGraph/textDrafts';
 import { createValueStore, type ValueStore } from '../utils/valueStore';
@@ -44,6 +45,8 @@ const readResult = ({ view, images }: NodeGraphReading, flowId: string): Finishe
   const node = view.nodes.find(({ id }) => id === nodeId);
   const draft = node?.kind === 'aiText' ? getPickedDraft(node.node) : undefined;
   if (draft !== undefined) return { result: draft, token: 'text' };
+  const transcribed = node?.kind === 'transcribe' ? getTranscribedText(view, node.id, images) : undefined;
+  if (transcribed !== undefined) return { result: transcribed, token: 'text' };
   const itemId = node && 'pickedItemId' in node ? node.pickedItemId : undefined;
   return itemId === undefined ? undefined : { result: itemId, token: signNodeRun('', images, [itemId]) };
 };
@@ -147,7 +150,7 @@ export function useNodeChainRunner(args: NodeChainRunnerArgs): NodeChainRunner {
         switch (outcome.status) {
           case 'placed':
           case 'written':
-            setSteps([nodeId], { status: 'done', itemIds: outcome.status === 'placed' ? outcome.itemIds : [] });
+            setSteps([nodeId], { status: 'done', itemIds: outcome.status === 'placed' ? outcome.itemIds : [], ...(outcome.status === 'placed' && outcome.place ? { place: outcome.place } : {}) });
             await keepResult(nodeId, outcome.status === 'placed' ? outcome.itemIds : [outcome.text]);
             return;
           case 'inputs_changed':

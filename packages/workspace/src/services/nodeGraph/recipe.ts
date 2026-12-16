@@ -9,7 +9,8 @@ import { isNanoBanana3Model, resolveNanoBanana3Settings } from '../nanoBanana3Co
 import { DEFAULT_CANVAS_AGENT_MODEL_ID, isCanvasAgentModelId, type CanvasAgentModelId } from '../openRouterChatService';
 import { getSeedream55ModelProvider, isSeedream55LayerizeGeneration, SEEDREAM_55_JIMENG_CANVAS_MODEL_ID } from '../seedream55Config';
 import { buildCameraPromptPrefix } from '../../utils/cameraSettings';
-import { getDeliveredItemId, type AiTextNodeView, type GraphEdgeView, type GraphView, type ProducingNodeView } from './deriveGraph';
+import { getClipDuration, type ClipItem } from '../mediaPosition';
+import { getDeliveredItemId, isProducingView, type AiTextNodeView, type GraphEdgeView, type GraphView, type ProducingNodeView, type TranscribeNodeView } from './deriveGraph';
 import { getMisplacedDrawings, supportsDrawing } from './drawings';
 import { getRecipeCapabilities } from './nodeCapabilities';
 import { buildNodeProviderInput } from './providerInput';
@@ -19,22 +20,28 @@ import { completeRecipeOptions, dropRunSpecificOptions, getRecipeRunKind, isUpsc
 import { stableJson } from './recipeSignature';
 import { findRunFailure, getBlockedPort, type NodeRunFailure, type NodeRunInputIds } from './runRules';
 import { getPickedDraft } from './textDrafts';
-import type { DrawingKind, DrawingOwner, NodeInputPortId, NodeRecipe, NodeRecipeExtras, ProducingNode } from './types';
+import { getToolOutputSize, isTooLarge, MAX_PIXEL_SIZE, resolveTrimRange } from './toolGeometry';
+import type { DrawingKind, DrawingOwner, MediaToolSettings, NodeInputPortId, NodeRecipe, NodeRecipeExtras, RecipeNode } from './types';
 
 export { isRetiredRecipe };
 export type { NodeRunFailure } from './runRules';
 
-export type NodeRunWork =
-  | { inputs: GenerationInputs; backgroundItemId?: undefined; textRequest?: undefined }
-  | { inputs?: undefined; backgroundItemId: string; textRequest?: undefined }
-  | { inputs?: undefined; backgroundItemId?: undefined; textRequest: TextRequest };
+export type ToolRun = { settings: MediaToolSettings; sourceId: string };
+
+export type Transcription = { itemId: string; language: string | null };
+
+type RunWork = { inputs: GenerationInputs; backgroundItemId: string; textRequest: TextRequest; toolRun: ToolRun; transcription: Transcription };
+
+export type NodeRunWork = {
+  [Kind in keyof RunWork]: Pick<RunWork, Kind> & Partial<Record<Exclude<keyof RunWork, Kind>, undefined>>
+}[keyof RunWork];
 
 export type TextRequest = { modelId: CanvasAgentModelId; instruction: string; text?: string; imageIds: string[] };
 
-export type RunItem = Pick<CanvasImage, 'id' | 'mediaType' | 'width' | 'height' | 'naturalWidth' | 'naturalHeight'> & {
+export type RunItem = Pick<CanvasImage, 'id' | 'mediaType' | 'width' | 'height' | 'naturalWidth' | 'naturalHeight'> & ClipItem & {
   file?: File;
   rotation?: number;
-  metadata?: Pick<CanvasImageMetadata, 'revision'>;
+  metadata?: Pick<CanvasImageMetadata, 'revision' | 'transcript'>;
 };
 
 export type NodeRunPlan =
@@ -95,7 +102,7 @@ export const completeRecipe = (saved: GenerationInputs): NodeRecipe => {
   return recipe;
 };
 
-export const buildRecipeNode = (id: string, generation: GenerationInputs): ProducingNode => {
+export const buildRecipeNode = (id: string, generation: GenerationInputs): RecipeNode => {
   const recipe = completeRecipe(generation);
   if (generation.kind === 'upscale') return { id, kind: 'imageTool', tool: 'upscale', recipe };
   if (isSeedream55LayerizeGeneration(generation)) return { id, kind: 'imageTool', tool: 'layerize', recipe };
@@ -118,8 +125,15 @@ const getWiredItemId = ({ nodes }: InputGraph, { from, missing }: GraphEdgeView)
   missing ? undefined : getDeliveredItemId(nodes, from)
 );
 
-const getDeliveredText = (view: InputGraph, { from, missing }: GraphEdgeView): string | undefined => {
+export const getTranscribedText = (view: InputGraph, nodeId: string, images: readonly RunItem[]): string | undefined => {
+  const edge = view.edges.find(({ active, to }) => active && to.nodeId === nodeId && to.port === 'media');
+  const itemId = edge && getWiredItemId(view, edge);
+  return itemId === undefined ? undefined : images.find(({ id }) => id === itemId)?.metadata?.transcript?.text;
+};
+
+const getDeliveredText = (view: InputGraph, { from, missing }: GraphEdgeView, images: readonly RunItem[]): string | undefined => {
   const source = missing ? undefined : view.nodes.find(node => node.id === from.nodeId);
+  if (source?.kind === 'transcribe') return source.pendingText ?? getTranscribedText(view, source.id, images);
   if (source?.node?.kind === 'text') return source.node.text;
   return source?.node?.kind === 'aiText' ? getPickedDraft(source.node) : undefined;
 };
@@ -141,7 +155,7 @@ export const resolveNodeInputs = (view: InputGraph, nodeId: string, images: read
     .filter(edge => edge.active && edge.to.nodeId === nodeId)
     .sort((left, right) => left.to.order - right.to.order);
   const promptEdge = edges.find(edge => edge.to.port === 'prompt');
-  const wiredText = promptEdge && getDeliveredText(view, promptEdge);
+  const wiredText = promptEdge && getDeliveredText(view, promptEdge, images);
   const deliveries = edges.filter(edge => edge !== promptEdge).map(edge => {
     const item = itemsById.get(getWiredItemId(view, edge) ?? '');
     return { port: edge.to.port, item, edge };
@@ -152,8 +166,8 @@ export const resolveNodeInputs = (view: InputGraph, nodeId: string, images: read
   )))];
   const [primaryImageId] = [...listIds('source'), ...listIds('start')];
   const [videoLastFrameImageId] = listIds('end');
-  const [sourceVideoId] = listIds('sourceVideo');
-  const [sourceAudioId] = listIds('sourceAudio');
+  const [sourceVideoId] = [...listIds('sourceVideo'), ...listIds('media', 'video')];
+  const [sourceAudioId] = [...listIds('sourceAudio'), ...listIds('media', 'audio')];
   return {
     wiredPorts: new Set(edges.map(edge => edge.to.port)),
     ...(emptyEdge ? { emptyInput: describeEmptyInput(view, emptyEdge) } : {}),
@@ -171,6 +185,10 @@ export const resolveNodeInputs = (view: InputGraph, nodeId: string, images: read
   };
 };
 
+export const getToolSourceId = ({ primaryImageId, sourceVideoId, sourceAudioId }: NodeRunInputIds): string | undefined => (
+  primaryImageId ?? sourceVideoId ?? sourceAudioId
+);
+
 const MAX_TEXT_REQUEST_CHARS = 14_000;
 
 export const getWritingModelId = (modelId: string): CanvasAgentModelId => (isCanvasAgentModelId(modelId) ? modelId : DEFAULT_CANVAS_AGENT_MODEL_ID);
@@ -179,7 +197,7 @@ const buildTextPlan = (view: GraphView, { id, node }: AiTextNodeView, images: re
   const itemIds = new Set(images.map(item => item.id));
   const edges = view.edges.filter(edge => edge.active && edge.to.nodeId === id).sort((left, right) => left.to.order - right.to.order);
   const deliveries = edges.map(edge => {
-    const value = edge.to.port === 'text' ? getDeliveredText(view, edge) : getWiredItemId(view, edge);
+    const value = edge.to.port === 'text' ? getDeliveredText(view, edge, images) : getWiredItemId(view, edge);
     return { edge, value: edge.to.port === 'text' || itemIds.has(value ?? '') ? value : undefined };
   });
   const empty = deliveries.find(({ value }) => value === undefined)?.edge;
@@ -196,7 +214,7 @@ const buildTextPlan = (view: GraphView, { id, node }: AiTextNodeView, images: re
   return { ok: true, textRequest, inputItemIds: imageIds, signature: stableJson({ textRequest }) };
 };
 
-const isSupportedTool = (node: ProducingNode): boolean => {
+const isSupportedTool = (node: RecipeNode): boolean => {
   if (node.kind === 'generate') return true;
   const { modelId, options } = node.recipe;
   const nanoBanana3Mode = isNanoBanana3Model(modelId) ? resolveNanoBanana3Settings(options.nanoBanana3).mode : undefined;
@@ -207,9 +225,9 @@ const isSupportedTool = (node: ProducingNode): boolean => {
   );
 };
 
-const removesBackground = (node: ProducingNode): boolean => node.kind === 'imageTool' && node.tool === 'removeBackground';
+const removesBackground = (node: RecipeNode): boolean => node.kind === 'imageTool' && node.tool === 'removeBackground';
 
-const findNodeFailure = (node: ProducingNode): NodeRunFailure | null => {
+const findNodeFailure = (node: RecipeNode): NodeRunFailure | null => {
   if (removesBackground(node)) return null;
   if (!node.recipe) return { code: 'unsupported_tool', tool: node.kind === 'imageTool' ? node.tool : node.kind };
   const { modelId } = node.recipe;
@@ -237,7 +255,7 @@ const addCameraPrefix = (recipe: NodeRecipe, prompt: string, ids: NodeRunInputId
     ? `${buildCameraPromptPrefix(cameraSettings)}${prompt}` : prompt;
 };
 
-const findDrawingFailure = (node: ProducingNode, source: RunItem | undefined): NodeRunFailure | null => {
+const findDrawingFailure = (node: RecipeNode, source: RunItem | undefined): NodeRunFailure | null => {
   if (node.kind !== 'generate') return null;
   const drawings = getMisplacedDrawings(node.recipe, source);
   if (drawings.length === 0) return null;
@@ -258,17 +276,17 @@ const buildBackgroundPlan = ({ ids: { primaryImageId } }: WiredInputs): NodeRunP
     : { ok: false, reason: { code: 'input_required', port: 'source' }, blockedPort: 'source' }
 );
 
-const buildPlan = (node: ProducingNodeView, wired: WiredInputs, images: readonly RunItem[]): NodeRunPlan => {
-  const { recipe } = node.node;
-  if (removesBackground(node.node) || !recipe) return buildBackgroundPlan(wired);
+const buildPlan = ({ node, ports }: { node: RecipeNode; ports: ProducingNodeView['ports'] }, wired: WiredInputs, images: readonly RunItem[]): NodeRunPlan => {
+  const { recipe } = node;
+  if (removesBackground(node) || !recipe) return buildBackgroundPlan(wired);
   const { promptText, ids, wiredPorts } = wired;
   const prompt = addCameraPrefix(recipe, promptText ?? recipe.prompt, ids);
   const sentIds = getSentIds(recipe, ids);
-  const splitsLayers = node.node.kind === 'imageTool' && node.node.tool === 'layerize';
+  const splitsLayers = node.kind === 'imageTool' && node.tool === 'layerize';
   const kind = splitsLayers ? 'layerize' : getRecipeRunKind(recipe, sentIds);
   const options = pickSentOptions(recipe, completeRecipeOptions(recipe, { prompt, ids: sentIds, kind }));
-  const reason = findRunFailure({ recipe, options, ports: node.ports, prompt, ids: sentIds, wiredPorts, splitsLayers })
-    ?? findDrawingFailure(node.node, images.find(({ id }) => id === sentIds.primaryImageId));
+  const reason = findRunFailure({ recipe, options, ports, prompt, ids: sentIds, wiredPorts, splitsLayers })
+    ?? findDrawingFailure(node, images.find(({ id }) => id === sentIds.primaryImageId));
   if (reason) return { ok: false, reason, blockedPort: getBlockedPort(reason) };
 
   const { editAppMode, editTool, editPaths, editPathSpace, originalSourceImageId } = getEditExtras(recipe);
@@ -292,15 +310,46 @@ const buildPlan = (node: ProducingNodeView, wired: WiredInputs, images: readonly
   return { ok: true, inputs, inputItemIds, signature: stableJson(inputs) };
 };
 
+const findToolFailure = (settings: MediaToolSettings, source: RunItem): NodeRunFailure | null => {
+  if (settings.tool === 'trim' && 'problem' in resolveTrimRange(settings, getClipDuration(source))) return { code: 'tool_range' };
+  const size = getToolOutputSize(settings, { width: source.naturalWidth, height: source.naturalHeight });
+  return size && isTooLarge(size) ? { code: 'tool_size', limit: MAX_PIXEL_SIZE } : null;
+};
+
+const buildToolPlan = (
+  { view, nodeId, settings, ports: [port] }: { view: GraphView; nodeId: string; settings: MediaToolSettings; ports: ProducingNodeView['ports'] }, images: readonly RunItem[],
+): NodeRunPlan => {
+  const { ids, emptyInput } = resolveNodeInputs(view, nodeId, images);
+  if (emptyInput) return { ok: false, reason: emptyInput, blockedPort: emptyInput.port };
+  const sourceId = getToolSourceId(ids);
+  const source = images.find(({ id }) => id === sourceId);
+  if (sourceId === undefined || !source) return { ok: false, reason: { code: 'input_required', port: port.id }, blockedPort: port.id };
+  const failure = findToolFailure(settings, source);
+  if (failure) return { ok: false, reason: failure };
+  return { ok: true, toolRun: { settings, sourceId }, inputItemIds: [sourceId], signature: stableJson({ tool: settings }) };
+};
+
+const buildTranscribePlan = (view: GraphView, { id, node }: TranscribeNodeView, images: readonly RunItem[]): NodeRunPlan => {
+  const { ids, emptyInput } = resolveNodeInputs(view, id, images);
+  if (emptyInput) return { ok: false, reason: emptyInput, blockedPort: emptyInput.port };
+  const itemId = getToolSourceId(ids);
+  if (itemId === undefined) return { ok: false, reason: { code: 'input_required', port: 'media' }, blockedPort: 'media' };
+  if (images.find(item => item.id === itemId)?.metadata?.transcript) return { ok: false, reason: { code: 'already_transcribed' } };
+  const language = node.language ?? null;
+  return { ok: true, transcription: { itemId, language }, inputItemIds: [itemId], signature: stableJson({ transcribe: { language } }) };
+};
+
 export const buildNodeRunInputs = (view: GraphView, nodeId: string, images: readonly RunItem[]): NodeRunPlan => {
   const node = view.nodes.find(candidate => candidate.id === nodeId);
   if (!node) return { ok: false, reason: { code: 'unknown_node' } };
   if (node.kind === 'aiText') return buildTextPlan(view, node, images);
-  if (node.kind !== 'generate' && node.kind !== 'imageTool') return { ok: false, reason: { code: 'not_runnable' } };
+  if (node.kind === 'transcribe') return buildTranscribePlan(view, node, images);
+  if (!isProducingView(node)) return { ok: false, reason: { code: 'not_runnable' } };
+  if (node.node.kind === 'mediaTool') return buildToolPlan({ view, nodeId, settings: node.node.settings, ports: node.ports }, images);
   const nodeFailure = findNodeFailure(node.node);
   if (nodeFailure) return { ok: false, reason: nodeFailure };
   const wired = resolveNodeInputs(view, nodeId, images);
   return wired.emptyInput
     ? { ok: false, reason: wired.emptyInput, blockedPort: wired.emptyInput.port }
-    : buildPlan(node, wired, images);
+    : buildPlan({ node: node.node, ports: node.ports }, wired, images);
 };

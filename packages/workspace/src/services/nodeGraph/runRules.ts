@@ -23,6 +23,8 @@ import type { DrawingKind, NodeInputPortId, NodeRecipe } from './types';
 export type NodeRunFailure =
   | { code: 'unknown_node' | 'not_runnable' | 'prompt_required' | 'instruction_required' | 'loop' }
   | { code: 'text_too_long'; limit: number }
+  | { code: 'tool_range' | 'already_transcribed' }
+  | { code: 'tool_size'; limit: number }
   | { code: 'unsupported_tool'; tool: string }
   | { code: 'settings'; message: string }
   | { code: 'retired_model' | 'unknown_model'; modelId: string }

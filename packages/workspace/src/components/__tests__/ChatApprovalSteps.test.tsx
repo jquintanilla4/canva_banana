@@ -44,3 +44,11 @@ it('keeps the number of steps in the line left after the decision', () => {
   expect(screen.getByText('Run 12 steps')).toBeTruthy();
   expect(screen.queryByRole('list')).toBeNull();
 });
+
+it('marks the free steps of a mixed run, and does not call them paid', () => {
+  const steps = entry.summary.steps?.map((step, index) => (index === 1 ? { ...step, free: true as const } : step));
+  show({ ...entry, summary: { ...entry.summary, steps } });
+  expect(within(screen.getByRole('list')).getAllByRole('listitem').map(row => within(row).queryByText('Free') !== null)).toEqual(Array.from({ length: STEP_COUNT }, (_, index) => index === 1));
+  expect(screen.getByText(/Steps marked Free cost nothing/)).toBeTruthy();
+  expect(screen.queryByText(/Every step uses a paid service/)).toBeNull();
+});

@@ -1,13 +1,18 @@
 import { act } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatMessage } from '../../../../localization/index.mjs';
 import type { BlindTestMapping } from '../../services/blindTestService';
 import { createModelNameScrubber } from '../../services/canvasAgent/modelNames';
 import { editNodesTool, nodeGraphTool, runNodeTool } from '../../services/canvasAgent/tools/nodeTools';
 import { CRYSTAL_UPSCALER_MODEL_ID, NANO_BANANA_3_MODEL_ID } from '../../services/modelConfig';
-import { generateNode, graphOf, item, wire } from '../../services/nodeGraph/__tests__/fixtures';
+import { generateNode, graphOf, item, toolNode, wire } from '../../services/nodeGraph/__tests__/fixtures';
 import type { NodeGraphState, ProducingNode } from '../../services/nodeGraph/types';
 import { openNodeAgent } from '../../test/nodeAgentHarness';
+
+const mocks = vi.hoisted(() => ({ runMediaTool: vi.fn() }));
+vi.mock('../../services/mediaToolOperations', async () => ({
+  ...await vi.importActual<typeof import('../../services/mediaToolOperations')>('../../services/mediaToolOperations'), runMediaTool: mocks.runMediaTool,
+}));
 
 type Step = { nodeId: string; status: string; mediaIds: string[]; message?: string };
 type ChainResult = { status: string; steps: Step[]; notRun?: Array<{ nodeId: string; reason: string }> };
@@ -158,6 +163,117 @@ describe('the assistant runs several nodes', () => {
     const text = JSON.stringify([outcome, approvals]);
     expect(createModelNameScrubber(['Crystal', 'Flux'])(text, '#')).toBe(text);
     expect(text).not.toMatch(/fal-ai|gpt|clarity|crystal/i);
+  });
+});
+
+describe('the assistant runs free steps', () => {
+  const photo = { ...item('photo'), file: new File(['photo'], 'photo.png', { type: 'image/png' }) };
+  const FREE = graphOf({
+    nodes: [toolNode('crop', 'crop'), toolNode('resize', 'resize'), generateNode('edit')],
+    edges: [wire('w1', { nodeId: 'media:photo' }, 'crop', 'source'), wire('w2', { nodeId: 'crop' }, 'resize', 'source'), wire('w3', { nodeId: 'resize' }, 'edit', 'source')],
+    positions: { crop: { x: 400, y: 0 }, resize: { x: 800, y: 0 }, edit: { x: 1200, y: 0 } },
+  });
+
+  beforeEach(() => {
+    let count = 0;
+    mocks.runMediaTool.mockReset();
+    mocks.runMediaTool.mockImplementation(async () => {
+      count += 1;
+      return { ...item(`tool-${count}`, { metadata: { source: 'derived', revision: `rev-${count}` } }), file: new File(['x'], 'x.png') };
+    });
+  });
+
+  it.each([
+    [{ nodeIds: ['crop'] }, ['crop']], [{ nodeId: 'resize' }, ['crop', 'resize']], [{ nodeId: 'resize', withUpstream: true }, ['crop', 'resize']], [{ nodeIds: ['resize'] }, ['crop', 'resize']],
+  ])('asks nothing for %j, since every step is free', async (parameters, nodeIds) => {
+    const app = open(FREE, { images: [photo] });
+    const { context, approvals } = app.tools('denied');
+    const outcome = chainOf(await app.run(() => runNodeTool.run(parameters, context)));
+    expect(approvals).toEqual([]);
+    expect(outcome).toMatchObject({ status: 'finished', steps: nodeIds.map(nodeId => ({ nodeId, status: 'done' })) });
+    expect(outcome.steps).toEqual(nodeIds.map((nodeId, index) => ({ nodeId, status: 'done', free: true, mediaIds: [`tool-${index + 1}`], added: [`tool-${index + 1}`] })));
+    expect(app.handleGenerate).not.toHaveBeenCalled();
+  });
+
+  it.each([[{ all: true }], [{ nodeId: 'edit' }]])('lists free and paid steps on one card for %j, and runs nothing when it is declined', async parameters => {
+    const app = open(FREE, { images: [photo] });
+    const { context, approvals } = app.tools('denied');
+    expect((await app.run(() => runNodeTool.run(parameters, context))).denied).toBe(true);
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({ toolClass: 'paid', outputCount: 3 });
+    expect(approvals[0].steps?.map(({ free }) => free === true)).toEqual([true, true, false]);
+    expect(approvals[0].steps?.[1].details.join()).toMatch(/50/);
+    expect(mocks.runMediaTool).not.toHaveBeenCalled();
+    expect(app.handleGenerate).not.toHaveBeenCalled();
+  });
+
+  it('runs one free node at once, and says with ids what was added, replaced or kept', async () => {
+    const app = open(FREE, { images: [photo] });
+    const { context, approvals } = app.tools('denied');
+    const runCrop = () => app.run(() => runNodeTool.run({ nodeId: 'crop' }, context));
+    expect(await runCrop()).toEqual({
+      result: { status: 'placed', nodeId: 'crop', free: true, mediaIds: ['tool-1'], added: ['tool-1'] },
+      card: { kind: 'media', mediaIds: ['tool-1'], mediaType: 'image', modelLabel: '' },
+    });
+    await app.run(() => editNodesTool.run({ action: 'set', nodeId: 'crop', settings: [{ control: 'aspect', value: '1:1' }] }, context));
+    const replacing = await runCrop();
+    expect(replacing.result).toEqual({ status: 'placed', nodeId: 'crop', free: true, mediaIds: ['tool-1'], replaced: ['tool-1'], note: expect.stringContaining('replaced') });
+    expect(replacing.card).toMatchObject({ mediaIds: ['tool-1'], replacedCount: 1 });
+    expect(app.state().images).toHaveLength(2);
+    act(() => app.history().setState(state => ({ ...state, images: state.images.map(image => (image.id === 'tool-1' ? { ...image, file: new File(['edited'], 'edited.png'), metadata: { source: 'derived', revision: 'by-hand' } } : image)) })));
+    await app.run(() => editNodesTool.run({ action: 'set', nodeId: 'crop', settings: [{ control: 'aspect', value: '4:3' }] }, context));
+    expect((await runCrop()).result).toEqual({ status: 'placed', nodeId: 'crop', free: true, mediaIds: ['tool-3'], added: ['tool-3'], kept: ['tool-1'], note: expect.stringContaining('by hand') });
+    expect(app.state().images.map(({ id }) => id)).toEqual(['photo', 'tool-1', 'tool-3']);
+    expect(approvals).toEqual([]);
+  });
+
+  it('reports a free step that failed or was stopped, and keeps the old result', async () => {
+    const app = open(FREE, { images: [photo] });
+    const { context } = app.tools('denied');
+    mocks.runMediaTool.mockRejectedValueOnce(new Error('Broken'));
+    await expect(app.run(() => runNodeTool.run({ nodeId: 'crop' }, context))).rejects.toMatchObject({ code: 'step_failed', message: 'This step could not be finished. Try again.' });
+    await app.run(() => editNodesTool.run({ action: 'set', nodeId: 'crop', settings: [{ control: 'aspect', value: '1:1' }] }, context));
+    mocks.runMediaTool.mockImplementationOnce((_settings: unknown, _source: unknown, signal: AbortSignal) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(new Error('Stopped'))); }));
+    const running = app.run(() => runNodeTool.run({ nodeId: 'crop' }, context));
+    await vi.waitFor(() => expect(mocks.runMediaTool).toHaveBeenCalledTimes(2));
+    expect((await app.run(() => editNodesTool.run({ action: 'stop_run', nodeId: 'crop' }, context))).result).toMatchObject({ stopping: true });
+    expect((await running).result).toMatchObject({ status: 'stopped', nodeId: 'crop' });
+    expect(app.state().images).toHaveLength(1);
+  });
+
+  it('does not let the crop box of an approved paid step change, not even by one pixel', async () => {
+    const app = open(FREE, { images: [photo] });
+    const startChain = vi.spyOn(app.host(), 'startNodeChain');
+    const { context } = app.tools(async () => {
+      act(() => app.workspace().nodeViewProps.edits.updateTool('crop', settings => (settings.tool === 'crop' ? { ...settings, rect: { ...settings.rect, x: 0.0001, width: 0.9999 } } : settings)));
+      return 'approved';
+    });
+    await expect(app.run(() => runNodeTool.run({ nodeId: 'edit' }, context))).rejects.toMatchObject({ code: 'inputs_changed' });
+    expect(startChain).not.toHaveBeenCalled();
+    expect(mocks.runMediaTool).not.toHaveBeenCalled();
+    expect(app.handleGenerate).not.toHaveBeenCalled();
+  });
+
+  it('runs nothing when a free step changes while the card waits', async () => {
+    const app = open(FREE, { images: [photo] });
+    const { context } = app.tools(async () => {
+      act(() => app.workspace().nodeViewProps.edits.updateTool('resize', settings => (settings.tool === 'resize' ? { ...settings, percent: 25 } : settings)));
+      return 'approved';
+    });
+    await expect(app.run(() => runNodeTool.run({ nodeId: 'edit' }, context))).rejects.toMatchObject({ code: 'inputs_changed' });
+    expect(mocks.runMediaTool).not.toHaveBeenCalled();
+    expect(app.handleGenerate).not.toHaveBeenCalled();
+  });
+
+  it('still asks for a paid node whose free steps are up to date', async () => {
+    const app = open(FREE, { images: [photo] });
+    const { context, approvals } = app.tools('denied');
+    await app.run(() => runNodeTool.run({ nodeId: 'resize' }, context));
+    await app.run(() => runNodeTool.run({ nodeId: 'edit' }, context));
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).not.toHaveProperty('steps');
+    expect(approvals[0]).toMatchObject({ toolClass: 'paid', inputIds: ['tool-2'] });
+    expect(app.handleGenerate).not.toHaveBeenCalled();
   });
 });
 

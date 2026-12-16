@@ -79,7 +79,7 @@ The app has three views of the same project: the canvas, the node view, and both
 
 ### A new kind of node
 
-Use a finished node as the example. Search for `autoDownload` for a step that only takes files in, `aiText` for a step that writes text, and `removeBackground` for a step that makes an image without choosing a model. Every file they appear in is one to consider. The type check catches only a few of them, and not the one that loses saved nodes, so go through the whole list. Paths are under `packages/workspace/src/`.
+Use a finished node as the example. Search for `autoDownload` for a step that only takes files in, `aiText` for a step that writes text, `crop` for a step that is free and replaces its result, and `removeBackground` for a step that makes an image without choosing a model. Every file they appear in is one to consider. The type check catches only a few of them, and not the one that loses saved nodes, so go through the whole list. Paths are under `packages/workspace/src/`.
 
 | Part | Where |
 | --- | --- |
@@ -91,7 +91,7 @@ Use a finished node as the example. Search for `autoDownload` for a step that on
 | The node itself | A component in `components/nodes/`, registered in `components/nodes/NodeView.tsx`, with its menu from `useNodeMenuItems.ts` |
 | Edits and undo | `hooks/useNodeGraphEdits.ts`. One action is one undo step. |
 | Duplicate and saved workflows | `services/nodeGraph/templates.ts`. Never save personal or machine details, such as a folder, in a workflow that can be exported. |
-| Running, Run all, and "out of date" | `services/nodeGraph/recipe.ts`, `chainPlan.ts`, `chainReview.ts`, and `runSignature.ts` in the same folder, `hooks/useNodeRunner.ts`, and `hooks/useNodeChainRunner.ts`. Only for nodes that run. Anything that costs money must show in the Run all review. Today every step that runs is treated as paid, in that review and in the assistant's `run_node`, so the first free step must change both. |
+| Running, Run all, and "out of date" | `services/nodeGraph/recipe.ts`, `chainPlan.ts`, `chainReview.ts`, and `runSignature.ts` in the same folder, `hooks/useNodeRunner.ts`, and `hooks/useNodeChainRunner.ts`. Only for nodes that run. Anything that costs money must show in the Run all review. `services/nodeGraph/runCost.ts` decides whether a step is free or paid, for that review and for the assistant's `run_node`. A new kind counts as paid unless you add it there. Free steps run without asking, and Run on a node first runs the out-of-date free steps before it, so mark a step free only if it never calls a paid service. |
 | Assistant | `services/canvasAgent/types.ts`, `nodes/describeNodes.ts`, `nodes/prepareNodeEdit.ts`, `tools/nodeTools.ts`, and `systemPrompt.ts` in the same folder, `hooks/useNodeAgent.ts`, and `test/fakeAgentHost.ts` |
 | Names and screen reader text | `nodes.kind.*`, `nodes.add.*`, `nodes.port.*`, and `nodes.a11y.*` in every locale |
 

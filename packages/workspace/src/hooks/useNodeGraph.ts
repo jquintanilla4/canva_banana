@@ -8,6 +8,7 @@ import type { ModelOptionMapper } from '../services/nodeGraph/nodePresentation';
 import type { NodeOpenState } from '../services/nodeGraph/nodeMetrics';
 import { findStaleNodeIds } from '../services/nodeGraph/runSignature';
 import type { NodeRunStates } from '../services/nodeGraph/runStore';
+import { isTurnedItem } from '../services/nodeGraph/toolSettings';
 import type { NodeGraphState } from '../services/nodeGraph/types';
 import type { CanvasImage } from '../types';
 
@@ -49,7 +50,8 @@ const hasSameGraphItems = (current: readonly CanvasImage[], next: readonly Canva
   current === next || (current.length === next.length && current.every((item, index) => {
     const other = next[index];
     return item.id === other.id && item.metadata === other.metadata && item.file === other.file
-      && item.element === other.element && item.addedAt === other.addedAt && item.isFavorite === other.isFavorite;
+      && item.element === other.element && item.addedAt === other.addedAt && item.isFavorite === other.isFavorite
+      && item.videoDuration === other.videoDuration && item.audioDuration === other.audioDuration && isTurnedItem(item) === isTurnedItem(other);
   }))
 );
 

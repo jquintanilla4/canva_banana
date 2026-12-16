@@ -12,8 +12,8 @@ import {
   type Point,
   Tool,
 } from '../types';
-import { getNaturalSize, loadMediaFromBlob, revokeVideoObjectUrl } from '../services/mediaService';
-import { loadAudioFromBlob, generateWaveformImage, revokeAudioObjectUrl } from '../services/audioService';
+import { getItemClipElement, loadCanvasAudio, loadCanvasVideo, releaseClipElement } from '../services/canvasMediaItems';
+import { getNaturalSize } from '../services/mediaService';
 import {
   CanvasMediaDownloadCancelledError,
   downloadCanvasMediaSelection,
@@ -127,11 +127,7 @@ export function useCanvasMediaActions({
     const pendingUploads = pendingUploadsRef.current;
     return () => {
       lifetime.abort();
-      pendingUploads.forEach(element => {
-        element.pause();
-        if (element instanceof HTMLVideoElement) revokeVideoObjectUrl(element);
-        else revokeAudioObjectUrl(element);
-      });
+      pendingUploads.forEach(releaseClipElement);
       pendingUploads.clear();
     };
   }, []);
@@ -158,117 +154,18 @@ export function useCanvasMediaActions({
     const processFile = async (file: File, index: number) => {
       const isVideo = file.type.startsWith('video/');
       const isAudio = file.type.startsWith('audio/');
-      let pendingMedia: HTMLVideoElement | HTMLAudioElement | undefined;
-      const discardFailedMedia = () => {
-        if (!pendingMedia) return;
-        pendingUploadsRef.current.delete(pendingMedia);
-        pendingMedia.pause();
-        if (pendingMedia instanceof HTMLVideoElement) revokeVideoObjectUrl(pendingMedia);
-        else revokeAudioObjectUrl(pendingMedia);
-      };
 
-      if (isVideo) {
-        // Handle video file
+      if (isVideo || isAudio) {
         try {
-          const videoElement = await loadMediaFromBlob(file, 'video') as HTMLVideoElement;
-          pendingMedia = videoElement;
-          videoElement.pause();
-          if (lifetime.signal.aborted) { revokeVideoObjectUrl(videoElement); return; }
-          pendingUploadsRef.current.add(videoElement);
-          videoElement.currentTime = 0;
-          videoElement.loop = true;
-          videoElement.muted = true;
-          videoElement.playsInline = true;
-
-          const { naturalWidth, naturalHeight } = getNaturalSize(videoElement);
-          const displayWidth = naturalWidth || 640;
-          const displayHeight = naturalHeight || 360;
-
-          // Try to detect audio
-          const audioTrackInfo = (videoElement as unknown as { audioTracks?: { length?: number } }).audioTracks;
-          const audioTrackCount = typeof audioTrackInfo?.length === 'number' ? audioTrackInfo.length : 0;
-          const webkitAudioDecodedByteCount = (videoElement as unknown as { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount;
-          const hasAudio = Boolean(
-            (videoElement as unknown as { mozHasAudio?: boolean }).mozHasAudio ||
-            audioTrackCount > 0 ||
-            (typeof webkitAudioDecodedByteCount === 'number' && webkitAudioDecodedByteCount > 0)
-          );
-
-          const newCanvasVideo: CanvasImage = {
-            id: crypto.randomUUID(),
-            element: videoElement,
-            mediaType: 'video',
-            x: point.x - (displayWidth / 2) + (index * 20),
-            y: point.y - (displayHeight / 2) + (index * 20),
-            width: displayWidth,
-            height: displayHeight,
-            rotation: 0,
-            naturalWidth,
-            naturalHeight,
-            file: file,
-            isPlaying: false,
-            hasAudio,
-            metadata: { source: 'imported' },
-          };
-          newMedia.push(newCanvasVideo);
-          lastAddedMediaId = newCanvasVideo.id;
+          const loaded = await (isVideo ? loadCanvasVideo : loadCanvasAudio)(file, lifetime.signal);
+          const element = getItemClipElement(loaded);
+          if (lifetime.signal.aborted) { if (element) releaseClipElement(element); return; }
+          if (element) pendingUploadsRef.current.add(element);
+          newMedia.push({ ...loaded, x: point.x - (loaded.width / 2) + (index * 20), y: point.y - (loaded.height / 2) + (index * 20) });
+          lastAddedMediaId = loaded.id;
         } catch (err) {
-          discardFailedMedia();
-          console.error('Failed to load video:', err);
-        }
-      } else if (isAudio) {
-        // Handle audio file
-        try {
-          const audioElement = await loadAudioFromBlob(file);
-          pendingMedia = audioElement;
-          if (lifetime.signal.aborted) { audioElement.pause(); revokeAudioObjectUrl(audioElement); return; }
-          pendingUploadsRef.current.add(audioElement);
-          const duration = audioElement.duration;
-
-          // Generate waveform image
-          const displayWidth = 400;
-          const displayHeight = 80;
-          const { dataUrl: waveformImageData } = await generateWaveformImage(
-            file,
-            displayWidth,
-            displayHeight
-          );
-
           if (lifetime.signal.aborted) return;
-          // Create waveform image element for canvas rendering
-          const waveformImg = new Image();
-          await new Promise<void>((resolve, reject) => {
-            waveformImg.onload = () => resolve();
-            waveformImg.onerror = () => reject(new Error('Failed to load waveform image'));
-            waveformImg.src = waveformImageData;
-          });
-
-          if (lifetime.signal.aborted) return;
-          const newCanvasAudio: CanvasImage = {
-            id: crypto.randomUUID(),
-            element: waveformImg,
-            mediaType: 'audio',
-            x: point.x - (displayWidth / 2) + (index * 20),
-            y: point.y - (displayHeight / 2) + (index * 20),
-            width: displayWidth,
-            height: displayHeight,
-            rotation: 0,
-            naturalWidth: displayWidth,
-            naturalHeight: displayHeight,
-            file: file,
-            isPlaying: false,
-            hasAudio: true,
-            audioElement,
-            waveformImageData,
-            audioDuration: duration,
-            currentPlaybackTime: 0,
-            metadata: { source: 'imported' },
-          };
-          newMedia.push(newCanvasAudio);
-          lastAddedMediaId = newCanvasAudio.id;
-        } catch (err) {
-          discardFailedMedia();
-          console.error('Failed to load audio:', err);
+          console.error(isVideo ? 'Failed to load video:' : 'Failed to load audio:', err);
         }
       } else {
         // Handle image file

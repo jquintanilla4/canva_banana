@@ -4,12 +4,14 @@ import { buildFrameWires, buildRecipeWires } from './derivedWires';
 import { buildFlowIds } from './flowIds';
 import { listLiveGroups } from './groups';
 import { layoutGraph } from './layout';
+import { getFixedOutputType } from './mediaTools';
 import { ALL_OPEN, isNodeOpen, measureNodes, type NodeOpenState, type NodeSize } from './nodeMetrics';
 import { groupNodeId, mediaNodeId } from './nodeIds';
 import { getNodePorts, type NodePortSpec } from './ports';
+import { buildToolLookup, followToolNodes } from './toolWires';
 import { buildRecipeNode, isRetiredRecipe } from './recipe';
 import { assignGroupKeys, getSavedRecipe, type SavedRecipe } from './recipeSignature';
-import { isProducingNode, type AiTextNode, type AutoDownloadNode, type GraphEdge, type GraphNode, type MediaSlotNode, type NodeGraphState, type NodeGroup, type NodePortType, type ProducingNode, type TextNode } from './types';
+import { isProducingNode, type AiTextNode, type AutoDownloadNode, type GraphEdge, type GraphNode, type MediaSlotNode, type NodeGraphState, type NodeGroup, type NodePortType, type ProducingNode, type TextNode, type TranscribeNode } from './types';
 
 export type { NodePortSpec } from './ports';
 
@@ -21,22 +23,33 @@ export type MediaNodeView = { origin: NodeOrigin; id: string; kind: 'media'; ite
 type PlainTextNodeView = { origin: NodeOrigin; id: string; kind: 'text'; node: TextNode };
 export type AiTextNodeView = { origin: NodeOrigin; id: string; kind: 'aiText'; node: AiTextNode };
 export type AutoDownloadNodeView = { origin: NodeOrigin; id: string; kind: 'autoDownload'; node: AutoDownloadNode };
+export type TranscribeNodeView = { origin: NodeOrigin; id: string; kind: 'transcribe'; node: TranscribeNode; pendingText?: string };
 type TextNodeView = PlainTextNodeView | AiTextNodeView;
 export type ProducingNodeView = {
   origin: NodeOrigin;
   id: string;
-  kind: 'generate' | 'imageTool';
+  kind: ProducingNode['kind'];
   node: ProducingNode;
   results: NodeResultRun[];
   pickedItemId?: string;
   ports: NodePortSpec[];
   retired: boolean;
+  outputType?: CanvasMediaType;
 };
-export type RunnableNodeView = ProducingNodeView | AiTextNodeView;
-export type GraphNodeView = MediaNodeView | TextNodeView | AutoDownloadNodeView | ProducingNodeView;
+export type RunnableNodeView = ProducingNodeView | AiTextNodeView | TranscribeNodeView;
+export type GraphNodeView = MediaNodeView | TextNodeView | AutoDownloadNodeView | TranscribeNodeView | ProducingNodeView;
 
-export const isProducingView = (view: GraphNodeView): view is ProducingNodeView => view.kind === 'generate' || view.kind === 'imageTool';
-export const isRunnableView = (view: GraphNodeView): view is RunnableNodeView => view.kind === 'aiText' || isProducingView(view);
+export const isProducingView = (view: GraphNodeView): view is ProducingNodeView => (
+  view.kind === 'generate' || view.kind === 'imageTool' || view.kind === 'mediaTool'
+);
+export const isRunnableView = (view: GraphNodeView): view is RunnableNodeView => (
+  view.kind === 'aiText' || view.kind === 'transcribe' || isProducingView(view)
+);
+
+export const getNodeOutput = (view: RunnableNodeView): CanvasMediaType | 'text' => {
+  if (!isProducingView(view)) return 'text';
+  return view.node.recipe?.modelMode ?? view.outputType ?? 'image';
+};
 
 export type GraphEdgeView = GraphEdge & { origin: NodeOrigin; active: boolean; missing?: 'source' | 'item' };
 
@@ -119,6 +132,7 @@ const buildProducingView = (origin: NodeOrigin, node: ProducingNode, runs: reado
     pickedItemId: hasPick ? node.pickedItemId : results[0]?.itemIds[0],
     ports: getNodePorts(node),
     retired: isRetiredRecipe(node.recipe),
+    ...(node.kind === 'mediaTool' ? { outputType: getFixedOutputType(node.settings.tool) } : {}),
   };
 };
 
@@ -126,6 +140,7 @@ const buildStoredView = (node: GraphNode, runs: readonly NodeResultRun[]): Graph
   if (isProducingNode(node)) return buildProducingView('stored', node, runs);
   if (node.kind === 'media') return { origin: 'stored', id: node.id, kind: 'media', itemId: null, mediaType: node.accepts, node };
   if (node.kind === 'autoDownload') return { origin: 'stored', id: node.id, kind: 'autoDownload', node };
+  if (node.kind === 'transcribe') return { origin: 'stored', id: node.id, kind: 'transcribe', node };
   return node.kind === 'text' ? { origin: 'stored', id: node.id, kind: 'text', node } : { origin: 'stored', id: node.id, kind: 'aiText', node };
 };
 
@@ -163,6 +178,26 @@ const getEdgeSourceType = ({ from }: GraphEdge, { nodesById, itemsById }: EdgeSo
   return source ? getOutputType(source) : undefined;
 };
 
+const takesItsTypeFromInput = (view: GraphNodeView): view is ProducingNodeView => view.kind === 'mediaTool' && view.outputType === undefined;
+
+const resolveOutputTypes = (
+  nodes: readonly GraphNodeView[], edges: readonly GraphEdge[], itemsById: ReadonlyMap<string, CanvasImage>,
+): GraphNodeView[] => {
+  const nodesById = new Map(nodes.map(node => [node.id, node]));
+  const followOutputType = (view: ProducingNodeView, visited: ReadonlySet<string>): CanvasMediaType => {
+    const accepted = getViewPorts(view).flatMap(({ accepts }) => accepts);
+    const inputTypes = edges.filter(({ to }) => to.nodeId === view.id).sort((left, right) => left.to.order - right.to.order).map(edge => {
+      const source = edge.from.itemId === undefined ? nodesById.get(edge.from.nodeId) : undefined;
+      if (!source || !takesItsTypeFromInput(source)) return getEdgeSourceType(edge, { nodesById, itemsById });
+      return visited.has(source.id) ? undefined : followOutputType(source, new Set([...visited, source.id]));
+    });
+    const inputType = inputTypes.find(type => type === undefined || accepted.includes(type));
+    if (inputType !== undefined && inputType !== 'text') return inputType;
+    return itemsById.get(view.pickedItemId ?? '')?.mediaType ?? 'video';
+  };
+  return nodes.map(node => (takesItsTypeFromInput(node) ? { ...node, outputType: followOutputType(node, new Set([node.id])) } : node));
+};
+
 const findActiveEdgeIds = (edges: readonly GraphEdge[], lookup: EdgeSourceLookup): Set<string> => {
   const used = new Map<string, number>();
   const ordered = [...edges].sort((left, right) => left.to.order - right.to.order);
@@ -185,12 +220,13 @@ const findActiveEdgeIds = (edges: readonly GraphEdge[], lookup: EdgeSourceLookup
 };
 
 const buildStoredEdges = (
-  graph: NodeGraphState,
+  nodes: readonly GraphNode[],
+  allEdges: readonly GraphEdge[],
   lookup: EdgeSourceLookup,
   nodeIdByItemId: ReadonlyMap<string, string>,
 ): GraphEdgeView[] => {
-  const storedIds = new Set(graph.nodes.map(node => node.id));
-  const edges = graph.edges.filter(edge => storedIds.has(edge.to.nodeId));
+  const storedIds = new Set(nodes.map(node => node.id));
+  const edges = allEdges.filter(edge => storedIds.has(edge.to.nodeId));
   const nodeIds = new Set(lookup.nodesById.keys());
   const activeIds = findActiveEdgeIds(edges, lookup);
   return edges.map(edge => ({
@@ -235,13 +271,15 @@ export const deriveGraphView = (images: readonly CanvasImage[], graph: NodeGraph
   const mediaItems = images.filter(item => !nodeIdByItemId.has(item.id));
   mediaItems.forEach(item => nodeIdByItemId.set(item.id, mediaNodeId(item.id)));
 
+  const toolLookup = buildToolLookup(graph.nodes, nodeIdByItemId);
+  const storedEdges = followToolNodes(graph.edges, toolLookup);
   const ageOfRuns = (runs: readonly NodeResultRun[]): number => (
     oldestOf(runs.flatMap(run => run.itemIds).flatMap(itemId => {
       const item = itemsById.get(itemId);
       return item ? [ageOf(item)] : [];
     }))
   );
-  const nodes = sortByAge([
+  const nodes = resolveOutputTypes(sortByAge([
     ...graph.nodes.map(node => {
       const runs = runsByNodeId.get(node.id) ?? [];
       const age = Math.min(node.createdAt ?? Number.POSITIVE_INFINITY, ageOfRuns(runs));
@@ -252,18 +290,18 @@ export const deriveGraphView = (images: readonly CanvasImage[], graph: NodeGraph
       const id = mediaNodeId(item.id);
       return { view: { origin: 'derived', id, kind: 'media', itemId: item.id, mediaType: item.mediaType, title: graph.mediaNames?.[id] }, age: ageOf(item), sortKey: id };
     }),
-  ]);
+  ]), storedEdges, itemsById);
 
   const lookup = { itemsById, nodeIdByItemId };
   const edgeSources = { itemsById, nodesById: new Map(nodes.map(node => [node.id, node])) };
   const edges: GraphEdgeView[] = [
-    ...buildStoredEdges(graph, edgeSources, nodeIdByItemId),
-    ...buildDerivedEdges([
+    ...buildStoredEdges(graph.nodes, storedEdges, edgeSources, nodeIdByItemId),
+    ...buildDerivedEdges(followToolNodes([
       ...derivedGroups.flatMap(({ nodeId, generation, view }) => (
         buildRecipeWires(nodeId, generation, lookup, new Set(view.ports.map(port => port.id)))
       )),
       ...mediaItems.flatMap(item => buildFrameWires(item, lookup)),
-    ], edgeSources),
+    ], toolLookup), edgeSources),
   ];
   const { toFlowId } = buildFlowIds({ nodes });
   const openNodeIds = new Set(nodes.map(({ id }) => id).filter(id => isNodeOpen(graph, openState, { nodeId: id, flowId: toFlowId(id) })));

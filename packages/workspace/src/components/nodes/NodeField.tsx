@@ -3,7 +3,7 @@ import { useLocale } from '../../localization/LocaleProvider';
 
 export const FIELD_CLASS_NAME = 'nodrag relative flex h-[25px] w-full min-w-0 items-center overflow-hidden rounded-[6px] border border-[#2b313b] bg-[#0c0e12] px-[9px] text-[12px] leading-[16px] text-[#98a1ae] transition-colors hover:border-[#46505f]';
 const FIELD_VALUE_CLASS_NAME = 'font-medium text-gray-100';
-const FOCUS_CLASS_NAME = 'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-sky-300/70';
+export const FOCUS_CLASS_NAME = 'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-sky-300/70';
 
 export const FieldLabel = ({ children }: { children: ReactNode }) => (
   <span className="relative mr-auto min-w-0 shrink-[2] truncate pr-[8px] text-[#98a1ae]">{children}</span>

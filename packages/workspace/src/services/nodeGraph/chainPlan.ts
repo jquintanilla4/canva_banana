@@ -1,16 +1,20 @@
+import type { CanvasMediaType } from '../../types';
 import { isProducingView, isRunnableView, type AiTextNodeView, type GraphNodeView, type GraphView, type ProducingNodeView, type RunnableNodeView } from './deriveGraph';
-import { buildNodeRunInputs, type NodeRunPlan, type RunItem } from './recipe';
-import { isNodeStale, signNodeRun, type NodeRunReading } from './runSignature';
+import { buildNodeRunInputs, getTranscribedText, type NodeRunPlan, type RunItem } from './recipe';
+import { getStepCost, type StepCost } from './runCost';
+import { isNodeStale, signPlan, type NodeRunReading } from './runSignature';
 import type { NodeRunFailure } from './runRules';
 import { getPickedDraft } from './textDrafts';
+import { getToolOutputSize, type PixelSize } from './toolGeometry';
 
 export type ChainScope =
   | { kind: 'upstream'; nodeId: string }
+  | { kind: 'freeUpstream'; nodeId: string }
   | { kind: 'all' }
   | { kind: 'nodes'; nodeIds: readonly string[] }
   | { kind: 'group'; groupId: string };
 
-export type ChainStep = { nodeId: string; needs: string[]; signature: string; inputItemIds: string[]; plan: Extract<NodeRunPlan, { ok: true }> };
+export type ChainStep = { nodeId: string; needs: string[]; signature: string; inputItemIds: string[]; cost: StepCost; plan: Extract<NodeRunPlan, { ok: true }> };
 type ChainBlock = { nodeId: string; reason: NodeRunFailure };
 export type ChainPlan = { steps: ChainStep[]; blocked: ChainBlock[] };
 
@@ -23,15 +27,46 @@ export const getPendingNodeId = (itemId: string): string | undefined => (
   itemId.startsWith(PENDING_PREFIX) ? itemId.slice(PENDING_PREFIX.length) : undefined
 );
 
-const hasNodeResult = (node: RunnableNodeView): boolean => (
-  (node.kind === 'aiText' ? getPickedDraft(node.node) : node.pickedItemId) !== undefined
+const readNodeResult = ({ view, images }: NodeRunReading, node: RunnableNodeView): string | undefined => {
+  if (node.kind === 'aiText') return getPickedDraft(node.node);
+  return node.kind === 'transcribe' ? getTranscribedText(view, node.id, images) : node.pickedItemId;
+};
+
+const hasNodeResult = (reading: NodeRunReading, node: RunnableNodeView): boolean => readNodeResult(reading, node) !== undefined;
+
+const getMediaType = ({ node, outputType }: ProducingNodeView): CanvasMediaType => (
+  node.kind === 'generate' ? node.recipe.modelMode : outputType ?? 'image'
 );
 
-const getMediaType = ({ node }: ProducingNodeView): 'image' | 'video' => (node.kind === 'generate' ? node.recipe.modelMode : 'image');
+const UNKNOWN_SIZE: PixelSize = { width: PENDING_SIDE, height: PENDING_SIDE };
 
-const toPendingItem = (node: ProducingNodeView): RunItem => ({
-  id: toPendingItemId(node.id), mediaType: getMediaType(node), width: PENDING_SIDE, height: PENDING_SIDE, naturalWidth: PENDING_SIDE, naturalHeight: PENDING_SIDE,
-});
+const toPendingItems = ({ view, images }: NodeRunReading, pendingIds: ReadonlySet<string>): RunItem[] => {
+  const pending = new Map(view.nodes.filter(isProducingView).filter(({ id }) => pendingIds.has(id)).map(node => [node.id, node]));
+  const itemsById = new Map(images.map(item => [item.id, item]));
+  const sizes = new Map<string, PixelSize>();
+  const getInputSize = (nodeId: string): PixelSize => {
+    const edge = view.edges.find(({ to, active, missing }) => to.nodeId === nodeId && active && !missing);
+    if (!edge) return UNKNOWN_SIZE;
+    if (edge.from.itemId === undefined && pending.has(edge.from.nodeId)) return getSize(edge.from.nodeId);
+    const source = view.nodes.find(({ id }) => id === edge.from.nodeId);
+    const shownId = source?.kind === 'media' ? source.itemId : source && 'pickedItemId' in source ? source.pickedItemId : undefined;
+    const item = itemsById.get(edge.from.itemId ?? shownId ?? '');
+    return item ? { width: item.naturalWidth, height: item.naturalHeight } : UNKNOWN_SIZE;
+  };
+  const getSize = (nodeId: string): PixelSize => {
+    const known = sizes.get(nodeId);
+    if (known) return known;
+    sizes.set(nodeId, UNKNOWN_SIZE);
+    const node = pending.get(nodeId)?.node;
+    const size = node?.kind === 'mediaTool' ? getToolOutputSize(node.settings, getInputSize(nodeId)) ?? UNKNOWN_SIZE : UNKNOWN_SIZE;
+    sizes.set(nodeId, size);
+    return size;
+  };
+  return [...pending.values()].map(node => {
+    const { width, height } = getSize(node.id);
+    return { id: toPendingItemId(node.id), mediaType: getMediaType(node), width, height, naturalWidth: width, naturalHeight: height };
+  });
+};
 
 const withPendingDraft = (view: AiTextNodeView): AiTextNodeView => {
   const { draftInfo: _draftInfo, ...node } = view.node;
@@ -40,22 +75,20 @@ const withPendingDraft = (view: AiTextNodeView): AiTextNodeView => {
 
 const withPendingResult = (node: GraphNodeView): GraphNodeView => {
   if (node.kind === 'aiText') return withPendingDraft(node);
+  if (node.kind === 'transcribe') return { ...node, pendingText: toPendingItemId(node.id) };
   return isProducingView(node) ? { ...node, pickedItemId: toPendingItemId(node.id) } : node;
 };
 
-const withPendingResults = ({ view, graph, images }: NodeRunReading, pendingIds: ReadonlySet<string>): NodeRunReading => {
-  const pending = view.nodes.filter(isProducingView).filter(({ id }) => pendingIds.has(id));
-  return {
-    graph,
-    view: { ...view, nodes: view.nodes.map(node => (pendingIds.has(node.id) ? withPendingResult(node) : node)) },
-    images: [...images, ...pending.map(toPendingItem)],
-  };
-};
+const withPendingResults = (reading: NodeRunReading, pendingIds: ReadonlySet<string>): NodeRunReading => ({
+  graph: reading.graph,
+  view: { ...reading.view, nodes: reading.view.nodes.map(node => (pendingIds.has(node.id) ? withPendingResult(node) : node)) },
+  images: [...reading.images, ...toPendingItems(reading, pendingIds)],
+});
 
 const getPlanFor = (reading: NodeRunReading, nodeId: string, pendingIds: ReadonlySet<string>) => {
   const pending = withPendingResults(reading, pendingIds);
   const plan = buildNodeRunInputs(pending.view, nodeId, pending.images);
-  return plan.ok ? { plan, signature: signNodeRun(plan.signature, pending.images, plan.inputItemIds) } : { plan };
+  return plan.ok ? { plan, signature: signPlan(plan, pending.images) } : { plan };
 };
 
 export const signChainStep = (reading: NodeRunReading, nodeId: string, chainNodeIds: ReadonlySet<string>): string | null => (
@@ -92,6 +125,7 @@ const orderByFlow = (nodeIds: readonly string[], sources: ReadonlyMap<string, re
 
 const getScopeNodes = ({ nodes, groups }: GraphView, scope: ChainScope): RunnableNodeView[] => {
   const runnable = nodes.filter(isRunnableView);
+  if (scope.kind === 'freeUpstream') return runnable.filter(node => node.id === scope.nodeId || getStepCost(node) === 'free');
   if (scope.kind !== 'group') return runnable;
   const members = new Set(groups.find(({ id }) => id === scope.groupId)?.nodeIds);
   return runnable.filter(({ id }) => members.has(id));
@@ -110,7 +144,7 @@ export const planChain = (reading: NodeRunReading, scope: ChainScope, findProble
   const { view } = reading;
   const allowed = new Map(getScopeNodes(view, scope).map(node => [node.id, node]));
   const sources = mapSources(view, allowed);
-  const targetId = scope.kind === 'upstream' ? scope.nodeId : undefined;
+  const targetId = scope.kind === 'upstream' || scope.kind === 'freeUpstream' ? scope.nodeId : undefined;
   const requestedIds = scope.kind === 'nodes' ? scope.nodeIds : targetId === undefined ? undefined : [targetId];
   const candidateIds = requestedIds === undefined
     ? [...allowed.values()].filter(({ origin }) => origin === 'stored').map(({ id }) => id)
@@ -124,7 +158,7 @@ export const planChain = (reading: NodeRunReading, scope: ChainScope, findProble
   [...candidateIds.filter(nodeId => loopedIds.has(nodeId)), ...orderByFlow(open, sources, view)].forEach(nodeId => {
     const node = allowed.get(nodeId);
     if (!node) return;
-    const hasResult = hasNodeResult(node) && nodeId !== targetId;
+    const hasResult = hasNodeResult(reading, node) && nodeId !== targetId;
     if (loopedIds.has(nodeId)) {
       if (!hasResult) blocked.push({ nodeId, reason: { code: 'loop' } });
       return;
@@ -142,13 +176,23 @@ export const planChain = (reading: NodeRunReading, scope: ChainScope, findProble
       return;
     }
     runIds.add(nodeId);
-    steps.push({ nodeId, needs, signature, inputItemIds: plan.inputItemIds, plan });
+    steps.push({ nodeId, needs, signature, inputItemIds: plan.inputItemIds, cost: getStepCost(node), plan });
   });
 
   if (targetId === undefined) return { steps, blocked };
   if (!runIds.has(targetId)) return { steps: [], blocked };
   const needed = reach(new Map(steps.map(({ nodeId, needs }) => [nodeId, needs])), [targetId]);
   return { steps: steps.filter(({ nodeId }) => needed.has(nodeId)), blocked: [] };
+};
+
+export const runsFreeInputsFirst = (reading: NodeRunReading, nodeId: string): boolean => (
+  planChain(reading, { kind: 'freeUpstream', nodeId }).steps.length > 1
+);
+
+export const findRunBlock = (plan: NodeRunPlan, { view, images }: Pick<NodeRunReading, 'view' | 'images'>, nodeId: string): NodeRunFailure | undefined => {
+  if (plan.ok !== false) return undefined;
+  if (plan.reason.code === 'input_waiting' && runsFreeInputsFirst({ view, images, graph: { runs: {} } }, nodeId)) return undefined;
+  return plan.reason;
 };
 
 export const keepChainSteps = <Step extends Pick<ChainStep, 'nodeId' | 'needs'>>(steps: readonly Step[], droppedIds: ReadonlySet<string>): Step[] => {

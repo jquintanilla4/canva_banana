@@ -4,7 +4,7 @@ import { applyBlindTestMode, type BlindTestMapping } from '../../../services/bli
 import { PROVIDER_WORDS } from '../../../services/canvasAgent/modelNames';
 import { GPT_IMAGE_26_MODEL_ID, SEEDVR_UPSCALER_MODEL_ID } from '../../../services/modelConfig';
 import { SEEDREAM_55_MODEL_ID } from '../../../services/seedream55Config';
-import { generateNode, graphOf, imageRecipe, item, made, wire } from '../../../services/nodeGraph/__tests__/fixtures';
+import { generateNode, graphOf, imageRecipe, item, made, toolNode, wire } from '../../../services/nodeGraph/__tests__/fixtures';
 import { captureStrokes } from '../../../services/nodeGraph/drawings';
 import { getRecipeProvider } from '../../../services/nodeGraph/providerInput';
 import { BASE_RECIPE_OPTIONS } from '../../../services/nodeGraph/recipeOptions';
@@ -130,7 +130,7 @@ describe('nodes in a blind test', () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     node.focus();
     fireEvent.keyDown(node, { key: 'a' });
-    expect(within(await screen.findByRole('menu', { name: 'Add node' })).getAllByRole('menuitem')).toHaveLength(11);
+    expect(within(await screen.findByRole('menu', { name: 'Add node' })).getAllByRole('menuitem')).toHaveLength(18);
     expect(readLeaks()).toEqual([]);
     expect(graph().nodes).toHaveLength(1);
   });
@@ -151,6 +151,25 @@ describe('nodes in a blind test', () => {
     }
     act(() => session().start({ flowId: current().graph.nodes.find(({ data }) => data.view.origin === 'derived' && data.view.kind === 'generate')?.id ?? '', purpose: 'mask' }));
     expect(screen.getByRole('button', { name: 'Done' })).not.toBeNull();
+    expect(readLeaks()).toEqual([]);
+  });
+
+  it('stays hidden in tool nodes fed by a generated image and the nodes added from it', async () => {
+    const photo = made('a', imageRecipe(), { addedAt: 1 });
+    const { current } = openBlind({
+      images: [photo],
+      nodeGraph: graphOf({
+        nodes: [toolNode('crop', 'crop'), toolNode('rotate', 'rotate')],
+        edges: [wire('w', { nodeId: 'missing' }, 'rotate', 'source')], positions: { crop: { x: 900, y: 0 }, rotate: { x: 900, y: 900 } },
+      }),
+    });
+    const source = current().graph.nodes.find(({ data }) => data.pickedItem?.id === 'a')?.id ?? '';
+    act(() => { current().nodeViewProps.edits.connect({ nodeId: source }, { nodeId: 'crop', port: 'source' }); });
+    expect(current().graph.view?.edges.some(({ to, missing }) => to.nodeId === 'crop' && !missing)).toBe(true);
+    expect(readLeaks()).toEqual([]);
+    const [trigger] = screen.getAllByRole('button', { name: 'More actions' });
+    await act(async () => { fireEvent.click(trigger); });
+    expect(screen.getByText('Add as node')).not.toBeNull();
     expect(readLeaks()).toEqual([]);
   });
 

@@ -11,7 +11,7 @@ import type { AgentChainScope, AgentNodeChain, AgentNodeRun, AgentNodes } from '
 import type { ApprovalDetail } from '../services/canvasAgent/transcriptTypes';
 import type { CanvasMarks } from '../services/nodeGraph/canvasMarks';
 import { getRegions, listDrawings } from '../services/nodeGraph/drawings';
-import { isProducingView, isRunnableView, type GraphNodeView } from '../services/nodeGraph/deriveGraph';
+import { getNodeOutput, isProducingView, isRunnableView, type GraphNodeView } from '../services/nodeGraph/deriveGraph';
 import { buildFlowIds } from '../services/nodeGraph/flowIds';
 import { orderSourcesFirst } from '../services/nodeGraph/graphFocus';
 import { listNodeChips } from '../services/nodeGraph/nodeChips';
@@ -21,10 +21,12 @@ import { findNoteNodeId, getNotePlace } from '../services/nodeGraph/notePins';
 import { getNodeKindLabel, getNodeTitle } from '../services/nodeGraph/nodePresentation';
 import type { NodeEditors } from '../services/nodeGraph/nodeEditors';
 import { describeRunFailure } from '../services/nodeGraph/nodeMessages';
+import { getStepCost } from '../services/nodeGraph/runCost';
 import type { NodeRecipe } from '../services/nodeGraph/types';
 import type { Point } from '../types';
 import { buildCameraSelectionSummary } from '../utils/cameraSettings';
 import type { AutoDownloads } from './useAutoDownloads';
+import { describeTranscription } from './useCanvasAgentHost';
 import { toChainRequest, type NodeChains } from './useNodeChains';
 import type { NodeGraphEdits } from './useNodeGraphEdits';
 import type { NodeModels } from './useNodeModels';
@@ -107,6 +109,13 @@ export function useNodeAgent(args: NodeAgentArgs): AgentNodes {
           details: [...describeName(node, t), ...describeLastRun(checked.nodeId), ...(text ? [{ key: t('nodes.port.text'), value: text }] : [])], signature: checked.signature, resultIds: [`${node.node.drafts.length}`],
         };
       }
+      if (checked.transcription) {
+        const { itemId, language } = checked.transcription;
+        return {
+          ok: true, nodeId: checked.nodeId, modelLabel: t(getNodeKindLabel(node)), mode: 'text', prompt: '', inputIds: checked.inputItemIds,
+          details: [...describeName(node, t), ...describeLastRun(checked.nodeId), ...describeTranscription(reading.images, itemId, language, t)], signature: checked.signature, resultIds: [],
+        };
+      }
       const problem = isProducingView(node) ? findNodeProblem(reading, node, models) : undefined;
       if (problem || !isProducingView(node)) return { ok: false, code: 'not_ready', message: problem ?? 'This node cannot run.' };
       const { recipe } = node.node;
@@ -115,7 +124,8 @@ export function useNodeAgent(args: NodeAgentArgs): AgentNodes {
         ok: true,
         nodeId: checked.nodeId,
         modelLabel: describeNodeModel(node, reading.images, models)?.label ?? t(getNodeKindLabel(node)),
-        mode: recipe?.modelMode ?? 'image',
+        mode: getNodeOutput(node),
+        ...(getStepCost(node) === 'free' ? { free: true as const } : {}),
         prompt: checked.inputs?.prompt ?? '',
         inputIds: checked.inputItemIds,
         details: [...describeName(node, t), ...describeLastRun(checked.nodeId), ...scrubDetails(models.names, [...describeSettingsForDisplay(controls, t, locale), ...(recipe ? describeTexts(recipe, t) : []), ...(recipe && node.kind === 'generate' ? describeUsedMarks(recipe, t) : [])])],
@@ -127,7 +137,7 @@ export function useNodeAgent(args: NodeAgentArgs): AgentNodes {
     const prepareChain = (scope: AgentChainScope): AgentNodeChain => {
       const { chains, models } = latest.current;
       const { reading } = readContext();
-      const requestedIds = scope.kind === 'upstream' ? [scope.nodeId] : scope.kind === 'nodes' ? scope.nodeIds : [];
+      const requestedIds = scope.kind === 'upstream' || scope.kind === 'freeUpstream' ? [scope.nodeId] : scope.kind === 'nodes' ? scope.nodeIds : [];
       if (requestedIds.some(nodeId => !findNodeView(reading, nodeId))) {
         return { ok: false, code: 'unknown_node', message: 'That node id is not in the node view. Call node_graph list to get current ids.' };
       }
@@ -135,12 +145,12 @@ export function useNodeAgent(args: NodeAgentArgs): AgentNodes {
         const node = findNodeView(reading, nodeId);
         return node && !isRunnableView(node);
       });
-      if (idle !== undefined) return { ok: false, code: 'not_ready', message: `Node ${idle} does not run by itself, so nothing was run. Pass only image, video, aiText and image tool nodes.` };
+      if (idle !== undefined) return { ok: false, code: 'not_ready', message: `Node ${idle} does not run by itself, so nothing was run. Pass only image, video, aiText and tool nodes.` };
       if (scope.kind === 'group' && !reading.view.groups.some(({ id }) => id === scope.groupId)) {
         return { ok: false, code: 'unknown_group', message: 'That group id is not in the node view. Call node_graph list to get current groups.' };
       }
       const toNodeId = (nodeId: string) => findNodeView(reading, nodeId)?.id ?? nodeId;
-      const target: ChainScope = scope.kind === 'upstream' ? { kind: 'upstream', nodeId: toNodeId(scope.nodeId) }
+      const target: ChainScope = scope.kind === 'upstream' || scope.kind === 'freeUpstream' ? { kind: scope.kind, nodeId: toNodeId(scope.nodeId) }
         : scope.kind === 'nodes' ? { kind: 'nodes', nodeIds: scope.nodeIds.map(toNodeId) } : scope;
       const prepared = chains.prepare(target);
       const english = chains.prepare(target, englishMessage, 'en');
@@ -152,9 +162,10 @@ export function useNodeAgent(args: NodeAgentArgs): AgentNodes {
       return {
         ok: true,
         documentVersion: review.version,
-        steps: review.steps.map(({ nodeId, needs, signature, name, modelName, details, prompt, inputs, isVideo, writesText, wasInterrupted }) => ({
-          nodeId, needs, signature, name, ...(modelName ? { modelLabel: names.scrub(modelName) } : {}), details: [...(wasInterrupted ? [latest.current.t('nodes.run.lastCutOff')] : []), ...details], prompt, mode: writesText ? 'text' : isVideo ? 'video' : 'image',
+        steps: review.steps.map(({ nodeId, needs, signature, name, modelName, details, prompt, inputs, output, wasInterrupted, cost }) => ({
+          nodeId, needs, signature, name, ...(modelName ? { modelLabel: names.scrub(modelName) } : {}), details: [...(wasInterrupted ? [latest.current.t('nodes.run.lastCutOff')] : []), ...details], prompt, mode: output,
           inputIds: inputs.flatMap(({ item }) => item?.id ?? []), fromSteps: inputs.flatMap(({ fromStep }) => fromStep ?? []),
+          ...(cost === 'free' ? { free: true as const } : {}),
         })),
         blocked: review.blocked.map(({ nodeId, name, reason }, index) => ({ nodeId, name, reason, message: names.scrub(reasons[index] ?? reason) })),
       };

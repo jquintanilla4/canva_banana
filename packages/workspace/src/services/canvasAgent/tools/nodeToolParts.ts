@@ -3,7 +3,7 @@ import type { ResultCard } from '../transcriptTypes';
 import type { AgentNodeProblem, CanvasAgentHost } from '../types';
 import { AgentToolError } from './defineTool';
 
-export const literals = <T extends string>(values: readonly T[], description?: string) => Type.Unsafe<T>(Type.Union(values.map(value => Type.Literal(value)), { ...(description ? { description } : {}) }));
+export const literals = <T extends string>(values: readonly T[], description?: string) => Type.Unsafe<T>(Type.String({ enum: [...values], ...(description ? { description } : {}) }));
 
 const seenProjects = new WeakMap<CanvasAgentHost, number>();
 

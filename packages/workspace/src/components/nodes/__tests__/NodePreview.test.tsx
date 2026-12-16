@@ -230,25 +230,25 @@ describe('media in a node', () => {
 
   it('takes a frame through the canvas', async () => {
     const { canvasApi } = open({ images: [clip()] });
-    fireEvent.click((await openMenu()).getByRole('menuitem', { name: 'Capture frame' }));
+    fireEvent.click((await openMenu()).getAllByRole('menuitem', { name: 'Capture frame' })[0]);
     expect(canvasApi.captureFrame.mock.calls[0][0]).toBe('clip');
   });
 
   it('shows the price next to Transcribe and starts only when it is chosen', async () => {
     const onTranscribe = vi.fn();
     open({ images: [clip()], soundItemIds: new Set(['clip']), itemActions: { onTranscribeItem: onTranscribe } });
-    const option = (await openMenu()).getByRole('menuitem', { name: /^Transcribe/ });
+    const option = (await openMenu()).getAllByRole('menuitem', { name: /^Transcribe/ })[0];
     expect(option.textContent).toMatch(/\$[\d.]+ per compute second/);
     fireEvent.keyDown(option, { key: 'Escape' });
     expect(onTranscribe).not.toHaveBeenCalled();
-    fireEvent.click((await openMenu()).getByRole('menuitem', { name: /^Transcribe/ }));
+    fireEvent.click((await openMenu()).getAllByRole('menuitem', { name: /^Transcribe/ })[0]);
     expect(onTranscribe).toHaveBeenCalledWith('clip');
   });
 
   it('shows a transcript that is already there instead of paying again', async () => {
     open({ images: [clip({ metadata: { source: 'generated', transcript } })], soundItemIds: new Set(['clip']) });
     const menu = await openMenu();
-    expect(menu.queryByRole('menuitem', { name: /^Transcribe/ })).toBeNull();
+    expect(menu.getAllByRole('menuitem', { name: /^Transcribe/ }).map(option => option.getAttribute('aria-description'))).toEqual(['Add as node']);
     fireEvent.click(menu.getByRole('menuitem', { name: /transcript/i }));
     expect((await screen.findByRole('dialog')).textContent).toContain('Hello there');
   });

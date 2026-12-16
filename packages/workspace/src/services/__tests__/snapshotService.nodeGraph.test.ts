@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildSnapshotBinaryFromState, materializeSnapshotBinary, restoreSnapshotFromFile, type SnapshotMetaState } from '../snapshotService';
 import { EMPTY_NODE_GRAPH, type NodeGraphState, type TextNode } from '../nodeGraph/types';
-import { generateNode, graphOf, wire } from '../nodeGraph/__tests__/fixtures';
+import { generateNode, graphOf, item, toolNode, wire } from '../nodeGraph/__tests__/fixtures';
+import { deriveGraphView } from '../nodeGraph/deriveGraph';
+import { buildNodeRunInputs } from '../nodeGraph/recipe';
+import { findStaleNodeIds, signPlan } from '../nodeGraph/runSignature';
+import { findReplaceableResult } from '../nodeGraph/toolResults';
+import type { CanvasImage } from '../../types';
 
 const OPTIONS = { brushSize: 10, eraserSize: 10, brushColor: '#000000' };
 const prompt: TextNode = { id: 'prompt', kind: 'text', text: 'A fox', title: 'Idea', createdAt: 5 };
@@ -62,6 +67,43 @@ describe('snapshotService node graph', () => {
     const restored = await restoreSnapshotFromFile(new File([await materializeSnapshotBinary(await buildBinary(tools))], 'scene.bcsnap'), OPTIONS);
     expect(restored.nodeGraph).toEqual(tools);
     expect((await openJson(tools)).nodeGraph).toEqual(tools);
+  });
+
+  it('keeps tool and transcript nodes with their settings, wires and records through a file', async () => {
+    const tools = graphOf({
+      nodes: [
+        toolNode('crop', 'crop', { rect: { x: 0.25, y: 0, width: 0.5, height: 1 }, aspect: '1:1' }, { pickedItemId: 'cropped' }),
+        toolNode('trim', 'trim', { start: 1, end: 3.5 }), toolNode('frame', 'captureFrame', { at: 'last' }), { id: 'words', kind: 'transcribe', language: 'ko' },
+      ],
+      edges: [
+        wire('w1', { nodeId: 'media:clip', itemId: 'clip' }, 'trim', 'media'), wire('w2', { nodeId: 'trim' }, 'words', 'media'),
+        wire('w3', { nodeId: 'trim' }, 'frame', 'sourceVideo'), wire('w4', { nodeId: 'frame' }, 'crop', 'source'),
+      ],
+      runs: { crop: [{ runId: 'run', itemIds: ['cropped'], signature: 'sig', at: 4, resultRevision: 'rev' }] },
+    });
+    const restored = await restoreSnapshotFromFile(new File([await materializeSnapshotBinary(await buildBinary(tools))], 'scene.bcsnap'), OPTIONS);
+    expect(restored.nodeGraph).toEqual(tools);
+    expect((await openJson(tools)).nodeGraph).toEqual(tools);
+  });
+
+  it.each([['as the tool made it', 'rev', 'cropped'], ['after an edit by hand', 'by-hand', undefined]])('reopens the result of a free tool %s, still up to date', async (_name, revision, replaceableId) => {
+    vi.stubGlobal('URL', class extends URL { static createObjectURL = () => 'blob:tool'; static revokeObjectURL = () => undefined; });
+    vi.stubGlobal('Image', class { onload?: () => void; naturalWidth = 100; naturalHeight = 100; set src(_value: string) { queueMicrotask(() => this.onload?.()); } });
+    try {
+      const still = (id: string, metadata: CanvasImage['metadata']): CanvasImage => ({ ...item(id, { metadata }), file: new File([id], `${id}.png`, { type: 'image/png' }) });
+      const images = [still('photo', { source: 'imported' }), still('cropped', { source: 'derived', revision })];
+      const unsigned = graphOf({ nodes: [toolNode('crop', 'crop')], edges: [wire('w', { nodeId: 'media:photo' }, 'crop', 'source')] });
+      const plan = buildNodeRunInputs(deriveGraphView(images, unsigned), 'crop', images);
+      if (plan.ok === false) throw new Error(plan.reason.code);
+      const nodeGraph: NodeGraphState = { ...unsigned, runs: { crop: [{ runId: 'run', itemIds: ['cropped'], signature: signPlan(plan, images), at: 4, resultRevision: 'rev' }] } };
+      const binary = await buildSnapshotBinaryFromState({ images, notes: [], paths: [], nodeGraph, meta: {} as SnapshotMetaState });
+      const restored = await restoreSnapshotFromFile(new File([await materializeSnapshotBinary(binary)], 'scene.bcsnap'), OPTIONS);
+      expect(restored.images.map(({ id }) => id)).toEqual(['photo', 'cropped']);
+      expect(findReplaceableResult(restored, 'crop')?.id).toBe(replaceableId);
+      expect([...findStaleNodeIds({ view: deriveGraphView(restored.images, restored.nodeGraph), graph: restored.nodeGraph, images: restored.images })]).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   describe.each([['binary', openBinary, 'binary-v2'], ['JSON', openJson, 'legacy-json']] as const)('%s files', (_label, open, sourceFormat) => {

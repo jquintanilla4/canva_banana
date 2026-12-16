@@ -48,7 +48,7 @@ describe('items in nodes', () => {
     expect(itemActions.onImageDuplicate).toHaveBeenCalledWith('fox');
     const choose = async (name: RegExp) => {
       fireEvent.click(actions.getByRole('button', { name: 'More actions' }));
-      fireEvent.click(await screen.findByRole('menuitem', { name }));
+      fireEvent.click((await screen.findAllByRole('menuitem', { name }))[0]);
     };
     await choose(/copy generation prompt/i);
     expect(itemActions.onImagePromptCopy).toHaveBeenCalledWith('fox');

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useLocale } from '../../localization/LocaleProvider';
+import { getChainNote } from '../../services/nodeGraph/chainSchedule';
 import type { ApprovalBlock, ApprovalEntry, ApprovalStep, ReplaceCanvasSummary } from '../../services/canvasAgent/transcriptTypes';
 import type { AgentItemPreview } from '../../services/canvasAgent/types';
 import { AgentMediaThumb } from './AgentMediaThumb';
@@ -48,13 +49,13 @@ const ApprovalSteps: React.FC<{ steps: readonly ApprovalStep[]; blocked?: readon
   const canRunTogether = steps.some(({ fromSteps }, index) => index > 0 && !fromSteps.includes(index));
   return (
     <>
-      <p className="text-xs leading-5 text-gray-400">{t(canRunTogether ? 'nodes.chain.paidParallel' : 'nodes.chain.paid')}</p>
+      <p className="text-xs leading-5 text-gray-400">{t(getChainNote(steps.map(({ free }) => free === true), canRunTogether))}</p>
       <ol className="mt-1.5 space-y-2" aria-label={t('nodes.chain.steps')}>
-        {steps.map(({ name, modelLabel, details, prompt, inputIds, fromSteps }, index) => (
+        {steps.map(({ name, modelLabel, details, prompt, inputIds, fromSteps, free }, index) => (
           <li key={index} className="flex gap-2 text-sm leading-5 text-gray-200">
             <span className="w-4 shrink-0 text-right text-xs leading-5 tabular-nums text-gray-500">{index + 1}</span>
             <div className="min-w-0 flex-1">
-              <p className="break-words font-medium">{name}{modelLabel && <span className="font-normal text-gray-400"> · {modelLabel}</span>}</p>
+              <p className="break-words font-medium">{name}{modelLabel && <span className="font-normal text-gray-400"> · {modelLabel}</span>}{free && <span className="ml-1.5 rounded bg-emerald-400/10 px-1.5 py-px text-xs font-medium text-emerald-200">{t('nodes.chain.free')}</span>}</p>
               {details.length > 0 && <p className="break-words text-xs leading-4 text-gray-400">{details.join(' · ')}</p>}
               {prompt?.trim() && <p className="line-clamp-2 break-words text-xs leading-4 text-gray-300" title={prompt}>{prompt}</p>}
               {(inputIds.length > 0 || fromSteps.length > 0) && (

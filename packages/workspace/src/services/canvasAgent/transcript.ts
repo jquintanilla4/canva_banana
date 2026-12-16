@@ -49,10 +49,11 @@ const normalizeCard = (value: unknown): ResultCard | undefined => {
   if (!isRecord(value)) return undefined;
   switch (value.kind) {
     case 'media': {
-      const mediaType = mode(value.mediaType);
+      const mediaType = value.mediaType === 'audio' ? 'audio' : mode(value.mediaType);
       const modelLabel = clamp(value.modelLabel, TRANSCRIPT_LIMITS.nameChars);
+      const replacedCount = count(value.replacedCount);
       return mediaType && modelLabel !== null
-        ? { kind: 'media', mediaIds: ids(value.mediaIds, TRANSCRIPT_LIMITS.mediaIds), mediaType, modelLabel }
+        ? { kind: 'media', mediaIds: ids(value.mediaIds, TRANSCRIPT_LIMITS.mediaIds), mediaType, modelLabel, ...(replacedCount ? { replacedCount } : {}) }
         : undefined;
     }
     case 'canvasEdit': {

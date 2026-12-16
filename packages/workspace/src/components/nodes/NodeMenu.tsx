@@ -13,6 +13,8 @@ export type NodeMenuItem = {
   isDanger?: boolean;
   disabled?: boolean;
   startsGroup?: boolean;
+  heading?: string;
+  section?: string;
   onSelect: () => void;
 };
 
@@ -74,10 +76,12 @@ export const NodeMenuList = ({ anchor, label, items, emptyText, showsTitle = fal
         {items.length === 0 && <p className="px-[10px] py-[8px] text-[13px] leading-[18px] text-gray-400">{emptyText}</p>}
         {items.map(item => (
           <div key={item.id} role="none" className={item.startsGroup && item !== items[0] ? 'mt-[4px] border-t border-white/10 pt-[4px]' : undefined}>
+            {item.heading && <p className="px-[10px] pb-[2px] pt-[5px] text-[11.5px] leading-[15px] text-gray-400" aria-hidden="true">{item.heading}</p>}
             <button
               type="button"
               role={item.isChecked === undefined ? 'menuitem' : 'menuitemcheckbox'}
               aria-checked={item.isChecked}
+              aria-description={item.section}
               tabIndex={-1}
               disabled={item.disabled}
               title={item.detail}

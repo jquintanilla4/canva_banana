@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Translate } from '../../../localization/index.mjs';
-import { keepChainSteps, planChain, type ChainScope } from '../services/nodeGraph/chainPlan';
+import { keepChainSteps, planChain, runsFreeInputsFirst, type ChainScope } from '../services/nodeGraph/chainPlan';
 import { buildChainReview, type ChainReview, type ChainReviewStep } from '../services/nodeGraph/chainReview';
 import { buildFlowIds } from '../services/nodeGraph/flowIds';
 import type { NodeEditors } from '../services/nodeGraph/nodeEditors';
@@ -14,7 +14,7 @@ type ChainPreparation =
   | { status: 'locked'; message: string }
   | { status: 'busy' };
 
-export type NodeChains = NodeChainRunner & { prepare: (scope: ChainScope, t?: Translate, locale?: string) => ChainPreparation };
+export type NodeChains = NodeChainRunner & { prepare: (scope: ChainScope, t?: Translate, locale?: string) => ChainPreparation; hasFreeInputsToRun: (nodeId: string) => boolean };
 
 type NodeChainsArgs = {
   edits: NodeGraphEdits;
@@ -41,13 +41,17 @@ export function useNodeChains(args: NodeChainsArgs): NodeChains {
   const chainRunner = useNodeChainRunner({ edits, editors, runner, documentVersion });
   return useMemo<NodeChains>(() => ({
     ...chainRunner,
+    hasFreeInputsToRun: nodeId => {
+      editors.flush();
+      return runsFreeInputsFirst(edits.read(), edits.resolve(nodeId) ?? nodeId);
+    },
     prepare: (scope, t = latest.current.t, locale = latest.current.locale) => {
       const { blockedReason, findProblem, models } = latest.current;
       if (blockedReason) return { status: 'locked', message: blockedReason };
       editors.flush();
       const reading = edits.read();
       const ids = buildFlowIds(reading.view);
-      const resolved: ChainScope = scope.kind === 'upstream' ? { ...scope, nodeId: ids.toNodeId(scope.nodeId) ?? scope.nodeId } : scope;
+      const resolved: ChainScope = scope.kind === 'upstream' || scope.kind === 'freeUpstream' ? { ...scope, nodeId: ids.toNodeId(scope.nodeId) ?? scope.nodeId } : scope;
       const plan = planChain(reading, resolved, (pending, node) => editors.getError(ids.toFlowId(node.id)) ?? findProblem(pending, node));
       if (chainRunner.isRunning() || plan.steps.some(({ nodeId }) => runner.store.isBusy(ids.toFlowId(nodeId)))) return { status: 'busy' };
       const context = { reading, ids, runs: runner.store.getSnapshot(), mapModels: models.mapModels, getWritingModelName: models.getWritingModelName, scrub: (text: string) => models.scrub(text), tokenHubSeedanceEnabled: models.tokenHubSeedanceEnabled, locale, t };

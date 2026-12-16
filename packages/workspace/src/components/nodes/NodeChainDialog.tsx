@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { dropReviewSteps } from '../../hooks/useNodeChains';
 import { useNodeThumbnail } from '../../hooks/useNodeThumbnail';
 import { useLocale } from '../../localization/LocaleProvider';
-import { hasParallelSteps } from '../../services/nodeGraph/chainSchedule';
+import { getChainNote, hasParallelSteps } from '../../services/nodeGraph/chainSchedule';
 import type { ChainReview, ChainReviewInput, ChainReviewStep } from '../../services/nodeGraph/chainReview';
 import { getWorkspacePortal } from '../../services/runtimeConfig';
 import { CANVAS_INTERACTION_BOUNDARY_PROPS } from '../../utils/canvasInteractionBoundary';
@@ -26,7 +26,7 @@ const InputThumbnail = ({ input }: { input: ChainReviewInput }) => {
 };
 
 const StepRow = ({ step, position, isKept, onToggle }: { step: ChainReviewStep; position: number; isKept: boolean; onToggle: () => void }) => {
-  const { name, modelName, details, inputs, kindLabel, wasInterrupted } = step;
+  const { name, modelName, details, inputs, kindLabel, wasInterrupted, cost } = step;
   const { t } = useLocale();
   const shownInputs = inputs.slice(0, MAX_INPUTS);
   return (
@@ -40,6 +40,7 @@ const StepRow = ({ step, position, isKept, onToggle }: { step: ChainReviewStep; 
           <span className="block truncate text-[12px] leading-[16px] text-gray-400">{[modelName, ...details].filter(Boolean).join(' · ')}</span>
           {wasInterrupted && <span className="block text-[12px] leading-[16px] text-amber-200/90">{t('nodes.run.interrupted')}</span>}
         </span>
+        {cost === 'free' && <span className="shrink-0 rounded-[4px] bg-emerald-400/10 px-[6px] text-[11px] font-medium leading-[18px] text-emerald-200">{t('nodes.chain.free')}</span>}
         <span className="flex shrink-0 items-center gap-[4px]">
           {shownInputs.map((input, index) => <InputThumbnail key={index} input={input} />)}
           {inputs.length > MAX_INPUTS && <span className="text-[11px] tabular-nums text-gray-400">+{inputs.length - MAX_INPUTS}</span>}
@@ -65,6 +66,7 @@ export const NodeChainDialog = ({ review: { steps, blocked }, title, onConfirm, 
   const titleId = useId();
   const noteId = useId();
   const kept = useMemo(() => dropReviewSteps(steps, droppedIds), [droppedIds, steps]);
+  const noted = kept.length > 0 ? kept : steps;
   const keptIds = new Set(kept.map(({ nodeId }) => nodeId));
 
   useEffect(() => {
@@ -139,7 +141,7 @@ export const NodeChainDialog = ({ review: { steps, blocked }, title, onConfirm, 
       >
         <header className="shrink-0 px-[20px] pb-[12px] pt-[18px]">
           <h2 id={titleId} className="text-[15px] font-semibold leading-[20px]">{title}</h2>
-          <p id={noteId} className="mt-[4px] text-[13px] leading-[18px] text-gray-400">{t(steps.length === 0 ? 'nodes.chain.allBlocked' : hasParallelSteps(kept) ? 'nodes.chain.paidParallel' : 'nodes.chain.paid')}</p>
+          <p id={noteId} className="mt-[4px] text-[13px] leading-[18px] text-gray-400">{t(steps.length === 0 ? 'nodes.chain.allBlocked' : getChainNote(noted.map(({ cost }) => cost === 'free'), hasParallelSteps(noted)))}</p>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[10px]">
           {steps.length > 0 && (

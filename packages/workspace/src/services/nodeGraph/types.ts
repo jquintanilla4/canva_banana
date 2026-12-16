@@ -16,7 +16,8 @@ export type NodeInputPortId =
   | 'sourceAudio'
   | 'text'
   | 'pictures'
-  | 'files';
+  | 'files'
+  | 'media';
 
 export type DrawingKind = 'strokes' | 'regions' | 'contextWindow';
 
@@ -73,8 +74,34 @@ export type ImageToolNode = GraphNodeBase & {
 export type SaveFolder = { id: string; name: string };
 export type AutoDownloadNode = GraphNodeBase & { kind: 'autoDownload'; folder?: SaveFolder };
 
-export type ProducingNode = GenerateNode | ImageToolNode;
-export type GraphNode = MediaSlotNode | TextNode | AiTextNode | AutoDownloadNode | ProducingNode;
+export type CropAspect = 'free' | 'original' | '1:1' | '4:3' | '3:4' | '3:2' | '2:3' | '16:9' | '9:16';
+export type CropRect = { x: number; y: number; width: number; height: number };
+export type ResizeMode = 'exact' | 'percent' | 'longestSide';
+export type FrameChoice = 'first' | 'last' | 'time';
+
+export type MediaToolSettings =
+  | { tool: 'crop'; rect: CropRect; aspect: CropAspect }
+  | { tool: 'resize'; mode: ResizeMode; width: number; height: number; keepRatio: boolean; percent: number; longestSide: number }
+  | { tool: 'rotate'; degrees: number; flipHorizontal: boolean; flipVertical: boolean }
+  | { tool: 'captureFrame'; at: FrameChoice; seconds: number }
+  | { tool: 'trim'; start: number; end: number | null }
+  | { tool: 'extractAudio' };
+
+export type MediaToolKind = MediaToolSettings['tool'];
+export type MediaToolSettingsOf<Tool extends MediaToolKind> = Extract<MediaToolSettings, { tool: Tool }>;
+
+export type MediaToolNode = GraphNodeBase & {
+  kind: 'mediaTool';
+  settings: MediaToolSettings;
+  pickedItemId?: string;
+  recipe?: undefined;
+  adoptedGroupKey?: undefined;
+};
+export type TranscribeNode = GraphNodeBase & { kind: 'transcribe'; language?: string };
+
+export type RecipeNode = GenerateNode | ImageToolNode;
+export type ProducingNode = RecipeNode | MediaToolNode;
+export type GraphNode = MediaSlotNode | TextNode | AiTextNode | AutoDownloadNode | TranscribeNode | ProducingNode;
 
 export type GraphEdge = {
   id: string;
@@ -82,7 +109,7 @@ export type GraphEdge = {
   to: { nodeId: string; port: NodeInputPortId; order: number };
 };
 
-export type NodeRunRecord = { runId: string; itemIds: string[]; signature: string; at: number };
+export type NodeRunRecord = { runId: string; itemIds: string[]; signature: string; at: number; resultRevision?: string };
 
 export type NodeGroupColor = NodePortType;
 
@@ -101,6 +128,10 @@ export type NodeGraphState = {
 
 export const EMPTY_NODE_GRAPH: NodeGraphState = { version: 1, nodes: [], edges: [], positions: {}, runs: {} };
 
+export const withNodeRecipe = (node: ProducingNode, recipe: NodeRecipe): ProducingNode => (
+  node.kind === 'mediaTool' ? node : { ...node, recipe }
+);
+
 export const isProducingNode = (node: GraphNode): node is ProducingNode => (
-  node.kind === 'generate' || node.kind === 'imageTool'
+  node.kind === 'generate' || node.kind === 'imageTool' || node.kind === 'mediaTool'
 );

@@ -7,7 +7,12 @@ const NO_COPIES: ReadonlySet<string> = new Set();
 
 export const NOTHING_SEEN: AutoDownloadMemory = { seen: new Set(), wires: new Set() };
 
-const toKey = (nodeId: string, itemId: string): string => JSON.stringify([nodeId, itemId]);
+const toKey = (nodeId: string, itemId: string, runId?: string): string => JSON.stringify(runId === undefined ? [nodeId, itemId] : [nodeId, itemId, runId]);
+
+const getReplacingRunId = ({ nodes }: GraphView, { from }: GraphEdgeView, itemId: string): string | undefined => {
+  const source = nodes.find(({ id }) => id === from.nodeId);
+  return source?.kind === 'mediaTool' ? source.results.find(({ itemIds }) => itemIds.includes(itemId))?.runId : undefined;
+};
 
 export const listAutoDownloadNodes = ({ nodes }: GraphView): AutoDownloadNodeView[] => (
   nodes.flatMap(node => (node.kind === 'autoDownload' ? [node] : []))
@@ -40,9 +45,10 @@ export const findArrivals = (view: GraphView, { seen, wires }: AutoDownloadMemor
     const deliveredId = getDeliveredItemId(view.nodes, edge.from);
     nextWires.add(edge.id);
     return listWireItemIds(view, edge).flatMap((itemId): Arrival[] => {
-      const key = toKey(nodeId, itemId);
+      const key = toKey(nodeId, itemId, getReplacingRunId(view, edge, itemId));
       if (nextSeen.has(key)) return [];
       nextSeen.add(key);
+      nextSeen.add(toKey(nodeId, itemId));
       const isOldResult = isNewWire ? itemId !== deliveredId : copyIds.has(itemId);
       return isOldResult ? [] : [{ nodeId, itemId, isFirst: isNewWire }];
     });

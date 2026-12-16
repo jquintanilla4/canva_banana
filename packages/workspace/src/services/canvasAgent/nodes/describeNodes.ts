@@ -4,7 +4,7 @@ import { IDLE_AUTO_DOWNLOAD, type AutoDownloads } from '../../../hooks/useAutoDo
 import type { NodeModels } from '../../../hooks/useNodeModels';
 import type { NodeGraphReading } from '../../../hooks/useNodeGraphEdits';
 import type { CanvasImage } from '../../../types';
-import { getDeliveredItemId, isProducingView, type AiTextNodeView, type AutoDownloadNodeView, type GraphEdgeView, type GraphNodeView, type ProducingNodeView } from '../../nodeGraph/deriveGraph';
+import { getDeliveredItemId, getNodeOutput, isProducingView, type AiTextNodeView, type AutoDownloadNodeView, type GraphEdgeView, type GraphNodeView, type ProducingNodeView, type TranscribeNodeView } from '../../nodeGraph/deriveGraph';
 import { getViewPorts } from '../../nodeGraph/connections';
 import { buildFlowIds, type FlowIds } from '../../nodeGraph/flowIds';
 import { listDrawings } from '../../nodeGraph/drawings';
@@ -14,13 +14,18 @@ import { buildNodeModelControls, buildStoredControlsInput, getExtraPromptFields,
 import { describeRunFailure } from '../../nodeGraph/nodeMessages';
 import { isFreshNode } from '../../nodeGraph/newNodes';
 import { getImportedFileName, getNodeKindLabel, getNodeModelName, getNodeTitle } from '../../nodeGraph/nodePresentation';
-import { buildNodeRunInputs, getWritingModelId, resolveNodeInputs } from '../../nodeGraph/recipe';
+import { buildNodeRunInputs, getTranscribedText, getWritingModelId, resolveNodeInputs } from '../../nodeGraph/recipe';
 import { getControlError, getSourceDimensions } from '../../nodeGraph/recipeSettings';
+import { getToolOutputSize } from '../../nodeGraph/toolGeometry';
+import { formatClipTime, getToolInput, listToolNotes } from '../../nodeGraph/toolSettings';
+import { describeTranscribeCost } from '../../nodeGraph/transcribeSettings';
 import { isNodeStale } from '../../nodeGraph/runSignature';
-import type { NodeRunStates } from '../../nodeGraph/runStore';
+import type { NodeRunState, NodeRunStates } from '../../nodeGraph/runStore';
 import { getPickedDraft } from '../../nodeGraph/textDrafts';
 import type { NodeRecipe } from '../../nodeGraph/types';
 import { describeSettingsControls, exposeSettingsControls } from '../exposedSettings';
+import { findToolSource, getToolNodeInput } from './toolNodeInput';
+import { describeToolControls } from './toolNodeSettings';
 import type { AgentDrawingMismatch, AgentNodeDetail, AgentNodePort, AgentNodeSummary, AgentNodeWire } from '../types';
 
 type NodeDescriptionContext = { reading: NodeGraphReading; models: NodeModels; runs: NodeRunStates; autoDownloads?: Pick<AutoDownloads, 'store' | 'choosesFolder'>; t: Translate };
@@ -110,6 +115,14 @@ const describeDrawings = (recipe: NodeRecipe): Pick<AgentNodeSummary, 'drawings'
   };
 };
 
+const describeTool = (reading: NodeGraphReading, node: ProducingNodeView): Partial<AgentNodeSummary> => {
+  if (node.node.kind !== 'mediaTool') return {};
+  const { settings } = node.node;
+  const input = getToolNodeInput(reading, node.id);
+  const size = input && getToolOutputSize(settings, input);
+  return { tool: settings.tool, free: true, makes: getNodeOutput(node), ...(size ? { outputSize: `${size.width}x${size.height}` } : {}) };
+};
+
 const describeProducing = ({ reading, models, runs }: NodeDescriptionContext, node: ProducingNodeView, flowId: string): Partial<AgentNodeSummary> => {
   const { node: { recipe }, results, pickedItemId } = node;
   const resultIds = results.flatMap(({ itemIds }) => itemIds);
@@ -123,7 +136,7 @@ const describeProducing = ({ reading, models, runs }: NodeDescriptionContext, no
     ...(node.node.kind === 'imageTool' ? { tool: node.node.tool } : {}),
     makes: recipe?.modelMode ?? 'image',
     model: describeNodeModel(node, reading.images, models),
-    promptPreview: prompt.slice(0, PREVIEW_CHARS),
+    ...(node.node.kind === 'mediaTool' ? describeTool(reading, node) : { promptPreview: prompt.slice(0, PREVIEW_CHARS) }),
     ...(promptEdge ? { promptFrom: toFlowId(promptEdge.from.nodeId) } : {}),
     resultCount: resultIds.length,
     resultIds: resultIds.slice(0, SUMMARY_RESULTS),
@@ -138,8 +151,14 @@ const describeProducing = ({ reading, models, runs }: NodeDescriptionContext, no
   };
 };
 
+const describeTextRun = (run: NodeRunState | undefined, blockedReason: string | undefined): Pick<AgentNodeSummary, 'state' | 'blockedReason' | 'lastRunInterrupted' | 'lastError'> => ({
+  state: run?.status === 'running' || run?.status === 'waiting' ? run.status : blockedReason ? 'blocked' : 'ready',
+  ...(blockedReason ? { blockedReason } : {}),
+  ...(run?.status === 'interrupted' ? { lastRunInterrupted: true as const } : {}),
+  ...(run?.status === 'failed' ? { lastError: renderUiMessage(run.message, englishMessage).slice(0, PREVIEW_CHARS) } : {}),
+});
+
 const describeWriting = ({ reading, models, runs }: NodeDescriptionContext, { id, node }: AiTextNodeView, flowId: string): Partial<AgentNodeSummary> => {
-  const run = runs.get(flowId);
   const plan = buildNodeRunInputs(reading.view, id, reading.images);
   const blockedReason = plan.ok === false ? describeRunFailure(plan.reason, englishMessage) : undefined;
   const modelId = getWritingModelId(node.llmModelId);
@@ -150,11 +169,21 @@ const describeWriting = ({ reading, models, runs }: NodeDescriptionContext, { id
     promptPreview: node.instruction.slice(0, PREVIEW_CHARS),
     resultCount: node.drafts.length,
     ...(node.drafts.length > 0 ? { pickedDraft: node.pickedDraft + 1 } : {}),
-    state: run?.status === 'running' || run?.status === 'waiting' ? run.status : blockedReason ? 'blocked' : 'ready',
-    ...(blockedReason ? { blockedReason } : {}),
+    ...describeTextRun(runs.get(flowId), blockedReason),
     ...(view && isNodeStale(reading, view) ? { stale: true as const } : {}),
-    ...(run?.status === 'interrupted' ? { lastRunInterrupted: true as const } : {}),
-    ...(run?.status === 'failed' ? { lastError: renderUiMessage(run.message, englishMessage).slice(0, PREVIEW_CHARS) } : {}),
+  };
+};
+
+const getTranscript = (reading: NodeGraphReading, node: GraphNodeView): string | undefined => (
+  node.kind === 'transcribe' ? getTranscribedText(reading.view, node.id, reading.images) : undefined
+);
+
+const describeTranscribing = ({ reading, runs }: NodeDescriptionContext, node: TranscribeNodeView, flowId: string): Partial<AgentNodeSummary> => {
+  const text = getTranscript(reading, node);
+  const plan = buildNodeRunInputs(reading.view, node.id, reading.images);
+  return {
+    tool: 'transcribe', makes: 'text', ...(text === undefined ? {} : { promptPreview: text.slice(0, PREVIEW_CHARS) }), resultCount: text === undefined ? 0 : 1,
+    ...describeTextRun(runs.get(flowId), plan.ok === false ? describeRunFailure(plan.reason, englishMessage) : undefined),
   };
 };
 
@@ -214,6 +243,7 @@ const summarizeView = (context: NodeDescriptionContext, node: GraphNodeView): Ag
     ...(node.node?.kind === 'text' ? { promptPreview: node.node.text.slice(0, PREVIEW_CHARS) } : {}),
     ...(isProducingView(node) ? describeProducing(context, node, id) : {}),
     ...(node.kind === 'aiText' ? describeWriting(context, node, id) : {}),
+    ...(node.kind === 'transcribe' ? describeTranscribing(context, node, id) : {}),
     ...(node.kind === 'autoDownload' ? describeAutoDownload(context, node) : {}),
   };
 };
@@ -235,6 +265,14 @@ export const describePorts = (reading: NodeGraphReading, node: GraphNodeView): A
   ...(required ? { required: true as const } : {}),
 }));
 
+const describeToolNotes = (reading: NodeGraphReading, node: GraphNodeView): string[] => {
+  const item = findToolSource(reading, node.id);
+  if (node.kind === 'transcribe') return item?.metadata?.transcript ? [] : [`Paid: ${describeTranscribeCost(item, englishMessage)}.`];
+  if (node.node?.kind !== 'mediaTool') return [];
+  const time = formatClipTime(getToolInput(item)?.duration ?? 0);
+  return listToolNotes(node.node.settings, item).map(note => englishMessage(`nodes.tool.note.${note}`, { time }));
+};
+
 const isUntouched = ({ view }: NodeGraphReading, node: GraphNodeView, models: NodeModels): boolean => {
   if (node.origin !== 'stored' || !node.node || view.edges.some(({ from, to }) => from.nodeId === node.id || to.nodeId === node.id)) return false;
   return (!isProducingView(node) || node.results.length === 0) && isFreshNode(node.node, models);
@@ -249,6 +287,8 @@ export const describeNode = (context: NodeDescriptionContext, id: string): Agent
   const recipe = isProducingView(node) ? node.node.recipe : undefined;
   const controlsContext = recipe && getControlsContext(reading, node.id, recipe, models);
   const fields = recipe && controlsContext ? getExtraPromptFields(recipe, buildStoredControlsInput(controlsContext)) : undefined;
+  const notes = describeToolNotes(reading, node);
+  const transcript = getTranscript(reading, node);
   return {
     ...summary,
     displayName: [summary.title, getNodeName(node, reading.images, models, t)].filter(Boolean).join(' · '),
@@ -256,11 +296,13 @@ export const describeNode = (context: NodeDescriptionContext, id: string): Agent
     ...(recipe && summary.promptFrom ? { ownPrompt: recipe.prompt } : {}),
     ...(node.node?.kind === 'text' ? { text: node.node.text } : {}),
     ...(node.kind === 'aiText' ? describeDrafts(node) : {}),
+    ...(transcript === undefined ? {} : { text: transcript }),
     ...(recipe && fields?.negative ? { negativePrompt: recipe.options.negativePrompt ?? '' } : {}),
     ...(recipe && fields?.secondShot ? { secondPrompt: recipe.options.klingV3MultiPrompt ?? '' } : {}),
     ...(isProducingView(node) ? { resultIds: node.results.flatMap(({ itemIds }) => itemIds) } : {}),
     ports: describePorts(reading, node),
-    settings: controlsContext ? exposeSettingsControls(models.names, describeSettingsControls(buildNodeModelControls(controlsContext))) : [],
+    ...(notes.length > 0 ? { notes } : {}),
+    settings: node.node?.kind === 'mediaTool' || node.node?.kind === 'transcribe' ? describeToolControls(node.node, getToolNodeInput(reading, node.id)) : controlsContext ? exposeSettingsControls(models.names, describeSettingsControls(buildNodeModelControls(controlsContext))) : [],
     outputs: reading.view.edges.filter(edge => edge.from.nodeId === node.id).map(({ from, to }) => ({
       to: toFlowId(to.nodeId), port: to.port, ...(from.itemId !== undefined && node.kind !== 'media' ? { itemId: from.itemId } : {}),
     })),

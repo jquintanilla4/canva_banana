@@ -87,7 +87,7 @@ describe('wiring nodes', () => {
     const { graph, handle, choose, history } = open({ nodeGraph: graphOf({ nodes: [videoNode('clip')], positions: inARow('clip') }) });
     fireEvent.click(handle('clip', 'prompt'));
     const menu = await screen.findByRole('menu', { name: 'Add node' });
-    expect(within(menu).getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(['Text', 'Write with AI']);
+    expect(within(menu).getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(['Text', 'Write with AI', 'Transcribe']);
     await choose('menuitem', 'Text');
     expect([graph().nodes.length, graph().edges.length]).toEqual([2, 1]);
     act(() => history().undo());

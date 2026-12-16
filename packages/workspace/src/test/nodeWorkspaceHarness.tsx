@@ -9,18 +9,20 @@ import { WorkspaceSplit } from '../components/app/WorkspaceSplit';
 import type { CanvasItemActions } from '../hooks/useCanvasItemActions';
 import { useCanvasHistory } from '../hooks/useCanvasHistory';
 import type { GenerationRunObserver, HandleGenerateOptions } from '../hooks/useGeneration';
+import { useItemTranscription } from '../hooks/useItemTranscription';
 import { useNodeEditSession, type ItemEditors, type NodeEditSession } from '../hooks/useNodeEditSession';
 import { useNodeModels } from '../hooks/useNodeModels';
 import { useNodeWorkspace, type NodeWorkspace } from '../hooks/useNodeWorkspace';
 import { useWorkspaceView } from '../hooks/useWorkspaceView';
 import type { BlindTestMapping } from '../services/blindTestService';
+import type { TranscribeOptions } from '../services/fal/transcribe';
 import { createNodeEditors } from '../services/nodeGraph/nodeEditors';
 import { createNodeRunStore } from '../services/nodeGraph/runStore';
 import { createNodeViewPlace, type NodeViewPlace } from '../services/nodeGraph/nodeViewPlace';
 import { GPT_IMAGE_26_MODEL_ID } from '../services/gptImage26Config';
 import { KLING_V4_VIDEO_MODEL_ID } from '../services/klingV4Config';
 import { EMPTY_NODE_GRAPH, type NodeGraphState } from '../services/nodeGraph/types';
-import type { CanvasImage, CanvasNote, FalQueueJob, GenerationInputs, Path } from '../types';
+import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob, GenerationInputs, Path } from '../types';
 import { createValueStore } from '../utils/valueStore';
 import { createItemActions } from './canvasItemActions';
 
@@ -56,6 +58,7 @@ const NO_JOBS: FalQueueJob[] = [];
 const NO_SCRATCH = { current: null };
 
 export const createHarnessHandlers = () => ({
+  transcribe: vi.fn<(file: File, options: TranscribeOptions) => Promise<CanvasTranscript>>(async () => { throw new Error('No transcript was prepared.'); }),
   handleGenerate: vi.fn<(inputs: GenerationInputs, options: HandleGenerateOptions) => Promise<void>>(async () => undefined),
   retryFalJob: vi.fn<(jobId: string, observer?: GenerationRunObserver) => Promise<boolean>>(async () => true),
   downloadItems: vi.fn(),
@@ -131,8 +134,9 @@ export const openNodeWorkspace = (initial: HarnessOptions = {}) => {
       mapModelOptions, blindTestMapping, tokenHubSeedanceEnabled: true, hasJimengSeedream55: false, hasGoogle,
       imageModelId: GPT_IMAGE_26_MODEL_ID, videoModelId: KLING_V4_VIDEO_MODEL_ID, seedance2VolcengineModel: 'standard', t: translate,
     });
+    const { transcribeItem } = useItemTranscription({ getCanvasDocument: history.getCanvasDocument, updateImagesMetadata: history.updateImagesMetadata, transcribe: handlers.transcribe });
     const workspace = useNodeWorkspace({
-      ...handlers, view, getCanvasDocument: history.getCanvasDocument, setState: history.setState, replaceState: history.replaceState,
+      ...handlers, transcribeItem, view, getCanvasDocument: history.getCanvasDocument, setState: history.setState, replaceState: history.replaceState,
       falJobs, editors, runStore, projectName, models, itemActions, isItemBusy: false, showsDetails, images: history.images, nodeGraph: history.nodeGraph, selectedImageIds,
       canvasViewApiRef, notes: history.notes, soundItemIds,
       chatOpen, notesOpen, presentation, trackpadMode: false, locked, canvasZoom, viewPlace, settingsScratchRef: NO_SCRATCH, t: translate, locale: 'en',

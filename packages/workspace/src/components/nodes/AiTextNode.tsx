@@ -4,7 +4,7 @@ import { useCommittedText } from '../../hooks/useCommittedText';
 import { useLocale } from '../../localization/LocaleProvider';
 import { renderUiMessage } from '../../localization/uiMessage';
 import { isMissingKeyMessage } from '../../services/nodeGraph/aiText';
-import { hasUpstreamRun } from '../../services/nodeGraph/chainPlan';
+import { findRunBlock, hasUpstreamRun } from '../../services/nodeGraph/chainPlan';
 import type { AiTextNodeView, GraphView } from '../../services/nodeGraph/deriveGraph';
 import type { FlowNode, FlowNodeData } from '../../services/nodeGraph/flowElements';
 import { getDraftHeight, getInstructionHeight } from '../../services/nodeGraph/nodeMetrics';
@@ -14,7 +14,7 @@ import { getPickedDraft, getPickedDraftInfo, MAX_DRAFT_CHARS, MAX_INSTRUCTION_CH
 import { NODE_TEXT_FRAME_CLASS_NAME, NODE_TEXTAREA_CLASS_NAME, NODE_TEXTAREA_STYLE } from '../PromptBarNodeBody';
 import { CopyTextButton } from './CopyTextButton';
 import { BlockedNote, InterruptedNote, NodeFooter } from './NodeFooter';
-import { NodeRunButton, RunWithInputsButton, StopWritingButton } from './NodeRunButton';
+import { NodeRunButton, RunWithInputsButton, StopButton } from './NodeRunButton';
 import { SectionTitle } from './NodeSettings';
 import { NodeShell } from './NodeShell';
 import { useNodeActions, useNodeViewData } from './NodeViewContext';
@@ -98,12 +98,15 @@ const AiTextEditor = ({ id, data, view }: { id: string; data: FlowNodeData; view
   const isWaiting = data.run?.status === 'waiting';
   const showsRunNote = data.run?.status === 'failed' || data.run?.status === 'interrupted';
   const hasFailed = data.run?.status === 'failed';
-  const plan = useMemo(() => (
-    graphView ? buildNodeRunInputs(withInstruction(graphView, view, instruction.text), view.id, images) : undefined
-  ), [graphView, images, instruction.text, view]);
-  const reason = plan?.ok === false && !isRunning ? describeRunFailure(plan.reason, t) : undefined;
+  const runBlock = useMemo(() => {
+    if (!graphView) return undefined;
+    const shownView = withInstruction(graphView, view, instruction.text);
+    return findRunBlock(buildNodeRunInputs(shownView, view.id, images), { view: shownView, images }, view.id);
+  }, [graphView, images, instruction.text, view]);
+  const canRun = graphView !== null && runBlock === undefined;
+  const reason = runBlock && !isRunning ? describeRunFailure(runBlock, t) : undefined;
   const hasUpstream = graphView !== null && hasUpstreamRun(graphView, view.id);
-  const isInputWaiting = hasUpstream && plan?.ok === false && plan.reason.code === 'input_waiting';
+  const isInputWaiting = hasUpstream && runBlock?.code === 'input_waiting';
   const shownDraft = isRunning ? liveText ?? draft.text : draft.text;
   const hasDraft = getPickedDraft(node) !== undefined;
   const draftRef = useRef<HTMLTextAreaElement>(null);
@@ -115,7 +118,7 @@ const AiTextEditor = ({ id, data, view }: { id: string; data: FlowNodeData; view
     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!isRunning && !isWaiting && plan?.ok) run(id);
+    if (!isRunning && !isWaiting && canRun) run(id);
   };
 
   return (
@@ -161,14 +164,14 @@ const AiTextEditor = ({ id, data, view }: { id: string; data: FlowNodeData; view
       <NodeFooter note={reason && !showsRunNote ? <BlockedNote id={reasonId} reason={reason} short={isInputWaiting ? t('nodes.run.inputsWaiting') : undefined} /> : <DraftNote id={id} data={data} view={view} />}>
         {hasUpstream && !isRunning && !hasFailed && <RunWithInputsButton disabled={isWaiting} onRun={() => runWithInputs(id)} />}
         {isRunning
-          ? <StopWritingButton onStop={() => cancelRun(id)} />
+          ? <StopButton hint={t('nodes.write.stopHint')} onStop={() => cancelRun(id)} />
           : (
             <NodeRunButton
               label={t('nodes.run.button')}
               reasonId={reason && !showsRunNote ? reasonId : undefined}
               isRunning={false}
               isStale={data.isStale}
-              disabled={isWaiting || !plan?.ok}
+              disabled={isWaiting || !canRun}
               onRun={() => run(id)}
             />
           )}

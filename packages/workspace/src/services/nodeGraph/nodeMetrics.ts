@@ -9,7 +9,8 @@ import type { RecipeInputIds } from './recipeOptions';
 import { arrangeSettings, hasSectionTitle } from './settingRows';
 import { getPickedDraft } from './textDrafts';
 import { findUnfinishedWork } from './unfinishedWork';
-import type { ImageToolKind, NodeGraphState, NodeInputPortId, NodeRecipe } from './types';
+import { getToolInput, listToolNotes, UNKNOWN_INPUT } from './toolSettings';
+import type { ImageToolKind, MediaToolSettings, NodeGraphState, NodeInputPortId, NodeRecipe } from './types';
 
 export type NodeSize = { width: number; height: number };
 export type NodeOpenState = { showSettings: boolean; reopenedIds: ReadonlySet<string> };
@@ -40,11 +41,15 @@ export const NODE_PARTS = {
   chips: 32,
   drawingNotice: 88,
   unfinished: 40,
+  toolTop: 4,
+  toolStageMargin: 8,
+  toolLine: 22,
+  trimBar: 42,
 } as const;
 
 const {
   header, portRow, portsTop, portsBottom, row, sectionTitle, textMargin, textSource, fieldLabel, previewMargin, strip, footer, draftStrip, side, emptySlot, folded, chips,
-  drawingNotice, unfinished,
+  drawingNotice, unfinished, toolTop, toolStageMargin, toolLine, trimBar,
 } = NODE_PARTS;
 
 type TextBox = { charactersPerLine: number; minLines: number; maxLines: number };
@@ -68,7 +73,7 @@ const SOUND_PREVIEW_HEIGHT = 76;
 const MAX_KNOWN_SHAPES = 8;
 
 export const getNodeWidth = (view: GraphNodeView): number => {
-  if (view.kind === 'aiText') return IMAGE_WIDTH;
+  if (view.kind === 'aiText' || view.kind === 'mediaTool' || view.kind === 'transcribe') return IMAGE_WIDTH;
   if (view.kind !== 'generate') return NARROW_WIDTH;
   return getOutputType(view) === 'video' ? VIDEO_WIDTH : IMAGE_WIDTH;
 };
@@ -92,6 +97,19 @@ export const getPreviewHeight = ({ naturalWidth, naturalHeight, mediaType }: Can
   if (naturalWidth <= 0 || naturalHeight <= 0) return MIN_PREVIEW_HEIGHT;
   const width = nodeWidth - side * 2;
   return Math.round(Math.min(width, Math.max(MIN_PREVIEW_HEIGHT, (width * naturalHeight) / naturalWidth)));
+};
+
+export const TOOL_STAGE_WIDTH = IMAGE_WIDTH - side * 2;
+
+export type CropStage = { height: number; image: { left: number; top: number; width: number; height: number } };
+
+export const getCropStage = (item: CanvasImage | undefined): CropStage => {
+  const isKnown = item !== undefined && item.naturalWidth > 0 && item.naturalHeight > 0;
+  const size = isKnown ? { width: item.naturalWidth, height: item.naturalHeight } : UNKNOWN_INPUT;
+  const height = isKnown ? getPreviewHeight(item, IMAGE_WIDTH) : Math.round(TOOL_STAGE_WIDTH * size.height / size.width);
+  const scale = Math.min(TOOL_STAGE_WIDTH / size.width, height / size.height);
+  const image = { width: size.width * scale, height: size.height * scale };
+  return { height, image: { ...image, left: (TOOL_STAGE_WIDTH - image.width) / 2, top: (height - image.height) / 2 } };
 };
 
 export const getPortCenter = (index: number, count: number, isOpen: boolean): number => (
@@ -129,6 +147,7 @@ type MeasureContext = {
   edges: readonly GraphEdgeView[];
   itemsById: ReadonlyMap<string, CanvasImage>;
   nodesById: ReadonlyMap<string, GraphNodeView>;
+  edgesByTarget: ReadonlyMap<string, readonly GraphEdgeView[]>;
 };
 
 const NO_INPUTS: ReturnType<typeof resolveNodeInputs> = {
@@ -141,11 +160,13 @@ const getPossibleItemIds = (edge: GraphEdgeView, source: GraphNodeView | undefin
   return source && 'pickedItemId' in source ? [source.pickedItemId] : [];
 };
 
-const readInputs = (view: ProducingNodeView, { edges, itemsById, nodesById }: MeasureContext) => {
-  if (edges.length === 0) return NO_INPUTS;
+const readInputs = (view: ProducingNodeView, { edges: ownEdges, itemsById, nodesById, edgesByTarget }: MeasureContext) => {
+  if (ownEdges.length === 0) return NO_INPUTS;
+  const transcribedEdges = ownEdges.flatMap(({ from }) => (nodesById.get(from.nodeId)?.kind === 'transcribe' ? edgesByTarget.get(from.nodeId) ?? [] : []));
+  const edges = [...ownEdges, ...transcribedEdges];
   const sources = new Set<GraphNodeView>([view, ...edges.flatMap(({ from }) => nodesById.get(from.nodeId) ?? [])]);
   const items = edges.flatMap(edge => getPossibleItemIds(edge, nodesById.get(edge.from.nodeId))).flatMap(id => itemsById.get(id ?? '') ?? []);
-  return resolveNodeInputs({ nodes: [...sources], edges: [...edges] }, view.id, items);
+  return resolveNodeInputs({ nodes: [...sources], edges }, view.id, items);
 };
 
 const measureDrawings = (recipe: NodeRecipe, { primaryImageId }: RecipeInputIds, { itemsById }: MeasureContext): number => (
@@ -178,6 +199,36 @@ const measureAiText = ({ node }: AiTextNodeView): number => (
     + (node.drafts.length > 1 ? draftStrip : 0)
 );
 
+const measureTranscribe = (item: CanvasImage | undefined): number => {
+  const transcript = item?.metadata?.transcript;
+  return row + (transcript ? 0 : toolLine) + sectionTitle + getDraftHeight(transcript?.text) + textMargin;
+};
+
+const measureToolRows = (settings: MediaToolSettings, item: CanvasImage | undefined): number => {
+  switch (settings.tool) {
+    case 'crop': return toolTop + getCropStage(item).height + toolStageMargin + row * 3;
+    case 'resize': return row * (settings.mode === 'exact' ? 3 : 2) + (getToolInput(item)?.width ? toolLine : 0);
+    case 'rotate': return row * 3;
+    case 'captureFrame': return row * (settings.at === 'time' ? 3 : 1);
+    case 'trim': return row + trimBar;
+    case 'extractAudio': return 0;
+  }
+};
+
+export const measureToolSettings = (settings: MediaToolSettings, item: CanvasImage | undefined): number => (
+  measureToolRows(settings, item) + listToolNotes(settings, item).length * toolLine
+);
+
+const findInputItem = ({ edges, nodesById, itemsById }: MeasureContext): CanvasImage | undefined => {
+  const edge = edges.find(({ active, missing }) => active && !missing);
+  return edge && getPossibleItemIds(edge, nodesById.get(edge.from.nodeId)).flatMap(id => itemsById.get(id ?? '') ?? [])[0];
+};
+
+const measureProducingSettings = (view: ProducingNodeView, context: MeasureContext): number => {
+  if (view.node.kind === 'mediaTool') return measureToolSettings(view.node.settings, findInputItem(context));
+  return view.node.recipe ? measureRecipe(view, view.node.recipe, context) : 0;
+};
+
 const measureOpenNode = (view: GraphNodeView, context: MeasureContext): number => {
   const { edges, itemsById } = context;
   const inputCount = listInputPortIds(view, edges).length;
@@ -189,11 +240,12 @@ const measureOpenNode = (view: GraphNodeView, context: MeasureContext): number =
   }
   if (view.kind === 'aiText') return header + ports + measureAiText(view) + footer;
   if (view.kind === 'autoDownload') return header + ports + row + textMargin + footer;
+  if (view.kind === 'transcribe') return header + ports + measureTranscribe(findInputItem(context)) + footer;
   if (view.kind === 'text') return header + ports + getTextHeight(view.node.text, TEXT_BOX) + textMargin + footer;
   const picked = itemsById.get(view.pickedItemId ?? '');
   const resultCount = view.results.reduce((count, { itemIds }) => count + itemIds.length, 0);
   const results = picked ? sectionTitle + measurePreview(picked, width) + measureUnfinished(picked, itemsById) + (resultCount > 1 ? strip : 0) : textMargin;
-  return header + ports + (view.node.recipe ? measureRecipe(view, view.node.recipe, context) : 0) + results + footer;
+  return header + ports + measureProducingSettings(view, context) + results + footer;
 };
 
 type MeasureInput = {
@@ -214,15 +266,18 @@ export const measureNodes = ({ nodes, edges, itemsById, openNodeIds }: MeasureIn
   return Object.fromEntries(nodes.map(view => [view.id, {
     width: getNodeWidth(view),
     height: openNodeIds.has(view.id)
-      ? measureOpenNode(view, { edges: edgesByTarget.get(view.id) ?? [], itemsById, nodesById })
+      ? measureOpenNode(view, { edges: edgesByTarget.get(view.id) ?? [], itemsById, nodesById, edgesByTarget })
       : folded,
   }]));
 };
 
+const getRoomForText = (text?: string): number => getTextHeight('', { ...DRAFT_BOX, minLines: DRAFT_BOX.maxLines }) - getDraftHeight(text);
+
 const getRoomForResult = (view: GraphNodeView, width: number): number => {
   const largestPreview = width - side * 2 + previewMargin;
   if (view.kind === 'media') return view.itemId === null ? largestPreview + footer - emptySlot : 0;
-  if (view.kind === 'aiText') return getTextHeight('', { ...DRAFT_BOX, minLines: DRAFT_BOX.maxLines }) - getDraftHeight(getPickedDraft(view.node)) + (view.node.drafts.length > 1 ? 0 : draftStrip);
+  if (view.kind === 'aiText') return getRoomForText(getPickedDraft(view.node)) + (view.node.drafts.length > 1 ? 0 : draftStrip);
+  if (view.kind === 'transcribe') return getRoomForText();
   return isProducingView(view) && !view.pickedItemId ? sectionTitle + largestPreview + strip - textMargin : 0;
 };
 

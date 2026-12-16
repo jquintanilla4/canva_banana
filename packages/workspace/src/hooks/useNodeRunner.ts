@@ -7,12 +7,14 @@ import type { FindNodeProblem } from '../services/nodeGraph/chainPlan';
 import { buildFlowIds, findNodeId } from '../services/nodeGraph/flowIds';
 import { materializeNode, recordRun, type CreateId } from '../services/nodeGraph/graphEdits';
 import { describeRunFailure } from '../services/nodeGraph/nodeMessages';
-import { buildNodeRunInputs, type NodeRunWork, type TextRequest } from '../services/nodeGraph/recipe';
+import { buildNodeRunInputs, type NodeRunWork, type TextRequest, type ToolRun, type Transcription } from '../services/nodeGraph/recipe';
 import type { NodeOpenState } from '../services/nodeGraph/nodeMetrics';
 import type { NodeRunFailure } from '../services/nodeGraph/runRules';
 import { forgetUnfinishedRuns, listUnfinishedRuns, noteRunFinished, noteRunStarted } from '../services/nodeGraph/runJournal';
+import { getFalApiErrorMessage } from '../services/fal/errors';
 import { getDesktopBridge } from '../services/runtimeConfig';
-import { signNodeRun, signTextInputs } from '../services/nodeGraph/runSignature';
+import { signPlan, signTextInputs } from '../services/nodeGraph/runSignature';
+import type { ToolResultPlace } from '../services/nodeGraph/toolResults';
 import type { NodeEditors } from '../services/nodeGraph/nodeEditors';
 import type { NodeRunStore } from '../services/nodeGraph/runStore';
 import type { NodeRunRecord } from '../services/nodeGraph/types';
@@ -20,11 +22,13 @@ import { createValueStore, type ValueStore } from '../utils/valueStore';
 import type { FalQueueJob, GenerationInputs, GenerationPlacedPayload } from '../types';
 import type { AppState } from './useCanvasHistory';
 import type { GenerationRunObserver, HandleGenerateOptions } from './useGeneration';
+import type { MediaToolOutcome, RunTool } from './useMediaToolRuns';
 import type { NodeGraphEdits } from './useNodeGraphEdits';
+import type { TranscribeItem } from './useItemTranscription';
 import { useRepeatClickGuard } from './useRepeatClickGuard';
 
 export type NodeRunOutcome =
-  | { status: 'placed'; itemIds: string[] }
+  | { status: 'placed'; itemIds: string[]; place?: ToolResultPlace }
   | { status: 'written'; text: string }
   | { status: 'cancelled' }
   | { status: 'blocked'; message: string; failure?: NodeRunFailure }
@@ -45,6 +49,8 @@ type NodeRunnerArgs = {
   replaceState: (updater: (state: AppState) => AppState) => void;
   handleGenerate: (inputs: GenerationInputs, options: HandleGenerateOptions) => Promise<void>;
   addWithoutBackground: (itemId: string, observer: GenerationRunObserver) => Promise<void>;
+  runTool: RunTool;
+  transcribeItem: TranscribeItem;
   retryFalJob: (jobId: string, observer?: GenerationRunObserver) => Promise<boolean>;
   falJobs: readonly FalQueueJob[];
   editors: NodeEditors;
@@ -113,13 +119,13 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
     };
   }, []);
   const [liveTexts] = useState(() => createValueStore(NO_TEXTS));
-  const textRuns = useRef(new Map<string, AbortController>());
+  const abortableRuns = useRef(new Map<string, AbortController>());
   const acceptsRepeatClick = useRepeatClickGuard();
   const links = useRef(new Map<string, RunLink>());
   const { documentVersion, store } = args;
   const shownProject = useRef(args.projectName);
   useEffect(() => {
-    const running = textRuns.current;
+    const running = abortableRuns.current;
     shownProject.current = latest.current.projectName;
     store.showInterrupted(listUnfinishedRuns(shownProject.current));
     return () => {
@@ -218,7 +224,7 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       const draftSignature = signTextInputs(request, images);
       let outcome: NodeRunOutcome;
       startRun(run);
-      textRuns.current.set(run.nodeId, controller);
+      abortableRuns.current.set(run.nodeId, controller);
       try {
         const written = await writeText({ request, items: images, signal: controller.signal, onText: text => setLiveText(run.nodeId, text) });
         if (written.status === 'written' && !controller.signal.aborted) outcome = keepDraft(run, written.text, draftSignature);
@@ -227,10 +233,46 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       } catch {
         outcome = controller.signal.aborted ? { status: 'cancelled' } : { status: 'failed', message: { key: 'nodes.write.failed' }, itemIds: [] };
       }
-      textRuns.current.delete(run.nodeId);
+      abortableRuns.current.delete(run.nodeId);
       setLiveText(run.nodeId, undefined);
       finishRun(run, { error: outcome.status === 'failed' ? outcome.message : undefined, resultCount: outcome.status === 'written' ? 1 : 0 });
       return outcome;
+    };
+
+    const transcribe = async ({ itemId, language }: Transcription, signal: AbortSignal): Promise<NodeRunOutcome> => {
+      try {
+        const { transcript, stored } = await latest.current.transcribeItem(itemId, { language, signal });
+        if (signal.aborted) return { status: 'cancelled' };
+        return stored ? { status: 'written', text: transcript.text } : { status: 'failed', message: { key: 'nodes.transcribe.notStored' }, itemIds: [] };
+      } catch (error) {
+        return signal.aborted ? { status: 'cancelled' } : { status: 'failed', message: getFalApiErrorMessage(error) || { key: 'nodes.transcribe.failed' }, itemIds: [] };
+      }
+    };
+
+    const executeTranscription = async (run: ActiveRun, transcription: Transcription): Promise<NodeRunOutcome> => {
+      const controller = new AbortController();
+      startRun(run);
+      abortableRuns.current.set(run.nodeId, controller);
+      const outcome = await transcribe(transcription, controller.signal);
+      abortableRuns.current.delete(run.nodeId);
+      finishRun(run, { error: outcome.status === 'failed' ? outcome.message : undefined, resultCount: outcome.status === 'written' ? 1 : 0 });
+      return outcome;
+    };
+
+    const executeTool = async ({ nodeId, runId, version, signature }: ActiveRun, toolRun: ToolRun): Promise<NodeRunOutcome> => {
+      const { edits, runTool } = latest.current;
+      const controller = new AbortController();
+      let outcome: MediaToolOutcome;
+      store.start(nodeId, runId);
+      abortableRuns.current.set(nodeId, controller);
+      try {
+        outcome = await runTool({ nodeId: edits.resolve(nodeId) ?? nodeId, version, runId, signature, toolRun }, controller.signal);
+      } catch {
+        outcome = { status: 'failed', message: { key: 'nodes.tool.failed' } };
+      }
+      abortableRuns.current.delete(nodeId);
+      store.finish(nodeId, runId, { error: outcome.status === 'failed' ? outcome.message : undefined, resultCount: outcome.status === 'placed' ? 1 : 0 });
+      return outcome.status === 'failed' ? { ...outcome, itemIds: [] } : outcome;
     };
 
     const check = (id: string, chainId?: string): NodeRunCheck => {
@@ -250,7 +292,9 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       const problem = node && isProducingView(node) ? latest.current.findProblem?.(reading, node) : undefined;
       if (problem !== undefined) return { status: 'blocked', message: problem };
       const { inputItemIds } = plan;
-      const ready = { status: 'ready', nodeId: flowId, version, inputItemIds, signature: signNodeRun(plan.signature, images, inputItemIds) } as const;
+      const ready = { status: 'ready', nodeId: flowId, version, inputItemIds, signature: signPlan(plan, images) } as const;
+      if (plan.toolRun) return { ...ready, toolRun: plan.toolRun };
+      if (plan.transcription) return { ...ready, transcription: plan.transcription };
       if (plan.inputs) return { ...ready, inputs: plan.inputs };
       return plan.textRequest ? { ...ready, textRequest: plan.textRequest } : { ...ready, backgroundItemId: plan.backgroundItemId };
     };
@@ -260,7 +304,7 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       liveTexts,
       cancel: id => {
         const nodeId = latest.current.edits.resolve(id) ?? id;
-        const controller = textRuns.current.get(id) ?? textRuns.current.get(nodeId);
+        const controller = abortableRuns.current.get(id) ?? abortableRuns.current.get(nodeId);
         controller?.abort();
         return controller !== undefined;
       },
@@ -278,8 +322,10 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
         if (checked.status !== 'ready') return checked;
         const { nodeId, version, signature } = checked;
         if (expectedSignature !== undefined && signature !== expectedSignature) return { status: 'inputs_changed' };
-        if (!acceptsRepeatClick(nodeId) && chainId === undefined) return { status: 'already_running' };
+        if (!acceptsRepeatClick(checked.toolRun ? `${nodeId}:${signature}` : nodeId) && chainId === undefined) return { status: 'already_running' };
         const run: ActiveRun = { nodeId, version, signature, runId: crypto.randomUUID(), itemIds: [], jobIds: [] };
+        if (checked.toolRun) return executeTool(run, checked.toolRun);
+        if (checked.transcription) return executeTranscription(run, checked.transcription);
         if (checked.textRequest) return executeText(run, checked.textRequest);
         const runObserver = observe(run, observer);
         return execute(run, () => (checked.inputs

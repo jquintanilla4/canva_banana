@@ -1,7 +1,7 @@
 import type { ApprovalBlock, ApprovalDetail, ApprovalStep } from './transcriptTypes';
 import type { GraphNodeView, NodeOrigin } from '../nodeGraph/deriveGraph';
 import type { NodePortTypeLimits } from '../nodeGraph/ports';
-import type { DrawingKind, ImageToolKind, NodeInputPortId, NodePortType } from '../nodeGraph/types';
+import type { DrawingKind, ImageToolKind, MediaToolKind, NodeInputPortId, NodePortType } from '../nodeGraph/types';
 import type { NodeChipKind } from '../nodeGraph/nodeChips';
 import type { NodeEditPurpose } from '../nodeGraph/editTargets';
 import type { EditStart } from '../../hooks/useNodeEditSession';
@@ -115,6 +115,8 @@ import type { AutoDownloads } from '../../hooks/useAutoDownloads';
 import type { CanvasDownloadOutcome } from '../../hooks/useCanvasMediaActions';
 
 export type AgentMode = 'image' | 'video';
+export type AgentOutput = AgentMode | 'audio' | 'text';
+export type AgentToolKind = ImageToolKind | MediaToolKind | 'transcribe';
 
 export type AgentSelectionRoles = {
   selectedIds: string[];
@@ -135,6 +137,8 @@ export type AgentSettingsControl = {
   options: AgentOption[];
   disabled: boolean;
   accepts?: string;
+  min?: number;
+  max?: number;
   itemId?: string;
   problem?: string;
 };
@@ -214,8 +218,10 @@ export type AgentNodeSummary = {
   name: string;
   title?: string;
   origin: NodeOrigin;
-  tool?: ImageToolKind;
-  makes?: AgentMode | 'text';
+  tool?: AgentToolKind;
+  free?: true;
+  makes?: AgentOutput;
+  outputSize?: string;
   pickedDraft?: number;
   model?: { id: string; label: string };
   itemId?: string;
@@ -255,6 +261,7 @@ export type AgentNodeDetail = AgentNodeSummary & {
   secondPrompt?: string;
   ports: AgentNodePort[];
   settings: AgentSettingsControl[];
+  notes?: string[];
   canUse?: NodeChipKind[];
   outputs: Array<{ to: string; port: NodeInputPortId; itemId?: string }>;
   isDraft: boolean;
@@ -281,7 +288,7 @@ export type AgentNodeChanges = {
 
 export type AgentNodeEdit =
   | ({ action: 'add'; kind: AgentMode | 'text' | 'aiText' | 'autoDownload'; from?: string; pinItemId?: string; port?: NodeInputPortId } & Omit<AgentNodeChanges, 'pickedItemId'>)
-  | ({ action: 'add'; kind: 'tool'; tool: ImageToolKind; from?: string; pinItemId?: string; port?: NodeInputPortId } & Omit<AgentNodeChanges, 'pickedItemId'>)
+  | ({ action: 'add'; kind: 'tool'; tool: AgentToolKind; from?: string; pinItemId?: string; port?: NodeInputPortId } & Omit<AgentNodeChanges, 'pickedItemId'>)
   | { action: 'connect'; from: string; to: string; port?: NodeInputPortId; pinItemId?: string }
   | { action: 'disconnect'; to: string; from?: string; port?: NodeInputPortId; pinItemId?: string }
   | { action: 'reorder'; to: string; position: number; from?: string; port?: NodeInputPortId; pinItemId?: string }
@@ -298,7 +305,7 @@ export type AgentNodeEdit =
 export type AgentPortMode = { control: string; value: string; label: string; dropsInputs?: true };
 
 export type AgentNodeRefusal = {
-  field: keyof AgentNodeChanges | 'port';
+  field: keyof AgentNodeChanges | 'port' | 'pinItemId';
   reason: string;
   kind?: NodeChipKind;
   itemIds?: string[];
@@ -307,6 +314,9 @@ export type AgentNodeRefusal = {
   value?: string;
   allowed?: string[];
   available?: string[];
+  needs?: { control: string; value: string };
+  min?: number;
+  max?: number;
   now?: string;
 };
 
@@ -344,7 +354,8 @@ export type AgentNodeRun = {
   ok: true;
   nodeId: string;
   modelLabel: string;
-  mode: AgentMode | 'text';
+  mode: AgentOutput;
+  free?: true;
   prompt: string;
   inputIds: string[];
   details: ApprovalDetail[];
@@ -352,9 +363,9 @@ export type AgentNodeRun = {
   resultIds: string[];
 } | AgentNodeProblem;
 
-export type AgentChainScope = { kind: 'upstream'; nodeId: string } | { kind: 'nodes'; nodeIds: readonly string[] } | { kind: 'all' } | { kind: 'group'; groupId: string };
+export type AgentChainScope = { kind: 'upstream' | 'freeUpstream'; nodeId: string } | { kind: 'nodes'; nodeIds: readonly string[] } | { kind: 'all' } | { kind: 'group'; groupId: string };
 
-export type AgentChainStep = ApprovalStep & { nodeId: string; needs: string[]; signature: string; mode: AgentMode | 'text' };
+export type AgentChainStep = ApprovalStep & { nodeId: string; needs: string[]; signature: string; mode: AgentOutput };
 
 export type AgentNodeChain = {
   ok: true;

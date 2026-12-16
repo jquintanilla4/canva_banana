@@ -1,13 +1,35 @@
+import type { ConversionOptions, Input, InputTrack, OutputFormat } from 'mediabunny';
 import { withSnapshotMediaLease } from './snapshotService';
 
-type VideoTrimExport = {
+type MediaBunny = typeof import('mediabunny');
+type ClipOutput = 'video' | 'audio';
+
+type MediaClipExport = {
   source: File;
-  start: number;
-  end: number;
+  start?: number;
+  end?: number;
+  output: ClipOutput;
   signal: AbortSignal;
 };
 
-async function createTrimTarget({ BufferTarget, StreamTarget }: typeof import('mediabunny')) {
+type ClipTarget = { format: OutputFormat } & Pick<ConversionOptions, 'video' | 'audio'>;
+
+export type MediaClipProblem = 'no_audio' | 'empty_range' | 'encoder_failed';
+
+export class MediaClipError extends Error {
+  readonly code: MediaClipProblem;
+
+  constructor(code: MediaClipProblem, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'MediaClipError';
+    this.code = code;
+  }
+}
+
+const MAX_WAVE_BYTES = 4_000_000_000;
+const BYTES_PER_SAMPLE = 2;
+
+async function createTrimTarget({ BufferTarget, StreamTarget }: MediaBunny) {
   const storage = typeof navigator === 'undefined' ? undefined : navigator.storage;
   const directory = await storage?.getDirectory?.().catch(() => undefined);
   if (!directory) {
@@ -35,20 +57,58 @@ async function createTrimTarget({ BufferTarget, StreamTarget }: typeof import('m
   }
 }
 
-export async function exportTrimmedVideo({ source, start, end, signal }: VideoTrimExport): Promise<File> {
+const coversRange = async (track: InputTrack, start: number, end: number): Promise<boolean> => {
+  const first = await track.getFirstTimestampOrNull();
+  return first !== null && first < end && start < await track.computeDuration();
+};
+
+const listVideoTargets = async (input: Input, { start, end }: { start: number; end: number }, { Mp4OutputFormat, WebMOutputFormat }: MediaBunny): Promise<ClipTarget[]> => {
+  const tracks = await input.getVideoTracks();
+  const hasVideo = (await Promise.all(tracks.map(track => coversRange(track, start, end)))).some(Boolean);
+  if (!hasVideo) throw new MediaClipError('empty_range', 'The selected range has no video.');
+  const preserveAlpha = (await Promise.all(tracks.map(track => track.canBeTransparent()))).some(Boolean);
+  if (preserveAlpha) return [{ format: new WebMOutputFormat(), video: { codec: 'vp9', alpha: 'keep' } }];
+  return [
+    { format: new Mp4OutputFormat({ fastStart: false }), video: { codec: 'avc' }, audio: { codec: 'aac' } },
+    { format: new WebMOutputFormat() },
+  ];
+};
+
+const listAudioTargets = async (input: Input, { start, end }: { start: number; end: number }, { WavOutputFormat }: MediaBunny): Promise<ClipTarget[]> => {
+  const track = await input.getPrimaryAudioTrack();
+  if (!track) throw new MediaClipError('no_audio', 'This file has no audio.');
+  if (!await coversRange(track, start, end)) throw new MediaClipError('empty_range', 'The selected range has no audio.');
+  const seconds = Math.min(end, await track.computeDuration()) - start;
+  const bytes = seconds * await track.getSampleRate() * await track.getNumberOfChannels() * BYTES_PER_SAMPLE;
+  return [{
+    format: new WavOutputFormat({ large: bytes > MAX_WAVE_BYTES }),
+    video: { discard: true },
+    audio: candidate => (candidate.id === track.id ? { codec: 'pcm-s16' } : { discard: true }),
+  }];
+};
+
+const hasMedia = async (input: Input, output: ClipOutput): Promise<boolean> => {
+  const tracks = await (output === 'audio' ? input.getAudioTracks() : input.getVideoTracks());
+  return (await Promise.all(tracks.map(track => track.getFirstTimestampOrNull()))).some(time => time !== null);
+};
+
+const getOutputSuffix = ({ output, start, end }: Pick<MediaClipExport, 'output' | 'start' | 'end'>): string => (
+  output === 'audio' && start === undefined && end === undefined ? '-audio' : '-trimmed'
+);
+
+export async function exportMediaClip({ source, start, end, output: wanted, signal }: MediaClipExport): Promise<File> {
   signal.throwIfAborted();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= end) {
+  const range = { start: start ?? 0, end: end ?? Infinity };
+  if (!Number.isFinite(range.start) || (end !== undefined && !Number.isFinite(end)) || range.start < 0 || range.start >= range.end) {
     throw new RangeError('Invalid video trim range.');
   }
 
   return withSnapshotMediaLease(source, async () => {
     const media = await import('mediabunny');
-    const {
-      BlobSource, Conversion, CustomSource, Input, MATROSKA, MP4, MPEG_TS, Mp4OutputFormat, Output, QTFF, WEBM, WebMOutputFormat,
-    } = media;
+    const { ALL_FORMATS, BlobSource, Conversion, CustomSource, Input, MATROSKA, MP4, MPEG_TS, Output, QTFF, WAVE, WEBM } = media;
     signal.throwIfAborted();
     const input = new Input({
-      formats: [MP4, QTFF, WEBM, MATROSKA, MPEG_TS],
+      formats: wanted === 'audio' ? ALL_FORMATS : [MP4, QTFF, WEBM, MATROSKA, MPEG_TS],
       source: new CustomSource({
         getSize: () => source.size,
         read: async (from, to) => {
@@ -59,31 +119,20 @@ export async function exportTrimmedVideo({ source, start, end, signal }: VideoTr
     });
 
     try {
-      const videoTracks = await input.getVideoTracks();
-      const hasVideo = (await Promise.all(videoTracks.map(async track => {
-        const first = await track.getFirstTimestampOrNull();
-        return first !== null && first < end && start < await track.computeDuration();
-      }))).some(Boolean);
-      if (!hasVideo) {
-        throw new Error('The selected range has no video.');
-      }
-
-      const preserveAlpha = (await Promise.all(videoTracks.map(track => track.canBeTransparent()))).some(Boolean);
-      const formats = preserveAlpha ? [new WebMOutputFormat()] : [new Mp4OutputFormat({ fastStart: false }), new WebMOutputFormat()];
+      const targets = await (wanted === 'audio' ? listAudioTargets : listVideoTargets)(input, range, media);
       let encodingError: unknown;
-      for (const format of formats) {
+      for (const { format, video, audio } of targets) {
         signal.throwIfAborted();
         const destination = await createTrimTarget(media);
         const output = new Output({ format, target: destination.target });
         try {
-          const isMp4 = format instanceof Mp4OutputFormat;
           const conversion = await Conversion.init({
             input,
             output,
-            trim: { start, end },
+            trim: { ...(start === undefined ? {} : { start }), ...(end === undefined ? {} : { end }) },
             copy: false,
-            video: isMp4 ? { codec: 'avc' } : preserveAlpha ? { codec: 'vp9', alpha: 'keep' } : undefined,
-            audio: isMp4 ? { codec: 'aac' } : undefined,
+            video,
+            audio,
             showWarnings: false,
           });
           let cancellation: Promise<void> | undefined;
@@ -91,7 +140,7 @@ export async function exportTrimmedVideo({ source, start, end, signal }: VideoTr
           signal.addEventListener('abort', cancel, { once: true });
           try {
             signal.throwIfAborted();
-            if (!conversion.isValid || conversion.discardedTracks.length) continue;
+            if (!conversion.isValid || conversion.discardedTracks.some(({ reason }) => reason !== 'discarded_by_user')) continue;
             await conversion.execute();
             signal.throwIfAborted();
           } finally {
@@ -102,17 +151,14 @@ export async function exportTrimmedVideo({ source, start, end, signal }: VideoTr
 
           const blob = await destination.read();
           signal.throwIfAborted();
-          const trimmed = new Input({ formats: [MP4, WEBM], source: new BlobSource(blob) });
+          const trimmed = new Input({ formats: wanted === 'audio' ? [WAVE] : [MP4, WEBM], source: new BlobSource(blob) });
           try {
-            const tracks = await trimmed.getVideoTracks();
-            if (!(await Promise.all(tracks.map(track => track.getFirstTimestampOrNull()))).some(time => time !== null)) {
-              throw new Error('The trimmed video was empty.');
-            }
+            if (!await hasMedia(trimmed, wanted)) throw new Error(`The trimmed ${wanted} was empty.`);
           } finally {
             trimmed.dispose();
           }
-          const stem = source.name.replace(/\.[^.]+$/, '') || 'video';
-          return new File([blob], `${stem}-trimmed${format.fileExtension}`, { type: format.mimeType });
+          const stem = source.name.replace(/\.[^.]+$/, '') || wanted;
+          return new File([blob], `${stem}${getOutputSuffix({ output: wanted, start, end })}${format.fileExtension}`, { type: format.mimeType });
         } catch (error) {
           signal.throwIfAborted();
           encodingError = error;
@@ -122,9 +168,13 @@ export async function exportTrimmedVideo({ source, start, end, signal }: VideoTr
         }
       }
 
-      throw new Error('The local video encoder could not preserve all tracks.', { cause: encodingError });
+      throw new MediaClipError('encoder_failed', `The local ${wanted} encoder could not preserve all tracks.`, { cause: encodingError });
     } finally {
       input.dispose();
     }
   });
 }
+
+export const exportTrimmedVideo = (clip: { source: File; start: number; end: number; signal: AbortSignal }): Promise<File> => (
+  exportMediaClip({ ...clip, output: 'video' })
+);

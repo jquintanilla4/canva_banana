@@ -69,11 +69,11 @@ export function useAutoDownloads(args: AutoDownloadsArgs): AutoDownloads {
       const tried = new Set<string>();
       const findNext = () => (problem && problem !== 'failed' ? undefined : node.waiting.find(({ id }) => !tried.has(id)));
       for (let item = findNext(); item; item = findNext()) {
-        const { id: itemId } = item;
+        const { id: itemId, file: savedFile } = item;
         tried.add(itemId);
         const outcome = await saveItem(item, node.folder);
         if (outcome.status === 'saved') {
-          node.waiting = node.waiting.filter(({ id }) => id !== itemId);
+          node.waiting = node.waiting.filter(({ id, file }) => id !== itemId || file !== savedFile);
           change(owner, nodeId, { waiting: node.waiting.length, savedCount: (store.get().get(nodeId)?.savedCount ?? 0) + 1, lastFile: outcome.fileName });
         } else problem = outcome.status;
       }
@@ -84,7 +84,9 @@ export function useAutoDownloads(args: AutoDownloadsArgs): AutoDownloads {
     const enqueue = (owner: Session, nodeId: string, items: readonly CanvasImage[]) => {
       const node = owner.nodes.get(nodeId);
       if (!node) return;
-      node.waiting = [...node.waiting, ...items.filter(({ id }) => !node.waiting.some(item => item.id === id))];
+      const added = new Map(items.map(item => [item.id, item]));
+      const known = node.waiting.map(item => added.get(item.id) ?? item);
+      node.waiting = [...known, ...items.filter(({ id }) => !known.some(item => item.id === id))];
       change(owner, nodeId, { waiting: node.waiting.length });
       if (choosesFolder && !node.folder) return;
       queue.current = queue.current.then(() => saveWaiting(owner, nodeId));

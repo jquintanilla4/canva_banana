@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canConnect, canReach } from '../connections';
 import { IDEOGRAM_46_MODEL_ID } from '../../ideogram46Config';
 import { deriveGraphView } from '../deriveGraph';
-import { frameOf, generateNode, graphOf, imageRecipe, item, klingNode, made, nodeOf, videoNode, videoRecipe, wire } from './fixtures';
+import { frameOf, generateNode, graphOf, imageRecipe, item, klingNode, made, nodeOf, toolNode, videoNode, videoRecipe, wire } from './fixtures';
 
 const clipIds = ['v1', 'v2', 'v3', 'v4', 'v5'];
 const images = [
@@ -105,5 +105,37 @@ describe('connection rules', () => {
     const loop = [wire('1', { nodeId: 'x' }, 'y', 'source'), wire('2', { nodeId: 'y' }, 'x', 'source'), wire('3', { nodeId: 'x' }, 'x', 'source')];
     expect(canReach(loop, 'x', 'elsewhere')).toBe(false);
     expect(canReach(loop, 'x', 'y')).toBe(true);
+  });
+});
+
+describe('connection rules of the tool nodes', () => {
+  const tools = graphOf({
+    nodes: [
+      toolNode('cut', 'trim'), toolNode('cutSound', 'trim'), toolNode('cutAgain', 'trim'), toolNode('crop', 'crop'), toolNode('frame', 'captureFrame'), toolNode('sound', 'extractAudio'),
+      { id: 'words', kind: 'transcribe' }, generateNode('picture'), klingNode('film'), { id: 'note', kind: 'text', text: '' },
+    ],
+    edges: [wire('v', { nodeId: 'media:v1' }, 'cut', 'media'), wire('s', { nodeId: 'media:voice' }, 'cutSound', 'media')],
+  });
+  const toolView = deriveGraphView(images, tools);
+  const checkTool = (nodeId: string, to: string, port: Parameters<typeof wire>[3]) => canConnect(toolView, { nodeId }, { nodeId: to, port });
+
+  it.each([
+    ['a trimmed video into a video port', 'cut', 'frame', 'sourceVideo'], ['trimmed audio into another Trim', 'cutSound', 'cutAgain', 'media'],
+    ['audio from video into Transcribe', 'sound', 'words', 'media'], ['a transcript into a prompt', 'words', 'picture', 'prompt'],
+    ['a crop into an image port', 'crop', 'picture', 'source'], ['a frame into Crop', 'frame', 'crop', 'source'],
+  ] as const)('accepts %s', (_case, from, to, port) => {
+    expect(checkTool(from, to, port)).toEqual({ ok: true, replaces: [] });
+  });
+
+  it.each([
+    ['trimmed audio into a video port', 'cutSound', 'frame', 'sourceVideo'], ['a trimmed video into an image port', 'cut', 'crop', 'source'],
+    ['an image into Trim', 'media:a', 'cutAgain', 'media'], ['a transcript into Trim', 'words', 'cutAgain', 'media'], ['text into Transcribe', 'note', 'words', 'media'],
+  ] as const)('refuses %s', (_case, from, to, port) => {
+    expect(checkTool(from, to, port)).toEqual({ ok: false, reason: 'type_mismatch' });
+  });
+
+  it('keeps one wire on the port for video or audio', () => {
+    const check = checkTool('media:v2', 'cut', 'media');
+    expect(check.ok && check.replaces.map(({ id }) => id)).toEqual(['v']);
   });
 });

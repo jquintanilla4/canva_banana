@@ -30,7 +30,7 @@ export const orderSourcesFirst = (edges: readonly GraphEdgeView[], startId: stri
 
 export const getNodeItemIds = (view: GraphNodeView): string[] => {
   if (view.kind === 'media') return view.itemId === null ? [] : [view.itemId];
-  return view.kind === 'generate' || view.kind === 'imageTool' ? view.results.flatMap(run => run.itemIds) : [];
+  return 'results' in view ? view.results.flatMap(run => run.itemIds) : [];
 };
 
 const getLastUse = (view: GraphNodeView): number => (

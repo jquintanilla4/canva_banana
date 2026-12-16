@@ -1,5 +1,6 @@
 import type { GraphEdgeView, GraphNodeView, GraphView } from './deriveGraph';
 import { getNodePorts, type NodePortSpec } from './ports';
+import { buildToolLookup, followToolNode } from './toolWires';
 import type { GraphEdge, NodePortType } from './types';
 
 export type ConnectionRefusal =
@@ -12,7 +13,7 @@ export type ConnectionSource = GraphEdge['from'];
 export type ConnectionTarget = Pick<GraphEdge['to'], 'nodeId' | 'port'>;
 
 export const getViewPorts = (view: GraphNodeView): readonly NodePortSpec[] => {
-  if (view.kind === 'generate' || view.kind === 'imageTool') return view.ports;
+  if (view.kind === 'generate' || view.kind === 'imageTool' || view.kind === 'mediaTool') return view.ports;
   return view.kind === 'media' ? [] : getNodePorts(view.node);
 };
 
@@ -20,6 +21,7 @@ export const getOutputType = (view: GraphNodeView): NodePortType | undefined => 
   if (view.kind === 'media') return view.mediaType;
   if (view.kind === 'autoDownload') return undefined;
   if (view.kind === 'generate' && view.node.kind === 'generate') return view.node.recipe.modelMode;
+  if (view.kind === 'mediaTool') return view.outputType;
   return view.kind === 'imageTool' ? 'image' : 'text';
 };
 
@@ -43,6 +45,10 @@ const getFlowEdges = ({ nodes, edges }: GraphView): readonly GraphEdge[] => {
   return edges.filter(({ to }) => !mediaIds.has(to.nodeId));
 };
 
+export const getWireSource = ({ nodes, nodeIdByItemId }: GraphView, from: ConnectionSource): ConnectionSource => (
+  followToolNode(from, buildToolLookup(nodes, nodeIdByItemId))
+);
+
 export const canConnect = (view: GraphView, from: ConnectionSource, to: ConnectionTarget): ConnectionCheck => {
   const source = view.nodes.find(node => node.id === from.nodeId);
   const target = view.nodes.find(node => node.id === to.nodeId);
@@ -57,7 +63,8 @@ export const canConnect = (view: GraphView, from: ConnectionSource, to: Connecti
   if (canReach(getFlowEdges(view), target.id, source.id)) return { ok: false, reason: 'cycle' };
 
   const connected = view.edges.filter(edge => edge.active && edge.to.nodeId === target.id && edge.to.port === port.id);
-  if (connected.some(edge => edge.from.nodeId === from.nodeId && edge.from.itemId === from.itemId)) return { ok: false, reason: 'already_connected' };
+  const { nodeId, itemId } = getWireSource(view, from);
+  if (connected.some(edge => edge.from.nodeId === nodeId && edge.from.itemId === itemId)) return { ok: false, reason: 'already_connected' };
   if (port.max === 1) return { ok: true, replaces: connected };
   if (connected.length >= port.max) return { ok: false, reason: 'port_full', limit: port.max };
   const typeLimit = port.maxByType?.[outputType];

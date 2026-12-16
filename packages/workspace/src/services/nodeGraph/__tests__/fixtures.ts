@@ -1,8 +1,9 @@
 import type { CanvasImage, CanvasImageMetadata, CanvasMediaType, GenerationInputs } from '../../../types';
 import { KLING_V4_VIDEO_MODEL_ID } from '../../klingV4Config';
 import { FLUX_3_VIDEO_MODEL_ID, GPT_IMAGE_26_MODEL_ID } from '../../modelConfig';
-import type { GraphView, MediaNodeView, ProducingNodeView } from '../deriveGraph';
-import { EMPTY_NODE_GRAPH, type GenerateNode, type GraphEdge, type NodeGraphState } from '../types';
+import { isProducingView, type GraphView, type MediaNodeView, type ProducingNodeView } from '../deriveGraph';
+import { createToolSettings } from '../mediaTools';
+import { EMPTY_NODE_GRAPH, type GenerateNode, type GraphEdge, type MediaToolKind, type MediaToolNode, type MediaToolSettingsOf, type NodeGraphState } from '../types';
 
 const freezeJson = <Value>(value: Value): Value => {
   if (value === null || typeof value !== 'object') return value;
@@ -76,6 +77,12 @@ export const videoNode = (id: string, overrides: Partial<GenerateNode> = {}): Ge
   ...overrides,
 });
 
+export const toolNode = <Tool extends MediaToolKind>(
+  id: string, tool: Tool, settings: Partial<MediaToolSettingsOf<Tool>> = {}, overrides: Partial<MediaToolNode> = {},
+): MediaToolNode => ({
+  id, kind: 'mediaTool', settings: { ...createToolSettings(tool), ...settings }, ...overrides,
+});
+
 export const klingNode = (id: string): GenerateNode => videoNode(id, {
   recipe: { provider: 'fal', modelId: KLING_V4_VIDEO_MODEL_ID, modelMode: 'video', prompt: '', options: {} },
 });
@@ -88,7 +95,7 @@ export const nodeOf = (view: GraphView, itemId: string): string => view.nodeIdBy
 
 export const producing = (view: GraphView, nodeId: string): ProducingNodeView => {
   const node = view.nodes.find(candidate => candidate.id === nodeId);
-  if (node?.kind !== 'generate' && node?.kind !== 'imageTool') throw new Error(`No producing node ${nodeId}`);
+  if (!node || !isProducingView(node)) throw new Error(`No producing node ${nodeId}`);
   return node;
 };
 

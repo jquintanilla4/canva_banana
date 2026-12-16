@@ -23,7 +23,7 @@ import { getModelReferenceCapabilities } from '../modelReferenceCapabilities';
 import { isNanoBanana3Model, resolveNanoBanana3Settings } from '../nanoBanana3Config';
 import { getVideoModelInputProfile } from '../videoModelInputProfiles';
 import { isUpscalerModel } from './recipeOptions';
-import type { GraphNode, NodeInputPortId, NodePortType, NodeRecipe, ProducingNode } from './types';
+import type { GraphNode, MediaToolKind, NodeInputPortId, NodePortType, NodeRecipe, ProducingNode } from './types';
 
 export type NodePortTypeLimits = Partial<Record<NodePortType, number>>;
 
@@ -162,10 +162,19 @@ const getImageToolPorts = ({ recipe }: Extract<ProducingNode, { kind: 'imageTool
   return [singlePort('source', 'image', true), ...batchReferences];
 };
 
+const MEDIA_PORT: NodePortSpec = { id: 'media', accepts: ['video', 'audio'], max: 1, required: true, labelKey: 'nodes.port.media' };
+
+const getMediaToolPort = (tool: MediaToolKind): NodePortSpec => {
+  if (tool === 'trim') return MEDIA_PORT;
+  return tool === 'captureFrame' || tool === 'extractAudio' ? singlePort('sourceVideo', 'video', true) : singlePort('source', 'image', true);
+};
+
 export const getNodePorts = (node: GraphNode): NodePortSpec[] => {
   switch (node.kind) {
     case 'generate': return getRecipePorts(node.recipe);
     case 'imageTool': return getImageToolPorts(node);
+    case 'mediaTool': return [getMediaToolPort(node.settings.tool)];
+    case 'transcribe': return [MEDIA_PORT];
     case 'aiText': return [singlePort('text', 'text'), ...mediaPort('pictures', { image: AI_TEXT_PICTURE_LIMIT })];
     case 'autoDownload': return mediaPort('files', {
       image: AUTO_DOWNLOAD_WIRE_LIMIT, video: AUTO_DOWNLOAD_WIRE_LIMIT, audio: AUTO_DOWNLOAD_WIRE_LIMIT,

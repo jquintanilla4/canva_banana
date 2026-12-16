@@ -36,6 +36,13 @@ describe('canvas agent transcript', () => {
     expect(normalizeTranscriptEntries(JSON.parse(JSON.stringify(sample)))).toEqual(sample);
   });
 
+  it('remembers how many results of a run were replaced', () => {
+    const card = { kind: 'media', mediaIds: ['a', 'b'], mediaType: 'image', modelLabel: '', replacedCount: 1 };
+    const entries = [{ kind: 'tool', id: 'c', turnId: 't', name: 'run_node', args: '{}', status: 'done', result: '{}', card }];
+    expect(normalizeTranscriptEntries(entries)).toEqual(entries);
+    expect(normalizeTranscriptEntries([{ ...entries[0], card: { ...card, replacedCount: 'all' } }])).toEqual([{ ...entries[0], card: { kind: 'media', mediaIds: ['a', 'b'], mediaType: 'image', modelLabel: '' } }]);
+  });
+
   it('returns null for missing entries so legacy messages are used', () => {
     expect(normalizeTranscriptEntries(undefined)).toBeNull();
     expect(normalizeTranscriptEntries({})).toBeNull();

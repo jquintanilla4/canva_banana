@@ -4,7 +4,7 @@ import type { NodeModels } from '../../../hooks/useNodeModels';
 import type { ProducingNodeView } from '../../nodeGraph/deriveGraph';
 import { buildNodeModelControls } from '../../nodeGraph/nodeControls';
 import { getNodePorts } from '../../nodeGraph/ports';
-import type { NodeInputPortId, NodeRecipe } from '../../nodeGraph/types';
+import { withNodeRecipe, type NodeInputPortId, type NodeRecipe } from '../../nodeGraph/types';
 import { describeSettingsControls, exposeSettingsControls } from '../exposedSettings';
 import { describeControl } from '../tools/settingsTools';
 import type { AgentNodeApplied, AgentPortMode, AgentSettingsControl } from '../types';
@@ -26,7 +26,7 @@ export const listModeControls = (reading: NodeGraphReading, node: ProducingNodeV
 );
 
 export const hasPort = (node: ProducingNodeView, recipe: NodeRecipe, port: NodeInputPortId): boolean => (
-  getNodePorts({ ...node.node, recipe }).some(({ id }) => id === port)
+  getNodePorts(withNodeRecipe(node.node, recipe)).some(({ id }) => id === port)
 );
 
 export const needsPortMode = (node: ProducingNodeView, recipe: NodeRecipe, port: NodeInputPortId | undefined): port is 'start' | 'end' => (

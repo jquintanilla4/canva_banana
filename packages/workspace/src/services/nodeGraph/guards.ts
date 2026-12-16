@@ -2,10 +2,13 @@ import type { CanvasMediaType, Path, Point } from '../../types';
 import { Tool } from '../../types';
 import { normalizeCameraSettings } from '../../utils/cameraSettings';
 import { isFalModelMode, isGenerationProvider } from '../modelConfig';
+import { TRANSCRIPT_LANGUAGE_PATTERN } from '../transcript';
 import { cleanGroups, MAX_GROUP_TITLE_CHARS } from './groups';
+import { normalizeToolSettings } from './mediaTools';
 import { groupKeyOfNodeId, isDerivedNodeId } from './nodeIds';
 import { cleanNodeName } from './nodeNames';
 import { MAX_DRAFTS, MAX_DRAFT_CHARS, MAX_INSTRUCTION_CHARS, trimToLimit } from './textDrafts';
+import { buildToolLookup, followToolNodes } from './toolWires';
 import {
   EMPTY_NODE_GRAPH,
   isProducingNode,
@@ -31,7 +34,7 @@ type JsonRecord = Record<string, unknown>;
 
 const INPUT_PORTS: Record<NodeInputPortId, true> = {
   prompt: true, source: true, start: true, end: true, references: true,
-  elements: true, sourceVideo: true, sourceAudio: true, text: true, pictures: true, files: true,
+  elements: true, sourceVideo: true, sourceAudio: true, text: true, pictures: true, files: true, media: true,
 };
 const IMAGE_TOOLS: Record<ImageToolKind, true> = { upscale: true, removeBackground: true, layerize: true };
 const MEDIA_TYPES: Record<CanvasMediaType, true> = { image: true, video: true, audio: true };
@@ -174,6 +177,14 @@ const normalizeNode = (value: unknown): GraphNode[] => {
       return isKeyOf(IMAGE_TOOLS, value.tool)
         ? [{ ...base, ...result, kind: 'imageTool', tool: value.tool, ...(recipe ? { recipe } : {}) }]
         : [];
+    case 'mediaTool': {
+      const settings = normalizeToolSettings(value.settings);
+      return settings ? [{ ...base, kind: 'mediaTool', settings, ...(isId(value.pickedItemId) ? { pickedItemId: value.pickedItemId } : {}) }] : [];
+    }
+    case 'transcribe': {
+      const { language } = value;
+      return [{ ...base, kind: 'transcribe', ...(typeof language === 'string' && TRANSCRIPT_LANGUAGE_PATTERN.test(language) ? { language } : {}) }];
+    }
     default:
       return [];
   }
@@ -195,9 +206,17 @@ const normalizeEdge = (value: unknown, nodeIds: ReadonlySet<string>): GraphEdge[
 const normalizeRun = (value: unknown): NodeRunRecord[] => {
   if (!isRecord(value) || !isId(value.runId)) return [];
   const itemIds = toIds(value.itemIds);
-  return itemIds.length > 0
-    ? [{ runId: value.runId, itemIds, signature: toText(value.signature), at: isFiniteNumber(value.at) ? value.at : 0 }]
-    : [];
+  return itemIds.length > 0 ? [{
+    runId: value.runId, itemIds, signature: toText(value.signature), at: isFiniteNumber(value.at) ? value.at : 0,
+    ...(isId(value.resultRevision) ? { resultRevision: value.resultRevision } : {}),
+  }] : [];
+};
+
+const keepOneResult = (records: readonly NodeRunRecord[]): NodeRunRecord[] => {
+  const [first, ...others] = records;
+  if (!first) return [];
+  const newest = others.reduce((latest, record) => (record.at >= latest.at ? record : latest), first);
+  return [{ ...newest, itemIds: newest.itemIds.slice(0, 1) }];
 };
 
 const normalizeGroup = (value: unknown): NodeGroup[] => (
@@ -213,13 +232,15 @@ export const normalizeNodeGraph = (value: unknown): NodeGraphState => {
   if (!isRecord(value) || value.version !== 1) return EMPTY_NODE_GRAPH;
   const nodes = keepFirstById(toList(value.nodes).flatMap(normalizeNode));
   const nodeIds = new Set(nodes.map(node => node.id));
-  const producingIds = new Set(nodes.filter(isProducingNode).map(node => node.id));
+  const producingNodes = new Map(nodes.filter(isProducingNode).map(node => [node.id, node]));
   const positions = Object.entries(isRecord(value.positions) ? value.positions : {}).flatMap(([nodeId, point]) => (
     isPoint(point) && (nodeIds.has(nodeId) || isDerivedNodeId(nodeId)) ? [[nodeId, { x: point.x, y: point.y }] as const] : []
   ));
   const runs = Object.entries(isRecord(value.runs) ? value.runs : {}).flatMap(([nodeId, records]) => {
-    const valid = producingIds.has(nodeId) ? toList(records).flatMap(normalizeRun) : [];
-    return valid.length > 0 ? [[nodeId, valid] as const] : [];
+    const node = producingNodes.get(nodeId);
+    const valid = node ? toList(records).flatMap(normalizeRun) : [];
+    const kept = node?.kind === 'mediaTool' ? keepOneResult(valid) : valid;
+    return kept.length > 0 ? [[nodeId, kept] as const] : [];
   });
   const folded = Object.entries(isRecord(value.folded) ? value.folded : {}).flatMap(([nodeId, isFolded]) => (
     isFolded === true && (nodeIds.has(nodeId) || isDerivedNodeId(nodeId)) ? [[nodeId, true] as const] : []
@@ -231,7 +252,7 @@ export const normalizeNodeGraph = (value: unknown): NodeGraphState => {
   return {
     version: 1,
     nodes,
-    edges: keepFirstById(toList(value.edges).flatMap(edge => normalizeEdge(edge, nodeIds))),
+    edges: followToolNodes(keepFirstById(toList(value.edges).flatMap(edge => normalizeEdge(edge, nodeIds))), buildToolLookup(nodes)),
     positions: Object.fromEntries(positions),
     runs: Object.fromEntries(runs),
     ...(folded.length > 0 ? { folded: Object.fromEntries(folded) } : {}),

@@ -47,6 +47,19 @@ describe('inspect tools', () => {
     });
   });
 
+  it('says which item "this" means in each view', async () => {
+    const readThis = async (activePane: 'canvas' | 'nodes', selectedNodeIds: string[]) => {
+      const workspaceView = {
+        mode: 'split' as const, requestedMode: 'split' as const, activePane, visiblePanes: ['canvas' as const, 'nodes' as const],
+        selectedNodeIds, selectedNodeItemIds: selectedNodeIds.length > 0 ? ['b'] : [], showSettings: true, map: 'off' as const, focusItemId: null,
+      };
+      return ((await inspectCanvasTool.run({}, context({ workspaceView }))).result as { thisMeans?: unknown }).thisMeans;
+    };
+    expect(await readThis('nodes', ['n1'])).toEqual({ itemIds: ['b'], nodeIds: ['n1'] });
+    expect(await readThis('nodes', [])).toEqual({ itemIds: ['c'] });
+    expect(await readThis('canvas', ['n1'])).toEqual({ itemIds: ['c'] });
+  });
+
   it('lists newest items first with source links and filters', async () => {
     const all = (await listItemsTool.run({}, context())).result as { total: number; items: Array<{ id: string; sourceItemId?: string; selected?: boolean; x: number }> };
     expect(all.items.map(entry => entry.id)).toEqual(['c', 'b', 'a']);

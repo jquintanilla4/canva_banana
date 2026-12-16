@@ -22,7 +22,8 @@ import type { ChainReview, ChainReviewStep } from '../../services/nodeGraph/chai
 import type { NodeRunStates } from '../../services/nodeGraph/runStore';
 import { isRunnableView } from '../../services/nodeGraph/deriveGraph';
 import { getGroupFrame } from '../../services/nodeGraph/groups';
-import { createChosenNode, DUPLICATE_OFFSET, type AddChoice } from '../../services/nodeGraph/newNodes';
+import { getClipElement } from '../../services/mediaPosition';
+import { createChosenNode, DUPLICATE_OFFSET, type AddChoice, type ItemToolChoice } from '../../services/nodeGraph/newNodes';
 import type { NodeGroup } from '../../services/nodeGraph/types';
 import type { FlowEdge, FlowNode } from '../../services/nodeGraph/flowElements';
 import type { NotePins } from '../../services/nodeGraph/notePins';
@@ -47,6 +48,7 @@ import { AiTextNode } from './AiTextNode';
 import { AutoDownloadNode } from './AutoDownloadNode';
 import { GenerateNode } from './GenerateNode';
 import { MediaNode } from './MediaNode';
+import { MediaToolNode } from './MediaToolNode';
 import { getAddLabelKey, NodeAddMenu, type AddFilter } from './NodeAddMenu';
 import { NodeBar } from './NodeBar';
 import { NodeChainDialog } from './NodeChainDialog';
@@ -64,9 +66,10 @@ import {
 import { NodeWire } from './NodeWire';
 import { NodeConnectMenu, NodeDisconnectMenu } from './NodeWireMenus';
 import { TextNode } from './TextNode';
+import { TranscribeNode } from './TranscribeNode';
 
 const NODE_TYPES: NodeTypes = {
-  media: MediaNode, text: TextNode, aiText: AiTextNode, autoDownload: AutoDownloadNode, generate: GenerateNode, imageTool: GenerateNode,
+  media: MediaNode, text: TextNode, aiText: AiTextNode, autoDownload: AutoDownloadNode, generate: GenerateNode, imageTool: GenerateNode, mediaTool: MediaToolNode, transcribe: TranscribeNode,
 };
 const EDGE_TYPES: EdgeTypes = { wire: NodeWire };
 const MIDDLE_BUTTON_PAN = [1];
@@ -498,7 +501,7 @@ const NodeFlow = ({
     const tryFocus = (attempt: number) => {
       const element = getNodeElement(nodeId);
       const isMedia = latest.current.nodes.find(({ id }) => id === nodeId)?.data.view.kind === 'media';
-      const field = element?.querySelector<HTMLElement>('textarea:not(:disabled), [data-autofocus]') ?? (isMedia || attempt === MAX_FOCUS_ATTEMPTS ? element?.querySelector<HTMLElement>('[data-node-body] button:not(:disabled)') : undefined);
+      const field = element?.querySelector<HTMLElement>('textarea:not(:disabled), [data-autofocus], [data-autofocus-within] button') ?? (isMedia || attempt === MAX_FOCUS_ATTEMPTS ? element?.querySelector<HTMLElement>('[data-node-body] button:not(:disabled)') : undefined);
       if (field) field.focus({ preventScroll: true });
       else if (attempt < MAX_FOCUS_ATTEMPTS) requestAnimationFrame(() => tryFocus(attempt + 1));
       else element?.focus({ preventScroll: true });
@@ -598,13 +601,13 @@ const NodeFlow = ({
     event.target.value = '';
   };
 
-  const addChosen = useCallback((choice: AddChoice, request: Pick<AddRequest, 'position' | 'link'>) => {
+  const addChosen = useCallback((choice: AddChoice, request: Pick<AddRequest, 'position' | 'link'>, atSeconds?: number) => {
     const { link, position } = request;
     if (choice === 'media' && link && 'to' in link) {
       chooseFiles({ position, to: link.to }, true);
       return;
     }
-    const added = edits.add(createChosenNode(choice, latest.current.models), position, link);
+    const added = edits.add(createChosenNode(choice, latest.current.models, atSeconds), position, link);
     setSelectedEdgeId(null);
     selectNodes([added.nodeId]);
     revealNode(added.nodeId);
@@ -613,19 +616,43 @@ const NodeFlow = ({
     else announce(t('nodes.added', { node: t(getAddLabelKey(choice)) }));
   }, [chooseFiles, edits, focusNodeField, notify, revealNode, selectNodes, t]);
 
+  const addToolBeside = useCallback((nodeId: string, itemId: string, tool: ItemToolChoice) => {
+    const source = latest.current.nodes.find(({ id }) => id === nodeId)?.data;
+    const item = source?.items.find(({ id }) => id === itemId);
+    const isPinned = source !== undefined && source.view.kind !== 'media';
+    addChosen(tool, { position: getPositionBeside(nodeId), link: { from: { nodeId, ...(isPinned ? { itemId } : {}) } } }, item && getClipElement(item)?.currentTime);
+  }, [addChosen, getPositionBeside]);
+
   const addToPane = useCallback((choice: AddChoice) => {
     const position = getNewNodePosition();
     if (choice === 'media') chooseFiles({ position }, false);
     else addChosen(choice, { position });
   }, [addChosen, chooseFiles, getNewNodePosition]);
 
+  const startChain = useCallback(({ version, steps }: Pick<ChainReview, 'version' | 'steps'>) => {
+    void chains.start(toChainRequest({ version, steps })).then(({ status }) => {
+      if (status === 'busy') notify(t('nodes.chain.busy'));
+    });
+  }, [chains, notify, t]);
+
   const run = useCallback((nodeId: string) => {
+    if (chains.hasFreeInputsToRun(nodeId)) {
+      const prepared = chains.prepare({ kind: 'freeUpstream', nodeId });
+      if (prepared.status !== 'ready') {
+        notify(prepared.status === 'locked' ? prepared.message : t('nodes.chain.busy'));
+        return;
+      }
+      if (prepared.review.steps.length > 0) {
+        startChain(prepared.review);
+        return;
+      }
+    }
     void latest.current.runNode(nodeId).then(outcome => {
       if (outcome.status !== 'blocked') return;
       openNode(nodeId);
       notify(latest.current.models.scrub(outcome.message));
     });
-  }, [notify, openNode]);
+  }, [chains, notify, openNode, startChain, t]);
 
   const scrub = useCallback((text: string) => models.scrub(text), [models]);
   useRunAnnouncements({ runs, chainState, nodes: graph.nodes, scrub, announce, t });
@@ -643,17 +670,18 @@ const NodeFlow = ({
       openNode(firstBlocked.nodeId);
       notify(firstBlocked.nodeId === scope.nodeId ? firstBlocked.reason : `${firstBlocked.name}. ${firstBlocked.reason}`);
     } else if (review.steps.length + review.blocked.length === 0) notify(t('nodes.chain.upToDate'));
-    else setChainRequest({ title, review });
-  }, [chains, notify, openNode, run, t]);
+    else if (review.steps.length > 0 && review.steps.every(({ cost }) => cost === 'free')) {
+      startChain(review);
+      if (review.blocked.length > 0) notify(t('nodes.chain.someBlocked', { count: review.blocked.length }));
+    } else setChainRequest({ title, review });
+  }, [chains, notify, openNode, run, startChain, t]);
   const runChosen = useCallback((nodeIds: readonly string[]) => {
     if (nodeIds.length > 0) requestChain({ kind: 'nodes', nodeIds }, t('nodes.chain.title.selected'));
   }, [requestChain, t]);
-  const startChain = (steps: ChainReviewStep[]) => {
+  const confirmChain = (steps: ChainReviewStep[]) => {
     if (!chainRequest) return;
     setChainRequest(null);
-    void chains.start(toChainRequest({ version: chainRequest.review.version, steps })).then(({ status }) => {
-      if (status === 'busy') notify(t('nodes.chain.busy'));
-    });
+    startChain({ version: chainRequest.review.version, steps });
   };
 
   const startRenaming = useCallback((nodeId: string) => {
@@ -761,6 +789,7 @@ const NodeFlow = ({
     liveTexts,
     autoDownloads,
     openKeys,
+    addToolFor: addToolBeside,
     writeFrom: nodeId => addChosen('aiText', { position: getPositionBeside(nodeId), link: { from: { nodeId }, port: 'text' } }),
     runWithInputs: nodeId => requestChain({ kind: 'upstream', nodeId }, t('nodes.chain.title.upstream')),
     groupNodes: nodeId => groupNodes(latest.current.selectedFlowIds.includes(nodeId) ? latest.current.selectedFlowIds : [nodeId]),
@@ -793,7 +822,7 @@ const NodeFlow = ({
       const copyId = edits.duplicate(nodeId, DUPLICATE_OFFSET);
       if (copyId !== null) selectNodes([copyId]);
     },
-  }), [addChosen, autoDownloads, cancelRun, chooseFiles, copyText, dismissInterrupted, editedNode, editors, edits, getNodeElement, getPositionBeside, groupNodes, items, liveTexts, nameNode, openKeys, openLinkedAddMenu, removeNodes, removeWire, renamingNode, requestChain, run, saveWorkflow, selectNodes, startEdit, startRenaming, t, toggleFold, ungroup]);
+  }), [addChosen, addToolBeside, autoDownloads, cancelRun, chooseFiles, copyText, dismissInterrupted, editedNode, editors, edits, getNodeElement, getPositionBeside, groupNodes, items, liveTexts, nameNode, openKeys, openLinkedAddMenu, removeNodes, removeWire, renamingNode, requestChain, run, saveWorkflow, selectNodes, startEdit, startRenaming, t, toggleFold, ungroup]);
 
   const data = useMemo<NodeViewData>(
     () => ({ view: graph.view, images: graph.images, models, isItemBusy, showsDetails, itemStates }),
@@ -1033,7 +1062,7 @@ const NodeFlow = ({
       {!isEmpty && <NodeMap map={map} nodes={nodes} onMove={centerOn} />}
       {notice?.isBlind === isBlind && <NoticePill text={notice.text} isRaised={chainState !== null} />}
       <NodeChainStatus chains={chains} scrub={scrub} onShowNode={openNode} />
-      {chainRequest && <NodeChainDialog review={chainRequest.review} title={chainRequest.title} onConfirm={startChain} onClose={() => setChainRequest(null)} />}
+      {chainRequest && <NodeChainDialog review={chainRequest.review} title={chainRequest.title} onConfirm={confirmChain} onClose={() => setChainRequest(null)} />}
       {addRequest && (
         <NodeAddMenu
           anchor={addRequest.anchor}

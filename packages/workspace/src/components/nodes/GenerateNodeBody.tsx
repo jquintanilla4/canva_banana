@@ -7,7 +7,7 @@ import { useLocale } from '../../localization/LocaleProvider';
 import { renderUiMessage } from '../../localization/uiMessage';
 import { localizeModelStatus } from '../../localization/modelUiCopy';
 import { getHappyWanAction, HAPPY_WAN_SUBMIT_LABELS, isHappyWanVideoModel, resolveHappyWanSettings } from '../../services/happyWanConfig';
-import { hasUpstreamRun } from '../../services/nodeGraph/chainPlan';
+import { findRunBlock, hasUpstreamRun } from '../../services/nodeGraph/chainPlan';
 import type { GraphNodeView, GraphView, ProducingNodeView } from '../../services/nodeGraph/deriveGraph';
 import type { FlowNodeData } from '../../services/nodeGraph/flowElements';
 import { getMisplacedDrawings } from '../../services/nodeGraph/drawings';
@@ -16,22 +16,22 @@ import { getExtraPromptFields, type NodeControlsContext } from '../../services/n
 import { describeRunFailure } from '../../services/nodeGraph/nodeMessages';
 import { buildNodeRunInputs, resolveNodeInputs } from '../../services/nodeGraph/recipe';
 import { getControlError, getSourceDimensions, mergeSettings, withPrompt } from '../../services/nodeGraph/recipeSettings';
-import type { ImageToolKind, NodeRecipe } from '../../services/nodeGraph/types';
+import { withNodeRecipe, type ImageToolKind, type NodeRecipe } from '../../services/nodeGraph/types';
 import { PromptBar } from '../PromptBar';
 import { scrubPromptBarControl } from '../promptBarControls';
 import { CopyTextButton } from './CopyTextButton';
 import { NodeChips } from './NodeChips';
 import { NodeDrawingNotice } from './NodeDrawingNotice';
-import { describeMedia } from '../../services/nodeGraph/nodePresentation';
+import { describeMedia, describeToolResult } from '../../services/nodeGraph/nodePresentation';
 import { BlockedNote, InterruptedNote, NodeFooter } from './NodeFooter';
 import { NodeResults } from './NodeResults';
-import { NodeRunButton, RunWithInputsButton } from './NodeRunButton';
+import { NodeRunButton, RunWithInputsButton, StopButton } from './NodeRunButton';
 import { NodeSettingsEngine } from './NodeSettingsEngine';
 import { useIsEditedNode, useNodeActions, useNodeViewData } from './NodeViewContext';
 
 const replaceRecipe = (view: ProducingNodeView, recipe: NodeRecipe): GraphNodeView => {
   const { node } = view;
-  return node.kind === 'generate' ? { ...view, kind: 'generate', node: { ...node, recipe } } : { ...view, kind: 'imageTool', node: { ...node, recipe } };
+  return { ...view, node: withNodeRecipe(node, recipe) };
 };
 
 const withRecipe = (view: GraphView, nodeId: string, recipe: NodeRecipe): GraphView => ({
@@ -52,6 +52,8 @@ const RunNote = ({ id, data: { run, runPosition, view, pickedItem } }: { id: str
   }
   if (run?.status === 'interrupted') return <InterruptedNote id={id} />;
   if (view.kind === 'imageTool' && run?.status === 'running') return null;
+  if (view.kind === 'transcribe') return null;
+  if (view.kind === 'mediaTool') return run?.status === 'running' ? null : <>{describeToolResult(pickedItem) ?? t('nodes.runs.none')}</>;
   const size = view.kind === 'imageTool' && (runPosition?.total ?? 0) < 2 ? describeMedia(pickedItem) : undefined;
   return <>{size ?? (runPosition ? t('nodes.runs.position', { index: runPosition.index, total: runPosition.total }) : t('nodes.runs.none'))}</>;
 };
@@ -94,6 +96,7 @@ const RecipeEditor = ({ id, data, nodeId, recipe, tool }: RecipeEditorProps) => 
   const shownView = useMemo(() => withRecipe(graphView, nodeId, shownRecipe), [graphView, nodeId, shownRecipe]);
   const inputs = useMemo(() => resolveNodeInputs(shownView, nodeId, images), [images, nodeId, shownView]);
   const plan = useMemo(() => buildNodeRunInputs(shownView, nodeId, images), [images, nodeId, shownView]);
+  const runBlock = useMemo(() => findRunBlock(plan, { view: shownView, images }, nodeId), [images, nodeId, plan, shownView]);
   const ids = useStableValue(inputs.ids);
   const ideogram46SourceDimensions = useStableValue(getSourceDimensions(images, ids.primaryImageId));
   const promptText = inputs.promptText ?? prompt.text;
@@ -143,7 +146,7 @@ const RecipeEditor = ({ id, data, nodeId, recipe, tool }: RecipeEditorProps) => 
     ? getHappyWanAction(promptText, Boolean(ids.sourceVideoId), resolveHappyWanSettings(shownRecipe.options.happyWan).action)
     : 'generate';
   const runLabel = t(happyWanAction === 'generate' ? 'nodes.run.button' : HAPPY_WAN_SUBMIT_LABELS[happyWanAction]);
-  const failureReason = plan.ok === false ? describeRunFailure(plan.reason, t) : undefined;
+  const failureReason = runBlock && describeRunFailure(runBlock, t);
 
   return (
     <>
@@ -179,14 +182,14 @@ const RecipeEditor = ({ id, data, nodeId, recipe, tool }: RecipeEditorProps) => 
           results: <NodeResults id={id} data={data} />,
           runNote: <RunNote id={id} data={data} />,
           runWithInputs: <RunInputs id={id} data={data} view={graphView} />,
-          shortReason: plan.ok === false && plan.reason.code === 'input_waiting' && hasUpstreamRun(graphView, nodeId) ? t('nodes.run.inputsWaiting') : undefined,
+          shortReason: runBlock?.code === 'input_waiting' && hasUpstreamRun(graphView, nodeId) ? t('nodes.run.inputsWaiting') : undefined,
           isStale: data.isStale,
           isReasonShown: wasCutOff(data) || (misplaced.length > 0 && controlError === undefined),
         }}
         onSubmit={() => run(id)}
         isLoading={isRunning(data)}
         inputDisabled={false}
-        submitDisabled={isWaiting(data) || plan.ok === false || controlError !== undefined}
+        submitDisabled={isWaiting(data) || runBlock !== undefined || controlError !== undefined}
         submitLabel={runLabel}
         submitDisabledReason={controlError ?? failureReason}
         modelOptions={tool ? models.listToolModels(tool, recipe, data.modelName) : models.list(recipe, data.modelName)}
@@ -214,27 +217,36 @@ const RecipeEditor = ({ id, data, nodeId, recipe, tool }: RecipeEditorProps) => 
   );
 };
 
-const PlainToolBody = ({ id, data }: { id: string; data: FlowNodeData }) => {
+type PlainToolBodyProps = { id: string; data: FlowNodeData; runLabel?: string; stopHint?: string };
+
+export const PlainToolBody = ({ id, data, runLabel, stopHint }: PlainToolBodyProps) => {
   const { t } = useLocale();
-  const { run } = useNodeActions();
+  const { cancelRun, run } = useNodeActions();
   const { view, images } = useNodeViewData();
+  const isStoppable = stopHint !== undefined && isRunning(data);
   const reasonId = useId();
-  const plan = useMemo(() => (view ? buildNodeRunInputs(view, data.view.id, images) : undefined), [data.view.id, images, view]);
-  const reason = plan?.ok === false && !isRunning(data) ? describeRunFailure(plan.reason, t) : undefined;
-  const isInputWaiting = plan?.ok === false && plan.reason.code === 'input_waiting' && view !== undefined && view !== null && hasUpstreamRun(view, data.view.id);
+  const runBlock = useMemo(() => (
+    view ? findRunBlock(buildNodeRunInputs(view, data.view.id, images), { view, images }, data.view.id) : undefined
+  ), [data.view.id, images, view]);
+  const reason = runBlock && !isRunning(data) ? describeRunFailure(runBlock, t) : undefined;
+  const isInputWaiting = runBlock?.code === 'input_waiting' && view !== null && hasUpstreamRun(view, data.view.id);
   return (
     <>
-      <NodeResults id={id} data={data} />
+      {data.view.kind !== 'transcribe' && <NodeResults id={id} data={data} />}
       <NodeFooter note={reason && !wasCutOff(data) ? <BlockedNote id={reasonId} reason={reason} short={isInputWaiting ? t('nodes.run.inputsWaiting') : undefined} /> : <><RunNote id={id} data={data} />{reason && <span id={reasonId} className="sr-only">{reason}</span>}</>}>
         {view && <RunInputs id={id} data={data} view={view} />}
-        <NodeRunButton
-          label={t('nodes.run.button')}
-          reasonId={reason ? reasonId : undefined}
-          isRunning={isRunning(data)}
-          isStale={data.isStale}
-          disabled={isRunning(data) || isWaiting(data) || !plan?.ok}
-          onRun={() => run(id)}
-        />
+        {isStoppable
+          ? <StopButton hint={stopHint} onStop={() => cancelRun(id)} />
+          : (
+            <NodeRunButton
+              label={runLabel ?? t('nodes.run.button')}
+              reasonId={reason ? reasonId : undefined}
+              isRunning={isRunning(data)}
+              isStale={data.isStale}
+              disabled={isRunning(data) || isWaiting(data) || view === null || runBlock !== undefined}
+              onRun={() => run(id)}
+            />
+          )}
       </NodeFooter>
     </>
   );

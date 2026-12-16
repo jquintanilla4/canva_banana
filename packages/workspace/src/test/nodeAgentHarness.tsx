@@ -6,6 +6,7 @@ import { NodeSettingsScratch, type NodeSettingsScratchHandle } from '../componen
 import { useCanvasAgentHost, type CanvasAgentHostInput } from '../hooks/useCanvasAgentHost';
 import { useCanvasHistory } from '../hooks/useCanvasHistory';
 import type { HandleGenerateOptions } from '../hooks/useGeneration';
+import { useItemTranscription } from '../hooks/useItemTranscription';
 import { useNodeEditSession, type NodeEditSession } from '../hooks/useNodeEditSession';
 import { useNodeModels } from '../hooks/useNodeModels';
 import { useNodeWorkspace, type NodeWorkspace } from '../hooks/useNodeWorkspace';
@@ -66,8 +67,9 @@ export const openNodeAgent = ({ images = [], nodeGraph = EMPTY_NODE_GRAPH, blind
       mapModelOptions: keepNames, blindTestMapping, tokenHubSeedanceEnabled: true, hasJimengSeedream55: false, hasGoogle,
       imageModelId: GPT_IMAGE_26_MODEL_ID, videoModelId, seedance2VolcengineModel: 'standard', t,
     });
+    const { transcribeItem } = useItemTranscription({ getCanvasDocument: history.getCanvasDocument, updateImagesMetadata: history.updateImagesMetadata, transcribe: handlers.transcribe });
     const workspace = useNodeWorkspace({
-      ...handlers, handleGenerate, view, getCanvasDocument: history.getCanvasDocument, setState: history.setState, replaceState: history.replaceState,
+      ...handlers, transcribeItem, handleGenerate, view, getCanvasDocument: history.getCanvasDocument, setState: history.setState, replaceState: history.replaceState,
       falJobs: NO_JOBS, editors, runStore, projectName: null, models, itemActions, isItemBusy: false, showsDetails: false, images: history.images, nodeGraph: history.nodeGraph, notes: history.notes, createNote: () => {}, openNote: () => {}, canvasViewApiRef, soundItemIds: null, selectedImageIds: NO_SELECTION,
       chatOpen: false, notesOpen: false, presentation: false, trackpadMode: false, locked: false, canvasZoom, viewPlace, settingsScratchRef, t, locale: 'en',
     });
@@ -114,7 +116,7 @@ export const openNodeAgent = ({ images = [], nodeGraph = EMPTY_NODE_GRAPH, blind
     return settled.value as T;
   };
   return {
-    ...rendered, run, state, handleGenerate, placeResults,
+    ...rendered, run, state, handleGenerate, transcribe: handlers.transcribe, placeResults,
     host: () => get('host'),
     history: () => get('history'),
     workspace: () => get('workspace'),

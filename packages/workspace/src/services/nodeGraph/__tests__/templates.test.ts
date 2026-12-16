@@ -10,7 +10,7 @@ import { createAiTextNode } from '../textDrafts';
 import { cleanTemplateName, createTemplate, insertTemplate, parseTemplate, parseTemplateFile, serializeTemplateFile, TEMPLATE_LIMITS, type WorkflowTemplate } from '../templates';
 import { EMPTY_NODE_GRAPH, type GraphNode, type NodeGraphState } from '../types';
 import { IMAGE_CASES, RETIRED_VIDEO_CASES, VIDEO_CASES } from './modelCases';
-import { generateNode, graphOf, imageRecipe, item, made, nodeOf, sequentialIds, videoNode, videoRecipe, wire } from './fixtures';
+import { generateNode, graphOf, imageRecipe, item, made, nodeOf, sequentialIds, toolNode, videoNode, videoRecipe, wire } from './fixtures';
 
 const DETAILS = { id: 'saved-1', name: 'Workflow 1', createdAt: 50 };
 const photo = item('photo', { addedAt: 1 });
@@ -233,5 +233,41 @@ describe('reading a workflow file', () => {
     if (result.ok === false) throw new Error(result.reason);
     expect(insert(EMPTY_NODE_GRAPH, result.template).graph.nodes[1]).toMatchObject({ recipe: { modelId: 'old/retired-model' } });
     expect(parseTemplate(result.template)).toEqual(result);
+  });
+});
+
+describe('tool nodes in a workflow', () => {
+  const graph = graphOf({
+    nodes: [
+      toolNode('trim', 'trim', { start: 1, end: 2 }, { title: 'Intro', pickedItemId: 'cut', createdAt: 4 }), { id: 'words', kind: 'transcribe', language: 'ja' },
+      toolNode('crop', 'crop', { aspect: '16:9' }), generateNode('still'),
+    ],
+    edges: [
+      wire('a', { nodeId: 'trim' }, 'words', 'media'), wire('b', { nodeId: 'words' }, 'still', 'prompt'), wire('c', { nodeId: 'crop' }, 'still', 'source'),
+      wire('d', { nodeId: 'media:song' }, 'trim', 'media'),
+    ],
+    runs: { trim: [{ runId: 'r', itemIds: ['cut'], signature: 's', at: 1, resultRevision: 'rev' }] },
+  });
+  const images = [item('song', { mediaType: 'audio' }), item('cut', { mediaType: 'audio' })];
+
+  it('keep their settings and language, and lose their results', () => {
+    const template = save(graph, ['trim', 'words', 'crop', 'still'], images);
+    const byKind = (kind: GraphNode['kind']) => template.nodes.filter(node => node.kind === kind);
+    expect(byKind('mediaTool')).toEqual(expect.arrayContaining([
+      { id: expect.any(String), title: 'Intro', kind: 'mediaTool', settings: { tool: 'trim', start: 1, end: 2 } },
+      { id: expect.any(String), kind: 'mediaTool', settings: expect.objectContaining({ tool: 'crop', aspect: '16:9' }) },
+    ]));
+    expect(byKind('transcribe')).toEqual([{ id: expect.any(String), kind: 'transcribe', language: 'ja' }]);
+    expect(byKind('media')).toEqual([{ id: expect.any(String), kind: 'media', itemId: null, accepts: 'audio' }]);
+    expect(template.edges).toHaveLength(4);
+    const opened = parseTemplateFile(serializeTemplateFile(template), () => 'saved-2');
+    expect(opened.ok && opened.template.nodes).toEqual(template.nodes);
+  });
+
+  it('become a slot of the right type, or empty text, when they are outside the selection', () => {
+    expect(save(graph, ['still'], images).nodes.slice(1)).toEqual(expect.arrayContaining([
+      { id: expect.any(String), kind: 'text', text: '' }, { id: expect.any(String), kind: 'media', itemId: null, accepts: 'image' },
+    ]));
+    expect(save(graph, ['words'], images).nodes[1]).toEqual({ id: 'n2', kind: 'media', itemId: null, accepts: 'audio', title: 'Intro' });
   });
 });

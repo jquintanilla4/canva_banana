@@ -7,7 +7,8 @@ The on-canvas video prompt areas are replaced by a node view in the spirit of Co
 - **Branch.** `feat/nodes`, cut from `codex/canvas-agent`, clean at `252f2aa`. Run `git status --short --branch` first.
 - **Status.** Built, 16 December 2026. M0 to M12 are done. M13 was checked by tests, in the browser, in the Electron app and with the live assistant on two models, with a fake queue and every paid request declined.
 - **Phase 2.** Combining wired and typed prompts, the Auto download node, parallel branches, hover-to-play, notes on any node and a saved position for each project are done. Nothing from phase 2 is left. Two Fable reviews found no must-fix problem; their findings are fixed.
-- **Next action.** One thing is left in M13: VoiceOver.
+- **Tool nodes.** Crop, Resize, Rotate and flip, Capture frame, Trim, Audio from video and Transcribe are nodes too. The design, the decisions, the results and what is left are in [node-tools-plan.md](node-tools-plan.md). The first six run on this computer, cost nothing and replace their own result on a rerun, with one undo to bring the old one back. Transcribe is paid, and its text can be wired into a prompt. They are in the working tree on top of `560ca70`, not committed.
+- **Next action.** One thing is left in M13: VoiceOver. For the tool nodes: a review, then commits.
 - **Checkpoint protocol.** Each milestone ends with a working app. After its commands pass, tick the box, commit (`nodes: Mx <title>`), and add one line under the milestone with the commit hash, test counts, and any deviation. Never start a milestone with the previous one red. If a session ends mid-milestone, revert to the last checkpoint commit or finish the listed verification.
 - **Baseline.** At `252f2aa`: `npm run typecheck` passes, `npm run test:workspace` passes 3,115 tests in 268 files, and `npm run lint` already fails with 28 errors (video timeline, run-settings overloads, one test). Add no new lint errors; do not fix the old ones here. M0 records the runtime, desktop and web counts.
 - **Roles.** Fable plans and reviews. Opus implements.
@@ -206,7 +207,7 @@ export const deriveGraphView: (images: readonly CanvasImage[], graph: NodeGraphS
 | Derived becomes stored | On the first edit of prompt, model, setting or wire, or on Run. `materializeNode` creates a stored `generate` node with a fresh uuid and `adoptedGroupKey`, copies its derived wires as stored pinned wires and its position, and rewrites stored references from `gen:<key>` to the new id. This is part of the same history entry as the edit. |
 | Stored node's results | Items in `runs[node.id]`, plus unrecorded items whose group key equals `adoptedGroupKey`. |
 | Empty media slot | Stored `media` node with `itemId: null`. Filling it (drop, upload, pick from canvas) rewrites its wires to `media:<itemId>` and removes the slot. |
-| Pinned and following wires | A wire with `from.itemId` delivers that item. A wire without it delivers the source node's picked result. Hand-drawn wires follow. History wires are pinned. The stack marks a pinned item with a small dot. |
+| Pinned and following wires | A wire with `from.itemId` delivers that item. A wire without it delivers the source node's picked result. Hand-drawn wires follow. History wires are pinned. A wire out of a free tool node (Crop, Trim and the like) always follows, because the node keeps one result and replaces it; `services/nodeGraph/toolWires.ts` takes the pin off. The stack marks a pinned item with a small dot. |
 | Picked result | `pickedItemId`, or the newest live result when unset or deleted. A new run picks its first result. |
 
 ### Positions and layout
@@ -437,7 +438,7 @@ Phase 1 is M4 to M12. Phase 2 rows state why.
 | Record audio (`M`) | Works in every view. The recording lands on the canvas and appears as a media node. The overlay is global. | `useAudioRecordingToCanvas`, `RecordingOverlay` | M4 ✓ |
 | Video prompt area tool (`G`) | Removed. Replaced by nodes. `G` does nothing now. | none | M8 ✓ |
 | Undo, redo | Same buttons and keys, one history | `useCanvasHistory` | M2 ✓ |
-| Resize selected | Item action "Resize" | `openResizeToast`, `useImageResize` | M5 ✓ |
+| Resize selected | Item action Resize, and a Resize node | `openResizeToast`, `useImageResize`, `resizeCanvasImage` | M5 ✓, node in tool nodes ✓ |
 | Remove background | Item action, and a tool node | `handleBackgroundRemoval` moved to take an item id | M5 ✓, M9 ✓ |
 | Upload | Toolbar button works in every view. Dropping a file on the node pane, or on an empty media slot, adds it to the canvas and shows its node. | `handleFilesDrop`, `handleUploadClick` | M5 ✓ |
 | Download (selection, with progress and SVG export format) | Item action "Download" for one item. The toolbar button downloads every result of the selected nodes and shows the same progress as on the canvas. | `handleDownload`, `ImageExportDialog` | M5 ✓ |
@@ -451,15 +452,16 @@ In nodes view the top toolbar is replaced by `components/app/NodeToolbar.tsx`, w
 | Canvas capability | In the node view | Shared code | Milestone |
 | --- | --- | --- | --- |
 | Open in nodes | The new node button | `useWorkspaceView.focusItem` | M4 ✓ |
+| Add as node | In a node item's "..." menu. On the canvas: Open in nodes, then that menu. No canvas button, because the row is full. | `addToolFor` | Tool nodes ✓ |
 | Bring forward, send back | Not offered. Layer order is a canvas arrangement with no meaning in a graph. | none | not applicable |
 | Play and pause | Click a video or audio thumbnail to open the node's preview, which plays the item's own element | `toggleMediaPlayback`, `useMediaPlayback` | M7 ✓ |
 | Scrubbing | Slider in the preview | `MediaTimeSlider`, `handleMediaSeek` | M7 ✓ |
-| Video timeline: trim, download trim, start, end and reference frames | "Timeline" edit session on the canvas. Captured frames become media nodes, and "Use as start, end or reference" wires them to the node. | `VideoTimeline`, `assignVideoFrame`, `getVideoFrameRoles` | M7 ✓ |
-| Capture frame | Item action | `captureTimelineFrame` | M7 ✓ |
-| Show transcript, transcribe | Item actions, with the same cost hint | `onTranscribeItem`, `TranscriptPopover` | M7 ✓, action and cost seen, not sent |
+| Video timeline: trim, download trim, start, end and reference frames | "Timeline" edit session on the canvas. Captured frames become media nodes, and "Use as start, end or reference" wires them to the node. A Trim node keeps the clip on the canvas. | `VideoTimeline`, `assignVideoFrame`, `getVideoFrameRoles`, `exportMediaClip` | M7 ✓, node in tool nodes ✓ |
+| Capture frame | Item action, and a Capture frame node | `captureTimelineFrame`, `captureVideoFrame` | M7 ✓, node in tool nodes ✓ |
+| Show transcript, transcribe | Item actions, with the same cost hint, and a Transcribe node whose text can be wired | `onTranscribeItem`, `TranscriptPopover`, `useItemTranscription` | M7 ✓, action and cost seen, not sent. Node in tool nodes ✓, tried with sample replies. |
 | Edit SVG layers | Edit session | `useSvgLayerEditor` | M7 ✓ |
-| Transform | Edit session | `handleStartTransform` | M7 ✓ |
-| Crop | Edit session | `handleStartCrop` | M7 ✓ |
+| Transform | Edit session for layout. Rotate and flip node for pixels. | `handleStartTransform`, `rotateCanvasImage` | M7 ✓, node in tool nodes ✓ |
+| Crop | Edit session, and a Crop node | `handleStartCrop`, `cropCanvasImage` | M7 ✓, node in tool nodes ✓ |
 | Re-run | The node's Run button | `useNodeRunner` | M5 ✓ |
 | Reuse settings in the prompt bar | "Send to prompt bar" item action. It switches to split or canvas, because the footer is hidden in nodes view. | `handleMetadataToPromptBar` | M5 ✓ |
 | Copy prompt | Item action, and a copy button on the prompt box | `handleImagePromptCopy` | M5 ✓ |
@@ -469,6 +471,28 @@ In nodes view the top toolbar is replaced by `components/app/NodeToolbar.tsx`, w
 | Retry last-frame download | Action on the result while it is missing | `retryLastFrame` | M7 ✓, the request and its error seen, a finished download not observed |
 | Move, resize handles, rotate | Not offered. A node's size and place are the node's. Canvas geometry is edited on the canvas ("Show on canvas"). | none | not applicable |
 | Multi-select | Shift-click and marquee select nodes. The toolbar's download and favourite act on all their results. Delete removes stored nodes and keeps their results; with only derived nodes selected it deletes their items. | same handlers | M5 ✓ |
+
+### Only in the node view
+
+| Capability | Where | Shared code |
+| --- | --- | --- |
+| Take the sound out of a video | Audio from video node | `exportMediaClip` |
+| Trim an audio item | Trim node, which takes a video or a sound | `exportMediaClip` |
+
+### Not nodes
+
+Each of these stays an item action, an edit session or a canvas control.
+
+| Capability | Reason |
+| --- | --- |
+| Bring forward, send back | Layer order is canvas layout. |
+| Play, pause, scrubbing | Playback state, not a result. |
+| Favourite, duplicate, download, delete, add note, show on canvas, open in nodes | They act on one item and make nothing to wire. |
+| Copy prompt, reuse settings | They read an item's recipe. |
+| Rerun | The node's Run button is the rerun. |
+| Free select, draw mask, regions, context window | Drawn by hand on one image. They are edit sessions that feed a generation node. |
+| Edit SVG layers | Hand edits tied to one file's layers. |
+| Render Seedance draft, retry last frame | Follow-ups of one generation result. |
 
 ### View, file, queue and the rest
 

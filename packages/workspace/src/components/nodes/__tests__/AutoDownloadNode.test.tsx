@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { generateNode, graphOf, item, wire } from '../../../services/nodeGraph/__tests__/fixtures';
+import { generateNode, graphOf, item, toolNode, wire } from '../../../services/nodeGraph/__tests__/fixtures';
 import type { GraphNode, NodeGraphState } from '../../../services/nodeGraph/types';
 import { installFakeSaveFolders } from '../../../test/fakeSaveFolders';
 import { openNodeWorkspace } from '../../../test/nodeWorkspaceHarness';
@@ -161,5 +161,39 @@ describe('the Auto download node', () => {
     fireEvent.click(node().getByRole('button', { name: 'Change folder. Now: Campaign' }));
     await settle();
     expect(graph()).toEqual(before);
+  });
+
+  describe('behind a free tool', () => {
+    const behindCrop = (folder?: typeof FOLDER): NodeGraphState => graphOf({
+      nodes: [toolNode('crop', 'crop'), saver(folder)], edges: [wire('w', { nodeId: 'crop' }, 'saver', 'files')], positions: { crop: { x: 0, y: 0 }, saver: { x: 500, y: 0 } },
+    });
+    const replaceResult = ({ history }: ReturnType<typeof open>, runId: string, result: CanvasImage) => act(() => history().setState(state => ({
+      ...state,
+      images: [...state.images.filter(({ id }) => id !== result.id), result],
+      nodeGraph: { ...state.nodeGraph, runs: { crop: [{ runId, itemIds: [result.id], signature: 's', at: 1 }] } },
+    })));
+
+    it('saves the result of every run, although it keeps its id', async () => {
+      const folders = installFakeSaveFolders();
+      const workspace = open(behindCrop(FOLDER));
+      replaceResult(workspace, 'r1', file('a', 'first.png'));
+      await waitFor(() => expect(folders.names()).toEqual(['first.png']));
+      replaceResult(workspace, 'r2', file('a', 'second.png'));
+      await waitFor(() => expect(folders.names()).toEqual(['first.png', 'second.png']));
+      await workspace.settle();
+      expect(folders.saved).toHaveLength(2);
+    });
+
+    it('saves the newest file when the result was replaced while it waited for a folder', async () => {
+      const folders = installFakeSaveFolders();
+      const workspace = open(behindCrop());
+      replaceResult(workspace, 'r1', file('a', 'first.png'));
+      replaceResult(workspace, 'r2', file('a', 'second.png'));
+      await waitFor(() => expect(workspace.node().getByText('Files waiting for a folder: 1')).toBeTruthy());
+      fireEvent.click(workspace.node().getAllByRole('button', { name: 'Choose folder' })[1]);
+      await waitFor(() => expect(folders.names()).toEqual(['second.png']));
+      await workspace.settle();
+      expect(folders.saved).toHaveLength(1);
+    });
   });
 });

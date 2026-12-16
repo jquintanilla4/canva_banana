@@ -5,6 +5,11 @@ import type { NodeGraphState } from '../../../services/nodeGraph/types';
 import { openNodeWorkspace } from '../../../test/nodeWorkspaceHarness';
 import { installReactFlowDom } from '../../../test/reactFlowDom';
 
+const mocks = vi.hoisted(() => ({ runMediaTool: vi.fn() }));
+vi.mock('../../../services/mediaToolOperations', async () => ({
+  ...await vi.importActual<typeof import('../../../services/mediaToolOperations')>('../../../services/mediaToolOperations'), runMediaTool: mocks.runMediaTool,
+}));
+
 const TEXT = { id: 'words', kind: 'text', text: 'A red fox' } as const;
 const POSITIONS = { words: { x: 0, y: 0 }, draft: { x: 500, y: 0 } };
 const GRAPH = graphOf({ nodes: [TEXT, generateNode('draft')], positions: POSITIONS });
@@ -106,6 +111,33 @@ describe('the node view with the keyboard only', () => {
     nodeOf(image).focus();
     await act(async () => { within(nodeOf(image)).getByRole('button', { name: 'Run' }).click(); });
     expect(handlers.handleGenerate).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'A red fox' }), expect.anything());
+  });
+
+  it('adds, wires, sets and runs a crop without a mouse', async () => {
+    mocks.runMediaTool.mockImplementation(async () => item('cropped', { addedAt: 2 }));
+    const workspace = openNodeWorkspace({ images: [item('photo', { addedAt: 1 })] });
+    act(() => workspace.current().changeMode('nodes'));
+    nodeOf('media:photo').focus();
+    await press('a');
+    for (const letter of 'crop') await press(letter);
+    await act(async () => { fireEvent.click(document.activeElement ?? document.body, { detail: 0 }); });
+    const [{ id }] = workspace.graph().nodes;
+    await waitFor(() => expect(nodeOf(id).contains(document.activeElement)).toBe(true));
+    nodeOf('media:photo').focus();
+    await press('c');
+    const menu = await screen.findByRole('menu', { name: 'Connect to' });
+    await act(async () => { fireEvent.click(within(menu).getAllByRole('menuitem')[0], { detail: 0 }); });
+    const box = within(nodeOf(id)).getByRole('slider', { name: 'Crop box' });
+    box.focus();
+    await press('ArrowLeft', { altKey: true, shiftKey: true });
+    fireEvent.keyUp(box, { key: 'ArrowLeft', altKey: true, shiftKey: true });
+    act(() => { void workspace.current().nodeViewProps.runNode(id); });
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise(resolve => { setTimeout(resolve, 5); }); });
+      expect(workspace.history().images.map(image => image.id)).toContain('cropped');
+    });
+    expect(mocks.runMediaTool.mock.calls[0][0]).toEqual({ tool: 'crop', aspect: 'free', rect: { x: 0, y: 0, width: 0.9, height: 1 } });
+    expect(mocks.runMediaTool.mock.calls[0][1]).toMatchObject({ id: 'photo' });
   });
 
   it.each([

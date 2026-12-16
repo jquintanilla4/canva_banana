@@ -16,6 +16,7 @@ const toProblem = (reason: WorkflowProblem, details?: Record<string, unknown>): 
 const describeKind = (node: WorkflowTemplate['nodes'][number]): string => {
   if (node.kind === 'media') return 'emptySlot';
   if (node.kind === 'imageTool') return node.tool;
+  if (node.kind === 'mediaTool') return node.settings.tool;
   return node.kind === 'generate' ? node.recipe.modelMode : node.kind;
 };
 

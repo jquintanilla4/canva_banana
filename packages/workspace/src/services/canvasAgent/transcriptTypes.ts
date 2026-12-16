@@ -6,7 +6,7 @@ export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
 
 export type ApprovalDetail = { key: string; value: string };
 
-export type ApprovalStep = { name: string; modelLabel?: string; details: string[]; prompt?: string; inputIds: string[]; fromSteps: number[] };
+export type ApprovalStep = { name: string; modelLabel?: string; details: string[]; prompt?: string; inputIds: string[]; fromSteps: number[]; free?: true };
 export type ApprovalBlock = { name: string; reason: string };
 
 export type ApprovalSummary = {
@@ -42,7 +42,7 @@ export const CANVAS_EDIT_ACTIONS = ['arrange', 'delete', 'tidy', 'transform', 'r
 export type CanvasEditAction = typeof CANVAS_EDIT_ACTIONS[number];
 
 export type ResultCard =
-  | { kind: 'media'; mediaIds: string[]; mediaType: 'image' | 'video'; modelLabel: string }
+  | { kind: 'media'; mediaIds: string[]; mediaType: 'image' | 'video' | 'audio'; modelLabel: string; replacedCount?: number }
   | { kind: 'canvasEdit'; action: CanvasEditAction; itemCount: number; editId?: string }
   | { kind: 'job'; jobId: string; modelLabel: string }
   | { kind: 'batch'; batchId: string; total: number }

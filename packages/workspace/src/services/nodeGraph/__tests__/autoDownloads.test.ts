@@ -5,7 +5,7 @@ import { deriveGraphView } from '../deriveGraph';
 import { normalizeNodeGraph } from '../guards';
 import { ALL_OPEN } from '../nodeMetrics';
 import type { GraphEdge, GraphNode, NodeGraphState } from '../types';
-import { generateNode, graphOf, item, wire } from './fixtures';
+import { generateNode, graphOf, item, toolNode, wire } from './fixtures';
 
 const SAVER: GraphNode = { id: 'saver', kind: 'autoDownload', folder: { id: 'f', name: 'Campaign' } };
 const viewOf = (graph: NodeGraphState, images: readonly CanvasImage[]) => deriveGraphView(images, graph, ALL_OPEN);
@@ -82,5 +82,29 @@ describe('what an Auto download node saves', () => {
     expect(findArrivals(viewOf(withRuns([['a1', 'a2'], ['b1']]), STILLS), memory, copies).arrivals.map(({ itemId }) => itemId)).toEqual(['b1']);
     const direct = viewOf(withRuns([['a1', 'a2']], [wire('w', { nodeId: 'still', itemId: 'a2' }, 'saver', 'files')]), STILLS);
     expect(findArrivals(direct, NOTHING_SEEN, copies).arrivals.map(({ itemId }) => itemId)).toEqual(['a2']);
+  });
+
+  describe('from a free tool, which replaces its result under the same id', () => {
+    const cropped = (runId: string, edges: GraphEdge[] = [wire('w', { nodeId: 'crop' }, 'saver', 'files')], itemId = 'a1'): NodeGraphState => graphOf({
+      nodes: [toolNode('crop', 'crop'), SAVER], edges, runs: { crop: [{ runId, at: 1, signature: 's', itemIds: [itemId] }] },
+    });
+
+    it('saves the result of every run once, and nothing on undo and redo', () => {
+      const first = idsOf(cropped('r1'), STILLS);
+      const second = idsOf(cropped('r2'), STILLS, first.memory);
+      expect([first.ids, second.ids]).toEqual([['a1'], ['a1']]);
+      const undone = idsOf(cropped('r1'), STILLS, second.memory);
+      const redone = idsOf(cropped('r2'), STILLS, undone.memory);
+      expect([undone.ids, redone.ids]).toEqual([[], []]);
+    });
+
+    it('does not save a crop made on the canvas, and saves the next result of the node, though the wire was made from the old one', () => {
+      const pinned = [wire('w', { nodeId: 'crop', itemId: 'a1' }, 'saver', 'files')];
+      const first = idsOf(cropped('r1', pinned), STILLS);
+      const edited = STILLS.map(still => (still.id === 'a1' ? { ...still, metadata: { source: 'derived' as const, revision: 'by-hand' } } : still));
+      const afterEdit = idsOf(cropped('r1', pinned), edited, first.memory);
+      const afterRun = idsOf(cropped('r2', pinned, 'a2'), edited, afterEdit.memory);
+      expect([first.ids, afterEdit.ids, afterRun.ids]).toEqual([['a1'], [], ['a2']]);
+    });
   });
 });

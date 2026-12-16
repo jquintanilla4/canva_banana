@@ -31,6 +31,8 @@ import type { GenerationRunObserver, HandleGenerateOptions } from './useGenerati
 import { useAutoDownloads } from './useAutoDownloads';
 import { useNodeAgent } from './useNodeAgent';
 import { useLeaveWarning } from './useLeaveWarning';
+import type { TranscribeItem } from './useItemTranscription';
+import { useMediaToolRuns } from './useMediaToolRuns';
 import { useNodeGraph, type NodeGraphModel } from './useNodeGraph';
 import { attachItems, useNodeGraphEdits, type CanvasDocument, type UploadTarget } from './useNodeGraphEdits';
 import type { NodeModels } from './useNodeModels';
@@ -65,6 +67,7 @@ type NodeWorkspaceArgs = {
   downloadItems: (itemIds: readonly string[]) => void;
   resizeItems: (itemIds: readonly string[]) => void;
   removeBackground: (itemId: string) => void;
+  transcribeItem: TranscribeItem;
   addWithoutBackground: (itemId: string, observer: GenerationRunObserver) => Promise<void>;
   deleteItems: (itemIds: readonly string[]) => void;
   showItemOnCanvas: (itemId: string) => void;
@@ -141,7 +144,7 @@ const applyNodeView = (api: NodeViewApi | null, request: AgentViewRequest, getNo
 
 export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
   const {
-    view, getCanvasDocument, setState, replaceState, handleGenerate, addWithoutBackground, retryFalJob, falJobs, editors, runStore, projectName, models, itemActions, isItemBusy, showsDetails,
+    view, getCanvasDocument, setState, replaceState, handleGenerate, addWithoutBackground, transcribeItem, retryFalJob, falJobs, editors, runStore, projectName, models, itemActions, isItemBusy, showsDetails,
     images, nodeGraph, selectedImageIds, notes, soundItemIds, chatOpen, notesOpen, presentation, trackpadMode, locked, onSplitUnavailable, canvasZoom, viewPlace, settingsScratchRef, openKeys, t, locale,
   } = args;
   const latest = useRef(args);
@@ -165,11 +168,12 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
     const error = findSettingsError(reading, node, tokenHubSeedanceEnabled);
     return error === undefined || locale === 'en' ? error : localizeModelStatus(error, t);
   }, [isKeyMissing, locale, t, tokenHubSeedanceEnabled]);
+  const showMessage = useCallback((message: UiMessage) => latest.current.showMessage(message), []);
+  const runTool = useMediaToolRuns({ getCanvasDocument, setState, showMessage });
   const runner = useNodeRunner({
-    store: runStore, projectName, edits, replaceState, handleGenerate, addWithoutBackground, retryFalJob, falJobs, editors, getOpenState, documentVersion, onMovedProject, onBusy, findProblem, t,
+    store: runStore, projectName, edits, replaceState, handleGenerate, addWithoutBackground, runTool, transcribeItem, retryFalJob, falJobs, editors, getOpenState, documentVersion, onMovedProject, onBusy, findProblem, t,
     blockedReason,
   });
-  const showMessage = useCallback((message: UiMessage) => latest.current.showMessage(message), []);
   const autoDownloads = useAutoDownloads({ edits, images, nodeGraph, documentVersion, showMessage });
   const chains = useNodeChains({ edits, editors, models, runner, findProblem, blockedReason, documentVersion, t, locale });
   const runs = useSyncExternalStore(runner.store.subscribe, runner.store.getSnapshot);

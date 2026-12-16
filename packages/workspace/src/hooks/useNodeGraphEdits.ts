@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { findCompatiblePort, type ConnectionRefusal, type ConnectionSource, type ConnectionTarget } from '../services/nodeGraph/connections';
-import { deriveGraphView, type GraphNodeView, type GraphView } from '../services/nodeGraph/deriveGraph';
+import { deriveGraphView, isProducingView, type GraphNodeView, type GraphView } from '../services/nodeGraph/deriveGraph';
 import { buildFlowIds } from '../services/nodeGraph/flowIds';
 import { pinSlotNotes } from '../services/nodeGraph/notePins';
 import { ALL_OPEN, withRoomForResults, type NodeOpenState } from '../services/nodeGraph/nodeMetrics';
@@ -13,7 +13,8 @@ import {
 } from '../services/nodeGraph/graphEdits';
 import { addDraft, applyAiTextChanges, type AiTextChanges } from '../services/nodeGraph/textDrafts';
 import { insertTemplate, type WorkflowTemplate } from '../services/nodeGraph/templates';
-import { isProducingNode, type AiTextNode, type GraphNode, type NodeGroupColor, type NodeGraphState, type NodeInputPortId, type NodeRecipe, type SaveFolder } from '../services/nodeGraph/types';
+import { withLanguage } from '../services/nodeGraph/transcribeSettings';
+import { isProducingNode, type AiTextNode, type GraphNode, type MediaToolSettings, type NodeGroupColor, type NodeGraphState, type NodeInputPortId, type NodeRecipe, type SaveFolder } from '../services/nodeGraph/types';
 import { rebaseNodeGraphDraft } from '../utils/nodeGraphDraftMerge';
 import type { CanvasImage, Point } from '../types';
 import type { AppState } from './useCanvasHistory';
@@ -30,7 +31,7 @@ export type NodeGraphReading = { version: number; images: CanvasImage[]; graph: 
 
 export type NodeLink = { from: ConnectionSource; port?: NodeInputPortId } | { to: ConnectionTarget };
 
-type NodeContentChanges = { recipe?: NodeRecipe; text?: string; pickedItemId?: string; aiText?: AiTextChanges; folder?: SaveFolder };
+type NodeContentChanges = { recipe?: NodeRecipe; text?: string; pickedItemId?: string; aiText?: AiTextChanges; folder?: SaveFolder; tool?: MediaToolSettings; language?: string | null };
 type NodeChanges = NodeContentChanges & { title?: string };
 
 type AddedNode = { nodeId: string; refusal?: ConnectionRefusal };
@@ -40,6 +41,7 @@ export type NodeGraphEdits = {
   resolve: (id: string) => string | undefined;
   add: (node: GraphNode, position: Point, link?: NodeLink) => AddedNode;
   updateRecipe: (id: string, update: (recipe: NodeRecipe) => NodeRecipe) => void;
+  updateTool: (id: string, update: (settings: MediaToolSettings) => MediaToolSettings) => void;
   update: (id: string, changes: NodeChanges) => boolean;
   setText: (id: string, text: string) => void;
   addDraft: (id: string, draft: { text: string; signature: string }) => boolean;
@@ -170,12 +172,12 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
     const withRecipe = (reading: NodeGraphReading, id: string, recipe: NodeRecipe | undefined): NodeGraphReading => {
       const { graph, view, images } = reading;
       const node = view.nodes.find(candidate => candidate.id === resolveIn(view, id));
-      if (!recipe || (node?.kind !== 'generate' && node?.kind !== 'imageTool')) return reading;
+      if (!recipe || !node || !isProducingView(node) || node.node.kind === 'mediaTool') return reading;
       const edited = editNode(graph, view, node.id, { kind: node.node.kind, update: current => ({ ...current, recipe }) }, createId);
       return edited ? { ...reading, graph: edited.graph, view: deriveGraphView(images, edited.graph, getOpenState()) } : reading;
     };
 
-    const editContent = ({ graph, view }: NodeGraphReading, { id, node }: GraphNodeView, { recipe, text, pickedItemId, aiText, folder }: NodeContentChanges) => {
+    const editContent = ({ graph, view }: NodeGraphReading, { id, node }: GraphNodeView, { recipe, text, pickedItemId, aiText, folder, tool, language }: NodeContentChanges) => {
       if (!node) return null;
       if (node.kind === 'aiText') {
         if (!aiText) return null;
@@ -184,6 +186,12 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
       }
       if (node.kind === 'autoDownload') {
         return folder ? editNode(graph, view, id, { kind: 'autoDownload', update: current => ({ ...current, folder }) }, createId) : null;
+      }
+      if (node.kind === 'mediaTool') {
+        return tool ? editNode(graph, view, id, { kind: 'mediaTool', update: current => ({ ...current, settings: tool }) }, createId) : null;
+      }
+      if (node.kind === 'transcribe') {
+        return language === undefined ? null : editNode(graph, view, id, { kind: 'transcribe', update: current => withLanguage(current, language ?? undefined) }, createId);
       }
       return isProducingNode(node)
         ? editNode(graph, view, id, {
@@ -216,11 +224,22 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
         const { graph, view } = read();
         const nodeId = resolveIn(view, id);
         const node = view.nodes.find(candidate => candidate.id === nodeId);
-        if (!nodeId || (node?.kind !== 'generate' && node?.kind !== 'imageTool') || !node.node.recipe) return;
+        if (!nodeId || !node || !isProducingView(node) || node.node.kind === 'mediaTool' || !node.node.recipe) return;
         const recipe = update(node.node.recipe);
         if (recipe === node.node.recipe) return;
         const edited = editNode(graph, view, nodeId, { kind: node.node.kind, update: current => ({ ...current, recipe }) }, createId);
         if (edited) write(edited.graph);
+      },
+      updateTool: (id, update) => {
+        const { graph, view } = read();
+        const edited = editNode(graph, view, resolveIn(view, id) ?? id, {
+          kind: 'mediaTool',
+          update: node => {
+            const settings = update(node.settings);
+            return settings === node.settings ? node : { ...node, settings };
+          },
+        }, createId);
+        if (edited && edited.graph !== graph) write(edited.graph);
       },
       update: (id, { title, ...changes }) => {
         const reading = read();

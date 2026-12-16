@@ -55,6 +55,8 @@ const cleanNode = (node: GraphNode, id: string): GraphNode => {
     case 'aiText': return { ...base, kind: 'aiText', instruction: node.instruction, llmModelId: node.llmModelId, drafts: [], pickedDraft: 0 };
     case 'autoDownload': return { ...base, kind: 'autoDownload', ...(node.folder ? { folder: node.folder } : {}) };
     case 'imageTool': return { ...base, kind: 'imageTool', tool: node.tool, ...(node.recipe ? { recipe: cleanRecipe(node.recipe) } : {}) };
+    case 'mediaTool': return { ...base, kind: 'mediaTool', settings: node.settings };
+    case 'transcribe': return { ...base, kind: 'transcribe', ...(node.language ? { language: node.language } : {}) };
     default: return { ...base, kind: 'generate', recipe: cleanRecipe(node.recipe) };
   }
 };
@@ -73,6 +75,7 @@ const toOutsideSource = (view: GraphNodeView, id: string): GraphNode => {
   const named = title ? { title } : {};
   if (view.kind === 'text') return { id, ...named, kind: 'text', text: view.node.text };
   if (view.kind === 'aiText') return { id, ...named, kind: 'text', text: getPickedDraft(view.node) ?? '' };
+  if (view.kind === 'transcribe') return { id, ...named, kind: 'text', text: '' };
   const type = getOutputType(view);
   if (view.kind === 'media' && view.itemId === null) return createSlot(id, view.node?.accepts, title);
   return createSlot(id, type === 'text' ? undefined : type, title);

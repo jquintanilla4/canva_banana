@@ -7,6 +7,7 @@ import type { LiveTexts } from '../../hooks/useNodeRunner';
 import type { GraphView } from '../../services/nodeGraph/deriveGraph';
 import type { FalModelMode } from '../../services/modelConfig';
 import type { NodeEditors } from '../../services/nodeGraph/nodeEditors';
+import type { ItemToolChoice } from '../../services/nodeGraph/newNodes';
 import type { NodeLod } from '../../services/nodeGraph/nodeViewport';
 import type { NotePin, NotePins } from '../../services/nodeGraph/notePins';
 import type { NodeInputPortId, NodePortType } from '../../services/nodeGraph/types';
@@ -61,6 +62,7 @@ export type NodeActions = {
   liveTexts: ValueStore<LiveTexts>;
   autoDownloads: AutoDownloads;
   openKeys?: () => void;
+  addToolFor: (nodeId: string, itemId: string, tool: ItemToolChoice) => void;
   writeFrom: (nodeId: string) => void;
   runWithInputs: (nodeId: string) => void;
   groupNodes: (nodeId: string) => void;

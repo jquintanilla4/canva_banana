@@ -5,7 +5,7 @@ import { isProducingView, type AiTextNodeView, type GraphNodeView, type GraphVie
 import { buildNodeRunInputs, completeRecipe, resolveNodeInputs, type NodeRunPlan, type RunItem, type TextRequest } from './recipe';
 import { hashRecipeSignature, stableJson } from './recipeSignature';
 import { getPickedDraftInfo } from './textDrafts';
-import type { NodeGraphState, NodeRecipe, NodeRunRecord, ProducingNode } from './types';
+import { withNodeRecipe, type NodeGraphState, type NodeRecipe, type NodeRunRecord, type ProducingNode } from './types';
 
 export type NodeRunReading = { view: GraphView; graph: Pick<NodeGraphState, 'runs'>; images: readonly RunItem[] };
 
@@ -41,6 +41,10 @@ export const signNodeRun = (
   return hashRecipeSignature(stableJson([planSignature, files]));
 };
 
+export const signPlan = (plan: ReadyPlan, images: readonly RunItem[]): string => (
+  signNodeRun(plan.signature, images, plan.inputItemIds, plan.toolRun || plan.transcription ? describeFile : describePlacedFile)
+);
+
 export const signTextInputs = ({ instruction, text, imageIds }: TextRequest, images: readonly RunItem[]): string => (
   signNodeRun(stableJson({ instruction, text, imageIds }), images, imageIds, describeFile)
 );
@@ -55,8 +59,7 @@ const isDraftStale = ({ view, images }: NodeRunReading, { id, node }: AiTextNode
 const withRecipe = (view: GraphView, nodeId: string, recipe: NodeRecipe): GraphView => ({
   ...view,
   nodes: view.nodes.map((node): GraphNodeView => {
-    if (node.id !== nodeId || (node.kind !== 'generate' && node.kind !== 'imageTool')) return node;
-    return { ...node, node: node.node.kind === 'generate' ? { ...node.node, recipe } : { ...node.node, recipe } };
+    return node.id === nodeId && isProducingView(node) ? { ...node, node: withNodeRecipe(node.node, recipe) } : node;
   }),
 });
 
@@ -86,7 +89,7 @@ const readStaleness = (reading: NodeRunReading, node: ProducingNodeView): boolea
   if (plan.ok === false) return false;
   const record = reading.graph.runs[node.id]?.find(({ itemIds }) => itemIds.includes(node.pickedItemId ?? ''));
   return record
-    ? record.signature !== signNodeRun(plan.signature, reading.images, plan.inputItemIds)
+    ? record.signature !== signPlan(plan, reading.images)
     : differsFromSavedRun(reading, node, plan);
 };
 

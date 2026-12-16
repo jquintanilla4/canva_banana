@@ -1,14 +1,17 @@
 import type { MessageKey, Translate } from '../../../../localization/index.mjs';
-import type { CanvasImage } from '../../types';
+import type { CanvasImage, CanvasMediaType } from '../../types';
 import { getPendingNodeId, type ChainPlan, type ChainStep } from './chainPlan';
-import { isRunnableView, type GraphNodeView, type GraphView, type RunnableNodeView } from './deriveGraph';
+import { getNodeOutput, isRunnableView, type GraphNodeView, type GraphView, type RunnableNodeView } from './deriveGraph';
 import type { FlowIds } from './flowIds';
 import { getNodeItemIds } from './graphFocus';
 import { describeRunFailure } from './nodeMessages';
 import { getNodeKindLabel, getNodeModelName, getNodeTitle, type ModelOptionMapper } from './nodePresentation';
 import { describeOutputSettings, listNodeControls } from './nodeSettings';
 import { getWritingModelId, type NodeRunWork } from './recipe';
+import type { StepCost } from './runCost';
 import type { NodeRunStates } from './runStore';
+import { describeToolSettings } from './toolSettings';
+import { describeLanguage, describeTranscribeCost } from './transcribeSettings';
 
 export type ChainReviewInput = { item: CanvasImage; fromStep?: undefined } | { item?: undefined; fromStep: number };
 
@@ -22,9 +25,9 @@ export type ChainReviewStep = {
   details: string[];
   inputs: ChainReviewInput[];
   prompt: string;
-  isVideo: boolean;
-  writesText: boolean;
+  output: CanvasMediaType | 'text';
   wasInterrupted: boolean;
+  cost: StepCost;
 };
 
 type ChainReviewBlock = { nodeId: string; name: string; modelName?: string; reason: string };
@@ -67,8 +70,16 @@ const nameTextSteps = (prompt: string, order: ReadonlyMap<string, number>, t: Tr
 
 const getPrompt = ({ inputs, textRequest }: NodeRunWork): string => textRequest?.instruction ?? inputs?.prompt ?? '';
 
+const describeStepSettings = ({ reading, tokenHubSeedanceEnabled, locale, scrub, t }: ChainReviewContext, { plan }: ChainStep, node: RunnableNodeView): string[] => {
+  if (node.kind === 'aiText') return [];
+  if (node.kind === 'transcribe') return [describeTranscribeCost(reading.images.find(({ id }) => id === plan.transcription?.itemId), t), describeLanguage(node.node, t)];
+  if (node.node.kind !== 'mediaTool') return describeOutputSettings(listNodeControls(reading, node, tokenHubSeedanceEnabled), locale, t).map(scrub);
+  const input = reading.images.find(({ id }) => id === plan.toolRun?.sourceId);
+  return describeToolSettings(node.node.settings, t, input && { width: input.naturalWidth, height: input.naturalHeight });
+};
+
 const describeStep = (context: ChainReviewContext, step: ChainStep, order: ReadonlyMap<string, number>): ChainReviewStep[] => {
-  const { reading, ids, runs, tokenHubSeedanceEnabled, locale, scrub, t } = context;
+  const { reading, ids, runs, t } = context;
   const node = findRunnable(reading.view, step.nodeId);
   if (!node) return [];
   const kindLabel = getNodeKindLabel(node);
@@ -80,7 +91,7 @@ const describeStep = (context: ChainReviewContext, step: ChainStep, order: Reado
     kindLabel,
     name: getNodeTitle(node) ?? t(kindLabel),
     modelName: getModelName(node, context),
-    details: node.kind === 'aiText' ? [] : describeOutputSettings(listNodeControls(reading, node, tokenHubSeedanceEnabled), locale, t).map(scrub),
+    details: describeStepSettings(context, step, node),
     inputs: [
       ...findPendingTextSteps(step.plan, order).map((fromStep): ChainReviewInput => ({ fromStep })),
       ...step.inputItemIds.flatMap((itemId): ChainReviewInput[] => {
@@ -91,9 +102,9 @@ const describeStep = (context: ChainReviewContext, step: ChainStep, order: Reado
       }),
     ],
     prompt: nameTextSteps(getPrompt(step.plan), order, t),
-    writesText: node.kind === 'aiText',
+    cost: step.cost,
+    output: getNodeOutput(node),
     wasInterrupted: runs.get(ids.toFlowId(step.nodeId))?.status === 'interrupted',
-    isVideo: node.node.kind === 'generate' && node.node.recipe.modelMode === 'video',
   }];
 };
 

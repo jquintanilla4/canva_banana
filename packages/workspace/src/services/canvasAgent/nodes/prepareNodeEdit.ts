@@ -11,7 +11,7 @@ import { buildFlowIds } from '../../nodeGraph/flowIds';
 import { addNode } from '../../nodeGraph/graphEdits';
 import type { CanvasMarks } from '../../nodeGraph/canvasMarks';
 import { buildStoredControlsInput, getExtraPromptFields } from '../../nodeGraph/nodeControls';
-import { DUPLICATE_OFFSET } from '../../nodeGraph/newNodes';
+import { createChosenNode, DUPLICATE_OFFSET, isToolChoice } from '../../nodeGraph/newNodes';
 import { describeRefusal } from '../../nodeGraph/nodeMessages';
 import { cleanNodeName } from '../../nodeGraph/nodeNames';
 import { getNodePorts } from '../../nodeGraph/ports';
@@ -19,10 +19,12 @@ import { createAiTextNode } from '../../nodeGraph/textDrafts';
 import { isCanvasAgentModelId } from '../../openRouterChatService';
 import { withPrompt } from '../../nodeGraph/recipeSettings';
 import { stableJson } from '../../nodeGraph/recipeSignature';
-import type { GraphNode, NodeInputPortId, NodeRecipe, ProducingNode } from '../../nodeGraph/types';
+import { withNodeRecipe, type GraphNode, type NodeInputPortId, type NodeRecipe, type ProducingNode } from '../../nodeGraph/types';
 import type { AgentNodeApplied, AgentNodeChanges, AgentNodeEdit, AgentNodeEditOutcome, AgentNodeProblem, AgentNodeRefusal, AgentNodeWire, AgentPortMode, PreparedNodeEdit } from '../types';
 import { describePorts, describeWire, findNodeView, getControlsContext, listNodeInputs } from './describeNodes';
 import { commitGroup, commitGroupUpdate, commitUngroup } from './groupEdits';
+import { getToolNodeInput } from './toolNodeInput';
+import { applyToolChanges, type ToolNode } from './toolNodeSettings';
 import { hasDrawingChanges, planDrawings, type PlannedRecipe } from './planDrawings';
 import { findPortMode, hasPort, listModeControls, needsPortMode } from './portMode';
 import { changeNodeSettings, type ModelPick } from './settingsSession';
@@ -67,6 +69,10 @@ const findSource = (reading: NodeGraphReading, from: string, pinItemId: string |
   const followsSource = savesNewResults && pinItemId === undefined && isProducingView(node) && node.pickedItemId === itemId;
   return { node, source: { nodeId: node.id, ...(itemId !== undefined && isProducingView(node) && !followsSource ? { itemId } : {}) } };
 };
+
+const refusePin = (source: GraphNodeView | undefined, pinItemId: string | undefined): AgentNodeRefusal[] => (
+  source?.kind === 'mediaTool' && pinItemId !== undefined ? [{ field: 'pinItemId', value: pinItemId, reason: 'tool_keeps_one_result' }] : []
+);
 
 const refuseConnection = (
   reading: NodeGraphReading, refusal: ConnectionRefusal, target: GraphNodeView, port: NodeInputPortId | undefined, models: NodeModels, portModes: readonly AgentPortMode[] = [],
@@ -125,7 +131,7 @@ const planTexts = (
   reading: NodeGraphReading, node: ProducingNodeView, planned: PlannedRecipe, { prompt, negativePrompt, secondPrompt }: AgentNodeChanges, models: NodeModels,
 ): PlannedRecipe => {
   const { recipe } = planned;
-  const takesPrompt = getNodePorts({ ...node.node, recipe }).some(({ id }) => id === 'prompt');
+  const takesPrompt = getNodePorts(withNodeRecipe(node.node, recipe)).some(({ id }) => id === 'prompt');
   const fields = getExtraPromptFields(recipe, buildStoredControlsInput(getControlsContext(reading, node.id, recipe, models)));
   const texts = [
     { field: 'prompt' as const, value: prompt, reason: takesPrompt ? undefined : 'not_used_by_model' },
@@ -212,11 +218,18 @@ const createDraft = (models: NodeModels, id: string, edit: EditOf<'add'>): { dra
     return { draft: createAiTextNode(id, { ...model, ...(instruction === undefined ? {} : { instruction }) }), applied: listWritingChanges({ ...model, instruction }) };
   }
   if (edit.kind !== 'tool') return { draft: { id, kind: 'generate', recipe: models.createRecipe(edit.kind) }, applied: [] };
+  if (!isToolChoice(edit.tool)) return { draft: { ...createChosenNode(edit.tool, models), id }, applied: [] };
   const chosen = chooseToolRecipe(models, { id, kind: 'imageTool', tool: edit.tool, recipe: models.createToolRecipe(edit.tool) }, edit.modelId);
   return 'ok' in chosen ? chosen : { draft: { id, kind: 'imageTool', tool: edit.tool, recipe: chosen.recipe }, applied: chosen.applied };
 };
 
 const withRecipe = (node: GraphNode, recipe: NodeRecipe): GraphNode => (node.kind === 'generate' || node.kind === 'imageTool' ? { ...node, recipe } : node);
+
+const isToolNode = (node: GraphNode | undefined): node is ToolNode => node?.kind === 'mediaTool' || node?.kind === 'transcribe';
+
+const toToolContent = (node: ToolNode) => (node.kind === 'mediaTool' ? { tool: node.settings } : { language: node.language ?? null });
+
+const TOOL_FIELDS = ['settings'] as const satisfies readonly (keyof AgentNodeChanges)[];
 
 const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<PreparedNodeEdit> => {
   const { kind, from, pinItemId, port, modelId, ...fields } = edit;
@@ -240,8 +253,9 @@ const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<Pr
     if (draft.kind === 'generate' && plan.recipe.modelMode !== kind) return problem('mode_mismatch', `That model makes ${plan.recipe.modelMode === 'video' ? 'videos' : 'images'}. Use kind "${plan.recipe.modelMode}". Nothing was added.`, { modelId });
     planned = { ...plan, applied: [...created.applied, ...plan.applied] };
   }
+  const tool = isToolNode(draft) ? applyToolChanges(draft, changes.settings ?? [], getToolNodeInput(preview, id)) : undefined;
   const isText = draft.kind === 'text';
-  const others = planned ? refuseOthers(changes, RECIPE_FIELDS, 'use_prompt') : draft.kind === 'aiText'
+  const others = tool ? refuseOthers({ ...changes, modelId }, TOOL_FIELDS, 'not_used_by_tool') : planned ? refuseOthers(changes, RECIPE_FIELDS, 'use_prompt') : draft.kind === 'aiText'
     ? refuseOthers(changes, ['instruction', 'prompt', 'modelId'], 'use_instruction')
     : refuseOthers(changes, isText ? ['text', 'prompt'] : [], isText ? 'not_used_by_text_nodes' : 'not_used_by_tool');
   return {
@@ -249,7 +263,7 @@ const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<Pr
     commit: () => {
       const current = edits.read();
       if (current.version !== reading.version) return projectChanged();
-      const prepared: GraphNode = planned ? withRecipe(draft, planned.recipe) : draft;
+      const prepared: GraphNode = tool ? tool.node : planned ? withRecipe(draft, planned.recipe) : draft;
       const checked = previewAdd(current, prepared, link);
       const target = checked.reading.view.nodes.find(candidate => candidate.id === id);
       if (checked.refusal && target) return refuseConnection(checked.reading, checked.refusal, target, port, models, planned?.portModes);
@@ -258,7 +272,7 @@ const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<Pr
       const node: GraphNode = drawn ? withRecipe(prepared, drawn.recipe) : prepared;
       const wires = listNodeInputs(checked.reading, id);
       const { nodeId } = edits.add(node, getAddPosition(current, link?.source.nodeId), link && { from: link.source, port: wires[0]?.to.port });
-      return { ok: true, nodeIds: [nodeId], applied: [...(drawn?.applied ?? (isText ? [{ field: 'text' as const }] : created.applied)), ...listNameChange(name || undefined)], refused: [...(drawn?.refused ?? []), ...others], ...(wires[0] ? { port: wires[0].to.port } : {}) };
+      return { ok: true, nodeIds: [nodeId], applied: [...(tool?.applied ?? drawn?.applied ?? (isText ? [{ field: 'text' as const }] : created.applied)), ...listNameChange(name || undefined)], refused: [...(tool?.refused ?? drawn?.refused ?? []), ...others, ...refusePin(found && 'source' in found ? found.node : undefined, pinItemId)], ...(wires[0] ? { port: wires[0].to.port } : {}) };
     },
   };
 };
@@ -311,6 +325,28 @@ const prepareGenerateSet = async (
   };
 };
 
+const prepareToolSet = (
+  { edits }: NodeEditTools, reading: NodeGraphReading, id: string, node: ToolNode, changes: AgentNodeChanges & { port?: NodeInputPortId },
+): PreparedNodeEdit => {
+  const { node: changed, applied, refused } = applyToolChanges(node, changes.settings ?? [], getToolNodeInput(reading, id));
+  const { title } = changes;
+  const isChanged = stableJson(changed) !== stableJson(node);
+  return {
+    ok: true,
+    commit: () => {
+      const current = edits.read();
+      if (current.version !== reading.version) return projectChanged();
+      const now = findNodeView(current, toFlowId(reading, id));
+      if (!now || stableJson(now.node) !== stableJson(node)) return changedWhilePreparing();
+      if ((isChanged || title !== undefined) && !edits.update(now.id, { title, ...(isChanged ? toToolContent(changed) : {}) })) return unknownNode(toFlowId(reading, id));
+      return {
+        ok: true, nodeIds: [toFlowId(current, now.id)], applied: [...applied, ...listNameChange(title)],
+        refused: [...refused, ...refuseOthers(changes, TOOL_FIELDS, 'not_used_by_tool'), ...(changes.port ? [refusePort(changes.port)] : [])],
+      };
+    },
+  };
+};
+
 const WRITING_FIELDS = ['instruction', 'prompt', 'modelId', 'text', 'draft'] as const satisfies readonly (keyof AgentNodeChanges)[];
 
 const prepareWritingSet = ({ edits, models }: NodeEditTools, reading: NodeGraphReading, { id, node }: AiTextNodeView, changes: AgentNodeChanges & { port?: NodeInputPortId }): PreparedNodeEdit => {
@@ -345,6 +381,7 @@ const prepareSet = async (tools: NodeEditTools, { nodeId, ...changes }: EditOf<'
   const reading = tools.edits.read();
   const node = findNodeView(reading, nodeId);
   if (!node) return unknownNode(nodeId);
+  if (isToolNode(node.node)) return prepareToolSet(tools, reading, node.id, node.node, changes);
   if (isProducingView(node)) return prepareGenerateSet(tools, reading, node, changes);
   if (node.kind === 'aiText') return prepareWritingSet(tools, reading, node, changes);
   const { title } = changes;
@@ -395,7 +432,7 @@ const commitConnect = (
   const found = findSource(reading, from, pinItemId, target?.kind === 'autoDownload');
   if ('ok' in found) return found;
   if (!target) return unknownNode(to);
-  if (getViewPorts(target).length === 0) return problem('takes_no_inputs', 'The node in to has no inputs. Wires go from an image, text or generate node into a generate, aiText or autoDownload node.', { to });
+  if (getViewPorts(target).length === 0) return problem('takes_no_inputs', 'The node in to has no inputs. Wires go into generate, aiText, tool and autoDownload nodes.', { to });
   const portId = port ?? findCompatiblePort(reading.view, found.source, target.id)?.id;
   if (!portId) return refuseConnection(reading, explainNoPort(reading, found.source, target), target, undefined, models);
   if (portRecipe && (!isProducingView(target) || stableJson(target.node.recipe) !== stableJson(portRecipe.before))) return changedWhilePreparing();
@@ -403,7 +440,7 @@ const commitConnect = (
   if (result.ok === false) return refuseConnection(reading, result, target, port, models, portModes);
   const flowIds = buildFlowIds(reading.view);
   const replaced = reading.view.edges.filter(({ id }) => result.replacedEdgeIds.includes(id)).map(edge => describeWire(reading, flowIds, edge));
-  return { ok: true, nodeIds: [toFlowId(reading, target.id)], port: portId, ...(portRecipe ? { applied: portRecipe.applied } : {}), ...(replaced.length > 0 ? { replaced } : {}) };
+  return { ok: true, nodeIds: [toFlowId(reading, target.id)], port: portId, refused: refusePin(found.node, pinItemId), ...(portRecipe ? { applied: portRecipe.applied } : {}), ...(replaced.length > 0 ? { replaced } : {}) };
 };
 
 type FoundWire = { target: GraphNodeView; edge: GraphEdgeView; describe: (edges: readonly GraphEdgeView[]) => AgentNodeWire[] };

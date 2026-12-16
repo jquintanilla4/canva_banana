@@ -51,6 +51,12 @@ export const describeMedia = (item: CanvasImage | undefined): string | undefined
   return duration === undefined ? undefined : formatDuration(duration);
 };
 
+export const describeToolResult = (item: CanvasImage | undefined): string | undefined => {
+  const size = describeMedia(item);
+  const duration = item?.mediaType === 'video' ? getMediaDurationSeconds(item) : undefined;
+  return duration === undefined ? size : `${size} · ${formatDuration(duration)}`;
+};
+
 const getMediaLabel = (view: Extract<GraphNodeView, { kind: 'media' }>, item: CanvasImage | undefined): MessageKey => {
   if (view.itemId === null && !view.mediaType) return 'nodes.kind.emptySlot';
   if (view.mediaType === 'video') return 'nodes.kind.video';
@@ -68,6 +74,7 @@ const SLOT_LABELS = { image: 'nodes.kind.picture', video: 'nodes.kind.video', au
 export const getStoredKindLabel = (node: GraphNode): MessageKey => {
   if (node.kind === 'media') return node.accepts ? SLOT_LABELS[node.accepts] : 'nodes.kind.emptySlot';
   if (node.kind === 'imageTool') return TOOL_LABELS[node.tool];
+  if (node.kind === 'mediaTool') return `nodes.kind.${node.settings.tool}`;
   if (node.kind === 'generate') return node.recipe.modelMode === 'video' ? 'nodes.kind.generateVideo' : 'nodes.kind.generateImage';
   return `nodes.kind.${node.kind}`;
 };
@@ -95,6 +102,7 @@ export const getNodeDetails = (view: GraphNodeView, item: CanvasImage | undefine
 };
 
 export const getNodeModelName = (view: GraphNodeView, results: readonly CanvasImage[], mapModels: ModelOptionMapper): string | undefined => {
+  if (view.kind === 'mediaTool' || view.kind === 'transcribe') return undefined;
   const savedLabel = results.map(getSavedModelLabel).find(label => label?.trim());
   const isProducing = view.kind === 'generate' || view.kind === 'imageTool';
   if (!isProducing && (!savedLabel || results.some(isVideoFrame))) return undefined;

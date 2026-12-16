@@ -172,7 +172,7 @@ describe('the Write with AI node', () => {
     it('lists the writing step and sends its text as the video prompt', async () => {
       const workspace = open(CHAIN);
       const { observers, review, outcome } = start(workspace);
-      expect(review.steps.map(({ writesText }) => writesText)).toEqual([true, false]);
+      expect(review.steps.map(({ output }) => output)).toEqual(['text', 'video']);
       await workspace.waitForStream();
       expect(observers).toHaveLength(0);
       act(() => { workspace.streams[0].write('The fox runs'); workspace.streams[0].finish(); });

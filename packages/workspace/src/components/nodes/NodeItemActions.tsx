@@ -1,9 +1,9 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { getMediaDurationSeconds, isTranscribableItem } from '../../hooks/useItemTranscription';
+import { isTranscribableItem } from '../../hooks/useItemTranscription';
 import { useLocale } from '../../localization/LocaleProvider';
-import { formatDuration } from '../../services/audioService';
-import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../../services/fal/transcribe';
 import { listItemPurposes, type NodeEditPurpose } from '../../services/nodeGraph/editTargets';
+import { listItemTools } from '../../services/nodeGraph/newNodes';
+import { describeTranscribeCost } from '../../services/nodeGraph/transcribeSettings';
 import type { CanvasImage } from '../../types';
 import { getCanvasImagePrompt } from '../../utils/canvasImagePrompt';
 import {
@@ -12,6 +12,7 @@ import {
 } from '../Icons';
 import { TranscriptText } from '../canvas/TranscriptPopover';
 import { Tooltip } from '../Tooltip';
+import { ADD_ICONS, getAddIconColor, getAddLabelKey } from './NodeAddMenu';
 import { NodeMenu, type NodeMenuItem } from './NodeMenu';
 import { NodePopover } from './NodePopover';
 import { useNodeActions, useNodeViewData } from './NodeViewContext';
@@ -31,13 +32,8 @@ const useTranscriptItems = (item: CanvasImage, onShow: () => void): NodeMenuItem
   if (!soundItemIds || !isTranscribableItem(item)) return [];
   if (item.metadata?.transcript) return [{ id: 'transcript', label: t('canvas.showTranscript'), Icon: MicrophoneIcon, onSelect: onShow }];
   const isTranscribing = transcribingIds.has(item.id);
-  const duration = getMediaDurationSeconds(item);
-  const rate = `$${WIZPER_PRICE_PER_COMPUTE_SECOND_USD}`;
-  const detail = duration === undefined
-    ? t('nodes.preview.transcribeCost', { rate })
-    : t('nodes.preview.transcribeCostWithLength', { rate, length: formatDuration(duration) });
   return [{
-    id: 'transcribe', label: t(isTranscribing ? 'canvas.transcribing' : 'canvas.transcribe'), Icon: MicrophoneIcon, disabled: isTranscribing, detail, showsDetail: true,
+    id: 'transcribe', label: t(isTranscribing ? 'canvas.transcribing' : 'canvas.transcribe'), Icon: MicrophoneIcon, disabled: isTranscribing, detail: describeTranscribeCost(item, t), showsDetail: true,
     onSelect: () => items.transcribe(item.id),
   }];
 };
@@ -60,6 +56,16 @@ const useEditItems = (flowId: string, item: CanvasImage): NodeMenuItem[] => {
   ];
 };
 
+const useToolNodeItems = (flowId: string, { id, mediaType }: CanvasImage): NodeMenuItem[] => {
+  const { t } = useLocale();
+  const { addToolFor } = useNodeActions();
+  const section = t('nodes.item.addAsNode');
+  return listItemTools(mediaType).map((tool, index) => ({
+    id: `node-${tool}`, label: t(getAddLabelKey(tool)), Icon: ADD_ICONS[tool], iconColor: getAddIconColor(tool), section, ...(index === 0 ? { startsGroup: true, heading: section } : {}),
+    onSelect: () => addToolFor(flowId, id, tool),
+  }));
+};
+
 const startGroup = (items: NodeMenuItem[]): NodeMenuItem[] => items.map((item, index) => (index === 0 ? { ...item, startsGroup: true } : item));
 
 export const NodeItemActions = ({ flowId, item, isAtTop }: { flowId: string; item: CanvasImage; isAtTop: boolean }) => {
@@ -70,6 +76,7 @@ export const NodeItemActions = ({ flowId, item, isAtTop }: { flowId: string; ite
   const [transcriptAnchor, setTranscriptAnchor] = useState<HTMLElement | null>(null);
   const transcriptItems = useTranscriptItems(item, () => setTranscriptAnchor(rootRef.current));
   const editItems = useEditItems(flowId, item);
+  const toolNodeItems = useToolNodeItems(flowId, item);
   const { id, mediaType, metadata } = item;
   const isFavorite = item.isFavorite === true;
   const sendBlockReason = metadata?.generation ? items.getSendBlockReason(id) : null;
@@ -84,6 +91,7 @@ export const NodeItemActions = ({ flowId, item, isAtTop }: { flowId: string; ite
       { id: 'resize', label: t('nodes.item.resize'), Icon: ResizeIcon, disabled: isItemBusy, onSelect: () => items.resize(id) },
       { id: 'background', label: t('canvas.removeBackground'), Icon: RemoveBackgroundIcon, disabled: isItemBusy, onSelect: () => items.removeBackground(id) },
     ] : []),
+    ...toolNodeItems,
     { id: 'note', label: t('notes.add'), Icon: MapPinIcon, startsGroup: true, onSelect: () => items.addNote(id) },
     { id: 'canvas', label: t('nodes.menu.showOnCanvas'), Icon: CanvasViewIcon, onSelect: () => items.showOnCanvas(id) },
     { id: 'delete', label: t('nodes.item.delete'), Icon: DeleteIcon, isDanger: true, startsGroup: true, onSelect: () => items.remove(id) },

@@ -118,6 +118,16 @@ const describeNode = (data: Pick<FlowNodeData, 'view' | 'kindLabel' | 'modelName
   return title ? t('nodes.a11y.named', { name: title, node }) : node;
 };
 
+export const getInputItem = ({ inputs }: Pick<FlowNodeData, 'inputs'>): CanvasImage | undefined => (
+  inputs.flatMap(({ wires }) => wires).find(({ isMissing, isUnused }) => !isMissing && !isUnused)?.item
+);
+
+const countResults = ({ view, items, inputs }: Pick<FlowNodeData, 'view' | 'items' | 'inputs'>): number => {
+  if (view.kind === 'aiText') return view.node.drafts.length;
+  if (view.kind !== 'transcribe') return items.length;
+  return getInputItem({ inputs })?.metadata?.transcript ? 1 : 0;
+};
+
 const describeKind = (data: Pick<FlowNodeData, 'view' | 'kindLabel' | 'modelName' | 'pickedItem' | 'inputs' | 'items'>, inputCount: number, t: Translate): string => {
   const kind = t(data.kindLabel);
   if (data.view.kind === 'media') {
@@ -128,7 +138,7 @@ const describeKind = (data: Pick<FlowNodeData, 'view' | 'kindLabel' | 'modelName
     return t('nodes.a11y.autoDownload', { kind, inputs: inputCount, folder: data.view.node.folder?.name ?? t('nodes.autoDownload.noFolder') });
   }
   return t(data.modelName ? 'nodes.a11y.generated' : 'nodes.a11y.node', {
-    kind, model: data.modelName ?? '', inputs: inputCount, results: data.view.kind === 'aiText' ? data.view.node.drafts.length : data.items.length,
+    kind, model: data.modelName ?? '', inputs: inputCount, results: countResults(data),
   });
 };
 
@@ -142,7 +152,7 @@ export const getShortName = (data: Pick<FlowNodeData, 'view' | 'kindLabel' | 'mo
 
 const getPickedItemId = (view: GraphNodeView): string | undefined => {
   if (view.kind === 'media') return view.itemId ?? undefined;
-  return view.kind === 'generate' || view.kind === 'imageTool' ? view.pickedItemId : undefined;
+  return 'results' in view ? view.pickedItemId : undefined;
 };
 
 const getRunPosition = (view: GraphNodeView): FlowNodeData['runPosition'] => {

@@ -1,8 +1,9 @@
 import type { Translate } from '../../../../localization/index.mjs';
 import { renderUiMessage, type UiMessage } from '../../localization/uiMessage';
+import type { ToolResultPlace } from './toolResults';
 
 type ChainStepStatus = 'waiting' | 'running' | 'done' | 'failed' | 'skipped';
-export type ChainStepState = { nodeId: string; status: ChainStepStatus; itemIds: string[]; message?: UiMessage };
+export type ChainStepState = { nodeId: string; status: ChainStepStatus; itemIds: string[]; message?: UiMessage; place?: ToolResultPlace };
 export type ChainEnding = 'finished' | 'failed' | 'stopped' | 'inputs_changed' | 'aborted';
 export type ChainOutcome = { status: ChainEnding; steps: ChainStepState[] };
 export type ChainState = { steps: ChainStepState[]; isStopping: boolean; ending?: ChainEnding };
