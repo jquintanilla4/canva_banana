@@ -1,4 +1,8 @@
+@layer theme, base, xyflow, components, utilities;
 @import "tailwindcss";
+@import "@xyflow/react/base.css";
+
+.react-flow__nodesselection { display: none; }
 
 :scope.canva-banana-workspace {
   position: relative;
@@ -11,3 +15,25 @@
 }
 
 :scope.canva-banana-portal { color: white; font-family: ui-sans-serif, system-ui, sans-serif; }
+
+.node-running-bar { animation: node-running 1.5s ease-in-out infinite; }
+
+@keyframes node-running {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(330%); }
+}
+
+.pane-focus-glow {
+  box-shadow: 0 3px 12px 0 color-mix(in srgb, var(--color-blue-500) 35%, transparent);
+  opacity: 0;
+  animation: pane-focus-glow 1.6s ease-out;
+}
+
+@keyframes pane-focus-glow {
+  20% { opacity: 1; }
+  45% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node-running-bar { width: 100%; opacity: 0.6; animation: none; }
+}

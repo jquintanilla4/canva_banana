@@ -5,6 +5,9 @@ import { getActivePromptMention } from '../services/flux3ImageConfig';
 import React, { useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { LayerUpIcon } from './Icons';
+import { NODE_TEXTAREA_CLASS_NAME, NODE_TEXTAREA_STYLE, PromptBarNodeBody, type PromptBarNodeParts } from './PromptBarNodeBody';
+import { FieldLabel } from './nodes/NodeField';
+import { MENU_FIELD_CLASS_NAME } from './nodes/NodeSettings';
 import { PromptBarPicker } from './PromptBarPicker';
 import {
   getPromptBarControlSignature,
@@ -122,11 +125,11 @@ const getTextareaCaretPosition = (
   };
 };
 
-export type PromptBarControlConfig = PromptBarControl;
 
 interface PromptBarProps {
   footerRef?: React.RefObject<HTMLElement | null>;
   prompt: string;
+  promptAttachments?: React.ReactNode;
   onPromptChange: (prompt: string) => void;
   onSubmit: () => void;
   submitAccessory?: React.ReactNode;
@@ -159,14 +162,15 @@ interface PromptBarProps {
   klingReferenceCount?: number;
   klingSuggestionOptions?: ReadonlyArray<string>;
   cameraThemeActive?: boolean;
-  layout?: 'footer' | 'inline';
+  layout?: 'footer' | 'node';
+  idPrefix?: string;
+  promptAccessory?: React.ReactNode;
+  hidesPrompt?: boolean;
+  nodeParts?: PromptBarNodeParts;
   sizeMode?: 'full' | 'mini';
   showModeSwitch?: boolean;
-  leadingAccessory?: React.ReactNode;
   outerClassName?: string;
   outerStyle?: React.CSSProperties;
-  maxInlineWidthPx?: number;
-  onPromptFocus?: () => void;
   onPromptBlur?: () => void;
   focusRequestToken?: number;
 }
@@ -174,6 +178,7 @@ interface PromptBarProps {
 export const PromptBar: React.FC<PromptBarProps> = ({
   footerRef,
   prompt,
+  promptAttachments,
   onPromptChange,
   onSubmit,
   submitAccessory,
@@ -207,13 +212,14 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   klingSuggestionOptions = [],
   cameraThemeActive = false,
   layout = 'footer',
+  idPrefix = '',
+  promptAccessory,
+  hidesPrompt = false,
+  nodeParts,
   sizeMode = 'full',
   showModeSwitch = true,
-  leadingAccessory,
   outerClassName,
   outerStyle,
-  maxInlineWidthPx,
-  onPromptFocus,
   onPromptBlur,
   focusRequestToken,
 }) => {
@@ -262,7 +268,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   };
 
   const updatePromptBarWidth = React.useCallback(() => {
-    if (typeof window === 'undefined') {
+    if (typeof window === 'undefined' || layout === 'node') {
       return;
     }
 
@@ -273,15 +279,11 @@ export const PromptBar: React.FC<PromptBarProps> = ({
     const controlsStrip = controlsStripRef.current;
     const overflowWidthPx = controlsViewport && controlsStrip
       ? (() => {
-          const previousWidth = promptBarOuter?.style.width ?? '';
           const previousMaxWidth = promptBarOuter?.style.maxWidth ?? '';
           const baselineWidthPx = Math.min(baseWidthPx, viewportClampPx);
 
           try {
             if (promptBarOuter) {
-              if (layout === 'inline') {
-                promptBarOuter.style.width = `${baselineWidthPx}px`;
-              }
               promptBarOuter.style.maxWidth = `${baselineWidthPx}px`;
             }
 
@@ -289,7 +291,6 @@ export const PromptBar: React.FC<PromptBarProps> = ({
             return Math.max(0, controlsStrip.scrollWidth - measuredWidthPx);
           } finally {
             if (promptBarOuter) {
-              promptBarOuter.style.width = previousWidth;
               promptBarOuter.style.maxWidth = previousMaxWidth;
             }
           }
@@ -300,21 +301,21 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   }, [layout, resolvedSizeMode]);
 
   useLayoutEffect(() => {
-    if (textareaRef.current) {
+    if (textareaRef.current && layout !== 'node') {
       textareaRef.current.style.height = 'auto';
       textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
     }
-  }, [prompt]);
+  }, [layout, prompt]);
 
   useEffect(() => {
     // When a generation finishes (isLoading goes from true to false),
     // refocus the textarea so the user can immediately type their next prompt.
     // This also ensures keyboard shortcuts continue to work.
-    if (wasLoading.current && !isLoading && !inputDisabled) {
+    if (layout !== 'node' && wasLoading.current && !isLoading && !inputDisabled) {
         textareaRef.current?.focus();
     }
     wasLoading.current = isLoading;
-  }, [isLoading, inputDisabled]);
+  }, [isLoading, inputDisabled, layout]);
 
   useEffect(() => {
     if (focusRequestToken === undefined || focusRequestToken === handledFocusRequestTokenRef.current) {
@@ -358,21 +359,6 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   ]);
 
   const footerLiftPx = usePromptBarFooterLift(promptBarOuterRef, layout, updatePromptBarWidth);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || layout === 'footer') {
-      return;
-    }
-
-    const handleResize = () => {
-      updatePromptBarWidth();
-    };
-
-    window.addEventListener('resize', handleResize);
-    return () => {
-      window.removeEventListener('resize', handleResize);
-    };
-  }, [layout, updatePromptBarWidth]);
 
   const klingOptions = React.useMemo(() => {
     if (!klingSuggestionsEnabled) return [];
@@ -605,6 +591,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   const resolvedNegativePromptPlaceholder = negativePromptPlaceholder ?? t('prompt.negativeHint');
   const activeModeClassName = cameraThemeActive ? 'bg-amber-500 text-white' : 'bg-blue-500 text-white';
   const isMiniMode = resolvedSizeMode === 'mini';
+  const isNodeLayout = layout === 'node';
   const textareaPaintStyle: React.CSSProperties = { backgroundColor: 'transparent', colorScheme: 'dark' }; // Keep native textarea paint dark before CSS settles.
   const promptTextareaClassName = `w-full appearance-none border-0 bg-transparent text-white shadow-none placeholder-gray-400 focus:outline-none px-[0.79rem] pb-[0.34rem] resize-none overflow-y-auto disabled:text-gray-400 disabled:placeholder-gray-500 disabled:cursor-not-allowed ${
     cameraThemeActive ? 'caret-amber-400' : ''
@@ -612,7 +599,6 @@ export const PromptBar: React.FC<PromptBarProps> = ({
 
   const modelSelectLabel = t(modelMode === 'video' ? 'picker.videoModel' : 'picker.imageModel');
   const resolvedModeDisabled = modelModeDisabled || modelSelectDisabled;
-  const resolvedInlineWidthPx = Math.max(0, Math.min(promptBarMaxWidthPx, maxInlineWidthPx ?? Number.POSITIVE_INFINITY)); // Inline bars reuse the shared width logic before the area cap trims them.
   const modelModeOptions: Array<{ value: 'image' | 'video'; label: string }> = [
     { value: 'image', label: t('common.image') },
     { value: 'video', label: t('common.video') },
@@ -630,9 +616,110 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   const multiPromptContainerStyle = multiPromptOutlineColor ? { borderColor: multiPromptOutlineColor } : undefined;
   const textareaMinHeightRem = isMiniMode ? PROMPT_TEXTAREA_MINI_HEIGHT_REM : PROMPT_TEXTAREA_MIN_HEIGHT_REM;
   const textareaMaxHeightRem = isMiniMode ? PROMPT_TEXTAREA_MINI_MAX_HEIGHT_REM : PROMPT_TEXTAREA_MAX_HEIGHT_REM;
+  const promptTextarea = (
+    <textarea
+      ref={textareaRef}
+      value={prompt}
+      onChange={(e) => handlePromptChange(e.target.value, e.target.selectionStart)}
+      onKeyDown={handlePromptKeyDown}
+      onBlur={handlePromptBlur}
+      placeholder={resolvedPlaceholder}
+      disabled={inputDisabled || (isLoading && !isNodeLayout)}
+      rows={isMiniMode ? 1 : 3}
+      className={isNodeLayout ? `${NODE_TEXTAREA_CLASS_NAME} flex-1` : `${promptTextareaClassName} transition-[min-height,max-height,padding-top,font-size] duration-300 ease-out ${isMiniMode ? 'pt-[0.22rem] text-[0.98rem]' : ''}`}
+      style={isNodeLayout ? NODE_TEXTAREA_STYLE : { minHeight: `${textareaMinHeightRem}rem`, maxHeight: `${textareaMaxHeightRem}rem`, ...textareaPaintStyle }}
+      aria-label={t('prompt.input')}
+      aria-description={resolvedPlaceholder}
+      aria-autocomplete={klingAutocompleteAvailable ? 'list' : undefined}
+      aria-haspopup={klingAutocompleteAvailable ? 'listbox' : undefined}
+      aria-controls={klingSuggestionsOpen ? klingSuggestionListId : undefined}
+      aria-activedescendant={activeKlingSuggestionId}
+    />
+  );
+  const klingSuggestionPortal = klingSuggestionsOpen && createPortal(
+    <div
+      {...CANVAS_INTERACTION_BOUNDARY_PROPS}
+      id={klingSuggestionListId}
+      ref={klingSuggestionListRef}
+      className={`fixed ${OVERLAY_LAYER_CLASS_NAMES.anchoredPopover} w-40 overflow-y-auto rounded-md border border-gray-700 bg-gray-800 shadow-lg`}
+      style={{
+        left: suggestionPosition?.left ?? 0,
+        top: suggestionPosition?.top ?? 0,
+        maxWidth: suggestionPosition?.maxWidth,
+        maxHeight: suggestionPosition?.maxHeight,
+        visibility: suggestionPosition ? 'visible' : 'hidden',
+      }}
+      role="listbox"
+      data-placement={suggestionPosition?.placement}
+    >
+        {filteredKlingOptions.map((option, index) => {
+          const isActive = index === activeSuggestionIndex;
+          return (
+          <button
+            key={option}
+            id={`${klingSuggestionListId}-option-${index}`}
+            ref={(element) => {
+              if (element) {
+                klingSuggestionOptionRefs.current.set(index, element);
+              } else {
+                klingSuggestionOptionRefs.current.delete(index);
+              }
+            }}
+            type="button"
+            tabIndex={-1}
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => setActiveSuggestionIndex(index)}
+            onClick={() => insertKlingSuggestion(option)}
+            className={`w-full text-left px-3 py-2 text-sm text-white ${isActive ? 'bg-gray-700' : 'hover:bg-gray-700'}`}
+            role="option"
+            aria-selected={isActive}
+          >
+            {option}
+          </button>
+          );
+        })}
+    </div>,
+    getWorkspacePortal(),
+  );
+
+  if (isNodeLayout) {
+    return (
+      <PromptBarNodeBody
+        promptField={hidesPrompt ? undefined : <>{promptTextarea}{promptAccessory}{klingSuggestionPortal}</>}
+        secondShot={showMultiPrompt ? {
+          value: multiPrompt ?? '', onChange: onMultiPromptChange, placeholder: resolvedMultiPromptPlaceholder,
+        } : undefined}
+        negative={showNegativePrompt ? {
+          value: negativePrompt ?? '', onChange: onNegativePromptChange, placeholder: resolvedNegativePromptPlaceholder,
+        } : undefined}
+        onKeyDown={handleSubmitShortcut}
+        idPrefix={idPrefix}
+        modelPicker={(
+          <PromptBarPicker
+            id={`${idPrefix}model-select`}
+            ariaLabel={modelSelectLabel}
+            options={modelOptions.map(option => option.labelKey ? { ...option, label: t(option.labelKey) } : option)}
+            value={selectedModel}
+            onChange={onModelChange}
+            disabled={modelSelectDisabled}
+            leadingLabel={<FieldLabel>{t('model.label.model')}</FieldLabel>}
+            triggerClassName={MENU_FIELD_CLASS_NAME}
+          />
+        )}
+        controls={modelControls}
+        parts={nodeParts}
+        isRunning={isLoading}
+        submitDisabled={submitDisabled}
+        submitLabel={submitLabel ?? t('nodes.run.button')}
+        submitDisabledReason={submitDisabledReason}
+        isDraftMode={isDraftMode}
+        onSubmit={onSubmit}
+      />
+    );
+  }
+
   const content = (
-    <div className={`flex ${leadingAccessory ? `${isMiniMode ? 'items-center' : 'items-end'} gap-3` : ''}`}>
-      {leadingAccessory}
+    <div className="flex">
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         {!isMiniMode && showMultiPrompt && (
           <div className={multiPromptContainerClass} style={multiPromptContainerStyle}>
@@ -678,75 +765,14 @@ export const PromptBar: React.FC<PromptBarProps> = ({
         )}
         <div className={promptContainerClass} style={promptContainerStyle}>
           <div className="flex min-w-0 flex-1 flex-col">
-            <textarea
-              ref={textareaRef}
-              value={prompt}
-              onChange={(e) => handlePromptChange(e.target.value, e.target.selectionStart)}
-              onKeyDown={handlePromptKeyDown}
-              onFocus={onPromptFocus}
-              onBlur={handlePromptBlur}
-              placeholder={resolvedPlaceholder}
-              disabled={inputDisabled || isLoading}
-              rows={isMiniMode ? 1 : 3}
-              className={`${promptTextareaClassName} transition-[min-height,max-height,padding-top,font-size] duration-300 ease-out ${isMiniMode ? 'pt-[0.22rem] text-[0.98rem]' : ''}`}
-              style={{ minHeight: `${textareaMinHeightRem}rem`, maxHeight: `${textareaMaxHeightRem}rem`, ...textareaPaintStyle }}
-              aria-label={t('prompt.input')}
-              aria-description={resolvedPlaceholder}
-              aria-autocomplete={klingAutocompleteAvailable ? 'list' : undefined}
-              aria-haspopup={klingAutocompleteAvailable ? 'listbox' : undefined}
-              aria-controls={klingSuggestionsOpen ? klingSuggestionListId : undefined}
-              aria-activedescendant={activeKlingSuggestionId}
-            />
+            {promptTextarea}
+            {promptAttachments}
             {submitDisabledReason && (
               <p id={submitDisabledReasonId} className="px-[0.79rem] pb-1 text-xs text-amber-300">
                 {locale === 'en' ? submitDisabledReason : localizeModelStatus(submitDisabledReason, t)}
               </p>
             )}
-            {klingSuggestionsOpen && createPortal(
-              <div
-                {...CANVAS_INTERACTION_BOUNDARY_PROPS}
-                id={klingSuggestionListId}
-                ref={klingSuggestionListRef}
-                className={`fixed ${OVERLAY_LAYER_CLASS_NAMES.anchoredPopover} w-40 overflow-y-auto rounded-md border border-gray-700 bg-gray-800 shadow-lg`}
-                style={{
-                  left: suggestionPosition?.left ?? 0,
-                  top: suggestionPosition?.top ?? 0,
-                  maxWidth: suggestionPosition?.maxWidth,
-                  maxHeight: suggestionPosition?.maxHeight,
-                  visibility: suggestionPosition ? 'visible' : 'hidden',
-                }}
-                role="listbox"
-                data-placement={suggestionPosition?.placement}
-              >
-                  {filteredKlingOptions.map((option, index) => {
-                    const isActive = index === activeSuggestionIndex;
-                    return (
-                    <button
-                      key={option}
-                      id={`${klingSuggestionListId}-option-${index}`}
-                      ref={(element) => {
-                        if (element) {
-                          klingSuggestionOptionRefs.current.set(index, element);
-                        } else {
-                          klingSuggestionOptionRefs.current.delete(index);
-                        }
-                      }}
-                      type="button"
-                      tabIndex={-1}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onMouseEnter={() => setActiveSuggestionIndex(index)}
-                      onClick={() => insertKlingSuggestion(option)}
-                      className={`w-full text-left px-3 py-2 text-sm text-white ${isActive ? 'bg-gray-700' : 'hover:bg-gray-700'}`}
-                      role="option"
-                      aria-selected={isActive}
-                    >
-                      {option}
-                    </button>
-                    );
-                  })}
-              </div>,
-              getWorkspacePortal(),
-            )}
+            {klingSuggestionPortal}
             {!isMiniMode && (
               <div className="flex flex-col gap-2 mt-[0.47rem] ml-[0.5rem]">
                 <div
@@ -792,7 +818,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
                     <PromptBarModelControlList controls={modelControls} />
                   </div>
                 </div>
-                <PromptBarModelControlErrors controls={modelControls} />
+                <PromptBarModelControlErrors controls={modelControls} ignoredMessage={submitDisabledReason} />
               </div>
             )}
           </div>
@@ -826,21 +852,6 @@ export const PromptBar: React.FC<PromptBarProps> = ({
       </div>
     </div>
   );
-
-  if (layout === 'inline') {
-    return (
-      <div
-        ref={(node) => {
-          promptBarOuterRef.current = node;
-        }}
-        className={`transition-[width,max-width] duration-200 ease-out ${outerClassName ?? ''}`.trim()}
-        style={{ width: `${resolvedInlineWidthPx}px`, maxWidth: `${resolvedInlineWidthPx}px`, ...outerStyle }}
-        data-testid="prompt-bar-inline"
-      >
-        {content}
-      </div>
-    );
-  }
 
   return (
     <footer

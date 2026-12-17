@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import type { CanvasViewState } from '../components/Canvas';
 import { createValueStore } from '../utils/valueStore';
 
 type UseZoomControlsArgs = {
@@ -15,6 +16,7 @@ export function useZoomControls({ hasSelection }: UseZoomControlsArgs) {
   const [zoomOutTrigger, setZoomOutTrigger] = useState(0);
   // Wheel-zoom updates flow through this store so only subscribers re-render, not the App tree.
   const canvasScaleStore = useMemo(() => createValueStore(1), []);
+  const [canvasViewStore] = useState(() => createValueStore<CanvasViewState | null>(null));
   const [showZoomLevelBadge, setShowZoomLevelBadge] = useState(true);
 
   const requestZoomIn = useCallback(() => {
@@ -47,7 +49,9 @@ export function useZoomControls({ hasSelection }: UseZoomControlsArgs) {
     zoomInTrigger,
     zoomOutTrigger,
     canvasScaleStore,
+    canvasViewStore,
     showZoomLevelBadge,
+    setShowZoomLevelBadge,
     requestZoomIn,
     requestZoomOut,
     handleZoomToFit,

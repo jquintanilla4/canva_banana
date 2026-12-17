@@ -4,18 +4,34 @@ import { isSeedanceFinalResolution, normalizeSeedanceDraft, normalizeSeedanceFin
 import { getSeedance2VolcengineModelCapabilities } from './volcengineModels';
 import { isGifImage } from './gifMedia';
 import { isSvgFile, isSvgImage, normalizeImageFile } from './svgMedia';
+import { RETIRED_SEEDREAM_5_MODEL_IDS } from './fal/models';
 import { isSeedream55Background, isSeedream55OutputFormat } from './seedream55Config';
 import { isJimengCanvasVideoModelId } from './jimengCanvasVideoModels';
 import { resolveGptImage26RunSettings, serializeGptImage26GenerationOptions } from './gptImage26RunSettings';
 import { isGptImage26Quality, isGptImage26Background, isGptImage26ReasoningEffort, isGptImage26OutputFormat } from './gptImage26Config';
 import { isTokenHubGptImage25Quality, isTokenHubGptImage25Background, isTokenHubGptImage25Variant } from './tokenHubGptImage25Config';
 import { isTokenHubNanoBananaThinkingLevel } from './tokenHubNanoBananaConfig';
+import { normalizeNodeGraph } from './nodeGraph/guards';
+import type { SavedNodePlace } from './nodeGraph/nodeViewPlace';
+import { migrateVideoAreas } from './nodeGraph/legacyVideoAreas';
+import type { NodeGraphState } from './nodeGraph/types';
 import { normalizeStoryboardSnapshot } from './storyboardSnapshot';
+import { normalizeTranscript } from './transcript';
 import { isKrea3Variant, isKrea3ReasoningLevel } from './krea3Config';
-import { isIdeogram45Quality, isIdeogram45EditPrecision } from './ideogram45Config';
+import {
+  isIdeogram46AnnotationMode,
+  isIdeogram46Background,
+  isIdeogram46ContextWindow,
+  isIdeogram46EditPrecision,
+  isIdeogram46Quality,
+  normalizeIdeogram46ContextWindowBox,
+} from './ideogram46Config';
+import { resolveNanoBanana3Settings } from './nanoBanana3Config';
 import { isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat } from './grokImageConfig';
-import { getHappyWanProvider, HAPPY_WAN_ENDPOINTS, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from './happyWanConfig';
+import { getHappyWanProvider, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from './happyWanConfig';
 import { isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from './klingV4Config';
+import { isKlingV45Resolution, isKlingV45AspectRatio, isKlingV45Duration } from './klingV45Config';
+import { isMuseVideo2Variant, isMuseVideo2Resolution, isMuseVideo2AspectRatio, isMuseVideo2Duration } from './museVideo2Config';
 import type {
   ApiProviderId,
   AppMode,
@@ -23,8 +39,6 @@ import type {
   CanvasImageMetadata,
   CanvasMediaType,
   CanvasNote,
-  CanvasVideoPromptArea,
-  CanvasVideoPromptBar,
   Flux3KeyframeTiming,
   Flux3ImageAspectRatio,
   Flux3ImageResolution,
@@ -40,7 +54,6 @@ import {
   isFalAspectRatioSelectionValue,
   isFalImageSizeSelectionValue,
   isFalModelMode,
-  isFalVideoModelId,
   isFalResolutionSelectionValue,
   isFlux2MaxImageSizeSelectionValue,
   isFlux3ImageAspectRatio,
@@ -51,26 +64,18 @@ import {
   isGenerationProvider,
   isJimengMultiframeDurationSelectionValue,
   isJimengMultiframeResolutionSelectionValue,
-  isJimengMultiframeVideoModel,
   isJimengSeedance2ModelVersion,
-  isGptImage2QualitySelectionValue,
   isGptImage25Quality,
   isGptImage25Background,
   isGptImage25Variant,
   isGrokImagineVideoAspectRatioSelectionValue,
   isGrokImagineVideoDurationSelectionValue,
   isGrokImagineVideoResolutionSelectionValue,
-  isInfinitalkAccelerationSelectionValue,
-  isInfinitalkDurationSelectionValue,
-  isInfinitalkResolutionSelectionValue,
-  isInfinitalkSeedSelectionValue,
   isKlingO3DurationSelectionValue,
   isKlingV3CfgScaleSelectionValue,
   isKlingV3DurationSelectionValue,
   isKlingV3ShotDurationSelectionValue,
   isLipsyncSyncMode,
-  isRemovedHailuoModelId,
-  isRemovedOneToAllAnimateModelId,
   isRecraftV4ProImageSizeSelectionValue,
   isSeedance15AspectRatioSelectionValue,
   isSeedance15DurationSelectionValue,
@@ -93,16 +98,13 @@ import {
   isVeo31DurationSelectionValue,
   isVeo31ResolutionSelectionValue,
   isVeo31Variant,
-  normalizeFalModelId,
   normalizeKlingO3Variant,
   normalizeVeo31Variant,
   normalizeRecraftRgbColor,
   RECRAFT_V4_PRO_MAX_COLORS,
   isGenerationKind,
-  JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
   KLING_V3_VIDEO_MODEL_ID,
   FAL_SEEDANCE_2_VIDEO_MODEL_ID,
-  SEEDANCE_2_VIDEO_MODEL_ID,
 } from './modelConfig';
 import { mapWithConcurrency } from '../utils/mapWithConcurrency';
 import {
@@ -119,39 +121,17 @@ import {
 } from './mediaService';
 import { generateWaveformImage, loadAudioFromBlob, loadAudioFromUrl } from './audioService';
 import { createSnapshotRangeCursor } from './snapshotRangeReader';
-import { DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR } from '../utils/canvasColorOptions';
 import { getCanvasMediaDurationSeconds } from '../utils/canvasMediaDuration';
 import { parseFlux3KeyframeTimings } from '../utils/flux3';
 
-const isVideoPromptAreaMediaRole = (value: unknown): value is CanvasVideoPromptArea['mediaRoles'][string] =>
-  value === 'primary'
-  || value === 'reference'
-  || value === 'element'
-  || value === 'tail'
-  || value === 'sourceVideo'
-  || value === 'sourceAudio'; // Snapshot role guard.
+const MAX_DATE_MS = 8.64e15;
 
-const normalizeSnapshotPromptBarFalOptions = (value: unknown, modelId?: string): GenerationInputs['falOptions'] | undefined => {
-  const hasSavedAction = modelId === HAPPY_WAN_ENDPOINTS.edit || modelId === HAPPY_WAN_ENDPOINTS.extend;
-  if ((!value || typeof value !== 'object') && !hasSavedAction) return undefined;
-  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
-  const normalized = { ...raw } as GenerationInputs['falOptions'];
-  if ('happyWan' in raw || hasSavedAction) normalized.happyWan = resolveHappyWanSettings(raw.happyWan, modelId);
-  if ('klingV4Variant' in raw && !isKlingV4Variant(raw.klingV4Variant)) delete normalized.klingV4Variant;
-  if ('klingV4Resolution' in raw && !isKlingV4Resolution(raw.klingV4Resolution)) delete normalized.klingV4Resolution;
-  if ('klingV4AspectRatio' in raw && !isKlingV4AspectRatio(raw.klingV4AspectRatio)) delete normalized.klingV4AspectRatio;
-  if ('klingV4Duration' in raw && !isKlingV4Duration(raw.klingV4Duration)) delete normalized.klingV4Duration;
-  if ('flux3Variant' in raw && !isFlux3Variant(raw.flux3Variant)) delete normalized.flux3Variant;
-  if ('flux3AspectRatio' in raw && !isFlux3AspectRatio(raw.flux3AspectRatio)) delete normalized.flux3AspectRatio;
-  if ('flux3Resolution' in raw && !isFlux3Resolution(raw.flux3Resolution)) delete normalized.flux3Resolution;
-  if ('flux3Duration' in raw && !isFlux3Duration(raw.flux3Duration)) delete normalized.flux3Duration;
-  if ('flux3GenerateAudio' in raw && typeof raw.flux3GenerateAudio !== 'boolean') delete normalized.flux3GenerateAudio;
-  if ('flux3KeyframeTimings' in raw) normalized.flux3KeyframeTimings = parseFlux3KeyframeTimings(raw.flux3KeyframeTimings);
-  if ('seedanceArkSettings' in raw) normalized.seedanceArkSettings = normalizeVolcengineSettings(raw.seedanceArkSettings);
-  return normalized;
-};
+const restoredAddedAt = (value: unknown): { addedAt?: number } => (
+  typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= MAX_DATE_MS ? { addedAt: value } : {}
+);
 
 // Handles snapshot serialization/deserialization so canvases can be saved/restored across sessions.
+
 export type SnapshotImageManifest = {
   id: string;
   x: number;
@@ -168,6 +148,7 @@ export type SnapshotImageManifest = {
   mediaType?: CanvasMediaType;
   isPlaying?: boolean;
   isFavorite?: boolean;
+  addedAt?: number;
   hasAudio?: boolean;
   videoDuration?: number;
   videoPlaybackUnavailable?: boolean;
@@ -184,8 +165,9 @@ export type SnapshotManifestV2 = {
       images: SnapshotImageManifest[];
       notes: CanvasNote[];
       paths: Path[];
-      videoPromptAreas?: CanvasVideoPromptArea[];
-      videoPromptBars?: CanvasVideoPromptBar[];
+      videoPromptAreas?: unknown;
+      videoPromptBars?: unknown;
+      nodeGraph?: NodeGraphState;
       meta?: {
       appMode: string;
       tool: string;
@@ -216,9 +198,6 @@ export type SnapshotManifestV2 = {
         heygenEnableSpeechEnhancement?: boolean;
         heygenStartTime?: number;
         heygenEndTime?: number;
-        infinitalkResolution?: string;
-        infinitalkSeed?: string;
-        infinitalkAcceleration?: string;
         grokImagineVideoDuration?: string;
         grokImagineVideoResolution?: string;
         grokImagineVideoAspectRatio?: string;
@@ -265,6 +244,7 @@ export type SnapshotManifestV2 = {
         klingV3Shot2Duration?: string;
 	      selectedImageIds: string[];
 	      noteLabelCounter?: number;
+      nodeView?: SavedNodePlace;
 	      referenceImageIds: string[];
       referenceVideoIds?: string[];
       referenceAudioIds?: string[];
@@ -354,6 +334,7 @@ export type SerializedCanvasImageV1 = {
   mediaType?: CanvasMediaType;
   isPlaying?: boolean;
   isFavorite?: boolean;
+  addedAt?: number;
   hasAudio?: boolean;
   videoDuration?: number;
   videoPlaybackUnavailable?: boolean;
@@ -367,8 +348,9 @@ export type SerializedSnapshotV1 = {
     images: SerializedCanvasImageV1[];
     notes: CanvasNote[];
     paths: Path[];
-    videoPromptAreas?: CanvasVideoPromptArea[];
-    videoPromptBars?: CanvasVideoPromptBar[];
+    videoPromptAreas?: unknown;
+    videoPromptBars?: unknown;
+    nodeGraph?: NodeGraphState;
     meta?: SnapshotMetaState;
   };
 };
@@ -407,9 +389,6 @@ export type SnapshotMetaState = {
   heygenEnableSpeechEnhancement?: boolean;
   heygenStartTime?: number;
   heygenEndTime?: number;
-  infinitalkResolution?: string;
-  infinitalkSeed?: string;
-  infinitalkAcceleration?: string;
   grokImagineVideoDuration?: string;
   grokImagineVideoResolution?: string;
   grokImagineVideoAspectRatio?: string;
@@ -454,6 +433,13 @@ export type SnapshotMetaState = {
   klingV4Resolution?: string;
   klingV4AspectRatio?: string;
   klingV4Duration?: string;
+  klingV45Resolution?: string;
+  klingV45AspectRatio?: string;
+  klingV45Duration?: string;
+  museVideo2Variant?: string;
+  museVideo2Resolution?: string;
+  museVideo2AspectRatio?: string;
+  museVideo2Duration?: string;
   klingV3Duration?: string;
   klingV3GenerateAudio?: boolean;
   klingV3CfgScale?: string;
@@ -463,6 +449,7 @@ export type SnapshotMetaState = {
   klingV3Shot2Duration?: string;
   selectedImageIds: string[];
   noteLabelCounter?: number;
+  nodeView?: SavedNodePlace;
   referenceImageIds: string[];
   referenceVideoIds?: string[];
   referenceAudioIds?: string[];
@@ -487,8 +474,8 @@ export type RestoredSnapshotState = {
   images: CanvasImage[];
   notes: CanvasNote[];
   paths: Path[];
-  videoPromptAreas: CanvasVideoPromptArea[];
-  videoPromptBars: CanvasVideoPromptBar[];
+  nodeGraph: NodeGraphState;
+  migratedVideoAreaCount: number;
   meta?: SerializedSnapshotV1['state']['meta'];
   sourceFormat: SnapshotSourceFormat; // Records the detected content format instead of trusting the filename.
   sourceRetention: 'required' | 'not-required'; // Lazy desktop binary media keeps its range source open.
@@ -786,6 +773,7 @@ const buildSnapshotImageManifest = (img: CanvasImage): SnapshotImageManifest => 
     isPlaying: img.mediaType === 'video' && img.element instanceof HTMLVideoElement && isVideoPlaybackUnavailable(img.element) ? false : img.isPlaying ?? false,
     videoPlaybackUnavailable: img.mediaType === 'video' && img.element instanceof HTMLVideoElement && isVideoPlaybackUnavailable(img.element) ? true : undefined,
     isFavorite: img.isFavorite ?? false,
+    ...(img.addedAt !== undefined ? { addedAt: img.addedAt } : {}),
     hasAudio: img.hasAudio,
     videoDuration: img.mediaType === 'video' ? getCanvasMediaDurationSeconds(img) ?? undefined : undefined,
     currentPlaybackTime: img.mediaType === 'audio' && typeof img.currentPlaybackTime === 'number' && Number.isFinite(img.currentPlaybackTime)
@@ -882,7 +870,7 @@ const getSnapshotRangeMediaLimit = (source: SnapshotByteSource): number | null =
     : SNAPSHOT_MAX_RANGE_MEDIA_BYTES; // Unmarked range sources keep the conservative memory guard.
 };
 
-const readSnapshotSourceRange = async (
+export const readSnapshotSourceRange = async (
   source: SnapshotByteSource,
   offset: number,
   length: number,
@@ -905,6 +893,19 @@ const readSnapshotSourceRange = async (
   return source.readRange(offset, length);
 };
 
+const joinSnapshotSourceChunks = async (source: SnapshotByteSource, offset: number, length: number, type: string): Promise<Blob> => {
+  const parts: BlobPart[] = [];
+  for (let cursor = 0; cursor < length; cursor += SNAPSHOT_MEDIA_READ_CHUNK_BYTES) {
+    const chunkLength = Math.min(SNAPSHOT_MEDIA_READ_CHUNK_BYTES, length - cursor);
+    parts.push(await readSnapshotSourceRange(source, offset + cursor, chunkLength));
+  }
+  return new Blob(parts, { type });
+};
+
+export const copySnapshotSource = async (source: SnapshotByteSource): Promise<Blob> => (
+  isFileSnapshotSource(source) ? source : joinSnapshotSourceChunks(source, 0, source.size, source.type ?? 'application/octet-stream')
+);
+
 const readSnapshotSourceBlob = async (
   source: SnapshotByteSource,
   offset: number,
@@ -919,12 +920,7 @@ const readSnapshotSourceBlob = async (
     const objectUrl = await source.getMediaUrl(offset, length, type, fileName);
     return new SnapshotRangeBlob({ source, offset, length, type, name: fileName, objectUrl });
   }
-  const parts: BlobPart[] = [];
-  for (let cursor = 0; cursor < length; cursor += SNAPSHOT_MEDIA_READ_CHUNK_BYTES) {
-    const chunkLength = Math.min(SNAPSHOT_MEDIA_READ_CHUNK_BYTES, length - cursor);
-    parts.push(await readSnapshotSourceRange(source, offset + cursor, chunkLength));
-  }
-  return new Blob(parts, { type });
+  return joinSnapshotSourceChunks(source, offset, length, type);
 };
 
 const assertSnapshotSourceTextCanBeRead = (source: SnapshotByteSource): void => {
@@ -1209,11 +1205,9 @@ const isMissingSourceFileError = (error: unknown): boolean => {
     || /snapshot read source is no longer available/i.test(message);
 };
 
-export type SnapshotWritableData = Blob | Uint8Array | string;
 export type SnapshotStreamingWritableData = SnapshotMediaBlob | Uint8Array | string;
-type SnapshotWritable = { write: (data: SnapshotWritableData, manifest?: SnapshotImageManifest) => Promise<void> };
 export type SnapshotStreamingWritable = { write: (data: SnapshotStreamingWritableData, manifest?: SnapshotImageManifest) => Promise<void> };
-export const isSnapshotMediaBlob = (data: SnapshotStreamingWritableData | SnapshotWritableData): data is SnapshotMediaBlob => (
+export const isSnapshotMediaBlob = (data: SnapshotStreamingWritableData): data is SnapshotMediaBlob => (
   typeof data !== 'string' && 'size' in data && typeof data.slice === 'function'
 );
 const writeSnapshotBinaryWithMedia = async (binary: SnapshotBinary, writable: SnapshotStreamingWritable) => {
@@ -1246,30 +1240,43 @@ export const writeSnapshotBinaryStreaming = async (binary: SnapshotBinary, writa
   await writeSnapshotBinaryWithMedia(binary, writable); // Allows callers to stream lazy range-backed media.
 };
 
-export const writeSnapshotBinary = async (binary: SnapshotBinary, writable: SnapshotWritable) => {
-  await writeSnapshotBinaryWithMedia(binary, {
+const readLazySnapshotMediaParts = async (blob: SnapshotMediaBlob): Promise<BlobPart[]> => {
+  const parts: BlobPart[] = [];
+  for (let cursor = 0; cursor < blob.size; cursor += SNAPSHOT_MEDIA_READ_CHUNK_BYTES) {
+    const end = Math.min(cursor + SNAPSHOT_MEDIA_READ_CHUNK_BYTES, blob.size);
+    parts.push(new Blob([await blob.slice(cursor, end).arrayBuffer()]));
+  }
+  return parts;
+};
+
+export const materializeSnapshotBinary = async (binary: SnapshotBinary): Promise<Blob> => {
+  const parts: BlobPart[] = [];
+  await writeSnapshotBinaryStreaming(binary, {
     write: async (data, manifest) => {
-      if (isSnapshotMediaBlob(data)) {
-        if (typeof Blob === 'undefined' || !(data instanceof Blob)) {
-          throw new Error('Snapshot media must be streamed for this export path.');
+      if (typeof data === 'string' || data instanceof Blob) {
+        parts.push(data);
+      } else if (!isSnapshotMediaBlob(data)) {
+        parts.push(data.slice());
+      } else {
+        try {
+          parts.push(...await readLazySnapshotMediaParts(data));
+        } catch (error) {
+          throw manifest ? new SnapshotMediaReadError(manifest, error) : error;
         }
-        await writable.write(data, manifest);
-        return;
       }
-      await writable.write(data, manifest);
     },
   });
+  return new Blob(parts, { type: 'application/octet-stream' });
 };
 
 export const buildSnapshotBinaryFromState = async (params: {
   images: CanvasImage[];
   notes: CanvasNote[];
   paths: Path[];
-  videoPromptAreas: CanvasVideoPromptArea[];
-  videoPromptBars: CanvasVideoPromptBar[];
+  nodeGraph: NodeGraphState;
   meta: SnapshotMetaState;
 }, options: SnapshotBuildOptions = {}): Promise<SnapshotBinary> => {
-  const { images, notes, paths, videoPromptAreas, videoPromptBars, meta } = params;
+  const { images, notes, paths, nodeGraph, meta } = params;
   const imagesWithManifests: SnapshotBinary['images'] = await mapWithConcurrency(
     images,
     SNAPSHOT_FALLBACK_RENDER_CONCURRENCY,
@@ -1293,8 +1300,7 @@ export const buildSnapshotBinaryFromState = async (params: {
         ...path,
         points: path.points.map(point => ({ ...point })),
       })),
-      videoPromptAreas: videoPromptAreas.map(area => ({ ...area, orderedMediaIds: [...area.orderedMediaIds] })),
-      videoPromptBars: videoPromptBars.map(bar => ({ ...bar })),
+      nodeGraph,
       meta,
     },
   };
@@ -1316,8 +1322,9 @@ export const restoreSnapshotFromFile = async (
   let restoredImages: CanvasImage[] = [];
   let snapshotNotes: CanvasNote[] = [];
   let snapshotPaths: Path[] = [];
-  let snapshotVideoPromptAreas: CanvasVideoPromptArea[] = [];
-  let snapshotVideoPromptBars: CanvasVideoPromptBar[] = [];
+  let savedAreas: unknown;
+  let savedBars: unknown;
+  let snapshotNodeGraph: unknown;
   let meta: SerializedSnapshotV1['state']['meta'] | undefined;
   let sourceRetentionRequired = false;
   // Audio snapshots need special handling because they render as waveform images.
@@ -1333,6 +1340,7 @@ export const restoreSnapshotFromFile = async (
       currentPlaybackTime?: number;
       audioDuration?: number;
       isFavorite?: unknown;
+      addedAt?: unknown;
     };
     file: File;
     audioUrl?: string;
@@ -1381,6 +1389,7 @@ export const restoreSnapshotFromFile = async (
       file: audioFile,
       isPlaying: false,
       isFavorite: img.isFavorite === true,
+      ...restoredAddedAt(img.addedAt),
       hasAudio: true,
       audioElement,
       waveformImageData,
@@ -1473,6 +1482,7 @@ export const restoreSnapshotFromFile = async (
           file: snapshotFile,
           isPlaying: mediaType === 'video' && element instanceof HTMLVideoElement && !isVideoPlaybackUnavailable(element) ? Boolean(imageManifest.isPlaying) : false,
           isFavorite: imageManifest.isFavorite === true,
+          ...restoredAddedAt(imageManifest.addedAt),
           hasAudio: mediaType === 'video' ? imageManifest.hasAudio : false,
           videoDuration: mediaType === 'video' && typeof imageManifest.videoDuration === 'number' && Number.isFinite(imageManifest.videoDuration)
             ? imageManifest.videoDuration
@@ -1489,12 +1499,9 @@ export const restoreSnapshotFromFile = async (
         points: Array.isArray(path.points) ? path.points.map(point => ({ ...point })) : [],
       }))
       : [];
-    snapshotVideoPromptAreas = Array.isArray(state.videoPromptAreas)
-      ? state.videoPromptAreas.map(area => ({ ...area, orderedMediaIds: Array.isArray(area.orderedMediaIds) ? [...area.orderedMediaIds] : [] }))
-      : [];
-    snapshotVideoPromptBars = Array.isArray(state.videoPromptBars)
-      ? state.videoPromptBars.map(bar => ({ ...bar }))
-      : [];
+    savedAreas = state.videoPromptAreas;
+    savedBars = state.videoPromptBars;
+    snapshotNodeGraph = state.nodeGraph;
     meta = state.meta as SerializedSnapshotV1['state']['meta'];
   } else {
     const raw = await readSnapshotSourceText(file);
@@ -1503,7 +1510,7 @@ export const restoreSnapshotFromFile = async (
       throw new Error('Snapshot file is invalid.');
     }
 
-    const { images = [], notes = [], paths = [], videoPromptAreas = [], videoPromptBars = [], meta: parsedMeta } = parsed.state;
+    const { images = [], notes = [], paths = [], videoPromptAreas, videoPromptBars, nodeGraph, meta: parsedMeta } = parsed.state;
 
     if (!Array.isArray(images) || !Array.isArray(notes) || !Array.isArray(paths)) {
       throw new Error('Snapshot data is incomplete.');
@@ -1567,6 +1574,7 @@ export const restoreSnapshotFromFile = async (
           file: snapshotFile,
           isPlaying: mediaType === 'video' && element instanceof HTMLVideoElement && !isVideoPlaybackUnavailable(element) ? Boolean((img as SerializedCanvasImageV1).isPlaying) : false,
           isFavorite: (img as SerializedCanvasImageV1).isFavorite === true,
+          ...restoredAddedAt((img as SerializedCanvasImageV1).addedAt),
           hasAudio: mediaType === 'video' ? (img as SerializedCanvasImageV1).hasAudio : false,
           videoDuration: mediaType === 'video' && typeof (img as SerializedCanvasImageV1).videoDuration === 'number' && Number.isFinite((img as SerializedCanvasImageV1).videoDuration)
             ? (img as SerializedCanvasImageV1).videoDuration
@@ -1583,12 +1591,9 @@ export const restoreSnapshotFromFile = async (
         ? path.points.map(point => ({ ...point }))
         : [],
     }));
-    snapshotVideoPromptAreas = Array.isArray(videoPromptAreas)
-      ? videoPromptAreas.map(area => ({ ...area, orderedMediaIds: Array.isArray(area.orderedMediaIds) ? [...area.orderedMediaIds] : [] }))
-      : [];
-    snapshotVideoPromptBars = Array.isArray(videoPromptBars)
-      ? videoPromptBars.map(bar => ({ ...bar }))
-      : [];
+    savedAreas = videoPromptAreas;
+    savedBars = videoPromptBars;
+    snapshotNodeGraph = nodeGraph;
     meta = parsedMeta as SerializedSnapshotV1['state']['meta'];
   }
 
@@ -1605,10 +1610,10 @@ export const restoreSnapshotFromFile = async (
         ? { x: rawAnchor.x, y: rawAnchor.y }
         : undefined;
       const rawLabel = (note as { label?: unknown }).label;
-      const label = anchor && typeof rawLabel === 'number' && Number.isInteger(rawLabel) && rawLabel > 0
-        ? rawLabel
-        : undefined;
-      const pinnedFields = anchor && label !== undefined ? { label, anchor } : {}; // Keep pin identity and position atomic.
+      const rawNodeId = (note as { nodeId?: unknown }).nodeId;
+      const label = typeof rawLabel === 'number' && Number.isInteger(rawLabel) && rawLabel > 0 ? rawLabel : undefined;
+      const place = anchor ? { anchor } : typeof rawNodeId === 'string' && rawNodeId.length > 0 ? { nodeId: rawNodeId } : undefined;
+      const pinnedFields = place && label !== undefined ? { label, ...place } : {};
       return {
         id: typeof note?.id === 'string' && note.id.length > 0 ? note.id : crypto.randomUUID(),
         text: typeof note?.text === 'string' ? note.text : '',
@@ -1640,85 +1645,6 @@ export const restoreSnapshotFromFile = async (
     };
   });
 
-  const sanitizedVideoPromptAreas: CanvasVideoPromptArea[] = snapshotVideoPromptAreas.map((area, index) => {
-    const orderedMediaIds = Array.isArray(area?.orderedMediaIds) ? area.orderedMediaIds.filter((id): id is string => typeof id === 'string') : [];
-    const rawMediaRoles = area?.mediaRoles && typeof area.mediaRoles === 'object' ? area.mediaRoles : {};
-    const mediaRoles = Object.entries(rawMediaRoles).reduce<NonNullable<CanvasVideoPromptArea['mediaRoles']>>((acc, [mediaId, role]) => {
-      if (orderedMediaIds.includes(mediaId) && isVideoPromptAreaMediaRole(role)) {
-        acc[mediaId] = role;
-      }
-      return acc;
-    }, {}); // Keep only roles for media still in the area.
-    return {
-      id: typeof area?.id === 'string' && area.id.length > 0 ? area.id : crypto.randomUUID(),
-      sequence: typeof area?.sequence === 'number' && Number.isFinite(area.sequence) ? area.sequence : index + 1,
-      label: typeof area?.label === 'string' && area.label.length > 0 ? area.label : `Video prompt area ${String(index + 1).padStart(2, '0')}`,
-      borderColor: typeof area?.borderColor === 'string' && area.borderColor.length > 0 ? area.borderColor : DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR,
-      x: typeof area?.x === 'number' ? area.x : 0,
-      y: typeof area?.y === 'number' ? area.y : 0,
-      width: typeof area?.width === 'number' ? area.width : 280,
-      height: typeof area?.height === 'number' ? area.height : 220,
-      promptBarId: typeof area?.promptBarId === 'string' ? area.promptBarId : null,
-      orderedMediaIds,
-      mediaRoles,
-    };
-  });
-  const sanitizedVideoPromptBars: CanvasVideoPromptBar[] = snapshotVideoPromptBars.map(bar => {
-    const savedModelId = typeof bar?.modelId === 'string' ? bar.modelId : undefined;
-    const migratedModelId = migrateSavedHappyWanModelId(savedModelId, bar?.falOptions?.happyWan);
-    const rawModelId = isHappyWanVideoModel(migratedModelId) ? normalizeFalModelId(migratedModelId) : migratedModelId;
-    const modelId = rawModelId && (isFalVideoModelId(rawModelId) || isRemovedHailuoModelId(rawModelId) || isRemovedOneToAllAnimateModelId(rawModelId) || isJimengMultiframeVideoModel(rawModelId))
-      ? rawModelId
-      : SEEDANCE_2_VIDEO_MODEL_ID; // Keep removed model ids so generation can block them safely.
-    const isJimengBar = modelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID;
-    const falOptions = normalizeSnapshotPromptBarFalOptions(bar?.falOptions, savedModelId);
-    const falJimengModelVersion: CanvasVideoPromptBar['seedance2JimengModelVersion'] | undefined = falOptions && isJimengSeedance2ModelVersion((falOptions as { seedance2JimengModelVersion?: unknown }).seedance2JimengModelVersion)
-      ? (falOptions as { seedance2JimengModelVersion: CanvasVideoPromptBar['seedance2JimengModelVersion'] }).seedance2JimengModelVersion
-      : undefined; // Older embedded bars kept the Jimeng channel inside falOptions.
-    const seedance2JimengModelVersion = isJimengSeedance2ModelVersion(bar?.seedance2JimengModelVersion) ? bar.seedance2JimengModelVersion : falJimengModelVersion;
-    const seedance2AspectRatioRaw = isSeedance2AspectRatioSelectionValue(bar?.seedance2AspectRatio) ? bar.seedance2AspectRatio : '16:9';
-    const seedance2ResolutionRaw = isSeedance2ResolutionSelectionValue(bar?.seedance2Resolution) ? bar.seedance2Resolution : '720p';
-    const seedance2AspectRatio = isJimengBar && seedance2AspectRatioRaw === 'adaptive' ? '16:9' : seedance2AspectRatioRaw; // Jimeng snapshots cannot restore adaptive.
-    const seedance2Resolution = isJimengBar && (seedance2ResolutionRaw === '1080p' || seedance2ResolutionRaw === '4k') && seedance2JimengModelVersion !== 'seedance2.0_vip' ? '720p' : seedance2ResolutionRaw; // Only VIP restores 1080p/4K.
-    const seedance2VolcengineModel = isSeedance2VolcengineModel(bar?.seedance2VolcengineModel) ? bar.seedance2VolcengineModel : 'standard';
-    const seedance2DurationWide = isSeedance2VolcengineDurationSelectionValue(bar?.seedance2Duration) ? bar.seedance2Duration : '5';
-    const isVolcengineBar = modelId === SEEDANCE_2_VIDEO_MODEL_ID;
-    const seedance2Duration = getSeedance2VolcengineModelCapabilities(seedance2VolcengineModel).maxDurationSeconds === 30
-      || isSeedance2DurationSelectionValue(seedance2DurationWide)
-      || (isVolcengineBar && seedance2DurationWide === 'auto')
-      ? seedance2DurationWide
-      : '5'; // Direct Volcengine bars keep Auto; only 2.5 keeps explicit 16-30s durations.
-    return {
-      id: typeof bar?.id === 'string' && bar.id.length > 0 ? bar.id : crypto.randomUUID(),
-      assignedAreaId: typeof bar?.assignedAreaId === 'string' ? bar.assignedAreaId : null,
-      x: typeof bar?.x === 'number' ? bar.x : 0,
-      y: typeof bar?.y === 'number' ? bar.y : 0,
-      width: typeof bar?.width === 'number' ? bar.width : 920,
-      height: typeof bar?.height === 'number' ? bar.height : 190,
-      prompt: typeof bar?.prompt === 'string' ? bar.prompt : '',
-      negativePrompt: typeof bar?.negativePrompt === 'string' ? bar.negativePrompt : '',
-      modelId,
-      falOptions,
-      klingV3MultiPrompt: typeof bar?.klingV3MultiPrompt === 'string' ? bar.klingV3MultiPrompt : '',
-      klingV3Duration: isKlingV3DurationSelectionValue(bar?.klingV3Duration) ? bar.klingV3Duration : '5',
-      klingV3GenerateAudio: typeof bar?.klingV3GenerateAudio === 'boolean' ? bar.klingV3GenerateAudio : true,
-      klingV3CfgScale: isKlingV3CfgScaleSelectionValue(bar?.klingV3CfgScale) ? bar.klingV3CfgScale : '0.5',
-      klingV3MultiPromptEnabled: Boolean(bar?.klingV3MultiPromptEnabled),
-      klingV3Shot1Duration: isKlingV3ShotDurationSelectionValue(bar?.klingV3Shot1Duration) ? bar.klingV3Shot1Duration : '5',
-      klingV3Shot2Duration: isKlingV3ShotDurationSelectionValue(bar?.klingV3Shot2Duration) ? bar.klingV3Shot2Duration : '5',
-      seedance2Variant: isSeedance2Variant(bar?.seedance2Variant) ? bar.seedance2Variant : 'reference',
-      seedance2JimengModelVersion,
-      seedance2VolcengineModel,
-      seedance2AspectRatio,
-      seedance2Resolution,
-      seedance2Duration,
-      seedance2GenerateAudio: Boolean(bar?.seedance2GenerateAudio),
-      seedance2CameraFixed: Boolean(bar?.seedance2CameraFixed),
-      seedance2OutputFormat: isSeedance2OutputFormatSelectionValue(bar?.seedance2OutputFormat) ? bar.seedance2OutputFormat : 'mp4',
-      ...(bar?.seedanceArkSettings ? { seedanceArkSettings: normalizeVolcengineSettings(bar.seedanceArkSettings) } : {}),
-    };
-  });
-
   const normalizedMeta = meta && typeof meta === 'object'
     ? {
         ...meta,
@@ -1731,15 +1657,25 @@ export const restoreSnapshotFromFile = async (
         klingV4Resolution: isKlingV4Resolution(meta.klingV4Resolution) ? meta.klingV4Resolution : undefined,
         klingV4AspectRatio: isKlingV4AspectRatio(meta.klingV4AspectRatio) ? meta.klingV4AspectRatio : undefined,
         klingV4Duration: isKlingV4Duration(meta.klingV4Duration) ? meta.klingV4Duration : undefined,
+        klingV45Resolution: isKlingV45Resolution(meta.klingV45Resolution) ? meta.klingV45Resolution : undefined,
+        klingV45AspectRatio: isKlingV45AspectRatio(meta.klingV45AspectRatio) ? meta.klingV45AspectRatio : undefined,
+        klingV45Duration: isKlingV45Duration(meta.klingV45Duration) ? meta.klingV45Duration : undefined,
+        museVideo2Variant: isMuseVideo2Variant(meta.museVideo2Variant) ? meta.museVideo2Variant : undefined,
+        museVideo2Resolution: isMuseVideo2Resolution(meta.museVideo2Resolution) ? meta.museVideo2Resolution : undefined,
+        museVideo2AspectRatio: isMuseVideo2AspectRatio(meta.museVideo2AspectRatio) ? meta.museVideo2AspectRatio : undefined,
+        museVideo2Duration: isMuseVideo2Duration(meta.museVideo2Duration) ? meta.museVideo2Duration : undefined,
         flux3KeyframeTimings: parseFlux3KeyframeTimings((meta as { flux3KeyframeTimings?: unknown }).flux3KeyframeTimings),
       }
     : meta;
+  const { graph, migratedCount } = migrateVideoAreas(normalizeNodeGraph(snapshotNodeGraph), restoredImages, {
+    areas: savedAreas, bars: savedBars, footer: normalizedMeta,
+  });
   return {
     images: restoredImages,
     notes: sanitizedNotes,
     paths: sanitizedPaths,
-    videoPromptAreas: sanitizedVideoPromptAreas,
-    videoPromptBars: sanitizedVideoPromptBars,
+    nodeGraph: graph,
+    migratedVideoAreaCount: migratedCount,
     meta: normalizedMeta,
     sourceFormat: isBinarySnapshot ? 'binary-v2' : 'legacy-json', // Callers use the parsed format for safe write decisions.
     sourceRetention: sourceRetentionRequired ? 'required' : 'not-required', // Empty, materialized, and legacy imports no longer own a source handle.
@@ -1819,6 +1755,13 @@ export const normalizeSnapshotImageMetadata = (
       if (isKlingV4Resolution(typed.klingV4Resolution)) normalizedOptions.klingV4Resolution = typed.klingV4Resolution;
       if (isKlingV4AspectRatio(typed.klingV4AspectRatio)) normalizedOptions.klingV4AspectRatio = typed.klingV4AspectRatio;
       if (isKlingV4Duration(typed.klingV4Duration)) normalizedOptions.klingV4Duration = typed.klingV4Duration;
+      if (isKlingV45Resolution(typed.klingV45Resolution)) normalizedOptions.klingV45Resolution = typed.klingV45Resolution;
+      if (isKlingV45AspectRatio(typed.klingV45AspectRatio)) normalizedOptions.klingV45AspectRatio = typed.klingV45AspectRatio;
+      if (isKlingV45Duration(typed.klingV45Duration)) normalizedOptions.klingV45Duration = typed.klingV45Duration;
+      if (isMuseVideo2Variant(typed.museVideo2Variant)) normalizedOptions.museVideo2Variant = typed.museVideo2Variant;
+      if (isMuseVideo2Resolution(typed.museVideo2Resolution)) normalizedOptions.museVideo2Resolution = typed.museVideo2Resolution;
+      if (isMuseVideo2AspectRatio(typed.museVideo2AspectRatio)) normalizedOptions.museVideo2AspectRatio = typed.museVideo2AspectRatio;
+      if (isMuseVideo2Duration(typed.museVideo2Duration)) normalizedOptions.museVideo2Duration = typed.museVideo2Duration;
       if (isFalImageSizeSelectionValue((typed as { imageSizeSelection?: unknown }).imageSizeSelection)) {
         normalizedOptions.imageSizeSelection = typed.imageSizeSelection;
       }
@@ -1878,14 +1821,36 @@ export const normalizeSnapshotImageMetadata = (
       if (isGrokImageOutputFormat(typed.grokImageOutputFormat)) normalizedOptions.grokImageOutputFormat = typed.grokImageOutputFormat;
       if (typeof typed.grokImagePassthrough === 'boolean') normalizedOptions.grokImagePassthrough = typed.grokImagePassthrough;
       if (typeof typed.grokImageEnableSafetyChecker === 'boolean') normalizedOptions.grokImageEnableSafetyChecker = typed.grokImageEnableSafetyChecker;
-      if (isIdeogram45Quality(typed?.ideogram45Quality)) {
+      if (typed?.nanoBanana3 && typeof typed.nanoBanana3 === 'object') {
+        normalizedOptions.nanoBanana3 = resolveNanoBanana3Settings(typed.nanoBanana3, modelId);
+      }
+      if (isIdeogram46Quality(typed?.ideogram45Quality)) {
         normalizedOptions.ideogram45Quality = typed.ideogram45Quality;
       }
-      if (isIdeogram45EditPrecision(typed?.ideogram45EditPrecision)) {
+      if (isIdeogram46EditPrecision(typed?.ideogram45EditPrecision)) {
         normalizedOptions.ideogram45EditPrecision = typed.ideogram45EditPrecision;
       }
-      if (isGptImage2QualitySelectionValue((typed as { gptImage2Quality?: unknown }).gptImage2Quality)) {
-        normalizedOptions.gptImage2Quality = typed.gptImage2Quality;
+      if (isIdeogram46Quality(typed?.ideogram46Quality)) {
+        normalizedOptions.ideogram46Quality = typed.ideogram46Quality;
+      }
+      if (isIdeogram46EditPrecision(typed?.ideogram46EditPrecision)) {
+        normalizedOptions.ideogram46EditPrecision = typed.ideogram46EditPrecision;
+      }
+      if (isIdeogram46Background(typed?.ideogram46Background)) {
+        normalizedOptions.ideogram46Background = typed.ideogram46Background;
+      }
+      if (typeof typed?.ideogram46PromptExpansion === 'boolean') {
+        normalizedOptions.ideogram46PromptExpansion = typed.ideogram46PromptExpansion;
+      }
+      if (isIdeogram46AnnotationMode(typed?.ideogram46AnnotationMode)) {
+        normalizedOptions.ideogram46AnnotationMode = typed.ideogram46AnnotationMode;
+      }
+      if (isIdeogram46ContextWindow(typed?.ideogram46ContextWindow)) {
+        normalizedOptions.ideogram46ContextWindow = typed.ideogram46ContextWindow;
+      }
+      const normalizedIdeogramBox = normalizeIdeogram46ContextWindowBox(typed?.ideogram46ContextWindowBox);
+      if (normalizedIdeogramBox) {
+        normalizedOptions.ideogram46ContextWindowBox = normalizedIdeogramBox;
       }
       const normalizeNumberOption = (value: unknown, min: number, max: number) => {
         const parsed = typeof value === 'number' ? value : Number(value);
@@ -1894,7 +1859,7 @@ export const normalizeSnapshotImageMetadata = (
         }
         return Math.min(max, Math.max(min, parsed));
       };
-      const maxFalNumImages = getFalNumImageMaxForModel(modelId); // Resolve output cap from stored model id.
+      const maxFalNumImages = modelId && RETIRED_SEEDREAM_5_MODEL_IDS.has(modelId) ? 6 : getFalNumImageMaxForModel(modelId);
       const numImages = normalizeNumberOption((typed as { numImages?: unknown }).numImages, 1, maxFalNumImages);
       if (numImages !== undefined) {
         normalizedOptions.numImages = Math.floor(numImages);
@@ -2130,26 +2095,6 @@ export const normalizeSnapshotImageMetadata = (
           : undefined;
       if (normalizedLipsyncSyncMode) {
         normalizedOptions.lipsyncSyncMode = normalizedLipsyncSyncMode;
-      }
-
-      const infinitalkResolutionValue = (typed as { infinitalkResolution?: unknown }).infinitalkResolution;
-      if (isInfinitalkResolutionSelectionValue(infinitalkResolutionValue)) {
-        normalizedOptions.infinitalkResolution = infinitalkResolutionValue;
-      }
-
-      const infinitalkSeedValue = (typed as { infinitalkSeed?: unknown }).infinitalkSeed;
-      if (isInfinitalkSeedSelectionValue(infinitalkSeedValue)) {
-        normalizedOptions.infinitalkSeed = infinitalkSeedValue;
-      }
-
-      const infinitalkAccelerationValue = (typed as { infinitalkAcceleration?: unknown }).infinitalkAcceleration;
-      if (isInfinitalkAccelerationSelectionValue(infinitalkAccelerationValue)) {
-        normalizedOptions.infinitalkAcceleration = infinitalkAccelerationValue;
-      }
-
-      const infinitalkDurationValue = (typed as { infinitalkDuration?: unknown }).infinitalkDuration;
-      if (isInfinitalkDurationSelectionValue(infinitalkDurationValue)) {
-        normalizedOptions.infinitalkDuration = infinitalkDurationValue;
       }
 
       const klingV3ControlKeepSoundValue = (typed as { klingV3ControlKeepSound?: unknown }).klingV3ControlKeepSound;
@@ -2418,6 +2363,7 @@ export const normalizeSnapshotImageMetadata = (
       ...(editAppMode ? { editAppMode } : {}),
       ...(editTool ? { editTool } : {}),
       ...(editPaths ? { editPaths } : {}),
+      ...(editPaths && raw.editPathSpace === 'picture' ? { editPathSpace: raw.editPathSpace } : {}),
       ...(referenceVideoIds && referenceVideoIds.length > 0 ? { referenceVideoIds } : {}),
       ...(referenceAudioIds && referenceAudioIds.length > 0 ? { referenceAudioIds } : {}),
       ...(elementImageIds && elementImageIds.length > 0 ? { elementImageIds } : {}),
@@ -2458,6 +2404,8 @@ export const normalizeSnapshotImageMetadata = (
     ? Math.max(0, Math.min(10, Math.round(rawCreativity * 2) / 2))
     : undefined;
   const generation = normalizeGenerationInputs((rawMetadata as { generation?: unknown }).generation);
+  const transcript = normalizeTranscript((rawMetadata as { transcript?: unknown }).transcript);
+  const videoFrame = rawMetadata.videoFrame;
 
   const metadata: CanvasImage['metadata'] = {
     source,
@@ -2467,9 +2415,15 @@ export const normalizeSnapshotImageMetadata = (
     ...(normalizedNoiseScale !== undefined ? { noiseScale: normalizedNoiseScale } : {}),
     ...(normalizedCreativity !== undefined ? { creativity: normalizedCreativity } : {}),
     ...(generation ? { generation } : {}),
+    ...(source === 'derived' && typeof videoFrame?.sourceVideoId === 'string' && videoFrame.sourceVideoId
+      && Number.isFinite(videoFrame.time) && videoFrame.time >= 0
+      ? { videoFrame: { sourceVideoId: videoFrame.sourceVideoId, time: videoFrame.time } }
+      : {}),
     ...(source === 'generated' && isArkIdentifier(rawMetadata.volcengineLastFrameTaskId)
       ? { volcengineLastFrameTaskId: rawMetadata.volcengineLastFrameTaskId }
       : {}),
+    ...(transcript ? { transcript } : {}),
+    ...(typeof rawMetadata.revision === 'string' && rawMetadata.revision.length > 0 ? { revision: rawMetadata.revision } : {}),
   };
 
   return metadata;

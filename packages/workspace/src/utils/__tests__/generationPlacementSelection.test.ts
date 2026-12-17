@@ -11,7 +11,6 @@ const createActions = (): GenerationPlacementSelectionActions => ({
   setVideoLastFrameImageId: vi.fn(),
   setSourceVideoId: vi.fn(),
   setSourceAudioId: vi.fn(),
-  setSelectedVideoPromptAreaId: vi.fn(),
   setTool: vi.fn(),
 });
 
@@ -29,7 +28,6 @@ describe('applyGenerationPlacementSelection', () => {
     expect(actions.setVideoLastFrameImageId).toHaveBeenCalledWith(null);
     expect(actions.setSourceVideoId).toHaveBeenCalledWith(null);
     expect(actions.setSourceAudioId).toHaveBeenCalledWith(null);
-    expect(actions.setSelectedVideoPromptAreaId).toHaveBeenCalledWith(null);
     expect(actions.setTool).toHaveBeenCalledWith(Tool.FREE_SELECTION);
   });
 
@@ -46,7 +44,6 @@ describe('applyGenerationPlacementSelection', () => {
     expect(actions.setVideoLastFrameImageId).toHaveBeenCalledWith(null);
     expect(actions.setSourceVideoId).toHaveBeenCalledWith('video-1');
     expect(actions.setSourceAudioId).toHaveBeenCalledWith(null);
-    expect(actions.setSelectedVideoPromptAreaId).toHaveBeenCalledWith(null);
     expect(actions.setTool).toHaveBeenCalledWith(Tool.FREE_SELECTION);
   });
 
@@ -67,7 +64,6 @@ describe('applyGenerationPlacementSelection', () => {
     expect(actions.setVideoLastFrameImageId).not.toHaveBeenCalled();
     expect(actions.setSourceVideoId).not.toHaveBeenCalled();
     expect(actions.setSourceAudioId).not.toHaveBeenCalled();
-    expect(actions.setSelectedVideoPromptAreaId).toHaveBeenCalledWith(null);
   });
 
   it('selects image notification media without clearing active video source state', () => {
@@ -83,6 +79,5 @@ describe('applyGenerationPlacementSelection', () => {
     expect(actions.setVideoLastFrameImageId).not.toHaveBeenCalled();
     expect(actions.setSourceVideoId).not.toHaveBeenCalled();
     expect(actions.setSourceAudioId).not.toHaveBeenCalled();
-    expect(actions.setSelectedVideoPromptAreaId).toHaveBeenCalledWith(null);
   });
 });

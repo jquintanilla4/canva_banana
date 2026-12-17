@@ -12,11 +12,13 @@ const buildApplicationMenuTemplate = ({ locale = 'en', ...options }) => buildTem
 const buildHandlers = () => ({
   importSnapshot: vi.fn(),
   exportSnapshot: vi.fn(),
+  closeSnapshot: vi.fn(),
   openBackups: vi.fn(),
   toggleAutosave: vi.fn(),
   toggleZoomLevelBadge: vi.fn(),
   toggleFileName: vi.fn(),
   toggleTrackpadMode: vi.fn(),
+  toggleSoundCaptions: vi.fn(),
   openDebugLog: vi.fn(),
   openManageKeys: vi.fn(),
   openChangeIcon: vi.fn(),
@@ -66,6 +68,7 @@ describe('application menu template', () => {
     expect(labels).toEqual([
       'Import Snapshot...',
       'Export Snapshot...',
+      'Close Snapshot',
       'Backups...',
       'Autosave',
       'Debug Log',
@@ -91,6 +94,18 @@ describe('application menu template', () => {
     expect(labels).toContain('Manage Keys...');
     expect(labels).toContain('Change Icon...');
     expect(labels).not.toContain('Clear Chat History...');
+  });
+
+  it('starts the Mac app menu with the standard About item', () => {
+    const template = buildApplicationMenuTemplate({ appName: 'The Institute', fileMenuState: {}, handlers: buildHandlers() });
+
+    expect(template[0].submenu[0]).toEqual({ role: 'about', label: 'About The Institute' });
+  });
+
+  it('ends the Windows Help menu with the standard About item', () => {
+    const template = buildApplicationMenuTemplate({ platform: 'win32', appName: 'The Institute', fileMenuState: {}, handlers: buildHandlers() });
+
+    expect(template.at(-1).submenu.at(-1)).toEqual({ role: 'about', label: 'About The Institute' });
   });
 
   it('wires Change Icon to its app menu handler', () => {
@@ -142,6 +157,7 @@ describe('application menu template', () => {
         showZoomLevelBadge: true,
         showFileName: false,
         trackpadMode: true,
+        soundCaptions: true,
       },
       handlers: buildHandlers(),
     });
@@ -157,6 +173,8 @@ describe('application menu template', () => {
     expect(zoomItem.checked).toBe(true);
     expect(fileNameItem.checked).toBe(false);
     expect(trackpadModeItem.checked).toBe(true);
+    const soundCaptionsItem = viewMenu.submenu.find(item => item.id === APPLICATION_MENU_ITEM_IDS.SOUND_CAPTIONS);
+    expect(soundCaptionsItem).toMatchObject({ label: 'Sound Captions', type: 'checkbox', checked: true });
   });
 
   it('opens Jimeng Canvas setup from the File menu', () => {
@@ -240,6 +258,7 @@ describe('Windows and Linux application menu template', () => {
     const commands = [
       ['File', 'Import Snapshot...', 'importSnapshot'],
       ['File', 'Export Snapshot...', 'exportSnapshot'],
+      ['File', 'Close Snapshot', 'closeSnapshot'],
       ['File', 'Backups...', 'openBackups'],
       ['File', 'Autosave', 'toggleAutosave', true],
       ['File', 'Debug Log', 'openDebugLog'],
@@ -280,6 +299,24 @@ describe('Windows and Linux application menu template', () => {
       'togglefullscreen',
     ]);
   });
+});
+
+const collectAccelerators = platform => buildApplicationMenuTemplate({
+  platform, appName: 'The Institute', fileMenuState: {}, handlers: buildHandlers(),
+}).flatMap(item => item.submenu ?? []).filter(item => item.accelerator).map(item => [item.label, item.accelerator]);
+
+const SNAPSHOT_ACCELERATORS = [
+  ['Import Snapshot...', 'CmdOrCtrl+O'],
+  ['Export Snapshot...', 'CmdOrCtrl+Shift+S'],
+  ['Close Snapshot', 'CmdOrCtrl+W'],
+];
+
+it.each([
+  ['darwin', SNAPSHOT_ACCELERATORS],
+  ['win32', [...SNAPSHOT_ACCELERATORS, ['Close', 'CmdOrCtrl+Shift+W']]],
+  ['linux', [['Close', 'CmdOrCtrl+Shift+W']]],
+])('gives each snapshot command one shortcut on %s and never closes the window with it', (platform, expected) => {
+  expect(collectAccelerators(platform)).toEqual(expected);
 });
 
 it.each(['win32', 'darwin', 'linux'])('keeps language choices reachable in the translated %s View menu', platform => {

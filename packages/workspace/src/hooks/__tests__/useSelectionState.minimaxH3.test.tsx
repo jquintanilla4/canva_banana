@@ -31,7 +31,6 @@ const createFalStub = (miniMaxH3Variant: UseFalSettingsResult['miniMaxH3Variant'
   isKlingO3EditMode: false,
   isLipsyncVideoModel: false,
   isHeygenV3LipsyncVideoModel: false,
-  isInfinitalkVideoModel: false,
   isKlingV3ControlVideoModel: false,
   isWan27VideoModel: false,
   isSeedance15VideoModel: false,

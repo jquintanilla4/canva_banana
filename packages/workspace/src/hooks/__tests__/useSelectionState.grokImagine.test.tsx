@@ -18,7 +18,6 @@ type TestFalSettings = Pick<
   | 'isKlingO3EditMode'
   | 'isLipsyncVideoModel'
   | 'isHeygenV3LipsyncVideoModel'
-  | 'isInfinitalkVideoModel'
   | 'isWan27VideoModel'
   | 'isKlingV3ControlVideoModel'
   | 'isSeedance15VideoModel'
@@ -64,7 +63,6 @@ describe('useSelectionState (grok imagine)', () => {
       isKlingO3EditMode: false,
             isLipsyncVideoModel: false,
       isHeygenV3LipsyncVideoModel: false,
-      isInfinitalkVideoModel: false,
       isWan27VideoModel: false,
       isKlingV3ControlVideoModel: false,
       isSeedance15VideoModel: false,

@@ -527,8 +527,8 @@ export function getLodDrawSource(
   if (isSvgImage(image) || isGifImage(image)) return image.element;
   let videoTimeKey: number | null = null;
   if (isVideoImage(image)) {
-    if (image.isPlaying) {
-      return image.element; // Playing frames change every tick; caching would only add copies.
+    if (image.isPlaying || image.element.seeking) {
+      return image.element;
     }
     videoTimeKey = image.element.currentTime;
   }

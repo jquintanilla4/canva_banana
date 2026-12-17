@@ -2,8 +2,6 @@ export type { FalImageGenerationResult, FalLayerizeResult, FalPhaseUpdate, FalQu
 export { getFalErrorPhase, getFalErrorRequestId } from './fal/errors'; // Re-export phase error helpers.
 
 export {
-  GPT_IMAGE_2_EDIT_MODEL_ID,
-  GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID,
   KLING_IMAGE_TO_VIDEO_MODEL_ID,
   KLING_IMAGE_TO_VIDEO_STANDARD_MODEL_ID,
   KLING_IMAGE_TO_VIDEO_PRO_MODEL_ID,
@@ -13,7 +11,6 @@ export {
   WAN_ANIMATE_REPLACE_MODEL_ID,
   WAN_ANIMATE_MODEL_ID,
   WAN_VISION_ENHANCER_MODEL_ID,
-  INFINITALK_VIDEO_MODEL_ID,
   WAN_27_VIDEO_MODEL_ID,
   WAN_27_TEXT_TO_VIDEO_MODEL_ID,
   WAN_27_IMAGE_TO_VIDEO_MODEL_ID,
@@ -22,8 +19,6 @@ export {
   VEO_31_FFLF_VIDEO_MODEL_ID,
   VEO_31_EXTEND_VIDEO_MODEL_ID,
   SEEDANCE_15_VIDEO_MODEL_ID,
-  SEEDREAM_V5_PRO_MODEL_ID,
-  SEEDREAM_V5_PRO_TEXT_TO_IMAGE_MODEL_ID,
 } from './fal/modelIds'; // Re-export model identifiers.
 
 export { uploadVideoToFal } from './fal/media'; // Re-export storage upload helper.
@@ -34,3 +29,4 @@ export { upscaleCrystalImage, upscaleSeedvrImage } from './fal/upscale'; // Re-e
 export { removeBackground } from './fal/background'; // Re-export background removal.
 
 export { layerizeSeedream55Image } from './fal/seedream55';
+export { runNanoBanana3 } from './fal/nanoBanana3';

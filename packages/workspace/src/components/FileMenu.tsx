@@ -1,8 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { HamburgerIcon } from './Icons';
 import { LanguageMenu } from './LanguageMenu';
+import { appInfo } from '../../../localization/index.mjs';
 import { useLocale } from '../localization/LocaleProvider';
 import { focusMenuOption } from './focusMenuOption';
+import { getSnapshotAriaShortcut, getSnapshotShortcutLabel, type SnapshotShortcut } from '../utils/snapshotShortcuts';
 
 type FileMenuProps = {
   isOpen: boolean;
@@ -10,6 +12,8 @@ type FileMenuProps = {
   onClose: () => void;
   onImportSnapshot: () => void;
   onExportSnapshot: () => void;
+  onCloseSnapshot: () => void;
+  shortcuts: Record<SnapshotShortcut, boolean>;
   onOpenBackups: () => void;
   autosaveEnabled: boolean;
   onToggleAutosave: () => void;
@@ -17,10 +21,26 @@ type FileMenuProps = {
   onToggleZoomLevelBadge: () => void;
   trackpadMode: boolean; // Enables continuous trackpad zoom.
   onToggleTrackpadMode: () => void; // Flips the persisted trackpad preference.
+  soundCaptions: boolean;
+  onToggleSoundCaptions: () => void;
   onOpenDebugLog: () => void;
   onOpenDesktopSettings?: () => void;
   onOpenJimengCanvasSetup: () => void;
+  onOpenAbout: () => void;
 };
+
+const SnapshotMenuItem: React.FC<{ label: string; shortcut?: SnapshotShortcut; onClick: () => void }> = ({ label, shortcut, onClick }) => (
+  <button
+    type="button"
+    role="menuitem"
+    onClick={onClick}
+    aria-keyshortcuts={shortcut && getSnapshotAriaShortcut(shortcut)}
+    className="flex items-center justify-between gap-[18px] px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
+  >
+    <span>{label}</span>
+    {shortcut && <span aria-hidden="true" className="shrink-0 text-xs text-gray-400">{getSnapshotShortcutLabel(shortcut)}</span>}
+  </button>
+);
 
 export const FileMenu: React.FC<FileMenuProps> = ({
   isOpen,
@@ -28,6 +48,8 @@ export const FileMenu: React.FC<FileMenuProps> = ({
   onClose,
   onImportSnapshot,
   onExportSnapshot,
+  onCloseSnapshot,
+  shortcuts,
   onOpenBackups,
   autosaveEnabled,
   onToggleAutosave,
@@ -35,9 +57,12 @@ export const FileMenu: React.FC<FileMenuProps> = ({
   onToggleZoomLevelBadge,
   trackpadMode,
   onToggleTrackpadMode,
+  soundCaptions,
+  onToggleSoundCaptions,
   onOpenDebugLog,
   onOpenDesktopSettings,
   onOpenJimengCanvasSetup,
+  onOpenAbout,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<HTMLDivElement>(null);
@@ -111,22 +136,9 @@ export const FileMenu: React.FC<FileMenuProps> = ({
           }}
           className="absolute left-0 top-full mt-2 inline-flex max-h-[calc(100dvh-4rem)] max-w-[calc(100vw-2rem)] flex-col items-stretch overflow-y-auto rounded-md border border-gray-700 bg-gray-900/95 shadow-lg"
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={onImportSnapshot}
-            className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
-          >
-            {t('menu.importSnapshot')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={onExportSnapshot}
-            className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
-          >
-            {t('menu.exportSnapshot')}
-          </button>
+          <SnapshotMenuItem label={t('menu.importSnapshot')} shortcut={shortcuts.import ? 'import' : undefined} onClick={onImportSnapshot} />
+          <SnapshotMenuItem label={t('menu.exportSnapshot')} shortcut={shortcuts.export ? 'export' : undefined} onClick={onExportSnapshot} />
+          <SnapshotMenuItem label={t('menu.closeSnapshot')} shortcut={shortcuts.close ? 'close' : undefined} onClick={onCloseSnapshot} />
           <button
             type="button"
             role="menuitem"
@@ -166,6 +178,16 @@ export const FileMenu: React.FC<FileMenuProps> = ({
             <span>{t('menu.trackpad')}</span>
             <span className="shrink-0 text-xs uppercase text-gray-400">{t(trackpadMode ? 'common.on' : 'common.off')}</span>
           </button>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={soundCaptions}
+            onClick={onToggleSoundCaptions}
+            className="flex items-center justify-between gap-[18px] px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
+          >
+            <span>{t('menu.soundCaptions')}</span>
+            <span className="shrink-0 text-xs uppercase text-gray-400">{t(soundCaptions ? 'common.on' : 'common.off')}</span>
+          </button>
           {setBrowserLocale && <LanguageMenu select={setBrowserLocale} close={() => {
             onClose();
             triggerRef.current?.focus();
@@ -195,6 +217,14 @@ export const FileMenu: React.FC<FileMenuProps> = ({
             className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
           >
             {t('menu.jimeng')}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={onOpenAbout}
+            className="px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-gray-700 transition-colors"
+          >
+            {t('menu.about', { app: appInfo.name })}
           </button>
         </div>
       )}

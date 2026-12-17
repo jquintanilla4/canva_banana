@@ -3,6 +3,7 @@ import { isFlux3Duration } from '../services/modelConfig';
 import type { UseFalSettingsResult } from './useFalSettings';
 import {
   buildFlux3RunPlan,
+  reconcileFlux3KeyframeTimings,
   scaleFlux3KeyframeTimings,
   type Flux3ModePolicy,
   type Flux3RunPlan,
@@ -79,11 +80,13 @@ export const useFlux3PromptState = ({
   useEffect(() => {
     if (!settings.isFlux3VideoModel || runPlan.policy.inputKind !== 'keyframe-images') return;
     if (!areKeyframeTimingsEqual(runPlan.keyframeTimings, settings.flux3KeyframeTimings)) {
-      settings.setFlux3KeyframeTimings(runPlan.keyframeTimings);
+      settings.setFlux3KeyframeTimings(current => reconcileFlux3KeyframeTimings(referenceImageIds, current, settings.flux3Duration));
     }
   }, [
+    referenceImageIds,
     runPlan.keyframeTimings,
     runPlan.policy.inputKind,
+    settings.flux3Duration,
     settings.flux3KeyframeTimings,
     settings.isFlux3VideoModel,
     settings.setFlux3KeyframeTimings,
@@ -91,17 +94,20 @@ export const useFlux3PromptState = ({
 
   const handleDurationChange = useCallback((value: string) => {
     if (!isFlux3Duration(value)) return;
-    settings.setFlux3KeyframeTimings(current => (
-      scaleFlux3KeyframeTimings(current, settings.flux3Duration, value)
+    const usesKeyframes = runPlan.policy.inputKind === 'keyframe-images';
+    settings.setFlux3KeyframeTimings(current => scaleFlux3KeyframeTimings(
+      usesKeyframes ? reconcileFlux3KeyframeTimings(referenceImageIds, current, settings.flux3Duration) : current,
+      settings.flux3Duration,
+      value,
     ));
     settings.handleFlux3DurationChange(value);
-  }, [settings.flux3Duration, settings.handleFlux3DurationChange, settings.setFlux3KeyframeTimings]);
+  }, [referenceImageIds, runPlan.policy.inputKind, settings.flux3Duration, settings.handleFlux3DurationChange, settings.setFlux3KeyframeTimings]);
 
   const handleKeyframeTimingChange = useCallback((imageId: string, timestampSeconds: number) => {
-    settings.setFlux3KeyframeTimings(current => current.map(entry => (
+    settings.setFlux3KeyframeTimings(current => reconcileFlux3KeyframeTimings(referenceImageIds, current, settings.flux3Duration).map(entry => (
       entry.imageId === imageId ? { ...entry, timestampSeconds } : entry
     )));
-  }, [settings.setFlux3KeyframeTimings]);
+  }, [referenceImageIds, settings.flux3Duration, settings.setFlux3KeyframeTimings]);
 
   const canvasLabels = useMemo<Record<string, string>>(() => {
     if (!settings.isFlux3VideoModel) return {};

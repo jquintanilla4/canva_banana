@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, open, rm } from 'node:fs/promises';
+import { chmod, mkdir, open, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, posix, win32 } from 'node:path';
 import { isWindows, sanitizeWindowsFileName } from './platform.mjs';
 import { replaceFile } from './replace-file.mjs';
@@ -68,7 +68,7 @@ export const createMediaArchiveWriteController = ({
   };
 
 
-  const begin = ({ targetPath, owner }) => track((async () => {
+  const begin = ({ targetPath, owner, claimTarget }) => track((async () => {
     if (shuttingDown) throw new Error('Media archive writes are unavailable while the app is quitting.');
     if (!isOwnerCurrent(owner)) throw new Error('Media archive owner is no longer available.');
     if (sessions.size + pendingBegins + settlingSessions >= maxSessions) throw new Error('Too many media archives are already being saved.');
@@ -86,6 +86,7 @@ export const createMediaArchiveWriteController = ({
       const session = {
         owner,
         targetPath,
+        claimTarget,
         tempPath,
         handle,
         closing: false,
@@ -140,6 +141,7 @@ export const createMediaArchiveWriteController = ({
     settlingSessions += 1;
     return track((async () => {
       let renamed = false;
+      let claimedPath;
       try {
         await session.writeChain;
         if (session.writeError) throw session.writeError;
@@ -147,12 +149,14 @@ export const createMediaArchiveWriteController = ({
         await session.handle.sync();
         await session.handle.close();
         if (!isOwnerCurrent(session.owner)) throw new Error('Media archive owner is no longer available.');
-        await replaceFile(session.tempPath, session.targetPath);
+        claimedPath = await session.claimTarget?.(session.targetPath);
+        if (claimedPath) await chmod(session.tempPath, (await stat(claimedPath)).mode);
+        await replaceFile(session.tempPath, claimedPath ?? session.targetPath);
         renamed = true;
-        return { saved: true };
+        return { saved: true, ...(claimedPath ? { fileName: basename(claimedPath) } : {}) };
       } catch (error) {
         await session.handle.close().catch(() => {});
-        if (!renamed) await rm(session.tempPath, { force: true }).catch(() => {});
+        if (!renamed) await Promise.all([session.tempPath, claimedPath].filter(Boolean).map(path => rm(path, { force: true }).catch(() => {})));
         throw error;
       } finally {
         settlingSessions -= 1;

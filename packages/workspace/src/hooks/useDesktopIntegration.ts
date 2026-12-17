@@ -14,11 +14,13 @@ const shouldAutoOpenDesktopOnboarding = (status: DesktopSettingsStatus): boolean
 type DesktopMenuCommandHandlers = {
   importSnapshot: () => void;
   exportSnapshot: () => Promise<void>;
+  closeSnapshot: () => Promise<void>;
   openBackups: () => void;
   toggleAutosave: () => void;
   toggleZoomLevelBadge: () => void;
   toggleFileName: () => void;
   toggleTrackpadMode: () => void;
+  toggleSoundCaptions: () => void;
   openDebugLog: () => void;
   openJimengCanvasSetup: () => void;
 };
@@ -28,6 +30,7 @@ type DesktopFileMenuState = {
   showZoomLevelBadge: boolean;
   showFileName: boolean;
   trackpadMode: boolean;
+  soundCaptions: boolean;
 };
 
 type UseDesktopIntegrationArgs = {
@@ -54,15 +57,17 @@ export function useDesktopIntegration({
   const {
     importSnapshot,
     exportSnapshot,
+    closeSnapshot,
     openBackups,
     toggleAutosave,
     toggleZoomLevelBadge,
     toggleFileName,
     toggleTrackpadMode,
+    toggleSoundCaptions,
     openDebugLog,
     openJimengCanvasSetup,
   } = menuCommands;
-  const { autosaveEnabled, showZoomLevelBadge, showFileName, trackpadMode } = fileMenuState;
+  const { autosaveEnabled, showZoomLevelBadge, showFileName, trackpadMode, soundCaptions } = fileMenuState;
 
   const [desktopSettingsStatus, setDesktopSettingsStatus] = useState<DesktopSettingsStatus | null>(null);
   const hasDesktopSettingsBridge = typeof window !== 'undefined' && Boolean(getDesktopBridge()?.getSettingsStatus);
@@ -138,6 +143,9 @@ export function useDesktopIntegration({
         case 'exportSnapshot':
           void exportSnapshot();
           break;
+        case 'closeSnapshot':
+          void closeSnapshot();
+          break;
         case 'openBackups':
           openBackups();
           break;
@@ -152,6 +160,9 @@ export function useDesktopIntegration({
           break;
         case 'toggleTrackpadMode':
           toggleTrackpadMode();
+          break;
+        case 'toggleSoundCaptions':
+          toggleSoundCaptions();
           break;
         case 'openDebugLog':
           openDebugLog();
@@ -172,6 +183,7 @@ export function useDesktopIntegration({
       }
     });
   }, [
+    closeSnapshot,
     exportSnapshot,
     importSnapshot,
     toggleAutosave,
@@ -184,6 +196,7 @@ export function useDesktopIntegration({
     openDesktopSettings,
     toggleFileName,
     toggleTrackpadMode,
+    toggleSoundCaptions,
   ]);
 
   useEffect(() => {
@@ -195,8 +208,9 @@ export function useDesktopIntegration({
       showZoomLevelBadge,
       showFileName,
       trackpadMode,
+      soundCaptions,
     });
-  }, [autosaveEnabled, hasNativeFileMenuBridge, showFileName, showZoomLevelBadge, trackpadMode]);
+  }, [autosaveEnabled, hasNativeFileMenuBridge, showFileName, showZoomLevelBadge, soundCaptions, trackpadMode]);
 
   return {
     desktopSettingsStatus,

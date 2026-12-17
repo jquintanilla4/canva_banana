@@ -18,9 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from uvpython_service.ark_references import resolve_reference_sources
 from uvpython_service.main import app
-from uvpython_service.models import AssetInput, DraftFinalizationPayload, JobState, MediaInput, SEEDANCE25_FLASH_MODEL_ID, SEEDANCE25_STANDARD_MODEL_ID, SeedanceJobPayload
+from uvpython_service.models import AssetInput, DEFAULT_MODEL_ID, DraftFinalizationPayload, JobState, MediaInput, SEEDANCE25_FLASH_MODEL_ID, SEEDANCE25_STANDARD_MODEL_ID, SeedanceJobPayload
 from uvpython_service.store import JobStore
-from uvpython_service.worker import _build_content, _create_draft_finalization_task, _create_remote_task, _draft_expires_at, _poll_remote_task, _validate_payload, resume_draft_finalization, serialize_job
+from uvpython_service.worker import _build_content, _create_draft_finalization_task, _create_remote_task, _draft_expires_at, _poll_remote_task, _validate_payload, resume_draft_finalization, resume_last_frame_task, serialize_job
 
 
 HEADERS = {"X-Canva-Banana-Local-Action": "volcengine-submit", "Origin": "http://localhost:5173"}
@@ -239,14 +239,34 @@ def test_resume_rejects_unrelated_tasks(overrides: dict[str, object]) -> None:
     assert [req.method for req in requests] == ["GET"]
 
 
-@pytest.mark.parametrize("endpoint,body", [("draft-finalizations", {"draftTaskId": "draft-1", "resolution": "4k"}), ("resume", {"requestId": "final-1"})])
+@pytest.mark.parametrize("endpoint,body", [("draft-finalizations", {"draftTaskId": "draft-1", "resolution": "4k"}), ("resume", {"requestId": "final-1"}), ("last-frames", {"requestId": "final-1"})])
 @pytest.mark.parametrize("peer,headers", [(("192.168.1.20", 1234), HEADERS), (("127.0.0.1", 1234), {}), (("127.0.0.1", 1234), dict(HEADERS, Origin="https://evil.example")), (("127.0.0.1", 1234), dict(HEADERS, Origin="null"))])
 def test_new_routes_preserve_trusted_action_gate(endpoint: str, body: dict[str, object], peer: tuple[str, int], headers: dict[str, str]) -> None:
-    with patch("uvpython_service.main.create_draft_finalization") as finalize, patch("uvpython_service.main.resume_draft_finalization") as resume:
+    with patch("uvpython_service.main.create_draft_finalization") as finalize, patch("uvpython_service.main.resume_draft_finalization") as resume, patch("uvpython_service.main.resume_last_frame_task") as last_frame:
         response = TestClient(app, client=peer).post(f"/api/volcengine/{endpoint}", json=body, headers=headers)
     assert response.status_code == 403
     finalize.assert_not_called()
     resume.assert_not_called()
+    last_frame.assert_not_called()
+
+
+@pytest.mark.parametrize("model", [DEFAULT_MODEL_ID, SEEDANCE25_FLASH_MODEL_ID])
+def test_last_frame_reads_any_finished_seedance_video_without_a_paid_call(model: str) -> None:
+    client, requests = ark_client(original(id="video-1", model=model, draft=False, status="succeeded"))
+    with patch("uvpython_service.worker.get_client", return_value=client), patch("uvpython_service.worker.Thread"), patch("uvpython_service.worker.job_store", JobStore()):
+        result = resume_last_frame_task("video-1")
+    assert (result.request_id, result.model_id) == ("video-1", model)
+    assert [req.method for req in requests] == ["GET"]
+
+
+@pytest.mark.parametrize("overrides,message", [(dict(model="doubao-other"), "Only Volcengine"), (dict(status="running"), "not finished"), (dict(id="other"), "different task")])
+def test_last_frame_rejects_other_or_unfinished_tasks(overrides: dict[str, object], message: str) -> None:
+    task = original(id="video-1", draft=False, status="succeeded")
+    task.update(overrides)
+    client, requests = ark_client(task)
+    with patch("uvpython_service.worker.get_client", return_value=client), pytest.raises(ValueError, match=message):
+        resume_last_frame_task("video-1")
+    assert [req.method for req in requests] == ["GET"]
 
 
 def test_finalization_api_returns_recoverable_request_id_and_rejects_generation_controls() -> None:

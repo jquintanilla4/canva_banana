@@ -173,6 +173,24 @@ describe('DesktopSettingsModal', () => {
 
     await waitFor(() => expect(clearSettings).toHaveBeenCalledWith(['GEMINI_API_KEY']));
   });
+  it.each([/apply settings/i, /clear gemini api key/i, /restart/i])('keeps what was typed and says nothing was saved when the person stays for a running node: %s', async buttonName => {
+    const declined = vi.fn().mockResolvedValue({ ...buildStatus(['GEMINI_API_KEY']), notApplied: true });
+    window.canvaBananaDesktop = { saveSettings: declined, clearSettings: declined, restartServices: declined };
+    const onStatusChange = vi.fn();
+    const onClose = vi.fn();
+    render(<DesktopSettingsModal isOpen onClose={onClose} initialStatus={buildStatus(['GEMINI_API_KEY'])} onStatusChange={onStatusChange} />);
+
+    const field = screen.getByLabelText<HTMLInputElement>('Gemini API Key', { selector: 'input' });
+    fireEvent.change(field, { target: { value: 'typed' } });
+    fireEvent.click(screen.getByRole('button', { name: buttonName }));
+
+    expect(await screen.findByText('Nothing was changed, because a node is still running.')).toBeTruthy();
+    expect(declined).toHaveBeenCalledTimes(1);
+    expect(field.value).toBe('typed');
+    expect(onStatusChange).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('warns when keys cannot be stored securely or unlocked', () => {
     render(
       <DesktopSettingsModal

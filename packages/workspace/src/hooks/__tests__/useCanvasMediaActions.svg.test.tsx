@@ -1,11 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useCanvasMediaActions } from '../useCanvasMediaActions';
 import { removeBackground } from '../../services/falService';
 import { loadMediaFromBlob } from '../../services/mediaService';
 import type { CanvasImage } from '../../types';
 import { useCanvasHistory, type AppState } from '../useCanvasHistory';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 vi.mock('../../services/falService', async () => ({ ...await vi.importActual<typeof import('../../services/falService')>('../../services/falService'), removeBackground: vi.fn() }));
 vi.mock('../../services/mediaService', async () => ({ ...await vi.importActual<typeof import('../../services/mediaService')>('../../services/mediaService'), loadMediaFromBlob: vi.fn() }));
@@ -15,9 +16,9 @@ const image = (format: 'svg' | 'gif' = 'svg'): CanvasImage => ({ id: 'svg', medi
   x: 20, y: 30, width: 100, height: 50, naturalWidth: 100, naturalHeight: 50, rotation: 0 });
 const setup = (format: 'svg' | 'gif' = 'svg') => {
   const original = image(format);
-  let state: AppState = { images: [original], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] };
+  let state: AppState = { images: [original], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH };
   const args = { images: state.images, displayedImages: state.images, hasSingleImageSelected: true, primaryImageId: original.id,
-    selectedImageIds: [original.id], setState: vi.fn((update: (previous: AppState) => AppState) => { state = update(state); }),
+    selectedImageIds: [original.id], getCanvasDocument: () => ({ version: 1 }), setState: vi.fn((update: (previous: AppState) => AppState) => { state = update(state); }),
     setSelectedImageIds: vi.fn(), setReferenceImageIds: vi.fn(), setTool: vi.fn(), setError: vi.fn(), setToastMessage: vi.fn(), setLiveImages: vi.fn(), handleCommit: vi.fn() };
   return { args, original, get state() { return state; } };
 };
@@ -45,6 +46,90 @@ it.each(['svg', 'gif'] as const)('keeps the original %s and appends a derived PN
   expect(data.state.images[1]).toMatchObject({ x: 152, y: 30, file: { type: 'image/png', name: 'vector-nobg.png' } });
   expect(data.args.handleCommit).toHaveBeenCalledOnce();
 });
+describe('background removal of a plain image', () => {
+  const setupImage = () => {
+    const data = setup();
+    const photo: CanvasImage = { ...data.original, id: 'photo', file: new File(['png'], 'photo.png', { type: 'image/png' }) };
+    data.args.setState(previous => ({ ...previous, images: [photo] }));
+    data.args.images = [photo];
+    data.args.displayedImages = [photo];
+    data.args.primaryImageId = photo.id;
+    data.args.setState.mockClear();
+    vi.mocked(removeBackground).mockResolvedValue({ imageBase64: 'cG5n' });
+    vi.mocked(loadMediaFromBlob).mockResolvedValue(Object.assign(document.createElement('img'), { width: 100, height: 50 }));
+    vi.stubGlobal('fetch', vi.fn(async () => ({ blob: async () => new Blob(['png'], { type: 'image/png' }) })));
+    return { data, photo };
+  };
+
+  it('replaces the image on the canvas, as before', async () => {
+    const { data, photo } = setupImage();
+    const { result } = renderHook(() => useCanvasMediaActions(data.args));
+    await act(async () => result.current.handleBackgroundRemoval(photo.id));
+    expect(data.state.images).toEqual([expect.objectContaining({ id: 'photo', file: expect.objectContaining({ name: 'photo-nobg.png' }) })]);
+  });
+
+  it('adds a new image and keeps the source for a tool node', async () => {
+    const { data, photo } = setupImage();
+    const onPlaced = vi.fn();
+    const { result } = renderHook(() => useCanvasMediaActions(data.args));
+    await act(async () => result.current.addWithoutBackground(photo.id, { onPlaced }));
+    expect(data.state.images).toHaveLength(2);
+    expect(data.state.images[0]).toBe(photo);
+    expect(data.state.images[1].id).not.toBe('photo');
+    expect(onPlaced).toHaveBeenCalledWith({ mediaIds: [data.state.images[1].id], mediaType: 'image' });
+  });
+
+  it('keeps the paid result when the source was deleted while it ran, and reports a failure', async () => {
+    const { data, photo } = setupImage();
+    const { result } = renderHook(() => useCanvasMediaActions(data.args));
+    vi.mocked(removeBackground).mockImplementationOnce(async () => {
+      data.args.setState(previous => ({ ...previous, images: [] }));
+      return { imageBase64: 'cG5n' };
+    });
+    await act(async () => result.current.addWithoutBackground(photo.id));
+    expect(data.state.images).toHaveLength(1);
+    const onError = vi.fn();
+    vi.mocked(removeBackground).mockRejectedValueOnce(new Error('Down'));
+    await act(async () => result.current.addWithoutBackground(photo.id, { onError }));
+    expect(onError).toHaveBeenCalledWith('Down');
+    expect(data.state.images).toHaveLength(1);
+  });
+
+  it('runs one removal at a time, from a node or from the canvas', async () => {
+    const { data, photo } = setupImage();
+    let complete = () => {};
+    vi.mocked(removeBackground).mockImplementationOnce(() => new Promise(resolve => { complete = () => resolve({ imageBase64: 'cG5n' }); }));
+    const { result } = renderHook(() => useCanvasMediaActions(data.args));
+    let first: Promise<void> | undefined;
+    act(() => { first = result.current.addWithoutBackground(photo.id); });
+    expect(result.current.isRemovingBackground).toBe(true);
+    const onError = vi.fn();
+    await act(async () => {
+      await result.current.addWithoutBackground(photo.id, { onError });
+      await result.current.handleBackgroundRemoval(photo.id);
+    });
+    expect(onError).toHaveBeenCalledWith({ key: 'media.backgroundBusy' });
+    expect(removeBackground).toHaveBeenCalledTimes(1);
+    await act(async () => { complete(); await first; });
+    expect(data.state.images).toHaveLength(2);
+    expect(result.current.isRemovingBackground).toBe(false);
+  });
+
+  it('places nothing for a node after the workspace was closed', async () => {
+    const { data, photo } = setupImage();
+    let complete = () => {};
+    vi.mocked(removeBackground).mockImplementationOnce(() => new Promise(resolve => { complete = () => resolve({ imageBase64: 'cG5n' }); }));
+    const { result, unmount } = renderHook(() => useCanvasMediaActions(data.args));
+    const onPlaced = vi.fn();
+    let pending: Promise<void> | undefined;
+    act(() => { pending = result.current.addWithoutBackground(photo.id, { onPlaced }); });
+    unmount();
+    await act(async () => { complete(); await pending; });
+    expect(data.args.setState).not.toHaveBeenCalled();
+    expect(onPlaced).not.toHaveBeenCalled();
+  });
+});
+
 it.each((['svg', 'gif'] as const).flatMap(format => (['replacement', 'deleted', 'file-replaced', 'unmounted'] as const).map(change => ({ format, change }))))('discards a pending $format background result after the source is $change', async ({ format, change }) => {
   const data = setup(format);
   vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -84,7 +169,7 @@ it('does not download when SVG format selection is canceled', async () => {
 
 it.each(['svg', 'gif'] as const)('preserves replacement content and selection when %s background decode completes in the same React batch', async format => {
   const original = image(format);
-  const state = (images: CanvasImage[]): AppState => ({ images, paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+  const state = (images: CanvasImage[]): AppState => ({ images, paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH });
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   vi.mocked(removeBackground).mockResolvedValue({ imageBase64: 'cG5n' });
   let decode!: (element: Awaited<ReturnType<typeof loadMediaFromBlob>>) => void;
@@ -141,7 +226,7 @@ it('asks before producing a GIF crop, retains the original and appends one PNG o
 
 it('preserves replacement content and selection when GIF crop decoding completes in the same React batch', async () => {
   const original = image('gif');
-  const state = (images: CanvasImage[]): AppState => ({ images, paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+  const state = (images: CanvasImage[]): AppState => ({ images, paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH });
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(callback => callback(new Blob(['crop'], { type: 'image/png' })));
   let decode: (element: Awaited<ReturnType<typeof loadMediaFromBlob>>) => void = () => {};

@@ -3,8 +3,9 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useCanvasHistory, type AppState } from '../useCanvasHistory';
 import type { CanvasImage } from '../../types';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
-const empty = (): AppState => ({ images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+const empty = (): AppState => ({ images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH });
 const audio = (url: string, owned = true): CanvasImage => {
   const audioElement = document.createElement('audio');
   audioElement.src = url;

@@ -1,5 +1,7 @@
 import type { CSSProperties } from 'react';
 import { useLocale } from '../localization/LocaleProvider';
+import { NO_WINDOW_DRAG_STYLE } from '../utils/windowDrag';
+import { Tooltip } from './Tooltip';
 
 interface SnapshotFileNameProps {
   fileName: string;
@@ -14,10 +16,17 @@ const FILE_NAME_HALO_STYLE: CSSProperties = {
 export const SnapshotFileName = ({ fileName }: SnapshotFileNameProps) => {
   const { t } = useLocale();
   return (
-    <div aria-label={t('view.currentSnapshot', { name: fileName })}
-      className="pointer-events-auto flex min-w-0 max-w-full items-center px-3 py-1.5 text-[15px] font-medium text-gray-200"
-      data-testid="snapshot-file-name" title={fileName}>
-      <span className="truncate" style={FILE_NAME_HALO_STYLE}>{fileName}</span>
+    <div className="pointer-events-auto flex min-w-0 max-w-full" style={NO_WINDOW_DRAG_STYLE} data-rail-file-name="true">
+      <Tooltip label={fileName} placement="bottom" wrapperClassName="flex min-w-0 max-w-full">
+        <div
+          role="group"
+          aria-label={t('view.currentSnapshot', { name: fileName })}
+          className="flex min-w-0 max-w-full items-center px-3 py-1.5 text-[15px] font-medium text-gray-200"
+          data-testid="snapshot-file-name"
+        >
+          <span className="truncate" data-file-name-text="true" style={FILE_NAME_HALO_STYLE}>{fileName}</span>
+        </div>
+      </Tooltip>
     </div>
   );
 };

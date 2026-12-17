@@ -2,9 +2,8 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useSelectionState } from '../useSelectionState';
 import {
-  GPT_IMAGE_2_EDIT_MODEL_ID,
   GPT_IMAGE_25_MODEL_ID,
-  IDEOGRAM_45_MODEL_ID,
+  IDEOGRAM_46_MODEL_ID,
   MINIMAX_H3_VIDEO_MODEL_ID,
   KREA_3_MODEL_ID,
 } from '../../services/modelConfig';
@@ -24,7 +23,6 @@ type TestFalSettings = Pick<
   | 'isKlingO3EditMode'
   | 'isLipsyncVideoModel'
   | 'isHeygenV3LipsyncVideoModel'
-  | 'isInfinitalkVideoModel'
   | 'isWan27VideoModel'
   | 'isKlingV3ControlVideoModel'
   | 'isSeedance15VideoModel'
@@ -60,7 +58,6 @@ const buildFal = (overrides: Partial<TestFalSettings> = {}): TestFalSettings => 
   isKlingO3EditMode: false,
   isLipsyncVideoModel: false,
   isHeygenV3LipsyncVideoModel: false,
-  isInfinitalkVideoModel: false,
   isWan27VideoModel: false,
   isKlingV3ControlVideoModel: false,
   isSeedance15VideoModel: false,
@@ -121,7 +118,7 @@ describe('useSelectionState (image references)', () => {
     expect(onReferenceLimit).toHaveBeenCalledWith(7);
   });
 
-  it.each([{ modelId: KREA_3_MODEL_ID, limit: 7 }, { modelId: GPT_IMAGE_2_EDIT_MODEL_ID, limit: 9 }, { modelId: GPT_IMAGE_25_MODEL_ID, limit: 15 }, { modelId: IDEOGRAM_45_MODEL_ID, limit: 4 }])('trims $modelId references when annotate reserves an input slot', ({ modelId, limit }) => {
+  it.each([{ modelId: KREA_3_MODEL_ID, limit: 7 }, { modelId: GPT_IMAGE_25_MODEL_ID, limit: 15 }, { modelId: IDEOGRAM_46_MODEL_ID, limit: 4 }])('trims $modelId references when annotate reserves an input slot', ({ modelId, limit }) => {
     const images = Array.from({ length: limit }, (_, index) => buildCanvasMedia(`ref-${index + 1}`));
     const onReferenceLimit = vi.fn();
     const { result, rerender } = renderHook(
@@ -155,14 +152,14 @@ describe('useSelectionState (image references)', () => {
     expect(result.current.referenceImageIds).toHaveLength(limit);
   });
 
-  it('does not apply GPT Image 2 reference caps or annotate slot offsets while Google is active', () => {
+  it('does not apply Krea 3 reference caps or annotate slot offsets while Google is active', () => {
     const images = Array.from({ length: 14 }, (_, index) => buildCanvasMedia(`ref-${index + 1}`));
     const onReferenceLimit = vi.fn();
     const { result } = renderHook(() => useSelectionState({
       images,
       apiProvider: 'google',
       fal: buildFal({
-        falModelId: GPT_IMAGE_2_EDIT_MODEL_ID,
+        falModelId: KREA_3_MODEL_ID,
       }),
       tool: Tool.ANNOTATE,
       onError: vi.fn(),
@@ -175,6 +172,6 @@ describe('useSelectionState (image references)', () => {
 
     expect(result.current.referenceImageIds).toEqual(images.slice(0, 13).map(image => image.id));
     expect(onReferenceLimit).toHaveBeenCalledWith(13);
-    expect(onReferenceLimit).not.toHaveBeenCalledWith(8);
+    expect(onReferenceLimit).not.toHaveBeenCalledWith(6);
   });
 });

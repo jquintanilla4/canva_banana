@@ -1,23 +1,28 @@
 import { getDesktopBridge, workspaceStorageKey } from './runtimeConfig';
 import { getWorkspaceSignal } from './workspaceSession';
 import {
-  OPENROUTER_CHAT_MODELS,
+  isCanvasAgentModelId,
   OPENROUTER_MAX_CHAT_MESSAGES,
   OPENROUTER_MAX_MESSAGE_CHARS,
   type OpenRouterChatMessage,
-  type OpenRouterChatModelId,
+  type CanvasAgentModelId,
 } from './openRouterChatService';
+import { normalizeTranscriptEntries } from './canvasAgent/transcript';
+import type { ChatTranscriptEntry } from './canvasAgent/transcriptTypes';
 
 export type ChatConversation = {
   id: string;
   title: string;
-  model: OpenRouterChatModelId;
+  model: CanvasAgentModelId;
   messages: OpenRouterChatMessage[];
   createdAt: number;
   updatedAt: number;
   pinned?: boolean; // undefined/false => unpinned.
   folderId?: string | null; // undefined/null => unfiled; otherwise a ChatFolder.id.
   titleCustomized?: boolean; // true => user renamed the chat; suppress title auto-derivation.
+  entries?: ChatTranscriptEntry[];
+  autoApprove?: boolean;
+  blindTestKey?: string;
 };
 
 export type ChatFolder = {
@@ -55,11 +60,6 @@ let desktopLoadRequestId = 0;
 const getBridge = () => (typeof window !== 'undefined' ? getDesktopBridge()?.chatHistory : undefined);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object';
-
-const CHAT_MODEL_IDS = new Set<OpenRouterChatModelId>(OPENROUTER_CHAT_MODELS.map(model => model.id)); // Saved models must still be available.
-
-const isOpenRouterChatModelId = (value: unknown): value is OpenRouterChatModelId =>
-  typeof value === 'string' && CHAT_MODEL_IDS.has(value as OpenRouterChatModelId);
 
 const normalizeChatMessage = (value: unknown): OpenRouterChatMessage | null => {
   if (!isRecord(value)) {
@@ -122,7 +122,7 @@ const normalizeConversation = (value: unknown): ChatConversation | null => {
   if (
     typeof value.id !== 'string' ||
     typeof value.title !== 'string' ||
-    !isOpenRouterChatModelId(value.model) ||
+    !isCanvasAgentModelId(value.model) ||
     typeof value.createdAt !== 'number' ||
     typeof value.updatedAt !== 'number'
   ) {
@@ -150,6 +150,16 @@ const normalizeConversation = (value: unknown): ChatConversation | null => {
   }
   if (typeof value.titleCustomized === 'boolean') {
     conversation.titleCustomized = value.titleCustomized;
+  }
+  const entries = normalizeTranscriptEntries(value.entries);
+  if (entries) {
+    conversation.entries = entries;
+  }
+  if (value.autoApprove === true) {
+    conversation.autoApprove = true;
+  }
+  if (typeof value.blindTestKey === 'string' && value.blindTestKey) {
+    conversation.blindTestKey = value.blindTestKey;
   }
   return conversation;
 };

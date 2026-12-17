@@ -3,7 +3,6 @@ export const KEYBOARD_SHORTCUT_LABELS = {
   freeSelect: 'F',
   pan: 'H',
   note: 'N',
-  videoPromptArea: 'G',
   brush: 'B',
   erase: 'E',
   recordAudio: 'M',
@@ -13,6 +12,8 @@ export const KEYBOARD_SHORTCUT_LABELS = {
   zoomToFit: '.',
   generate: 'Cmd/Ctrl+Enter',
   presentationMode: 'Cmd/Ctrl+Shift+P',
+  bypassNodes: 'Cmd/Ctrl+B',
+  groupNodes: 'Cmd/Ctrl+G',
   cancel: 'Esc',
   confirm: 'Enter',
 } as const;

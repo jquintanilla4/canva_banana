@@ -3,10 +3,23 @@ import { SEEDREAM_55_DEFAULTS, getSeedream55ImageSizeOptions, getSeedream55Model
 import { GPT_IMAGE_26_DEFAULTS, GPT_IMAGE_26_IMAGE_SIZE_OPTIONS, isGptImage26Model, isGptImage26Quality, isGptImage26Background, isGptImage26ReasoningEffort, isGptImage26OutputFormat, type GptImage26Quality, type GptImage26Background, type GptImage26ReasoningEffort, type GptImage26OutputFormat } from '../services/gptImage26Config';
 import { getRuntimeConfig } from '../services/runtimeConfig';
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { IDEOGRAM_45_DEFAULTS, IDEOGRAM_45_IMAGE_SIZE_OPTIONS, isIdeogram45Model, isIdeogram45Quality, isIdeogram45EditPrecision, normalizeIdeogram45Quality } from '../services/ideogram45Config';
+import {
+  IDEOGRAM_46_DEFAULTS,
+  IDEOGRAM_46_IMAGE_SIZE_OPTIONS,
+  isIdeogram46AnnotationMode,
+  isIdeogram46Background,
+  isIdeogram46ContextWindow,
+  isIdeogram46EditPrecision,
+  isIdeogram46Model,
+  isIdeogram46Over2kSize,
+  isIdeogram46Quality,
+  normalizeIdeogram46ContextWindowBox,
+  normalizeIdeogram46Quality,
+} from '../services/ideogram46Config';
 import { NANO_BANANA_DEFAULTS, isNanoBananaThinkingLevel } from '../services/nanoBananaConfig';
+import { NANO_BANANA_3_DEFAULTS, resolveNanoBanana3Settings, type NanoBanana3Settings } from '../services/nanoBanana3Config';
 import { getNanoBananaAspectRatioOptionsForProvider } from '../services/nanoBananaAspectRatioPolicy';
-import { GPT_IMAGE_2_IMAGE_SIZE_OPTIONS, GPT_IMAGE_2_DEFAULTS } from '../services/gptImage2Config';
+import { normalizeSeedanceSelections } from '../services/seedanceSelections';
 import { GPT_IMAGE_25_IMAGE_SIZE_OPTIONS } from '../services/gptImage25Config';
 import { TOKENHUB_GPT_IMAGE_25_DEFAULTS, TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS, isTokenHubGptImage25Model, isTokenHubGptImage25Variant, isTokenHubGptImage25Background, isTokenHubGptImage25Quality, type TokenHubGptImage25Variant, type TokenHubGptImage25Background, type TokenHubGptImage25Quality } from '../services/tokenHubGptImage25Config';
 import { TOKENHUB_NANO_BANANA_DEFAULTS, isTokenHubNanoBananaThinkingLevel } from '../services/tokenHubNanoBananaConfig';
@@ -14,15 +27,35 @@ import { KREA_3_DEFAULTS, KREA_3_IMAGE_SIZE_OPTIONS, isKrea3Model, isKrea3Varian
 import { GROK_IMAGE_DEFAULTS, isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat, type GrokImageAspectRatio, type GrokImageResolution, type GrokImageQuality, type GrokImageOutputFormat } from '../services/grokImageConfig';
 import { resolveHappyWanSettings, type HappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, isKlingV4VideoModel as isKlingV4VideoModelId, isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from '../services/klingV4Config';
+import { KLING_V45_DEFAULTS, isKlingV45VideoModel as isKlingV45VideoModelId, isKlingV45Resolution, isKlingV45AspectRatio, isKlingV45Duration } from '../services/klingV45Config';
+import {
+  MUSE_VIDEO_2_DEFAULTS,
+  isMuseVideo2AspectRatio,
+  isMuseVideo2Duration,
+  isMuseVideo2Model as isMuseVideo2ModelId,
+  isMuseVideo2Resolution,
+  isMuseVideo2Variant,
+} from '../services/museVideo2Config';
 import type {
   KlingV4Variant,
   KlingV4Resolution,
   KlingV4AspectRatio,
   KlingV4Duration,
+  KlingV45Resolution,
+  KlingV45AspectRatio,
+  KlingV45Duration,
+  MuseVideo2Variant,
+  MuseVideo2Resolution,
+  MuseVideo2AspectRatio,
+  MuseVideo2Duration,
   NanoBananaThinkingLevel,
   ApiProviderId,
-  Ideogram45Quality,
-  Ideogram45EditPrecision,
+  Ideogram46Quality,
+  Ideogram46EditPrecision,
+  Ideogram46Background,
+  Ideogram46AnnotationMode,
+  Ideogram46ContextWindow,
+  Ideogram46ContextWindowBox,
   GptImage25Variant,
   GptImage25Background,
   GptImage25Quality,
@@ -49,7 +82,6 @@ import {
   isGptImage25Background,
   isGptImage25Quality,
   FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
-  GPT_IMAGE_2_EDIT_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
   KLING_V3_CONTROL_VIDEO_MODEL_ID,
@@ -57,7 +89,6 @@ import {
   KLING_V3_VIDEO_MODEL_ID,
   KLING_VIDEO_MODEL_ID,
   SYNC_LIPSYNC_MODEL_ID,
-  INFINITALK_VIDEO_MODEL_ID,
   WAN_ANIMATE_MODEL_ID,
   WAN_VISION_ENHANCER_MODEL_ID,
   WAN_27_VIDEO_MODEL_ID,
@@ -74,8 +105,6 @@ import {
   getFalNumImageMaxForModel,
   isFlux3ImageAspectRatio,
   isFlux3ImageResolution,
-  isGptImage2Model,
-  isGptImage2QualitySelectionValue,
   isGrokImagineVideoAspectRatioSelectionValue,
   isGrokImagineVideoDurationSelectionValue,
   isGrokImagineVideoResolutionSelectionValue,
@@ -88,26 +117,19 @@ import {
   isFalImageModelId,
   isFalVideoModelId,
   isRetiredVideoModelId,
-  isSeedreamModelId,
-  isSeedreamV5LiteModelId,
-  isSeedreamV5ProModelId,
   normalizeFalModelId,
   isVeo31AspectRatioSelectionValue,
   isVeo31DurationSelectionValue,
   isVeo31ResolutionSelectionValue,
   isVeo31Variant,
   normalizeVeo31Variant,
-  getSeedreamAspectRatioOptions,
-  getSeedreamImageSizeOptions,
   isSeedance2AspectRatioSelectionValue,
-  isSeedance2DurationSelectionValue,
   isSeedance2OutputFormatSelectionValue,
   isSeedance2VolcengineDurationSelectionValue,
   isJimengSeedance2ModelVersion,
   isSeedance2VolcengineModel,
   isSeedance2ResolutionSelectionValue,
   isSeedance2Variant,
-  getProviderSafeSeedance2Variant,
   getVolcengineSafeSeedance2Settings,
   isSeedance2VideoModel as isSeedance2VideoModelId,
   isFalSeedance25VideoModel,
@@ -130,8 +152,6 @@ import {
   isFlux3Duration,
   isFlux3Resolution,
   isFlux3Variant,
-  normalizeJimengSeedance25AspectRatio,
-  normalizeJimengSeedance25Duration,
   isUnavailableLegacyTransferModelId,
   normalizeMiniMaxH3AspectRatioForVariant,
   RECRAFT_V4_PRO_DEFAULT_BACKGROUND_COLOR,
@@ -143,11 +163,12 @@ import {
   applyGenerationTransferOptions,
   resolveGenerationTransferModelId,
   resolveGenerationTransferOptions,
+  type GenerationTransferOptionSetters,
+  type GenerationTransferOptions,
 } from '../utils/generationTransferSettings';
 import { getFlux3ModePolicy } from '../utils/flux3';
 import type {
   FalAspectRatioSelectionValue,
-  FalGptImage2QualitySelectionValue,
   FalImageModelId,
   FalImageSizeSelectionValue,
   FalModelId,
@@ -161,10 +182,6 @@ import type {
   KlingV3DurationSelectionValue,
   KlingV3ShotDurationSelectionValue,
   KlingVariant,
-  InfinitalkAccelerationSelectionValue,
-  InfinitalkDurationSelectionValue,
-  InfinitalkResolutionSelectionValue,
-  InfinitalkSeedSelectionValue,
   GrokImagineVideoAspectRatioSelectionValue,
   GrokImagineVideoDurationSelectionValue,
   GrokImagineVideoResolutionSelectionValue,
@@ -208,6 +225,21 @@ import type {
   Seedance25Variant,
 } from '../services/modelConfig';
 
+type OptionKeyWithoutSetter =
+  | 'canvasModel'
+  | 'flux2MaxImageSize'
+  | 'fluxImageBoundingBoxes'
+  | 'heygenEndTime'
+  | 'heygenStartTime'
+  | 'heygenTimingResolved'
+  | 'ideogram45EditPrecision'
+  | 'ideogram45Quality'
+  | 'klingO1KeepAudio'
+  | 'klingO1Variant'
+  | 'negativePrompt';
+
+export type GenerationSetterKey = Exclude<keyof GenerationTransferOptions, OptionKeyWithoutSetter>;
+
 type UseFalSettingsArgs = {
   apiProvider: ApiProviderId;
 };
@@ -216,6 +248,8 @@ type FalDerivedState = {
   falModelId: FalModelId;
   isVideoMode: boolean;
   isKlingV4VideoModel: boolean;
+  isKlingV45VideoModel: boolean;
+  isMuseVideo2Model: boolean;
   isKlingVideoModel: boolean;
   isKlingV3VideoModel: boolean;
   isKlingO3VideoModel: boolean;
@@ -223,7 +257,6 @@ type FalDerivedState = {
   isWanAnimateVideoModel: boolean;
   isLipsyncVideoModel: boolean;
   isHeygenV3LipsyncVideoModel: boolean;
-  isInfinitalkVideoModel: boolean;
   isGrokImagineVideoModel: boolean;
   isWan27VideoModel: boolean;
   isMiniMaxH3VideoModel: boolean;
@@ -236,7 +269,6 @@ type FalDerivedState = {
   isJimengSeedance2VideoModel: boolean;
   isVeo31VideoModel: boolean;
   isFlux3ImageModel: boolean;
-  isGptImage2Model: boolean;
   isUpscaleModel: boolean;
   isKlingProVideoSelection: boolean;
   isKlingO3EditMode: boolean;
@@ -250,6 +282,13 @@ type FalHandlers = {
   handleKlingV4ResolutionChange: (value: string) => void;
   handleKlingV4AspectRatioChange: (value: string) => void;
   handleKlingV4DurationChange: (value: string) => void;
+  handleKlingV45ResolutionChange: (value: string) => void;
+  handleKlingV45AspectRatioChange: (value: string) => void;
+  handleKlingV45DurationChange: (value: string) => void;
+  handleMuseVideo2VariantChange: (value: string) => void;
+  handleMuseVideo2ResolutionChange: (value: string) => void;
+  handleMuseVideo2AspectRatioChange: (value: string) => void;
+  handleMuseVideo2DurationChange: (value: string) => void;
   handleKlingVariantChange: (value: string) => void;
   handleKlingV3DurationChange: (value: string) => void;
   handleKlingV3GenerateAudioChange: (value: boolean) => void;
@@ -277,10 +316,6 @@ type FalHandlers = {
   handleHeygenEnableDynamicDurationChange: (value: boolean) => void;
   handleHeygenDisableMusicTrackChange: (value: boolean) => void;
   handleHeygenEnableSpeechEnhancementChange: (value: boolean) => void;
-  handleInfinitalkResolutionChange: (value: string) => void;
-  handleInfinitalkSeedChange: (value: string) => void;
-  handleInfinitalkAccelerationChange: (value: string) => void;
-  handleInfinitalkDurationChange: (value: string) => void;
   handleGrokImagineVideoDurationChange: (value: string) => void;
   handleGrokImagineVideoResolutionChange: (value: string) => void;
   handleGrokImagineVideoAspectRatioChange: (value: string) => void;
@@ -330,9 +365,10 @@ type FalHandlers = {
   handleRecraftColorChange: (index: number, value: string) => void;
   handleRecraftAddColor: () => void;
   handleRecraftRemoveColor: () => void;
+  handleRecraftColorsChange: (values: string[]) => void;
   handleNanoBananaWebSearchChange: (value: string) => void;
   handleNanoBananaThinkingLevelChange: (value: string) => void;
-  handleGptImage2QualityChange: (value: string) => void;
+  handleNanoBanana3Change: (next: NanoBanana3Settings) => void;
   handleSeedream55BackgroundChange: (value: string) => void;
   handleSeedream55OutputFormatChange: (value: string) => void;
   handleGptImage26QualityChange: (value: string) => void;
@@ -342,8 +378,13 @@ type FalHandlers = {
   handleGptImage26FrameDurationMsChange: (value: string) => void;
   handleGptImage26OutputFormatChange: (value: string) => void;
   handleGptImage25QualityChange: (value: string) => void;
-  handleIdeogram45QualityChange: (value: string) => void;
-  handleIdeogram45EditPrecisionChange: (value: string) => void;
+  handleIdeogram46QualityChange: (value: string, preserveSourceSize?: boolean) => void;
+  handleIdeogram46EditPrecisionChange: (value: string) => void;
+  handleIdeogram46BackgroundChange: (value: string) => void;
+  handleIdeogram46PromptExpansionChange: (value: string) => void;
+  handleIdeogram46AnnotationModeChange: (value: string) => void;
+  handleIdeogram46ContextWindowChange: (value: string) => void;
+  handleIdeogram46ContextWindowBoxChange: (box: Ideogram46ContextWindowBox | undefined) => void;
   handleGptImage25BackgroundChange: (value: string) => void;
   handleGptImage25VariantChange: (value: string) => void;
   handleTokenHubGptImage25QualityChange: (value: string) => void;
@@ -384,6 +425,20 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   setKlingV4Resolution: Dispatch<SetStateAction<KlingV4Resolution>>;
   setKlingV4AspectRatio: Dispatch<SetStateAction<KlingV4AspectRatio>>;
   setKlingV4Duration: Dispatch<SetStateAction<KlingV4Duration>>;
+  klingV45Resolution: KlingV45Resolution;
+  klingV45AspectRatio: KlingV45AspectRatio;
+  klingV45Duration: KlingV45Duration;
+  setKlingV45Resolution: Dispatch<SetStateAction<KlingV45Resolution>>;
+  setKlingV45AspectRatio: Dispatch<SetStateAction<KlingV45AspectRatio>>;
+  setKlingV45Duration: Dispatch<SetStateAction<KlingV45Duration>>;
+  museVideo2Variant: MuseVideo2Variant;
+  museVideo2Resolution: MuseVideo2Resolution;
+  museVideo2AspectRatio: MuseVideo2AspectRatio;
+  museVideo2Duration: MuseVideo2Duration;
+  setMuseVideo2Variant: Dispatch<SetStateAction<MuseVideo2Variant>>;
+  setMuseVideo2Resolution: Dispatch<SetStateAction<MuseVideo2Resolution>>;
+  setMuseVideo2AspectRatio: Dispatch<SetStateAction<MuseVideo2AspectRatio>>;
+  setMuseVideo2Duration: Dispatch<SetStateAction<MuseVideo2Duration>>;
   klingVariant: KlingVariant;
   klingV3Duration: KlingV3DurationSelectionValue;
   klingV3GenerateAudio: boolean;
@@ -411,10 +466,6 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   heygenEnableDynamicDuration: boolean;
   heygenDisableMusicTrack: boolean;
   heygenEnableSpeechEnhancement: boolean;
-  infinitalkResolution: InfinitalkResolutionSelectionValue;
-  infinitalkSeed: InfinitalkSeedSelectionValue;
-  infinitalkAcceleration: InfinitalkAccelerationSelectionValue;
-  infinitalkDuration: InfinitalkDurationSelectionValue;
   grokImagineVideoDuration: GrokImagineVideoDurationSelectionValue;
   grokImagineVideoResolution: GrokImagineVideoResolutionSelectionValue;
   grokImagineVideoAspectRatio: GrokImagineVideoAspectRatioSelectionValue;
@@ -469,7 +520,7 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   recraftColors: RecraftRgbColor[];
   nanoBananaWebSearch: boolean;
   nanoBananaThinkingLevel: NanoBananaThinkingLevel;
-  gptImage2Quality: FalGptImage2QualitySelectionValue;
+  nanoBanana3: NanoBanana3Settings;
   seedream55Background: Seedream55Background;
   seedream55OutputFormat: Seedream55OutputFormat;
   gptImage26Quality: GptImage26Quality;
@@ -479,8 +530,13 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   gptImage26FrameDurationMs: number;
   gptImage26OutputFormat: GptImage26OutputFormat;
   gptImage25Quality: GptImage25Quality;
-  ideogram45Quality: Ideogram45Quality;
-  ideogram45EditPrecision: Ideogram45EditPrecision;
+  ideogram46Quality: Ideogram46Quality;
+  ideogram46EditPrecision: Ideogram46EditPrecision;
+  ideogram46Background: Ideogram46Background;
+  ideogram46PromptExpansion: boolean;
+  ideogram46AnnotationMode: Ideogram46AnnotationMode;
+  ideogram46ContextWindow: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox: Ideogram46ContextWindowBox | undefined;
   gptImage25Background: GptImage25Background;
   gptImage25Variant: GptImage25Variant;
   tokenHubGptImage25Quality: TokenHubGptImage25Quality;
@@ -534,10 +590,6 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   setHeygenEnableDynamicDuration: Dispatch<SetStateAction<boolean>>;
   setHeygenDisableMusicTrack: Dispatch<SetStateAction<boolean>>;
   setHeygenEnableSpeechEnhancement: Dispatch<SetStateAction<boolean>>;
-  setInfinitalkResolution: Dispatch<SetStateAction<InfinitalkResolutionSelectionValue>>;
-  setInfinitalkSeed: Dispatch<SetStateAction<InfinitalkSeedSelectionValue>>;
-  setInfinitalkAcceleration: Dispatch<SetStateAction<InfinitalkAccelerationSelectionValue>>;
-  setInfinitalkDuration: Dispatch<SetStateAction<InfinitalkDurationSelectionValue>>;
   setGrokImagineVideoDuration: Dispatch<SetStateAction<GrokImagineVideoDurationSelectionValue>>;
   setGrokImagineVideoResolution: Dispatch<SetStateAction<GrokImagineVideoResolutionSelectionValue>>;
   setGrokImagineVideoAspectRatio: Dispatch<SetStateAction<GrokImagineVideoAspectRatioSelectionValue>>;
@@ -589,7 +641,6 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   setRecraftImageSize: Dispatch<SetStateAction<RecraftV4ProImageSizeSelectionValue>>;
   setRecraftBackgroundColor: Dispatch<SetStateAction<RecraftRgbColor>>;
   setRecraftColors: Dispatch<SetStateAction<RecraftRgbColor[]>>;
-  setGptImage2Quality: Dispatch<SetStateAction<FalGptImage2QualitySelectionValue>>;
   setGptImage26Quality: Dispatch<SetStateAction<GptImage26Quality>>;
   setGptImage26Background: Dispatch<SetStateAction<GptImage26Background>>;
   setGptImage26ReasoningEffort: Dispatch<SetStateAction<GptImage26ReasoningEffort>>;
@@ -632,6 +683,13 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const [klingV4Resolution, setKlingV4Resolution] = useState<KlingV4Resolution>(KLING_V4_DEFAULTS.klingV4Resolution);
   const [klingV4AspectRatio, setKlingV4AspectRatio] = useState<KlingV4AspectRatio>(KLING_V4_DEFAULTS.klingV4AspectRatio);
   const [klingV4Duration, setKlingV4Duration] = useState<KlingV4Duration>(KLING_V4_DEFAULTS.klingV4Duration);
+  const [klingV45Resolution, setKlingV45Resolution] = useState<KlingV45Resolution>(KLING_V45_DEFAULTS.klingV45Resolution);
+  const [klingV45AspectRatio, setKlingV45AspectRatio] = useState<KlingV45AspectRatio>(KLING_V45_DEFAULTS.klingV45AspectRatio);
+  const [klingV45Duration, setKlingV45Duration] = useState<KlingV45Duration>(KLING_V45_DEFAULTS.klingV45Duration);
+  const [museVideo2Variant, setMuseVideo2Variant] = useState<MuseVideo2Variant>(MUSE_VIDEO_2_DEFAULTS.museVideo2Variant);
+  const [museVideo2Resolution, setMuseVideo2Resolution] = useState<MuseVideo2Resolution>(MUSE_VIDEO_2_DEFAULTS.museVideo2Resolution);
+  const [museVideo2AspectRatio, setMuseVideo2AspectRatio] = useState<MuseVideo2AspectRatio>(MUSE_VIDEO_2_DEFAULTS.museVideo2AspectRatio);
+  const [museVideo2Duration, setMuseVideo2Duration] = useState<MuseVideo2Duration>(MUSE_VIDEO_2_DEFAULTS.museVideo2Duration);
   const [klingV3Duration, setKlingV3Duration] = useState<KlingV3DurationSelectionValue>('5');
   const [klingV3GenerateAudio, setKlingV3GenerateAudio] = useState<boolean>(true);
   const [klingV3CfgScale, setKlingV3CfgScale] = useState<KlingV3CfgScaleSelectionValue>('0.5');
@@ -658,10 +716,6 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const [heygenEnableDynamicDuration, setHeygenEnableDynamicDuration] = useState<boolean>(true); // HeyGen duration matching default.
   const [heygenDisableMusicTrack, setHeygenDisableMusicTrack] = useState<boolean>(false); // HeyGen keeps music by default.
   const [heygenEnableSpeechEnhancement, setHeygenEnableSpeechEnhancement] = useState<boolean>(false); // HeyGen speech enhancement default off.
-  const [infinitalkResolution, setInfinitalkResolution] = useState<InfinitalkResolutionSelectionValue>('480p');
-  const [infinitalkSeed, setInfinitalkSeed] = useState<InfinitalkSeedSelectionValue>('42');
-  const [infinitalkAcceleration, setInfinitalkAcceleration] = useState<InfinitalkAccelerationSelectionValue>('regular');
-  const [infinitalkDuration, setInfinitalkDuration] = useState<InfinitalkDurationSelectionValue>('5s');
   const [grokImagineVideoDuration, setGrokImagineVideoDuration] = useState<GrokImagineVideoDurationSelectionValue>('6');
   const [grokImagineVideoResolution, setGrokImagineVideoResolution] = useState<GrokImagineVideoResolutionSelectionValue>('720p');
   const [grokImagineVideoAspectRatio, setGrokImagineVideoAspectRatio] = useState<GrokImagineVideoAspectRatioSelectionValue>('auto');
@@ -716,7 +770,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const [recraftColors, setRecraftColors] = useState<RecraftRgbColor[]>([]);
   const [nanoBananaWebSearch, setNanoBananaWebSearch] = useState<boolean>(NANO_BANANA_DEFAULTS.nanoBananaWebSearch);
   const [nanoBananaThinkingLevel, setNanoBananaThinkingLevel] = useState<NanoBananaThinkingLevel>(NANO_BANANA_DEFAULTS.nanoBananaThinkingLevel);
-  const [gptImage2Quality, setGptImage2Quality] = useState<FalGptImage2QualitySelectionValue>(GPT_IMAGE_2_DEFAULTS.gptImage2Quality);
+  const [nanoBanana3, setNanoBanana3] = useState<NanoBanana3Settings>(() => resolveNanoBanana3Settings(NANO_BANANA_3_DEFAULTS));
   const [seedream55Background, setSeedream55Background] = useState<Seedream55Background>(SEEDREAM_55_DEFAULTS.seedream55Background);
   const [seedream55OutputFormat, setSeedream55OutputFormat] = useState<Seedream55OutputFormat>(SEEDREAM_55_DEFAULTS.seedream55OutputFormat);
   const [gptImage26Quality, setGptImage26Quality] = useState<GptImage26Quality>(GPT_IMAGE_26_DEFAULTS.gptImage26Quality);
@@ -726,11 +780,13 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const [gptImage26FrameDurationMs, setGptImage26FrameDurationMs] = useState<number>(GPT_IMAGE_26_DEFAULTS.gptImage26FrameDurationMs);
   const [gptImage26OutputFormat, setGptImage26OutputFormat] = useState<GptImage26OutputFormat>(GPT_IMAGE_26_DEFAULTS.gptImage26OutputFormat);
   const [gptImage25Quality, setGptImage25Quality] = useState<GptImage25Quality>(GPT_IMAGE_25_DEFAULTS.gptImage25Quality);
-  const [ideogram45Settings, setIdeogram45Settings] = useState<{ quality: Ideogram45Quality; editPrecision: Ideogram45EditPrecision }>({
-    quality: IDEOGRAM_45_DEFAULTS.ideogram45Quality,
-    editPrecision: IDEOGRAM_45_DEFAULTS.ideogram45EditPrecision,
-  }); // Precision and its compatible quality change together.
-  const { quality: ideogram45Quality, editPrecision: ideogram45EditPrecision } = ideogram45Settings;
+  const [ideogram46Quality, setIdeogram46Quality] = useState<Ideogram46Quality>(IDEOGRAM_46_DEFAULTS.ideogram46Quality);
+  const [ideogram46EditPrecision, setIdeogram46EditPrecision] = useState<Ideogram46EditPrecision>(IDEOGRAM_46_DEFAULTS.ideogram46EditPrecision);
+  const [ideogram46Background, setIdeogram46Background] = useState<Ideogram46Background>(IDEOGRAM_46_DEFAULTS.ideogram46Background);
+  const [ideogram46PromptExpansion, setIdeogram46PromptExpansion] = useState<boolean>(IDEOGRAM_46_DEFAULTS.ideogram46PromptExpansion);
+  const [ideogram46AnnotationMode, setIdeogram46AnnotationMode] = useState<Ideogram46AnnotationMode>(IDEOGRAM_46_DEFAULTS.ideogram46AnnotationMode);
+  const [ideogram46ContextWindow, setIdeogram46ContextWindow] = useState<Ideogram46ContextWindow>(IDEOGRAM_46_DEFAULTS.ideogram46ContextWindow);
+  const [ideogram46ContextWindowBox, setIdeogram46ContextWindowBox] = useState<Ideogram46ContextWindowBox | undefined>(undefined);
   const [gptImage25Background, setGptImage25Background] = useState<GptImage25Background>(GPT_IMAGE_25_DEFAULTS.gptImage25Background);
   const [gptImage25Variant, setGptImage25Variant] = useState<GptImage25Variant>(GPT_IMAGE_25_DEFAULTS.gptImage25Variant);
   const [tokenHubGptImage25Quality, setTokenHubGptImage25Quality] = useState<TokenHubGptImage25Quality>(TOKENHUB_GPT_IMAGE_25_DEFAULTS.tokenHubGptImage25Quality);
@@ -761,6 +817,8 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   );
   const isVideoMode = falModelMode === 'video';
   const isKlingV4VideoModel = isVideoMode && isKlingV4VideoModelId(falVideoModelId);
+  const isKlingV45VideoModel = isVideoMode && isKlingV45VideoModelId(falVideoModelId);
+  const isMuseVideo2Model = isVideoMode && isMuseVideo2ModelId(falVideoModelId);
   const isKlingVideoModel = isVideoMode && falVideoModelId === KLING_VIDEO_MODEL_ID;
   const isKlingV3VideoModel = isVideoMode && falVideoModelId === KLING_V3_VIDEO_MODEL_ID;
   const isKlingO3VideoModel = isVideoMode && isKlingO3VideoModelId(falVideoModelId);
@@ -768,7 +826,6 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const isWanAnimateVideoModel = isVideoMode && falVideoModelId === WAN_ANIMATE_MODEL_ID;
   const isLipsyncVideoModel = isVideoMode && falVideoModelId === SYNC_LIPSYNC_MODEL_ID;
   const isHeygenV3LipsyncVideoModel = isVideoMode && falVideoModelId === HEYGEN_V3_LIPSYNC_MODEL_ID;
-  const isInfinitalkVideoModel = isVideoMode && falVideoModelId === INFINITALK_VIDEO_MODEL_ID;
   const isGrokImagineVideoModel = isVideoMode && falVideoModelId === GROK_IMAGINE_VIDEO_MODEL_ID;
   const isWan27VideoModel = isVideoMode && falVideoModelId === WAN_27_VIDEO_MODEL_ID;
   const isMiniMaxH3VideoModel = isVideoMode && falVideoModelId === MINIMAX_H3_VIDEO_MODEL_ID;
@@ -785,11 +842,9 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   );
   const isVeo31VideoModel = isVideoMode && falVideoModelId === VEO_31_IMAGE_TO_VIDEO_MODEL_ID;
   const isFlux3ImageModel = !isVideoMode && falImageModelId === FLUX_3_TEXT_TO_IMAGE_MODEL_ID;
-  const isGptImage2ModelSelection = !isVideoMode && isGptImage2Model(falImageModelId);
   const isUpscaleModel = !isVideoMode && (falModelId === CRYSTAL_UPSCALER_MODEL_ID || falModelId === SEEDVR_UPSCALER_MODEL_ID);
   const isKlingProVideoSelection = apiProvider === 'fal' && isKlingVideoModel && klingVariant === 'pro';
   const isKlingO3EditMode = isKlingO3VideoModel && klingO3Variant === 'edit';
-  const isSeedreamModel = isSeedreamModelId(falModelId);
 
   // Non-FAL providers cannot use video mode; reset when switching providers.
   useEffect(() => {
@@ -815,44 +870,19 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     }
   }, [falVideoModelId]);
 
-  useEffect(() => { // Multi-frame reads only jimengMultiframe* state, so it needs no normalization in this effect.
-    if (isSeedance2VideoModelId(falVideoModelId) && getProviderSafeSeedance2Variant(falVideoModelId, seedance2Variant) !== seedance2Variant) {
-      setSeedance2Variant('reference'); // Edit/Extend only exist on Volcengine; other Seedance 2 providers fall back to Reference.
-    }
-    if (falVideoModelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID && seedance2JimengModelVersion !== 'seedance2.0_vip' && (seedance2Resolution === '1080p' || seedance2Resolution === '4k')) {
-      setSeedance2Resolution('720p');
-    }
-    if (falVideoModelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID && seedance2Resolution === '480p') {
-      setSeedance2Resolution('720p');
-    }
-    if (falVideoModelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID && seedance2AspectRatio === 'adaptive') {
-      setSeedance2AspectRatio('16:9');
-    }
-    if (falVideoModelId === JIMENG_SEEDANCE_25_VIDEO_MODEL_ID && seedance25AspectRatio === 'adaptive') {
-      setSeedance25AspectRatio(normalizeJimengSeedance25AspectRatio(seedance25AspectRatio));
-    }
-    if (falVideoModelId === JIMENG_SEEDANCE_25_VIDEO_MODEL_ID && seedance25Duration === 'auto') {
-      setSeedance25Duration(normalizeJimengSeedance25Duration(seedance25Duration));
-    }
-    const supportsVolcengineAutoDuration = isVolcengineSeedance2VideoModel(falVideoModelId);
-    if (isVolcengineSeedance2VideoModel(falVideoModelId)) {
-      const safe = getVolcengineSafeSeedance2Settings(seedance2VolcengineModel, {
-        seedance2Variant,
-        seedance2AspectRatio,
-        seedance2Resolution,
-        seedance2Duration,
-        seedance2CameraFixed,
-      });
-      if (safe.seedance2AspectRatio !== seedance2AspectRatio) setSeedance2AspectRatio(safe.seedance2AspectRatio);
-      if (safe.seedance2Resolution !== seedance2Resolution) setSeedance2Resolution(safe.seedance2Resolution);
-      if (safe.seedance2Duration !== seedance2Duration) setSeedance2Duration(safe.seedance2Duration);
-      if (safe.seedance2CameraFixed !== seedance2CameraFixed) setSeedance2CameraFixed(safe.seedance2CameraFixed);
-    } else if (isSeedance2VideoModelId(falVideoModelId) && falVideoModelId !== JIMENG_SEEDANCE_2_VIDEO_MODEL_ID && seedance2Resolution === '4k') {
-      setSeedance2Resolution('1080p');
-    }
-    if (isSeedance2VideoModelId(falVideoModelId) && !supportsVolcengineAutoDuration && !isSeedance2DurationSelectionValue(seedance2Duration)) {
-      setSeedance2Duration('5'); // Fal and Jimeng still require an explicit Seedance 2.0 duration.
-    }
+  useEffect(() => {
+    const current = {
+      seedance2Variant, seedance2JimengModelVersion, seedance2VolcengineModel, seedance2AspectRatio, seedance2Resolution,
+      seedance2Duration, seedance2CameraFixed, seedance25AspectRatio, seedance25Duration,
+    };
+    const safe = normalizeSeedanceSelections(falVideoModelId, current);
+    if (safe.seedance2Variant !== seedance2Variant) setSeedance2Variant(safe.seedance2Variant);
+    if (safe.seedance2AspectRatio !== seedance2AspectRatio) setSeedance2AspectRatio(safe.seedance2AspectRatio);
+    if (safe.seedance2Resolution !== seedance2Resolution) setSeedance2Resolution(safe.seedance2Resolution);
+    if (safe.seedance2Duration !== seedance2Duration) setSeedance2Duration(safe.seedance2Duration);
+    if (safe.seedance2CameraFixed !== seedance2CameraFixed) setSeedance2CameraFixed(safe.seedance2CameraFixed);
+    if (safe.seedance25AspectRatio !== seedance25AspectRatio) setSeedance25AspectRatio(safe.seedance25AspectRatio);
+    if (safe.seedance25Duration !== seedance25Duration) setSeedance25Duration(safe.seedance25Duration);
   }, [falVideoModelId, seedance2AspectRatio, seedance2CameraFixed, seedance2JimengModelVersion, seedance2VolcengineModel, seedance2Resolution, seedance2Variant, seedance2Duration, seedance25AspectRatio, seedance25Duration]);
 
   useEffect(() => {
@@ -952,16 +982,11 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     if (apiProvider !== 'google' && falModelMode === 'video') {
       return;
     }
-    const aspectRatioOptions = apiProvider === 'google'
-      ? getNanoBananaAspectRatioOptionsForProvider(falModelId, apiProvider)
-      : isSeedreamModel
-        ? getSeedreamAspectRatioOptions(falModelId)
-        : getNanoBananaAspectRatioOptionsForProvider(falModelId, apiProvider);
-    const validOptions = aspectRatioOptions.map(option => option.value);
-    if (!validOptions.includes(falAspectRatioSelection)) {
+    const aspectRatioOptions = getNanoBananaAspectRatioOptionsForProvider(falModelId, apiProvider);
+    if (!aspectRatioOptions.some(option => option.value === falAspectRatioSelection)) {
       setFalAspectRatioSelection('default');
     }
-  }, [apiProvider, falModelId, falModelMode, falAspectRatioSelection, isSeedreamModel]);
+  }, [apiProvider, falModelId, falModelMode, falAspectRatioSelection]);
 
   useEffect(() => {
     if (falModelMode === 'video') {
@@ -973,31 +998,22 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       }
       return;
     }
-    if (isKrea3Model(falModelId) || falModelId === GPT_IMAGE_2_EDIT_MODEL_ID || isGptImage25Model(falModelId) || isGptImage26Model(falModelId) || isTokenHubGptImage25Model(falModelId)) {
+    if (isKrea3Model(falModelId) || isGptImage25Model(falModelId) || isGptImage26Model(falModelId) || isTokenHubGptImage25Model(falModelId)) {
       const validImageSizeOptions = isKrea3Model(falModelId) ? KREA_3_IMAGE_SIZE_OPTIONS
         : isGptImage26Model(falModelId) ? GPT_IMAGE_26_IMAGE_SIZE_OPTIONS
         : isTokenHubGptImage25Model(falModelId) ? TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS
-        : isGptImage25Model(falModelId) ? GPT_IMAGE_25_IMAGE_SIZE_OPTIONS : GPT_IMAGE_2_IMAGE_SIZE_OPTIONS;
+        : GPT_IMAGE_25_IMAGE_SIZE_OPTIONS;
       if (!validImageSizeOptions.some(option => option.value === falImageSizeSelection)) {
-        setFalImageSizeSelection('auto'); // GPT Image 2 defaults to auto size in the UI.
-      }
-      return;
-    }
-    if (isIdeogram45Model(falModelId)) {
-      if (!IDEOGRAM_45_IMAGE_SIZE_OPTIONS.some(option => option.value === falImageSizeSelection)) {
         setFalImageSizeSelection('auto');
       }
       return;
     }
-    if (!isSeedreamModel) {
-      return;
+    if (isIdeogram46Model(falModelId)) {
+      if (!IDEOGRAM_46_IMAGE_SIZE_OPTIONS.some(option => option.value === falImageSizeSelection)) {
+        setFalImageSizeSelection('auto');
+      }
     }
-    const validImageSizeOptions = getSeedreamImageSizeOptions(falModelId).map(option => option.value);
-    if (!validImageSizeOptions.includes(falImageSizeSelection)) {
-      const fallback = isSeedreamV5LiteModelId(falModelId) || isSeedreamV5ProModelId(falModelId) ? 'auto_2K' : 'default'; // Seedream 5 defaults to auto_2K.
-      setFalImageSizeSelection(fallback);
-    }
-  }, [falModelId, falModelMode, falImageSizeSelection, isSeedreamModel]);
+  }, [falModelId, falModelMode, falImageSizeSelection]);
 
   const handleModelModeChange = useCallback((mode: FalModelMode) => {
     setFalModelMode(mode);
@@ -1051,6 +1067,34 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const handleKlingV4DurationChange = useCallback((value: string) => {
     if (isKlingV4Duration(value) && (value !== 'source' || klingV4Variant === 'edit')) setKlingV4Duration(value);
   }, [klingV4Variant]);
+
+  const handleKlingV45ResolutionChange = useCallback((value: string) => {
+    if (isKlingV45Resolution(value)) setKlingV45Resolution(value);
+  }, []);
+
+  const handleKlingV45AspectRatioChange = useCallback((value: string) => {
+    if (isKlingV45AspectRatio(value)) setKlingV45AspectRatio(value);
+  }, []);
+
+  const handleKlingV45DurationChange = useCallback((value: string) => {
+    if (isKlingV45Duration(value)) setKlingV45Duration(value);
+  }, []);
+
+  const handleMuseVideo2VariantChange = useCallback((value: string) => {
+    if (isMuseVideo2Variant(value)) setMuseVideo2Variant(value);
+  }, []);
+
+  const handleMuseVideo2ResolutionChange = useCallback((value: string) => {
+    if (isMuseVideo2Resolution(value)) setMuseVideo2Resolution(value);
+  }, []);
+
+  const handleMuseVideo2AspectRatioChange = useCallback((value: string) => {
+    if (isMuseVideo2AspectRatio(value)) setMuseVideo2AspectRatio(value);
+  }, []);
+
+  const handleMuseVideo2DurationChange = useCallback((value: string) => {
+    if (isMuseVideo2Duration(value)) setMuseVideo2Duration(value);
+  }, []);
 
   const handleKlingV3DurationChange = useCallback((value: string) => {
     if (isKlingV3DurationSelectionValue(value)) {
@@ -1180,30 +1224,6 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
 
   const handleHeygenEnableSpeechEnhancementChange = useCallback((value: boolean) => {
     setHeygenEnableSpeechEnhancement(Boolean(value));
-  }, []);
-
-  const handleInfinitalkResolutionChange = useCallback((value: string) => {
-    if (value === '480p' || value === '720p') {
-      setInfinitalkResolution(value);
-    }
-  }, []);
-
-  const handleInfinitalkSeedChange = useCallback((value: string) => {
-    if (value === '42' || value === 'random') {
-      setInfinitalkSeed(value);
-    }
-  }, []);
-
-  const handleInfinitalkAccelerationChange = useCallback((value: string) => {
-    if (value === 'none' || value === 'regular' || value === 'high') {
-      setInfinitalkAcceleration(value);
-    }
-  }, []);
-
-  const handleInfinitalkDurationChange = useCallback((value: string) => {
-    if (value === '5s' || value === '6s' || value === '10s' || value === '12s') {
-      setInfinitalkDuration(value);
-    }
   }, []);
 
   const handleGrokImagineVideoDurationChange = useCallback((value: string) => {
@@ -1497,6 +1517,10 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     setRecraftColors(prev => prev.slice(0, Math.max(0, prev.length - 1)));
   }, []);
 
+  const handleRecraftColorsChange = useCallback((values: string[]) => {
+    setRecraftColors(values.flatMap(value => recraftHexToRgb(value) ?? []).slice(0, RECRAFT_V4_PRO_MAX_COLORS));
+  }, []);
+
   const handleSeedream55BackgroundChange = useCallback((value: string) => {
     if (isSeedream55Background(value)) setSeedream55Background(value);
   }, []);
@@ -1569,15 +1593,29 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const handleGrokImageOutputFormatChange = useCallback((value: string) => {
     if (isGrokImageOutputFormat(value)) setGrokImageOutputFormat(value);
   }, []);
-  const handleIdeogram45QualityChange = useCallback((value: string) => {
-    if (isIdeogram45Quality(value)) {
-      setIdeogram45Settings(prev => ({ ...prev, quality: normalizeIdeogram45Quality(value, true, prev.editPrecision) }));
+  const handleIdeogram46QualityChange = useCallback((value: string, preserveSourceSize = false) => {
+    if (isIdeogram46Quality(value)) {
+      const isOver2k = isIdeogram46Model(falModelId) && !preserveSourceSize && isIdeogram46Over2kSize(falImageSizeSelection);
+      setIdeogram46Quality(normalizeIdeogram46Quality(value, isOver2k));
     }
+  }, [falModelId, falImageSizeSelection]);
+  const handleIdeogram46EditPrecisionChange = useCallback((value: string) => {
+    if (isIdeogram46EditPrecision(value)) setIdeogram46EditPrecision(value);
   }, []);
-  const handleIdeogram45EditPrecisionChange = useCallback((value: string) => {
-    if (isIdeogram45EditPrecision(value)) {
-      setIdeogram45Settings(prev => ({ editPrecision: value, quality: normalizeIdeogram45Quality(prev.quality, true, value) }));
-    }
+  const handleIdeogram46BackgroundChange = useCallback((value: string) => {
+    if (isIdeogram46Background(value)) setIdeogram46Background(value);
+  }, []);
+  const handleIdeogram46PromptExpansionChange = useCallback((value: string) => {
+    if (value === 'true' || value === 'false') setIdeogram46PromptExpansion(value === 'true');
+  }, []);
+  const handleIdeogram46AnnotationModeChange = useCallback((value: string) => {
+    if (isIdeogram46AnnotationMode(value)) setIdeogram46AnnotationMode(value);
+  }, []);
+  const handleIdeogram46ContextWindowChange = useCallback((value: string) => {
+    if (isIdeogram46ContextWindow(value)) setIdeogram46ContextWindow(value);
+  }, []);
+  const handleIdeogram46ContextWindowBoxChange = useCallback((box: Ideogram46ContextWindowBox | undefined) => {
+    setIdeogram46ContextWindowBox(box ? normalizeIdeogram46ContextWindowBox(box) : undefined);
   }, []);
 
   const handleNanoBananaWebSearchChange = useCallback((value: string) => {
@@ -1586,16 +1624,16 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const handleNanoBananaThinkingLevelChange = useCallback((value: string) => {
     if (isNanoBananaThinkingLevel(value)) setNanoBananaThinkingLevel(value);
   }, []);
-
-  const handleGptImage2QualityChange = useCallback((value: string) => {
-    if (isGptImage2QualitySelectionValue(value)) {
-      setGptImage2Quality(value);
-    }
+  const handleNanoBanana3Change = useCallback((next: NanoBanana3Settings) => {
+    setNanoBanana3(resolveNanoBanana3Settings(next));
   }, []);
 
   const handleFalImageSizeChange = useCallback((value: string) => {
     setFalImageSizeSelection(value as FalImageSizeSelectionValue);
-  }, []);
+    if (isIdeogram46Model(falModelId) && isIdeogram46Over2kSize(value)) {
+      setIdeogram46Quality(prev => normalizeIdeogram46Quality(prev, true));
+    }
+  }, [falModelId]);
 
   const handleFalAspectRatioChange = useCallback((value: string) => {
     setFalAspectRatioSelection(value as FalAspectRatioSelectionValue);
@@ -1679,6 +1717,9 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       setGptImage26FrameCount(GPT_IMAGE_26_DEFAULTS.gptImage26FrameCount);
       setGptImage26FrameDurationMs(GPT_IMAGE_26_DEFAULTS.gptImage26FrameDurationMs);
     }
+    if (isIdeogram46Model(normalizedModelId) && !options.ideogram46ContextWindowBox) {
+      setIdeogram46ContextWindowBox(undefined);
+    }
     applyGenerationTransferOptions(options, {
       imageSizeSelection: setFalImageSizeSelection,
       aspectRatioSelection: setFalAspectRatioSelection,
@@ -1687,7 +1728,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       flux3ImageResolution: setFlux3ImageResolution,
       nanoBananaWebSearch: setNanoBananaWebSearch,
       nanoBananaThinkingLevel: setNanoBananaThinkingLevel,
-      gptImage2Quality: setGptImage2Quality,
+      nanoBanana3: value => setNanoBanana3(resolveNanoBanana3Settings(value)),
       seedream55Background: setSeedream55Background,
       seedream55OutputFormat: setSeedream55OutputFormat,
       gptImage26Quality: setGptImage26Quality,
@@ -1697,8 +1738,13 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       gptImage26FrameDurationMs: setGptImage26FrameDurationMs,
       gptImage26OutputFormat: setGptImage26OutputFormat,
       gptImage25Quality: setGptImage25Quality,
-      ideogram45Quality: value => setIdeogram45Settings(prev => ({ ...prev, quality: value })),
-      ideogram45EditPrecision: value => setIdeogram45Settings(prev => ({ ...prev, editPrecision: value })),
+      ideogram46Quality: setIdeogram46Quality,
+      ideogram46EditPrecision: setIdeogram46EditPrecision,
+      ideogram46Background: setIdeogram46Background,
+      ideogram46PromptExpansion: setIdeogram46PromptExpansion,
+      ideogram46AnnotationMode: setIdeogram46AnnotationMode,
+      ideogram46ContextWindow: setIdeogram46ContextWindow,
+      ideogram46ContextWindowBox: value => setIdeogram46ContextWindowBox(normalizeIdeogram46ContextWindowBox(value)),
       gptImage25Background: setGptImage25Background,
       gptImage25Variant: setGptImage25Variant,
       tokenHubGptImage25Quality: setTokenHubGptImage25Quality,
@@ -1727,6 +1773,13 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       klingV4Resolution: setKlingV4Resolution,
       klingV4AspectRatio: setKlingV4AspectRatio,
       klingV4Duration: setKlingV4Duration,
+      klingV45Resolution: setKlingV45Resolution,
+      klingV45AspectRatio: setKlingV45AspectRatio,
+      klingV45Duration: setKlingV45Duration,
+      museVideo2Variant: setMuseVideo2Variant,
+      museVideo2Resolution: setMuseVideo2Resolution,
+      museVideo2AspectRatio: setMuseVideo2AspectRatio,
+      museVideo2Duration: setMuseVideo2Duration,
       klingV3Duration: setKlingV3Duration,
       klingV3GenerateAudio: setKlingV3GenerateAudio,
       klingV3CfgScale: setKlingV3CfgScale,
@@ -1753,10 +1806,6 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       heygenEnableDynamicDuration: setHeygenEnableDynamicDuration,
       heygenDisableMusicTrack: setHeygenDisableMusicTrack,
       heygenEnableSpeechEnhancement: setHeygenEnableSpeechEnhancement,
-      infinitalkResolution: setInfinitalkResolution,
-      infinitalkSeed: setInfinitalkSeed,
-      infinitalkAcceleration: setInfinitalkAcceleration,
-      infinitalkDuration: setInfinitalkDuration,
       grokImagineVideoDuration: setGrokImagineVideoDuration,
       grokImagineVideoResolution: setGrokImagineVideoResolution,
       grokImagineVideoAspectRatio: setGrokImagineVideoAspectRatio,
@@ -1807,7 +1856,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       recraftImageSize: setRecraftImageSize,
       recraftBackgroundColor: value => setRecraftBackgroundColor({ ...value }),
       recraftColors: value => setRecraftColors(value.map(color => ({ ...color }))),
-    }); // Each restorable control names its setter once; the shared walker skips options the metadata omits.
+    } satisfies Required<Pick<GenerationTransferOptionSetters, GenerationSetterKey>>);
 
     return true; // The supported model and every saved visible control are now restored.
   }, [falVideoModelId]);
@@ -1834,6 +1883,29 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     handleKlingV4AspectRatioChange,
     handleKlingV4DurationChange,
     isKlingV4VideoModel,
+    klingV45Resolution,
+    klingV45AspectRatio,
+    klingV45Duration,
+    setKlingV45Resolution,
+    setKlingV45AspectRatio,
+    setKlingV45Duration,
+    handleKlingV45ResolutionChange,
+    handleKlingV45AspectRatioChange,
+    handleKlingV45DurationChange,
+    isKlingV45VideoModel,
+    museVideo2Variant,
+    museVideo2Resolution,
+    museVideo2AspectRatio,
+    museVideo2Duration,
+    setMuseVideo2Variant,
+    setMuseVideo2Resolution,
+    setMuseVideo2AspectRatio,
+    setMuseVideo2Duration,
+    handleMuseVideo2VariantChange,
+    handleMuseVideo2ResolutionChange,
+    handleMuseVideo2AspectRatioChange,
+    handleMuseVideo2DurationChange,
+    isMuseVideo2Model,
     klingVariant,
     klingV3Duration,
     klingV3GenerateAudio,
@@ -1861,10 +1933,6 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     heygenEnableDynamicDuration,
     heygenDisableMusicTrack,
     heygenEnableSpeechEnhancement,
-    infinitalkResolution,
-    infinitalkSeed,
-    infinitalkAcceleration,
-    infinitalkDuration,
     grokImagineVideoDuration,
     grokImagineVideoResolution,
     grokImagineVideoAspectRatio,
@@ -1919,7 +1987,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     recraftColors,
     nanoBananaWebSearch,
     nanoBananaThinkingLevel,
-    gptImage2Quality,
+    nanoBanana3,
     seedream55Background,
     seedream55OutputFormat,
     gptImage26Quality,
@@ -1929,8 +1997,13 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     gptImage26FrameDurationMs,
     gptImage26OutputFormat,
     gptImage25Quality,
-    ideogram45Quality,
-    ideogram45EditPrecision,
+    ideogram46Quality,
+    ideogram46EditPrecision,
+    ideogram46Background,
+    ideogram46PromptExpansion,
+    ideogram46AnnotationMode,
+    ideogram46ContextWindow,
+    ideogram46ContextWindowBox,
     gptImage25Background,
     gptImage25Variant,
     tokenHubGptImage25Quality,
@@ -1947,7 +2020,6 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     grokImagePassthrough,
     grokImageEnableSafetyChecker,
     isFlux3ImageModel,
-    isGptImage2Model: isGptImage2ModelSelection,
     falImageSizeSelection,
     falAspectRatioSelection,
     falResolutionSelection,
@@ -1963,7 +2035,6 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     isWanAnimateVideoModel,
     isLipsyncVideoModel,
     isHeygenV3LipsyncVideoModel,
-    isInfinitalkVideoModel,
     isGrokImagineVideoModel,
     isVeo31VideoModel,
     isWan27VideoModel,
@@ -2008,10 +2079,6 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     handleHeygenEnableDynamicDurationChange,
     handleHeygenDisableMusicTrackChange,
     handleHeygenEnableSpeechEnhancementChange,
-    handleInfinitalkResolutionChange,
-    handleInfinitalkSeedChange,
-    handleInfinitalkAccelerationChange,
-    handleInfinitalkDurationChange,
     handleGrokImagineVideoDurationChange,
     handleGrokImagineVideoResolutionChange,
     handleGrokImagineVideoAspectRatioChange,
@@ -2061,9 +2128,10 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     handleRecraftColorChange,
     handleRecraftAddColor,
     handleRecraftRemoveColor,
+    handleRecraftColorsChange,
     handleNanoBananaWebSearchChange,
     handleNanoBananaThinkingLevelChange,
-    handleGptImage2QualityChange,
+    handleNanoBanana3Change,
     handleSeedream55BackgroundChange,
     handleSeedream55OutputFormatChange,
     handleGptImage26QualityChange,
@@ -2073,8 +2141,13 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     handleGptImage26FrameDurationMsChange,
     handleGptImage26OutputFormatChange,
     handleGptImage25QualityChange,
-    handleIdeogram45QualityChange,
-    handleIdeogram45EditPrecisionChange,
+    handleIdeogram46QualityChange,
+    handleIdeogram46EditPrecisionChange,
+    handleIdeogram46BackgroundChange,
+    handleIdeogram46PromptExpansionChange,
+    handleIdeogram46AnnotationModeChange,
+    handleIdeogram46ContextWindowChange,
+    handleIdeogram46ContextWindowBoxChange,
     handleGptImage25BackgroundChange,
     handleGptImage25VariantChange,
     handleTokenHubGptImage25QualityChange,
@@ -2128,10 +2201,6 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     setHeygenEnableDynamicDuration,
     setHeygenDisableMusicTrack,
     setHeygenEnableSpeechEnhancement,
-    setInfinitalkResolution,
-    setInfinitalkSeed,
-    setInfinitalkAcceleration,
-    setInfinitalkDuration,
     setGrokImagineVideoDuration,
     setGrokImagineVideoResolution,
     setGrokImagineVideoAspectRatio,
@@ -2183,7 +2252,6 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     setRecraftImageSize,
     setRecraftBackgroundColor,
     setRecraftColors,
-    setGptImage2Quality,
     setGptImage26Quality,
     setGptImage26Background,
     setGptImage26ReasoningEffort,

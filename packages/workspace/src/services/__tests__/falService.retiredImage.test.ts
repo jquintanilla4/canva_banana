@@ -11,13 +11,19 @@ vi.mock('@fal-ai/client', () => ({
 import { fal } from '@fal-ai/client';
 import { Tool } from '../../types';
 import * as client from '../fal/client';
-import { isSeedreamEditModelId, isSeedreamTextToImageModelId, normalizeModelId } from '../fal/models';
+import { isRetiredImageModelId, normalizeModelId } from '../fal/models';
 import { NANO_BANANA_PRO_EDIT_MODEL_ID, NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID } from '../modelConfig';
 import * as runtimeConfig from '../runtimeConfig';
 import { generateImage, generateImageEdit } from '../falService';
 
 const retiredModelIds = [
   'krea/v2/large/text-to-image',
+  'openai/gpt-image-2',
+  'openai/gpt-image-2/edit',
+  'fal-ai/bytedance/seedream/v5/lite/text-to-image',
+  'fal-ai/bytedance/seedream/v5/lite/edit',
+  'bytedance/seedream/v5/pro/text-to-image',
+  'bytedance/seedream/v5/pro/edit',
   'fal-ai/bytedance/seedream/v4/edit',
   'fal-ai/bytedance/seedream/v4/text-to-image',
   'fal-ai/bytedance/seedream/v4.5/edit',
@@ -102,8 +108,7 @@ describe('falService retired image models', () => {
 
   it.each(retiredModelIds)('does not normalize %s into a supported endpoint or a default', modelId => {
     expect(normalizeModelId(modelId)).toBe(modelId);
-    expect(isSeedreamEditModelId(modelId)).toBe(false);
-    expect(isSeedreamTextToImageModelId(modelId)).toBe(false);
+    expect(isRetiredImageModelId(modelId)).toBe(true);
   });
 
   it.each(['generation', 'edit'] as const)('keeps the implicit image %s default usable', async operation => {

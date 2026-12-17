@@ -118,6 +118,10 @@ export const DesktopSettingsModal: React.FC<DesktopSettingsModalProps> = ({
     setMessage(null);
     try {
       const nextStatus = await getDesktopBridge().saveSettings(savePayload);
+      if (nextStatus.notApplied) {
+        setMessage({ key: 'settings.notApplied' });
+        return;
+      }
       updateStatus(nextStatus);
       setValues(buildEmptyValues());
       setMessage({ key: 'settings.applied' });
@@ -137,6 +141,10 @@ export const DesktopSettingsModal: React.FC<DesktopSettingsModalProps> = ({
     setMessage(null);
     try {
       const nextStatus = await getDesktopBridge().clearSettings([key]);
+      if (nextStatus.notApplied) {
+        setMessage({ key: 'settings.notApplied' });
+        return;
+      }
       updateStatus(nextStatus);
       setValues(prev => ({ ...prev, [key]: '' }));
       setMessage(`${key} cleared.`);
@@ -156,6 +164,10 @@ export const DesktopSettingsModal: React.FC<DesktopSettingsModalProps> = ({
     setMessage(null);
     try {
       const nextStatus = await getDesktopBridge().restartServices();
+      if (nextStatus.notApplied) {
+        setMessage({ key: 'settings.notApplied' });
+        return;
+      }
       updateStatus(nextStatus);
       setMessage('Services restarted.');
     } catch (err) {
