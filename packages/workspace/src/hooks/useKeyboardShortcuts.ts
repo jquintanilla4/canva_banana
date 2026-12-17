@@ -1,6 +1,7 @@
 import { isWorkspaceEventTarget } from '../services/runtimeConfig';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AppMode, Tool } from '../types';
+import { isTextInput } from '../utils/textInput';
 import { findViewMode } from '../utils/viewModeShortcuts';
 import type { WorkspaceMode } from '../utils/workspaceLayout';
 
@@ -29,17 +30,6 @@ export function useKeyboardShortcuts(args: KeyboardShortcutsArgs) {
   const latest = useRef(args);
   useLayoutEffect(() => { latest.current = args; });
   useEffect(() => {
-    // Guard against hijacking shortcuts while typing in inputs.
-    const isTextInput = (target: EventTarget | null): boolean => {
-      const el = target as HTMLElement | null;
-      if (!el || !(el instanceof HTMLElement)) {
-        return false;
-      }
-      if (el instanceof HTMLInputElement && el.type === 'range') return false;
-      const tagName = el.tagName;
-      return tagName === 'INPUT' || tagName === 'TEXTAREA' || el.isContentEditable || !!el.closest('input, textarea, [contenteditable="true"]');
-    };
-
     const isViewFocused = (): boolean => {
       const activeElement = document.activeElement;
       if (!activeElement || !(activeElement instanceof HTMLElement)) {
@@ -171,7 +161,7 @@ export function useKeyboardShortcuts(args: KeyboardShortcutsArgs) {
         onToolChange(Tool.NOTE);
         return;
       }
-      if (key === 'b') {
+      if (key === 'b' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         if (appMode !== 'CANVAS') {
           onToolChange(Tool.BRUSH);
         }

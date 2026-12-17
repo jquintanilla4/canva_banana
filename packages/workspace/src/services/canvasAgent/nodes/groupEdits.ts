@@ -15,7 +15,7 @@ export const describeGroups = ({ view }: NodeGraphReading): AgentNodeGroup[] => 
   return view.groups.map(({ id, title, color, nodeIds }) => ({ id, title, color: COLOR_NAMES[color], nodeIds: nodeIds.map(toFlowId) }));
 };
 
-const unknownGroup = ({ view }: NodeGraphReading, groupId: string): AgentNodeProblem => ({
+export const unknownGroup = ({ view }: NodeGraphReading, groupId: string): AgentNodeProblem => ({
   ok: false, code: 'unknown_group', message: 'That group id is not in the node view. Nothing was changed.',
   details: { groupId, groups: view.groups.map(({ id, title }) => ({ id, title })) },
 });

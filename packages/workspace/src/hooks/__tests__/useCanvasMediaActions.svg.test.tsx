@@ -18,7 +18,7 @@ const setup = (format: 'svg' | 'gif' = 'svg') => {
   const original = image(format);
   let state: AppState = { images: [original], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH };
   const args = { images: state.images, displayedImages: state.images, hasSingleImageSelected: true, primaryImageId: original.id,
-    selectedImageIds: [original.id], setState: vi.fn((update: (previous: AppState) => AppState) => { state = update(state); }),
+    selectedImageIds: [original.id], getCanvasDocument: () => ({ version: 1 }), setState: vi.fn((update: (previous: AppState) => AppState) => { state = update(state); }),
     setSelectedImageIds: vi.fn(), setReferenceImageIds: vi.fn(), setTool: vi.fn(), setError: vi.fn(), setToastMessage: vi.fn(), setLiveImages: vi.fn(), handleCommit: vi.fn() };
   return { args, original, get state() { return state; } };
 };

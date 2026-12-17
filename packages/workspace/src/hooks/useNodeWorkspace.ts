@@ -7,6 +7,7 @@ import type { CanvasEditApi } from '../components/Canvas';
 import type { NodeItemCommands, NodeItemStates } from '../components/nodes/NodeViewContext';
 import { localizeModelStatus } from '../localization/modelUiCopy';
 import type { UiMessage } from '../localization/uiMessage';
+import { areAllBypassed, canBypass } from '../services/nodeGraph/bypass';
 import type { NodeOpenState } from '../services/nodeGraph/nodeMetrics';
 import type { NodeEditors } from '../services/nodeGraph/nodeEditors';
 import type { NodeRunStore } from '../services/nodeGraph/runStore';
@@ -77,7 +78,8 @@ type NodeWorkspaceArgs = {
   openNote: (noteId: string) => void;
   panCanvasTo: (anchor: Point) => void;
   soundItemIds: ReadonlySet<string> | null;
-  onFilesDrop: (files: FileList, point: Point, place?: PlaceUploads) => void;
+  onFilesDrop: (files: ArrayLike<File>, point: Point, place?: PlaceUploads) => Promise<readonly string[]>;
+  refuseLink: () => void;
   copyText: (text: string) => void;
   showMessage: (message: UiMessage) => void;
   isItemBusy: boolean;
@@ -116,6 +118,7 @@ export type NodeWorkspace = {
   isDragging: boolean;
   selection: NodeSelectionActions;
   openUpload: () => void;
+  pasteFiles: (files: readonly File[]) => void;
 };
 
 const NO_IDS: ReadonlySet<string> = new Set();
@@ -288,14 +291,16 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
     latest.current.view.setShowSettings(isShown);
   }, [edits]);
 
-  const placeFiles = useCallback((files: FileList, target: UploadTarget) => {
+  const placeFiles = useCallback((files: ArrayLike<File>, target: UploadTarget) => {
     const replaced = target.replacesId === undefined ? undefined : edits.read().view.nodes.find(({ id }) => id === edits.resolve(target.replacesId ?? ''));
     if (replaced?.kind === 'media' && replaced.itemId) stopCanvasMediaPlaybackByIds(latest.current.images, [replaced.itemId]);
-    latest.current.onFilesDrop(files, { x: 0, y: 0 }, (state, added) => {
+    return latest.current.onFilesDrop(files, { x: 0, y: 0 }, (state, added) => {
       const placed = placeImagesAfterCanvasTail(state.images, added);
       return attachItems({ ...state, images: [...state.images, ...placed] }, placed, target, getOpenState());
     });
   }, [edits, getOpenState]);
+  const refuseLink = useCallback(() => latest.current.refuseLink(), []);
+  const pasteFiles = useCallback((files: readonly File[]) => nodeViewApiRef.current?.addFiles(files), []);
   const copyText = useCallback((text: string) => latest.current.copyText(text), []);
   const selectedNodes = graph.nodes.filter(({ selected }) => selected);
   const selectedItems = images.filter(({ id }) => graph.outlinedItemIds.has(id));
@@ -305,11 +310,14 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
   const selection: NodeSelectionActions = {
     itemCount: selectedItems.length,
     canGroup: selectedNodes.length > 0,
+    canBypass: selectedNodes.some(({ data }) => canBypass(data.view)),
+    isBypassed: areAllBypassed(selectedNodes.map(({ data }) => data.view)),
     isFavorite,
     deletes: hasStoredNode ? 'nodes' : graph.outlinedItemIds.size > 0 ? 'items' : null,
     toggleFavorite: () => itemActions.onSetFavorites(selectedItemIds, !isFavorite),
     download: () => args.downloadItems(selectedItemIds),
     group: () => nodeViewApiRef.current?.groupSelected(),
+    toggleBypass: () => nodeViewApiRef.current?.toggleBypass(),
     remove: () => {
       if (hasStoredNode) nodeViewApiRef.current?.removeSelected();
       else args.deleteItems([...graph.outlinedItemIds]);
@@ -434,6 +442,7 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
     isDragging,
     selection,
     openUpload,
+    pasteFiles,
     zoom: isNodePaneActive ? nodeZoom : canvasZoom,
     shownMap,
     nodeViewProps: {
@@ -457,6 +466,7 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
       isItemBusy,
       showsDetails,
       placeFiles,
+      refuseLink,
       copyText,
       onDraggingChange: setIsDragging,
       focusToken: view.focus?.token ?? 0,

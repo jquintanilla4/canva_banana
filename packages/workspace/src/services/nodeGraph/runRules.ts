@@ -21,14 +21,14 @@ import { isUpscalerModel, type RecipeInputIds } from './recipeOptions';
 import type { DrawingKind, NodeInputPortId, NodeRecipe } from './types';
 
 export type NodeRunFailure =
-  | { code: 'unknown_node' | 'not_runnable' | 'prompt_required' | 'instruction_required' | 'loop' }
+  | { code: 'unknown_node' | 'not_runnable' | 'prompt_required' | 'instruction_required' | 'loop' | 'bypassed' }
   | { code: 'text_too_long'; limit: number }
   | { code: 'tool_range' | 'already_transcribed' }
   | { code: 'tool_size'; limit: number }
   | { code: 'unsupported_tool'; tool: string }
   | { code: 'settings'; message: string }
   | { code: 'retired_model' | 'unknown_model'; modelId: string }
-  | { code: 'input_missing' | 'input_waiting' | 'input_empty' | 'input_required'; port: NodeInputPortId }
+  | { code: 'input_missing' | 'input_waiting' | 'input_empty' | 'input_bypassed' | 'input_required'; port: NodeInputPortId }
   | { code: 'input_conflict'; ports: readonly NodeInputPortId[] }
   | { code: 'too_many_inputs'; port: NodeInputPortId; limit: number; mediaType?: CanvasMediaType }
   | { code: 'video_required' | 'visual_required'; port: NodeInputPortId }
@@ -112,6 +112,18 @@ const findImageFailure = ({ recipe, options, wiredPorts }: RunRuleInput): NodeRu
     if (settings.mode === 'svg' || isNanoBanana3VideoRoute(settings, wiredPorts.has('sourceVideo'))) return null;
   }
   return { code: 'input_required', port: 'source' };
+};
+
+type PortPair = readonly [NodeInputPortId, NodeInputPortId];
+
+export const listConflictingPorts = ({ modelId, options }: Pick<NodeRecipe, 'modelId' | 'options'>): readonly PortPair[] => {
+  if (modelId === GROK_IMAGINE_VIDEO_MODEL_ID) return [['start', 'sourceVideo']];
+  if (isKlingV4VideoModel(modelId)) return options.klingV4Variant === 'edit' ? [] : [['start', 'references'], ['end', 'references']];
+  if (!isHappyWanVideoModel(modelId)) return [];
+  return [
+    ['start', 'references'], ['end', 'references'], ['start', 'sourceVideo'], ['end', 'sourceVideo'],
+    ...(options.happyWan?.action === 'extend' ? [['references', 'sourceVideo'] as const] : []),
+  ];
 };
 
 const findHappyWanFailure = ({ options, ids, wiredPorts }: RunRuleInput): NodeRunFailure | null => {

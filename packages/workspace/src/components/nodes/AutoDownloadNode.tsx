@@ -3,6 +3,7 @@ import type { NodeProps } from '@xyflow/react';
 import type { MessageKey } from '../../../../localization/index.mjs';
 import { IDLE_AUTO_DOWNLOAD, type AutoDownloadState } from '../../hooks/useAutoDownloads';
 import { useLocale } from '../../localization/LocaleProvider';
+import { isBypassed } from '../../services/nodeGraph/bypass';
 import type { AutoDownloadNodeView } from '../../services/nodeGraph/deriveGraph';
 import type { FlowNode, FlowNodeData } from '../../services/nodeGraph/flowElements';
 import { FolderIcon } from '../Icons';
@@ -51,6 +52,7 @@ const AutoDownloadBody = ({ id, data, view }: { id: string; data: FlowNodeData; 
   const hasFolder = folder !== undefined || !choosesFolder;
   const hasFiles = data.inputs.some(({ wires }) => wires.some(({ item, isUnused }) => item && !isUnused));
   const chooseFolder = () => { void autoDownloads.chooseFolder(id); };
+  const isOff = isBypassed(view);
   const needsNewFolder = !hasFolder || state.problem === 'unknown';
   return (
     <>
@@ -74,13 +76,13 @@ const AutoDownloadBody = ({ id, data, view }: { id: string; data: FlowNodeData; 
           </PlainField>
         )}
       </div>
-      <NodeFooter note={<span role="status"><SaveNote state={state} hasFolder={hasFolder} /></span>}>
+      <NodeFooter note={<span role="status">{isOff && !state.isSaving ? t('nodes.blocked.bypassed') : <SaveNote state={state} hasFolder={hasFolder} />}</span>}>
         {needsNewFolder && <button type="button" onClick={chooseFolder} className={PRIMARY_CLASS_NAME}>{t('nodes.autoDownload.chooseFolder')}</button>}
         {!needsNewFolder && state.problem === 'needs_permission' && (
           <button type="button" onClick={() => { void autoDownloads.allow(id); }} className={PRIMARY_CLASS_NAME}>{t('nodes.autoDownload.allow')}</button>
         )}
         {!needsNewFolder && state.problem !== 'needs_permission' && (
-          <button type="button" disabled={state.isSaving || !hasFiles} onClick={() => autoDownloads.saveNow(id)} title={t('nodes.autoDownload.saveNowHint')} className={ACTION_CLASS_NAME}>
+          <button type="button" disabled={isOff || state.isSaving || !hasFiles} onClick={() => autoDownloads.saveNow(id)} title={t('nodes.autoDownload.saveNowHint')} className={ACTION_CLASS_NAME}>
             {t(state.problem ? 'nodes.autoDownload.tryAgain' : 'nodes.autoDownload.saveNow')}
           </button>
         )}

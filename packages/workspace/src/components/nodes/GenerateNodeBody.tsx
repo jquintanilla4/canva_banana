@@ -41,7 +41,7 @@ const withRecipe = (view: GraphView, nodeId: string, recipe: NodeRecipe): GraphV
   )),
 });
 
-const EMPTY_VIEW: GraphView = { nodes: [], edges: [], positions: {}, sizes: {}, openNodeIds: new Set(), nodeIdByItemId: new Map(), groups: [] };
+const EMPTY_VIEW: GraphView = { nodes: [], edges: [], runEdges: [], positions: {}, sizes: {}, openNodeIds: new Set(), nodeIdByItemId: new Map(), groups: [] };
 
 const RunNote = ({ id, data: { run, runPosition, view, pickedItem } }: { id: string; data: FlowNodeData }) => {
   const { t } = useLocale();

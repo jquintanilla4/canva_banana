@@ -25,20 +25,21 @@ import { getGroupFrame } from '../../services/nodeGraph/groups';
 import { getClipElement } from '../../services/mediaPosition';
 import { createChosenNode, DUPLICATE_OFFSET, type AddChoice, type ItemToolChoice } from '../../services/nodeGraph/newNodes';
 import type { NodeGroup } from '../../services/nodeGraph/types';
-import type { FlowEdge, FlowNode } from '../../services/nodeGraph/flowElements';
+import { getShortName, type FlowEdge, type FlowNode } from '../../services/nodeGraph/flowElements';
 import type { NotePins } from '../../services/nodeGraph/notePins';
 import type { NodeEditors } from '../../services/nodeGraph/nodeEditors';
 import { getNodeTitle, getPortColor } from '../../services/nodeGraph/nodePresentation';
-import { describeRefusal } from '../../services/nodeGraph/nodeMessages';
+import { describeRefusal, listNames } from '../../services/nodeGraph/nodeMessages';
 import { nodeThumbnails } from '../../services/nodeGraph/thumbnailCache';
 import { getNewestWorkflow } from '../../services/nodeGraph/graphFocus';
 import {
   MAX_NODE_ZOOM, MIN_NODE_ZOOM, clampNodeZoom, fitNodes, getEditingViewport, getNodeLod, getNodesOnScreen, getOpeningViewport, getReadableViewport,
-  holdPlace, isMostlyOffScreen, keepBottomClear, restoreViewport, revealBox, type NodeBox, type NodeSubject, type NodeViewport, type PaneSize,
+  holdPlace, isFullyOnScreen, isMostlyOffScreen, keepBottomClear, restoreViewport, revealBox, type NodeBox, type NodeSubject, type NodeViewport, type PaneSize,
 } from '../../services/nodeGraph/nodeViewport';
 import type { NodeViewPlace } from '../../services/nodeGraph/nodeViewPlace';
 import { getWorkspaceRoot } from '../../services/runtimeConfig';
 import type { CanvasRect, Point } from '../../types';
+import { readDragKind } from '../../utils/dragContent';
 import { SIDE_PANEL_TOP_OFFSET } from '../../utils/floatingPanelLayout';
 import type { MapState } from '../../utils/workspaceLayout';
 import { createValueStore, type ValueStore } from '../../utils/valueStore';
@@ -94,8 +95,10 @@ export type NodeViewApi = {
   runSelected: () => void;
   openAddMenu: (anchor?: HTMLElement) => void;
   chooseFiles: () => void;
+  addFiles: (files: readonly File[]) => void;
   removeSelected: () => void;
   groupSelected: () => void;
+  toggleBypass: () => void;
   getViewport: () => NodeViewport;
   getCenter: () => Point | null;
   showViewport: (viewport: NodeViewport) => void;
@@ -125,7 +128,8 @@ export type NodeViewProps = {
   templates: NodeTemplates;
   isItemBusy: boolean;
   showsDetails: boolean;
-  placeFiles: (files: FileList, target: UploadTarget) => void;
+  placeFiles: (files: ArrayLike<File>, target: UploadTarget) => Promise<readonly string[]>;
+  refuseLink: () => void;
   copyText: (text: string) => void;
   onDraggingChange: (isDragging: boolean) => void;
   focusToken: number;
@@ -143,7 +147,8 @@ export type NodeViewProps = {
   topInset?: number;
 };
 
-type AddRequest = { anchor: PopoverAnchor; position: Point; link?: NodeLink; filter?: AddFilter };
+type AddRequest = { anchor: PopoverAnchor; position: Point; link?: NodeLink; usesSelection?: boolean; filter?: AddFilter };
+type ArrivedUploads = { itemIds: readonly string[]; intoId?: string };
 type WorkflowsRequest = { anchor: PopoverAnchor; center?: Point; savedNodeIds?: readonly string[] };
 type ChainRequestView = { title: string; review: ChainReview };
 type WireMenuRequest = { kind: 'connect' | 'disconnect'; nodeId: string; anchor: HTMLElement };
@@ -160,7 +165,15 @@ const isCanvasHoldingFocus = (): boolean => {
   return !active || active === document.body || active.closest('[data-canvas-root="true"]') !== null;
 };
 
-const hasFiles = (event: DragEvent<HTMLElement>): boolean => [...event.dataTransfer.types].includes('Files');
+const CHOICES_WITHOUT_INPUT: readonly AddChoice[] = ['media', 'text'];
+
+const holdsMedia = ({ data: { pickedItem, outputType } }: FlowNode): boolean => pickedItem !== undefined && outputType !== undefined && outputType !== 'text';
+
+const isEmptySlot = ({ data: { view } }: FlowNode): boolean => view.kind === 'media' && view.itemId === null;
+
+const getFlowNodeId = (target: EventTarget): string | undefined => (
+  target instanceof Element ? target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined
+);
 
 const readObstacles = (pane: HTMLElement): CanvasRect[] => {
   const origin = pane.getBoundingClientRect();
@@ -272,7 +285,7 @@ const FocusChip = ({ shown, total, topInset, onShowAll }: { shown: number; total
 };
 
 const NodeFlow = ({
-  graph, edits, editors, models, items, itemStates, nodeNotes, editing: { start: startEdit, activeFlowId }, runNode, cancelRun, dismissInterrupted, liveTexts, autoDownloads, runs, openKeys, chains, templates, isItemBusy, showsDetails, placeFiles, copyText, onDraggingChange,
+  graph, edits, editors, models, items, itemStates, nodeNotes, editing: { start: startEdit, activeFlowId }, runNode, cancelRun, dismissInterrupted, liveTexts, autoDownloads, runs, openKeys, chains, templates, isItemBusy, showsDetails, placeFiles, refuseLink, copyText, onDraggingChange,
   focusToken, isActive, trackpadMode, scaleStore, viewApiRef, openingViewportRef, viewPlace, documentVersion, onClearFocus,
   toggleFold, showSettings, onShowSettingsChange, map, topInset = 0,
 }: NodeViewProps) => {
@@ -558,16 +571,28 @@ const NodeFlow = ({
     return { x: x + width + NEXT_NODE_GAP, y };
   }, []);
 
+  const listSelectedMedia = useCallback((): FlowNode[] => {
+    const { nodes: current, selectedFlowIds: selectedIds } = latest.current;
+    return selectedIds.flatMap(selectedId => current.find(node => node.id === selectedId && holdsMedia(node)) ?? []);
+  }, []);
+
   const getNewNodePosition = useCallback((): Point => {
     const { nodes: current, selectedFlowIds: [selectedId, ...others] } = latest.current;
     const selectedNode = others.length === 0 ? current.find(({ id }) => id === selectedId) : undefined;
     if (selectedNode) return getPositionBeside(selectedNode.id);
+    const media = listSelectedMedia();
+    if (media.length > 0) {
+      return {
+        x: Math.max(...media.map(({ position, width = 0 }) => position.x + width)) + NEXT_NODE_GAP,
+        y: Math.min(...media.map(({ position }) => position.y)),
+      };
+    }
     const center = screenToFlowPosition(getPaneCenter());
     return { x: center.x - NEW_NODE_OFFSET.x, y: center.y - NEW_NODE_OFFSET.y };
-  }, [getPaneCenter, getPositionBeside, screenToFlowPosition]);
+  }, [getPaneCenter, getPositionBeside, listSelectedMedia, screenToFlowPosition]);
 
   const openAddMenu = useCallback((anchor?: HTMLElement) => {
-    setAddRequest({ anchor: anchor ?? getPaneCenter(), position: getNewNodePosition() });
+    setAddRequest({ anchor: anchor ?? getPaneCenter(), position: getNewNodePosition(), usesSelection: true });
   }, [getNewNodePosition, getPaneCenter]);
 
   const getLinkFilter = useCallback((link: NodeLink): AddFilter | undefined => {
@@ -585,6 +610,52 @@ const NodeFlow = ({
     });
   }, [getLinkFilter, screenToFlowPosition]);
 
+  const connections = useNodeConnections({ edits, nodes: graph.nodes, selectedIds: selectedFlowIds, notify, announce, onDropOnPane: openLinkedAddMenu, t });
+  const { connecting, connectFrom, describeProblem, reportLinks } = connections;
+
+  const arrivedUploads = useRef<readonly ArrivedUploads[]>([]);
+  const showArrivedUploads = useCallback(() => {
+    const { graph: { view, ids }, nodes: current } = latest.current;
+    const root = rootRef.current;
+    if (!view || !root) return;
+    const findUploaded = (itemIds: readonly string[]) => itemIds.flatMap(itemId => {
+      const nodeId = view.nodeIdByItemId.get(itemId);
+      return current.find(({ id }) => nodeId !== undefined && id === ids.toFlowId(nodeId)) ?? [];
+    });
+    const batches = arrivedUploads.current;
+    const isShown = ({ itemIds: waiting }: ArrivedUploads): boolean => findUploaded(waiting).length === waiting.length;
+    const ready = batches.filter(isShown);
+    const last = ready.at(-1);
+    if (!last) return;
+    arrivedUploads.current = batches.slice(batches.indexOf(last) + 1);
+    ready.slice(0, -1).forEach(batch => {
+      const target = current.find(({ id }) => id === batch.intoId);
+      if (target) reportLinks(edits.findLeftOut(batch.itemIds, target.id), getShortName(target.data, t));
+    });
+    const { itemIds, intoId } = last;
+    const uploaded = findUploaded(itemIds);
+    const into = current.find(({ id }) => id === intoId);
+    const shown = into ? [...uploaded, into] : uploaded;
+    onClearFocus();
+    setSelectedEdgeId(null);
+    selectNodes((into ? [into] : uploaded).map(({ id }) => id));
+    if (into) reportLinks(edits.findLeftOut(itemIds, into.id), getShortName(into.data, t));
+    else announce(t('nodes.added', { node: listNames(uploaded.map(({ data }) => getShortName(data, t)), t) }));
+    const [only, ...others] = shown;
+    if (others.length === 0) revealNode(only.id);
+    else if (!shown.every(node => isFullyOnScreen(toNodeBox(node), getViewport(), getPaneSize(root)))) latest.current.fit(shown.map(({ id }) => id));
+  }, [announce, edits, getViewport, onClearFocus, reportLinks, revealNode, selectNodes, t]);
+  useEffect(showArrivedUploads, [nodes, showArrivedUploads]);
+
+  const addFiles = useCallback((files: ArrayLike<File>, target: UploadTarget) => {
+    void placeFiles(files, target).then(itemIds => {
+      const staysInPlace = target.replacesId !== undefined || (target.slotId !== undefined && itemIds.length === 1);
+      if (itemIds.length === 0 || staysInPlace) return;
+      arrivedUploads.current = [...arrivedUploads.current, { itemIds, intoId: target.intoId }];
+      showArrivedUploads();
+    });
+  }, [placeFiles, showArrivedUploads]);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadTarget = useRef<UploadTarget>({});
   const chooseFiles = useCallback((target: UploadTarget, isSingle: boolean, accept = ANY_MEDIA) => {
@@ -597,12 +668,14 @@ const NodeFlow = ({
   }, []);
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const { files } = event.target;
-    if (files && files.length > 0) placeFiles(files, uploadTarget.current);
+    if (files && files.length > 0) addFiles([...files], uploadTarget.current);
     event.target.value = '';
   };
 
-  const addChosen = useCallback((choice: AddChoice, request: Pick<AddRequest, 'position' | 'link'>, atSeconds?: number) => {
-    const { link, position } = request;
+  const addChosen = useCallback((choice: AddChoice, request: Pick<AddRequest, 'position' | 'link' | 'usesSelection'>, atSeconds?: number) => {
+    const { position, usesSelection = false } = request;
+    const [first, ...others] = usesSelection && !CHOICES_WITHOUT_INPUT.includes(choice) ? listSelectedMedia().map(({ id }) => ({ nodeId: id })) : [];
+    const link: NodeLink | undefined = request.link ?? (first && { from: first, others });
     if (choice === 'media' && link && 'to' in link) {
       chooseFiles({ position, to: link.to }, true);
       return;
@@ -612,9 +685,12 @@ const NodeFlow = ({
     selectNodes([added.nodeId]);
     revealNode(added.nodeId);
     focusNodeField(added.nodeId);
-    if (added.refusal) notify(describeRefusal(added.refusal, t));
-    else announce(t('nodes.added', { node: t(getAddLabelKey(choice)) }));
-  }, [chooseFiles, edits, focusNodeField, notify, revealNode, selectNodes, t]);
+    const label = t(getAddLabelKey(choice));
+    const { refusal, connected = [], skipped = [] } = added;
+    const fits = connected.length > 0 || skipped.some(({ refusal: { reason } }) => reason === 'port_full');
+    if (refusal) notify(describeRefusal(refusal, t));
+    else if ((usesSelection && !fits) || !reportLinks({ connected, skipped }, label)) announce(t('nodes.added', { node: label }));
+  }, [chooseFiles, edits, focusNodeField, listSelectedMedia, notify, reportLinks, revealNode, selectNodes, t]);
 
   const addToolBeside = useCallback((nodeId: string, itemId: string, tool: ItemToolChoice) => {
     const source = latest.current.nodes.find(({ id }) => id === nodeId)?.data;
@@ -626,7 +702,7 @@ const NodeFlow = ({
   const addToPane = useCallback((choice: AddChoice) => {
     const position = getNewNodePosition();
     if (choice === 'media') chooseFiles({ position }, false);
-    else addChosen(choice, { position });
+    else addChosen(choice, { position, usesSelection: true });
   }, [addChosen, chooseFiles, getNewNodePosition]);
 
   const startChain = useCallback(({ version, steps }: Pick<ChainReview, 'version' | 'steps'>) => {
@@ -669,7 +745,9 @@ const NodeFlow = ({
     else if (scope.kind === 'upstream' && review.steps.length === 0 && firstBlocked) {
       openNode(firstBlocked.nodeId);
       notify(firstBlocked.nodeId === scope.nodeId ? firstBlocked.reason : `${firstBlocked.name}. ${firstBlocked.reason}`);
-    } else if (review.steps.length + review.blocked.length === 0) notify(t('nodes.chain.upToDate'));
+    } else if (review.steps.length + review.blocked.length === 0) {
+      notify(review.bypassed.length > 0 ? t('nodes.chain.onlyBypassed', { count: review.bypassed.length }) : t('nodes.chain.upToDate'));
+    }
     else if (review.steps.length > 0 && review.steps.every(({ cost }) => cost === 'free')) {
       startChain(review);
       if (review.blocked.length > 0) notify(t('nodes.chain.someBlocked', { count: review.blocked.length }));
@@ -720,6 +798,16 @@ const NodeFlow = ({
     if (edits.ungroup(groupId)) announce(t('nodes.group.removed'));
     rootRef.current?.focus({ preventScroll: true });
   }, [edits, t]);
+  const bypassNodes = useCallback((nodeIds: readonly string[], wanted?: boolean) => {
+    if (nodeIds.length === 0) return;
+    const { isBypassed, changedIds } = edits.bypass(nodeIds, wanted);
+    if (changedIds.length === 0) notify(t('nodes.bypass.unavailable'));
+    else announce(t(isBypassed ? 'nodes.bypass.on' : 'nodes.bypass.off', { count: changedIds.length }));
+  }, [edits, notify, t]);
+  const toggleBypass = useCallback((focusedNodeId?: string) => {
+    const { selectedFlowIds: chosen } = latest.current;
+    bypassNodes(chosen.length > 0 || focusedNodeId === undefined ? chosen : [focusedNodeId]);
+  }, [bypassNodes]);
   const groupSelected = useCallback(() => {
     if (latest.current.selectedFlowIds.length > 0) groupNodes(latest.current.selectedFlowIds);
   }, [groupNodes]);
@@ -769,8 +857,6 @@ const NodeFlow = ({
     else if (nodeIds.length > 0) removeNodes(nodeIds);
   }, [removeNodes, removeWire]);
 
-  const connections = useNodeConnections({ edits, nodes: graph.nodes, notify, announce, onDropOnPane: openLinkedAddMenu, t });
-  const { connecting, connectWire, describeProblem } = connections;
   const ConnectionLine = useMemo(() => createConnectionLine(describeProblem), [describeProblem]);
 
   const actions = useMemo<NodeActions>(() => ({
@@ -793,6 +879,7 @@ const NodeFlow = ({
     writeFrom: nodeId => addChosen('aiText', { position: getPositionBeside(nodeId), link: { from: { nodeId }, port: 'text' } }),
     runWithInputs: nodeId => requestChain({ kind: 'upstream', nodeId }, t('nodes.chain.title.upstream')),
     groupNodes: nodeId => groupNodes(latest.current.selectedFlowIds.includes(nodeId) ? latest.current.selectedFlowIds : [nodeId]),
+    setBypass: (nodeId, isBypassed) => bypassNodes(latest.current.selectedFlowIds.includes(nodeId) ? latest.current.selectedFlowIds : [nodeId], isBypassed),
     ungroup,
     saveWorkflow: nodeId => saveWorkflow(latest.current.selectedFlowIds.includes(nodeId) ? latest.current.selectedFlowIds : [nodeId]),
     startEdit,
@@ -822,7 +909,7 @@ const NodeFlow = ({
       const copyId = edits.duplicate(nodeId, DUPLICATE_OFFSET);
       if (copyId !== null) selectNodes([copyId]);
     },
-  }), [addChosen, addToolBeside, autoDownloads, cancelRun, chooseFiles, copyText, dismissInterrupted, editedNode, editors, edits, getNodeElement, getPositionBeside, groupNodes, items, liveTexts, nameNode, openKeys, openLinkedAddMenu, removeNodes, removeWire, renamingNode, requestChain, run, saveWorkflow, selectNodes, startEdit, startRenaming, t, toggleFold, ungroup]);
+  }), [addChosen, addToolBeside, autoDownloads, bypassNodes, cancelRun, chooseFiles, copyText, dismissInterrupted, editedNode, editors, edits, getNodeElement, getPositionBeside, groupNodes, items, liveTexts, nameNode, openKeys, openLinkedAddMenu, removeNodes, removeWire, renamingNode, requestChain, run, saveWorkflow, selectNodes, startEdit, startRenaming, t, toggleFold, ungroup]);
 
   const data = useMemo<NodeViewData>(
     () => ({ view: graph.view, images: graph.images, models, isItemBusy, showsDetails, itemStates }),
@@ -859,8 +946,17 @@ const NodeFlow = ({
       },
       openAddMenu,
       chooseFiles: () => chooseFiles({ position: getNewNodePosition() }, false),
+      addFiles: files => {
+        const { nodes: current, selectedFlowIds: [selectedId, ...others] } = latest.current;
+        const slot = others.length === 0 ? current.find(node => node.id === selectedId && isEmptySlot(node)) : undefined;
+        addFiles(files, slot ? { slotId: slot.id } : { position: getNewNodePosition() });
+      },
       removeSelected,
       groupSelected,
+      toggleBypass: () => {
+        toggleBypass();
+        rootRef.current?.focus({ preventScroll: true });
+      },
       getViewport,
       getCenter: () => (rootRef.current?.clientWidth ? screenToFlowPosition(getPaneCenter()) : null),
       showViewport: viewport => {
@@ -872,7 +968,7 @@ const NodeFlow = ({
       showNode,
     };
     return () => { viewApiRef.current = null; };
-  }, [chooseFiles, getNewNodePosition, getPaneCenter, getViewport, groupSelected, openAddMenu, removeSelected, revealNode, run, runChosen, screenToFlowPosition, showEditedNode, showNode, showViewport, viewApiRef, zoomTo]);
+  }, [addFiles, chooseFiles, getNewNodePosition, getPaneCenter, getViewport, groupSelected, openAddMenu, removeSelected, revealNode, run, runChosen, screenToFlowPosition, showEditedNode, showNode, showViewport, toggleBypass, viewApiRef, zoomTo]);
 
   const handleKeyDown = useNodeViewShortcuts({
     onAdd: () => openAddMenu(),
@@ -883,6 +979,7 @@ const NodeFlow = ({
     onRename: startRenaming,
     onDelete: removeSelected,
     onGroup: groupSelected,
+    onBypass: toggleBypass,
     onUngroup: nodeId => {
       const groupId = nodes.find(({ id }) => id === nodeId)?.data.groupId;
       if (groupId !== undefined) ungroup(groupId);
@@ -914,16 +1011,34 @@ const NodeFlow = ({
     if (nodeId && lod !== 'full') fit([nodeId]);
   };
 
+  const findNodeToFill = (target: EventTarget): FlowNode | undefined => {
+    const flowId = getFlowNodeId(target);
+    return nodes.find(({ id, data: { view, inputs } }) => id === flowId && view.kind !== 'media' && inputs.length > 0);
+  };
+  const [dropNodeId, setDropNodeId] = useState<string | null>(null);
+  const dropNode = nodes.find(({ id }) => id === dropNodeId);
   const handleDragOver = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
-    event.dataTransfer.dropEffect = hasFiles(event) ? 'copy' : 'none';
+    const content = readDragKind(event.dataTransfer);
+    event.dataTransfer.dropEffect = content ? 'copy' : 'none';
+    setDropNodeId(content === 'files' ? findNodeToFill(event.target)?.id ?? null : null);
+  };
+  const handleDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDropNodeId(null);
   };
   const handleDrop = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
+    setDropNodeId(null);
     const { target, dataTransfer, clientX, clientY } = event;
-    if (dataTransfer.files.length === 0) return;
-    const slotId = target instanceof Element ? target.closest<HTMLElement>('.react-flow__node')?.querySelector<HTMLElement>('[data-slot-id]')?.dataset.slotId : undefined;
-    placeFiles(dataTransfer.files, slotId ? { slotId } : { position: screenToFlowPosition({ x: clientX, y: clientY }) });
+    const files = [...dataTransfer.files];
+    if (files.length === 0) {
+      if (readDragKind(dataTransfer) === 'link') refuseLink();
+      return;
+    }
+    const slotId = nodes.find(node => node.id === getFlowNodeId(target) && isEmptySlot(node))?.id;
+    const into = findNodeToFill(target);
+    if (slotId !== undefined) addFiles(files, { slotId });
+    else addFiles(files, into ? { intoId: into.id } : { position: screenToFlowPosition({ x: clientX, y: clientY }) });
   };
 
   const isMostlyHidden = useCallback((node: FlowNode) => {
@@ -931,7 +1046,7 @@ const NodeFlow = ({
     return root !== null && isMostlyOffScreen(toNodeBox(node), getViewport(), getPaneSize(root));
   }, [getViewport]);
   const handleTab = useNodeTabbing({ nodes, getNodeElement, isMostlyHidden, onPan: () => { fittedIds.current = undefined; } });
-  const paneHandlers = { onKeyDownCapture: handleTab, onKeyDown: handleKeyDown, onDragOver: handleDragOver, onDrop: handleDrop, onDoubleClick: handleDoubleClick };
+  const paneHandlers = { onKeyDownCapture: handleTab, onKeyDown: handleKeyDown, onDragOver: handleDragOver, onDragLeave: handleDragLeave, onDrop: handleDrop, onDoubleClick: handleDoubleClick };
 
   const closeWireMenu = (restoreFocus: boolean) => {
     if (restoreFocus) wireMenu?.anchor.focus({ preventScroll: true });
@@ -1028,6 +1143,7 @@ const NodeFlow = ({
                     onUpdate={edits.updateGroup}
                     onUngroup={ungroup}
                     onRun={groupId => requestChain({ kind: 'group', groupId }, t('nodes.chain.title.group', { name: groups.find(({ id }) => id === groupId)?.title ?? '' }))}
+                    onSetBypass={(nodeIds, isBypassed) => bypassNodes(nodeIds.map(toFlowId), isBypassed)}
                     onSaveWorkflow={nodeIds => saveWorkflow(nodeIds.map(toFlowId))}
                     onMove={placement.moveNodes}
                     onMoveStart={placement.startDragging}
@@ -1060,7 +1176,8 @@ const NodeFlow = ({
         onShowSettingsChange={onShowSettingsChange}
       />
       {!isEmpty && <NodeMap map={map} nodes={nodes} onMove={centerOn} />}
-      {notice?.isBlind === isBlind && <NoticePill text={notice.text} isRaised={chainState !== null} />}
+      {dropNode && <NoticePill text={t('nodes.drop.connect', { node: getShortName(dropNode.data, t) })} isRaised={chainState !== null} />}
+      {!dropNode && notice?.isBlind === isBlind && <NoticePill text={notice.text} isRaised={chainState !== null} />}
       <NodeChainStatus chains={chains} scrub={scrub} onShowNode={openNode} />
       {chainRequest && <NodeChainDialog review={chainRequest.review} title={chainRequest.title} onConfirm={confirmChain} onClose={() => setChainRequest(null)} />}
       {addRequest && (
@@ -1101,7 +1218,7 @@ const NodeFlow = ({
           nodeId={wireMenu.nodeId}
           anchor={wireMenu.anchor}
           onClose={closeWireMenu}
-          onConnect={(toId, port) => connectWire({ fromId: wireMenu.nodeId, toId, port })}
+          onConnect={(toId, port) => connectFrom({ fromId: wireMenu.nodeId, toId, port })}
         />
       )}
       {wireMenu?.kind === 'disconnect' && (

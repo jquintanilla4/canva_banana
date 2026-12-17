@@ -10,6 +10,7 @@ import { DEFAULT_CANVAS_AGENT_MODEL_ID, isCanvasAgentModelId, type CanvasAgentMo
 import { getSeedream55ModelProvider, isSeedream55LayerizeGeneration, SEEDREAM_55_JIMENG_CANVAS_MODEL_ID } from '../seedream55Config';
 import { buildCameraPromptPrefix } from '../../utils/cameraSettings';
 import { getClipDuration, type ClipItem } from '../mediaPosition';
+import { isBypassed } from './bypass';
 import { getDeliveredItemId, isProducingView, type AiTextNodeView, type GraphEdgeView, type GraphView, type ProducingNodeView, type TranscribeNodeView } from './deriveGraph';
 import { getMisplacedDrawings, supportsDrawing } from './drawings';
 import { getRecipeCapabilities } from './nodeCapabilities';
@@ -109,7 +110,7 @@ export const buildRecipeNode = (id: string, generation: GenerationInputs): Recip
   return { id, kind: 'generate', recipe };
 };
 
-type EmptyInput = { code: 'input_missing' | 'input_waiting' | 'input_empty'; port: NodeInputPortId };
+type EmptyInput = { code: 'input_missing' | 'input_waiting' | 'input_empty' | 'input_bypassed'; port: NodeInputPortId };
 
 type WiredInputs = {
   wiredPorts: ReadonlySet<NodeInputPortId>;
@@ -119,14 +120,14 @@ type WiredInputs = {
   ids: NodeRunInputIds;
 };
 
-type InputGraph = Pick<GraphView, 'nodes' | 'edges'>;
+type InputGraph = Pick<GraphView, 'nodes' | 'runEdges'>;
 
 const getWiredItemId = ({ nodes }: InputGraph, { from, missing }: GraphEdgeView): string | undefined => (
   missing ? undefined : getDeliveredItemId(nodes, from)
 );
 
 export const getTranscribedText = (view: InputGraph, nodeId: string, images: readonly RunItem[]): string | undefined => {
-  const edge = view.edges.find(({ active, to }) => active && to.nodeId === nodeId && to.port === 'media');
+  const edge = view.runEdges.find(({ active, to }) => active && to.nodeId === nodeId && to.port === 'media');
   const itemId = edge && getWiredItemId(view, edge);
   return itemId === undefined ? undefined : images.find(({ id }) => id === itemId)?.metadata?.transcript?.text;
 };
@@ -144,6 +145,7 @@ const getOwnPrompt = ({ nodes }: InputGraph, nodeId: string): string => {
 };
 
 const describeEmptyInput = ({ nodes }: InputGraph, { from, to, missing }: GraphEdgeView): EmptyInput => {
+  if (missing === 'bypassed') return { code: 'input_bypassed', port: to.port };
   const source = missing || from.itemId !== undefined ? undefined : nodes.find(node => node.id === from.nodeId);
   if (!source) return { code: 'input_missing', port: to.port };
   return { code: source.kind === 'media' && source.itemId === null ? 'input_empty' : 'input_waiting', port: to.port };
@@ -151,7 +153,7 @@ const describeEmptyInput = ({ nodes }: InputGraph, { from, to, missing }: GraphE
 
 export const resolveNodeInputs = (view: InputGraph, nodeId: string, images: readonly RunItem[]): WiredInputs => {
   const itemsById = new Map(images.map(item => [item.id, item]));
-  const edges = view.edges
+  const edges = view.runEdges
     .filter(edge => edge.active && edge.to.nodeId === nodeId)
     .sort((left, right) => left.to.order - right.to.order);
   const promptEdge = edges.find(edge => edge.to.port === 'prompt');
@@ -195,7 +197,7 @@ export const getWritingModelId = (modelId: string): CanvasAgentModelId => (isCan
 
 const buildTextPlan = (view: GraphView, { id, node }: AiTextNodeView, images: readonly RunItem[]): NodeRunPlan => {
   const itemIds = new Set(images.map(item => item.id));
-  const edges = view.edges.filter(edge => edge.active && edge.to.nodeId === id).sort((left, right) => left.to.order - right.to.order);
+  const edges = view.runEdges.filter(edge => edge.active && edge.to.nodeId === id).sort((left, right) => left.to.order - right.to.order);
   const deliveries = edges.map(edge => {
     const value = edge.to.port === 'text' ? getDeliveredText(view, edge, images) : getWiredItemId(view, edge);
     return { edge, value: edge.to.port === 'text' || itemIds.has(value ?? '') ? value : undefined };
@@ -342,6 +344,7 @@ const buildTranscribePlan = (view: GraphView, { id, node }: TranscribeNodeView, 
 export const buildNodeRunInputs = (view: GraphView, nodeId: string, images: readonly RunItem[]): NodeRunPlan => {
   const node = view.nodes.find(candidate => candidate.id === nodeId);
   if (!node) return { ok: false, reason: { code: 'unknown_node' } };
+  if (isBypassed(node)) return { ok: false, reason: { code: 'bypassed' } };
   if (node.kind === 'aiText') return buildTextPlan(view, node, images);
   if (node.kind === 'transcribe') return buildTranscribePlan(view, node, images);
   if (!isProducingView(node)) return { ok: false, reason: { code: 'not_runnable' } };

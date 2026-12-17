@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { isBypassed } from '../../services/nodeGraph/bypass';
 import type { FlowNodeData } from '../../services/nodeGraph/flowElements';
 import { getPortColor } from '../../services/nodeGraph/nodePresentation';
 import { FavoriteBadge } from './FavoriteBadge';
@@ -45,10 +46,12 @@ export const NodeShell = ({ id, data, selected, meta, summary, menuItems, childr
   const isEditing = useIsEditingNode(id);
   const details = useNodeDetails(data);
   const { dimmed, inputs, outputType, hasOutputWire, outputCenter, isOpen, run, pickedItem, kindLabel } = data;
+  const isOff = isBypassed(data.view);
   return (
     <div
       className={`group/node relative h-full w-full transition-opacity duration-150 hover:[--node-border:#566073] motion-reduce:transition-none ${dimmed ? 'opacity-[0.28]' : ''}`}
       data-node-dimmed={dimmed || undefined}
+      data-node-bypassed={isOff || undefined}
       data-node-open={isOpen || undefined}
       data-selected={selected || undefined}
       data-run-status={run?.status}
@@ -71,7 +74,9 @@ export const NodeShell = ({ id, data, selected, meta, summary, menuItems, childr
         {lod === 'compact' && pickedItem?.isFavorite && <span className="pointer-events-none absolute left-[14px] top-[14px]"><FavoriteBadge size="compact" /></span>}
         {lod === 'compact' && details && <NodeDetailsOverlay details={details} size="compact" />}
         {lod === 'far' && <div className="pointer-events-none absolute inset-0 rounded-[9px] border-[6px]" style={getFarStyle(data, selected)} />}
+        {isOff && <div className="pointer-events-none absolute inset-0 z-10 bg-[#0c0e12]/65" aria-hidden="true" />}
       </div>
+      {isOff && <div className="pointer-events-none absolute inset-0 rounded-[9px] border-2 border-dashed border-gray-300/70 group-data-[lod=compact]/nodes:border-4 group-data-[lod=far]/nodes:border-[8px]" aria-hidden="true" />}
       {inputs.map(port => <InputPort key={port.id} nodeId={id} port={port} />)}
       {outputType && <OutputPort nodeId={id} type={outputType} center={outputCenter} isWired={hasOutputWire} />}
     </div>

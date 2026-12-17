@@ -13,11 +13,22 @@ const TYPE_LABELS: Record<NodePortType, MessageKey> = {
 const describePort = (port: NodeInputPortId, t: Translate): string => t(`nodes.port.${port}`);
 
 export const describeRefusal = (refusal: ConnectionRefusal, t: Translate): string => {
+  if (refusal.reason === 'input_conflict') {
+    const [first, second] = refusal.ports;
+    return t('nodes.blocked.input_conflict', { first: describePort(first, t), second: describePort(second, t) });
+  }
   if (refusal.reason !== 'port_full') return t(`nodes.refused.${refusal.reason}`);
   const { limit, mediaType } = refusal;
   return mediaType
     ? t('nodes.refused.port_full_type', { limit, type: t(TYPE_LABELS[mediaType]) })
     : t('nodes.refused.port_full', { limit });
+};
+
+const MAX_LISTED_NAMES = 3;
+
+export const listNames = (names: readonly string[], t: Translate): string => {
+  const listed = names.slice(0, MAX_LISTED_NAMES).join(', ');
+  return names.length > MAX_LISTED_NAMES ? t('nodes.names.more', { names: listed, more: names.length - MAX_LISTED_NAMES }) : listed;
 };
 
 export const describeRunFailure = (failure: NodeRunFailure, t: Translate): string => {
@@ -26,6 +37,7 @@ export const describeRunFailure = (failure: NodeRunFailure, t: Translate): strin
     case 'input_missing':
     case 'input_waiting':
     case 'input_empty':
+    case 'input_bypassed':
     case 'input_required':
     case 'video_required':
     case 'visual_required': return t(`nodes.blocked.${failure.code}`, { port: describePort(failure.port, t) });

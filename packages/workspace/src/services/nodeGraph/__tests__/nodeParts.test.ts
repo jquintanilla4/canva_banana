@@ -14,7 +14,7 @@ import { getOpeningViewport, getReadableViewport, holdPlace, isMostlyOffScreen, 
 import { createNodeRunStore } from '../runStore';
 import { EMPTY_NODE_GRAPH, type NodeGraphState } from '../types';
 import { findWireLanes, getLanePath, type WireBox } from '../wireRoutes';
-import { generateNode, graphOf, imageRecipe, item, made, nodeOf, sequentialIds, wire } from './fixtures';
+import { generateNode, graphOf, imageRecipe, item, made, nodeOf, sequentialIds, videoRecipe, wire } from './fixtures';
 
 const stateOf = (images: CanvasImage[], nodeGraph: NodeGraphState = EMPTY_NODE_GRAPH) => ({
   images, paths: [], notes: [], nodeGraph,
@@ -163,11 +163,92 @@ describe('placing nodes', () => {
     expect(moved).toEqual({ x: 40, y: view.sizes.a.height + 24 });
   });
 
-  it('puts uploads where they were dropped without covering each other', () => {
-    const [first, second] = [item('one', { addedAt: 1 }), item('two', { addedAt: 2 })];
-    const { nodeGraph } = attachItems(stateOf([first, second]), [first, second], { position: { x: 100, y: 100 } });
-    expect(nodeGraph.positions['media:one']).toEqual({ x: 100, y: 100 });
-    expect(nodeGraph.positions['media:two'].y).toBeGreaterThan(200);
+  it('puts uploads in a grid where they were dropped, in order and without covering each other', () => {
+    const uploads = Array.from({ length: 8 }, (_, index) => item(`u${index}`));
+    const { images, nodeGraph } = attachItems(stateOf(uploads), uploads, { position: { x: 100, y: 100 } });
+    const after = deriveGraphView(images, nodeGraph);
+    const places = uploads.map(({ id }) => after.positions[`media:${id}`]);
+    expect(places[0]).toEqual({ x: 100, y: 100 });
+    expect([new Set(places.map(({ x }) => x)).size, new Set(places.map(({ y }) => y)).size]).toEqual([3, 3]);
+    expect([places[1].y, places[3].x]).toEqual([places[0].y, places[0].x]);
+    const { width, height } = after.sizes['media:u0'];
+    expect([places[1].x - places[0].x >= width, places[3].y - places[0].y >= height]).toEqual([true, true]);
+  });
+
+  it('places uploads left of the node they go into and wires them in order', () => {
+    const uploads = ['one', 'two', 'three'].map(id => item(id));
+    const graph = graphOf({ nodes: [generateNode('n')], positions: { n: { x: 600, y: 40 } } });
+    const { images, nodeGraph } = attachItems(stateOf(uploads, graph), uploads, { intoId: 'n' });
+    expect(nodeGraph.edges.map(({ from, to }) => [from.nodeId, to.port])).toEqual([['media:one', 'source'], ['media:two', 'references'], ['media:three', 'references']]);
+    const after = deriveGraphView(images, nodeGraph);
+    uploads.forEach(({ id }) => expect(after.positions[`media:${id}`].x + after.sizes[`media:${id}`].width).toBeLessThan(600));
+    expect(nodeGraph.positions.n).toEqual({ x: 600, y: 40 });
+  });
+
+  it('keeps the input a node already has when a file is dropped on it', () => {
+    const [old, fresh] = [item('old', { addedAt: 1 }), item('fresh')];
+    const upscale = generateNode('n', { recipe: { provider: 'google', modelId: 'gemini', modelMode: 'image', prompt: '', options: {} } });
+    const graph = graphOf({ nodes: [upscale], edges: [wire('w', { nodeId: 'media:old' }, 'n', 'source')], positions: { n: { x: 600, y: 0 } } });
+    const { nodeGraph } = attachItems(stateOf([old, fresh], graph), [fresh], { intoId: 'n' });
+    expect(nodeGraph.edges.map(({ from }) => from.nodeId)).toEqual(['media:old']);
+    expect(nodeGraph.positions).toHaveProperty(['media:fresh']);
+  });
+
+  describe('next to videos made on the canvas', () => {
+    const shots = [1, 2, 3, 4].flatMap(shot => [
+      item(`photo${shot}`, { addedAt: shot * 10 }),
+      made(`clip${shot}`, videoRecipe({ prompt: `Shot ${shot}`, primaryImageId: `photo${shot}` }), { mediaType: 'video', addedAt: shot * 10 + 5 }),
+    ]);
+    const before = deriveGraphView(shots, EMPTY_NODE_GRAPH);
+    const uploads = [item('one'), item('two')];
+    const clip = before.positions[nodeOf(before, 'clip1')];
+    const overlaps = ({ positions, sizes }: typeof before, left: string, right: string): boolean => (
+      positions[left].x < positions[right].x + sizes[right].width && positions[right].x < positions[left].x + sizes[left].width
+      && positions[left].y < positions[right].y + sizes[right].height && positions[right].y < positions[left].y + sizes[left].height
+    );
+
+    it.each([
+      ['on a picture', before.positions[nodeOf(before, 'photo1')]],
+      ['on a video', clip],
+      ['just above a picture', { x: 0, y: -150 }],
+      ['between two rows', { x: 200, y: 600 }],
+      ['in empty space', { x: 0, y: 5000 }],
+    ])('puts uploads dropped %s in free space and moves nothing else', (_place, position) => {
+      const { images, nodeGraph } = attachItems(stateOf([...shots, ...uploads]), uploads, { position });
+      const after = deriveGraphView(images, nodeGraph);
+      expect(after.positions).toMatchObject(before.positions);
+      const uploadIds = uploads.map(({ id }) => nodeOf(after, id));
+      uploadIds.forEach(uploadId => {
+        expect(after.nodes.filter(({ id }) => id !== uploadId && overlaps(after, uploadId, id))).toEqual([]);
+      });
+    });
+
+    it('moves nothing while the settings of the nodes are hidden', () => {
+      const openState: NodeOpenState = { showSettings: false, reopenedIds: new Set() };
+      const compact = deriveGraphView(shots, EMPTY_NODE_GRAPH, openState);
+      const { images, nodeGraph } = attachItems(stateOf([...shots, ...uploads]), uploads, { position: compact.positions[nodeOf(compact, 'photo1')] }, openState);
+      expect(deriveGraphView(images, nodeGraph, openState).positions).toMatchObject(compact.positions);
+    });
+
+    it.each(['pic1', 'pic2', 'pic3'])('moves nothing while the settings are hidden and files are dropped on %s', target => {
+      const openState: NodeOpenState = { showSettings: false, reopenedIds: new Set() };
+      const rows = [...shots, ...[1, 2, 3].map(row => made(`pic${row}`, imageRecipe({ prompt: `Picture ${row}` }), { addedAt: row * 10 + 7 }))];
+      const compact = deriveGraphView(rows, EMPTY_NODE_GRAPH, openState);
+      const intoId = buildFlowIds(compact).toFlowId(nodeOf(compact, target));
+      const { images, nodeGraph } = attachItems(stateOf([...rows, ...uploads]), uploads, { intoId }, openState);
+      const after = deriveGraphView(images, nodeGraph, openState);
+      expect(nodeGraph.edges).toHaveLength(2);
+      rows.forEach(({ id }) => expect(after.positions[nodeOf(after, id)]).toEqual(compact.positions[nodeOf(compact, id)]));
+      expect(overlaps(deriveGraphView(images, nodeGraph), 'media:one', 'media:two')).toBe(false);
+    });
+
+    it('moves nothing when an upload is wired into one of the videos', () => {
+      const [photo] = uploads;
+      const state = attachItems(stateOf([...shots, photo]), [photo], { position: { x: clip.x - 340, y: clip.y }, to: { nodeId: nodeOf(before, 'clip1'), port: 'start' } });
+      const after = deriveGraphView(state.images, state.nodeGraph);
+      expect(state.nodeGraph.edges.map(({ from }) => from.nodeId)).toEqual(['media:one']);
+      shots.forEach(({ id }) => expect(after.positions[nodeOf(after, id)]).toEqual(before.positions[nodeOf(before, id)]));
+    });
   });
 
   it('wires an upload that was added from an input', () => {

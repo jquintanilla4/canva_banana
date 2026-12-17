@@ -1,4 +1,5 @@
 import type { CanvasImage, CanvasMediaType, Point } from '../../types';
+import { passInputsThrough } from './bypass';
 import { getOutputType, getViewPorts } from './connections';
 import { buildFrameWires, buildRecipeWires } from './derivedWires';
 import { buildFlowIds } from './flowIds';
@@ -51,11 +52,12 @@ export const getNodeOutput = (view: RunnableNodeView): CanvasMediaType | 'text' 
   return view.node.recipe?.modelMode ?? view.outputType ?? 'image';
 };
 
-export type GraphEdgeView = GraphEdge & { origin: NodeOrigin; active: boolean; missing?: 'source' | 'item' };
+export type GraphEdgeView = GraphEdge & { origin: NodeOrigin; active: boolean; missing?: 'source' | 'item' | 'bypassed' };
 
 export type GraphView = {
   nodes: GraphNodeView[];
   edges: GraphEdgeView[];
+  runEdges: readonly GraphEdgeView[];
   positions: Record<string, Point>;
   sizes: Record<string, NodeSize>;
   openNodeIds: ReadonlySet<string>;
@@ -303,11 +305,12 @@ export const deriveGraphView = (images: readonly CanvasImage[], graph: NodeGraph
       ...mediaItems.flatMap(item => buildFrameWires(item, lookup)),
     ], toolLookup), edgeSources),
   ];
+  const runEdges = passInputsThrough(nodes, edges, itemsById);
   const { toFlowId } = buildFlowIds({ nodes });
   const openNodeIds = new Set(nodes.map(({ id }) => id).filter(id => isNodeOpen(graph, openState, { nodeId: id, flowId: toFlowId(id) })));
-  const sizes = measureNodes({ nodes, edges, itemsById, openNodeIds });
+  const sizes = measureNodes({ nodes, edges: runEdges, itemsById, openNodeIds });
   const groups = listLiveGroups(graph, new Set(nodes.map(({ id }) => id)));
-  return { nodes, edges, sizes, openNodeIds, groups, positions: layoutGraph({ nodes, edges, sizes, groups, positions: graph.positions }), nodeIdByItemId };
+  return { nodes, edges, runEdges, sizes, openNodeIds, groups, positions: layoutGraph({ nodes, edges, sizes, groups, positions: graph.positions }), nodeIdByItemId };
 };
 
 export const getDeliveredItemId = (nodes: readonly GraphNodeView[], { nodeId, itemId }: GraphEdge['from']): string | undefined => {

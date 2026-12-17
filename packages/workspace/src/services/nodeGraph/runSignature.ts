@@ -1,5 +1,6 @@
 import type { GenerationInputs } from '../../types';
 import { getDrawnGeometry } from '../drawnGeometry';
+import { receivesPassedInput } from './bypass';
 import { isProducingView, type AiTextNodeView, type GraphNodeView, type GraphView, type ProducingNodeView } from './deriveGraph';
 import { buildNodeRunInputs, completeRecipe, resolveNodeInputs, type NodeRunPlan, type RunItem, type TextRequest } from './recipe';
 import { hashRecipeSignature, stableJson } from './recipeSignature';
@@ -84,9 +85,13 @@ const readStaleness = (reading: NodeRunReading, node: ProducingNodeView): boolea
     : differsFromSavedRun(reading, node, plan);
 };
 
+const canBeStale = (view: GraphView, node: ProducingNodeView): boolean => (
+  node.pickedItemId !== undefined && (node.origin === 'stored' || receivesPassedInput(view, node.id))
+);
+
 export const isNodeStale = (reading: NodeRunReading, node: GraphNodeView): boolean => {
   if (node.kind === 'aiText') return isDraftStale(reading, node);
-  return isProducingView(node) && node.origin === 'stored' && node.pickedItemId !== undefined && readStaleness(reading, node);
+  return isProducingView(node) && canBeStale(reading.view, node) && readStaleness(reading, node);
 };
 
 type KnownStaleness = { inputs: string; records: readonly NodeRunRecord[] | undefined; isStale: boolean };
@@ -112,7 +117,6 @@ export const findStaleNodeIds = (reading: NodeRunReading): ReadonlySet<string> =
   const itemsById = new Map(reading.images.map(item => [item.id, item]));
   return new Set(reading.view.nodes.flatMap(node => {
     if (node.kind === 'aiText') return isDraftStale(reading, node) ? [node.id] : [];
-    return isProducingView(node) && node.origin === 'stored' && node.pickedItemId !== undefined
-      && readKnownStaleness(reading, node, itemsById) ? [node.id] : [];
+    return isProducingView(node) && canBeStale(reading.view, node) && readKnownStaleness(reading, node, itemsById) ? [node.id] : [];
   }));
 };

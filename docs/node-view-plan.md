@@ -118,7 +118,7 @@ export type NodeRecipe = {
   extras?: NodeRecipeExtras;
 };
 
-type GraphNodeBase = { id: string; title?: string; expanded?: boolean };
+type GraphNodeBase = { id: string; title?: string; expanded?: boolean; bypassed?: true };
 
 export type ImageToolKind = 'upscale' | 'removeBackground' | 'layerize';
 
@@ -301,16 +301,27 @@ Special recipes:
 
 A single node runs without a confirmation, like the prompt bar's submit button.
 
+### Bypassing a node
+
+Asked for on 17 December 2026. A bypassed node keeps its settings and results, never runs, and passes its input to whatever it feeds. `services/nodeGraph/bypass.ts` holds the rule, and `GraphView.runEdges` the wires after it is applied: everything that builds a run, checks for out-of-date results or shows an input reads `runEdges`, and everything that draws or edits wires reads `edges`.
+
+- **What passes.** The input whose type matches the node's output: the source picture of an image node, the source video of a video node, the text of a Write with AI node. References and elements never pass, also when the source is empty. Several bypassed nodes in a row pass the input of the first one on.
+- **Nothing to pass.** A video node fed by a picture, or a node whose source is not wired, passes nothing. The next node is then blocked, with the reason.
+- **Which nodes.** Every node that does a step, including Auto download, which saves nothing while bypassed and does not catch up afterwards. When a bypass before it is turned on or off, it saves only what then arrives, once; after a project is reopened, turning a bypass off saves no result that was there already. Files and text cannot be bypassed.
+- **Out of date.** A node whose input changes through a bypass shows as out of date, and is current again when the bypass is turned off. A node made from a canvas result can show this too, but Run all never includes it until it is edited. "Run with inputs" and "Run selected" do include it, and list it in the review.
+- **Where.** The node menu, the toolbar, the menu of a group frame and Cmd/Ctrl+B. With several nodes selected the action applies to all of them, as one undo step. Run all lists every bypassed node; the reviews for one node or a selection list only those next to the steps they run.
+- **Saved.** In the project file, in duplicates and in workflows. Deleting a bypassed node keeps what the next node was receiving.
+
 ### Chain execution
 
 `services/nodeGraph/chainPlan.ts` and `hooks/useNodeChainRunner.ts`.
 
 | Concern | Rule |
 | --- | --- |
-| Which steps | The target, plus every upstream node reached through following wires that has no live picked result, or whose current signature differs from the signature of its picked result's run, or that depends on a step that will run. Pinned wires never pull a step in. Media and text nodes never run. |
+| Which steps | The target, plus every upstream node reached through following wires that has no live picked result, or whose current signature differs from the signature of its picked result's run, or that depends on a step that will run. Pinned wires never pull a step in. Media, text and bypassed nodes never run. |
 | Order | Topological, ties broken by layout row. Every step whose needed steps have finished starts at once, up to four (`MAX_PARALLEL_STEPS` in `services/nodeGraph/chainSchedule.ts`). |
 | Steps that cannot overlap | Background removal (one at a time in `useCanvasMediaActions`), Google image models (one shared loading flag) and Jimeng each run one at a time within a run. Other steps continue beside them. |
-| Confirmation | One dialog listing each paid step: kind, model name (alias in a blind test), output count or duration, and input thumbnails. AI text steps are listed as "Write prompt". A chain of one step shows no dialog. |
+| Confirmation | One dialog listing each paid step: kind, model name (alias in a blind test), output count or duration, and input thumbnails. AI text steps are listed as "Write prompt". A chain of one step shows no dialog. Bypassed nodes in scope are listed below the steps. |
 | Approval fingerprint | The ordered list of `[nodeId, signature]`, where inputs that do not exist yet are written as `nodeId:port`. Before each step its signature is rebuilt and compared. A mismatch starts no further step, waits for the steps in progress, and ends with `inputs_changed`. |
 | Fresh inputs | `handleGenerate` reads `images` from its render closure. After a step places its result, the runner waits until those item ids are in the committed document and a render has passed (`waitForRender`, as the assistant host does), then calls the latest `handleGenerate` through a ref. A step never holds a captured `handleGenerate`. |
 | Waiting | Each step waits for `onPlaced`, with no time limit. The queue panel shows provider progress. |
@@ -433,7 +444,8 @@ Phase 1 is M4 to M12. Phase 2 rows state why.
 | Undo, redo | Same buttons and keys, one history | `useCanvasHistory` | M2 ✓ |
 | Resize selected | Item action Resize, and a Resize node | `openResizeToast`, `useImageResize`, `resizeCanvasImage` | M5 ✓, node in tool nodes ✓ |
 | Remove background | Item action, and a tool node | `handleBackgroundRemoval` moved to take an item id | M5 ✓, M9 ✓ |
-| Upload | Toolbar button works in every view. Dropping a file on the node pane, or on an empty media slot, adds it to the canvas and shows its node. | `handleFilesDrop`, `handleUploadClick` | M5 ✓ |
+| Upload | Toolbar button works in every view. Files dropped on the node pane or picked there are added to the canvas and their nodes are selected, laid out in a grid in file order and brought into view. Dropping on an empty media slot fills it. Dropping on a node with inputs places the files left of it and wires them in; a file never replaces a wire that is there. Files the app cannot open are named in a message, and a dragged link explains that it must be saved first. | `handleFilesDrop`, `handleUploadClick`, `attachItems` | M5 ✓ |
+| Several inputs at once | Selected pictures, videos and sounds are wired into a node added from the bar or the add menu, and a wire dragged from one of them carries all of them. The first one takes the source or start frame, the others the references, and inputs that cannot run together are never mixed (`listConflictingPorts`). What did not fit is named. The assistant does the same with `nodeIds` on add and connect. | none | ✓ |
 | Download (selection, with progress and SVG export format) | Item action "Download" for one item. The toolbar button downloads every result of the selected nodes and shows the same progress as on the canvas. | `handleDownload`, `ImageExportDialog` | M5 ✓ |
 | Delete | Item action "Delete item" (asks as today). `Delete` on a stored node removes the node only. | `deleteCanvasItems` | M5 ✓ |
 | Camera settings button | See above | | M7 ✓ |
@@ -471,6 +483,7 @@ In nodes view the top toolbar is replaced by `components/app/NodeToolbar.tsx`, w
 | --- | --- | --- |
 | Take the sound out of a video | Audio from video node | `exportMediaClip` |
 | Trim an audio item | Trim node, which takes a video or a sound | `exportMediaClip` |
+| Skip a step without deleting it (bypass) | Node menu, toolbar, group menu and Cmd/Ctrl+B. The canvas has no steps to skip, so there is nothing to add there. In split view it works from the node side. | `services/nodeGraph/bypass.ts`, `edits.bypass` |
 
 ### Not nodes
 
@@ -503,7 +516,7 @@ Each of these stays an item action, an edit session or a canvas control.
 | Queue panel: progress, retry, dismiss | Global. A running node also shows its own state. Retry from the queue keeps its link to the node through the observer. | `FalQueuePanel`, `handleRetryFalJob` | M5 ✓ |
 | "Generation ready" notifications | Activating one in nodes view focuses the node that received the result | `handleGenerationNotificationActivate` | M7 ✓ |
 | Drop files | See Upload | | M5 ✓ |
-| Paste | Not present on the canvas today (no `paste` handler in the workspace source), so none is added. | none | not applicable |
+| Paste | Cmd+V adds copied files and pictures in every view: in the middle of the canvas, or in the node view into the selected empty slot, otherwise beside the selected node or in the middle. Pasting into a text box is left alone, and nothing is pasted during an edit session or a presentation. The assistant has no clipboard. | `useFilePaste` | ✓ |
 | Jimeng approval, raster-copy confirm, resize toast, export dialog, status banners | Global dialogs, unchanged | | M5 ✓, Jimeng approval not observed |
 | Sound captions | Captions badge on audio and video thumbnails | `useSoundItems` | M7 ✓ |
 | CSV batch results | Placed items appear as derived nodes with no extra work | `useFluxBatchCanvasPlacement` | M4 ✓ |
@@ -532,7 +545,7 @@ The group `video_areas` in `services/canvasAgent/tools/toolGroups.ts` is replace
 | Tool | Class | Actions and parameters | Returns | Guards |
 | --- | --- | --- | --- | --- |
 | `node_graph` | read | `list` (`offset`, `limit` at most 30, `focusItemId?`), `get` (`nodeId` or `itemId`) | Nodes as `{ id, kind, origin, model, promptPreview, inputs: [{ port, from, itemId }], unusedInputs, results, pickedItemId, state, blockedReason }`. `get` adds ports with limits and the node's setting controls. | Model names pass through `host.describeModel`. |
-| `edit_nodes` | free | `add` (`kind`, `mode?`, `modelId?`, `prompt?`, `itemId?`; `kind` is `image`, `video`, `text`, `aiText`, `upscale`, `removeBackground` or `layerize`), `duplicate` (`nodeId`), `connect` (`from`, `to`, `port`, `pinItemId?`), `disconnect`, `reorder` (the same wire fields and `position`, 1 is first), `set` (`nodeId`, `prompt?`, `negativePrompt?`, `secondPrompt?`, `modelId?`, `settings?: [{ control, value }]`, `pickedItemId?`, `text?`, `instruction?`, `title?`), `move`, `tidy`, `group` (`nodeIds`, `title?`, `color?`), `update_group` (`groupId`, `title?`, `color?`), `ungroup` (`groupId`), `stop_run` (with `nodeId` only that writing node), `dismiss_cut_off`. Choosing a file from disk stays with the person. | Ids created, what was applied, what was refused and why (`type_mismatch`, `port_full`, `cycle`, `unknown_control`, `invalid_value` with allowed values) | One history entry per call. Captures `documentVersion`. |
+| `edit_nodes` | free | `add` (`kind`, `mode?`, `modelId?`, `prompt?`, `itemId?`; `kind` is `image`, `video`, `text`, `aiText`, `upscale`, `removeBackground` or `layerize`), `duplicate` (`nodeId`), `connect` (`from`, `to`, `port`, `pinItemId?`), `disconnect`, `reorder` (the same wire fields and `position`, 1 is first), `set` (`nodeId`, `prompt?`, `negativePrompt?`, `secondPrompt?`, `modelId?`, `settings?: [{ control, value }]`, `pickedItemId?`, `text?`, `instruction?`, `title?`), `move`, `tidy`, `group` (`nodeIds`, `title?`, `color?`), `update_group` (`groupId`, `title?`, `color?`), `ungroup` (`groupId`), `bypass` and `unbypass` (`nodeIds` or `groupId`), `stop_run` (with `nodeId` only that writing node), `dismiss_cut_off`. Choosing a file from disk stays with the person. | Ids created, what was applied, what was refused and why (`type_mismatch`, `port_full`, `cycle`, `unknown_control`, `invalid_value` with allowed values) | One history entry per call. Captures `documentVersion`. |
 | `remove_nodes` | destructive | `nodeIds` | `{ removed, skipped: [{ id, reason }] }` | Asks, except when every node still equals a newly added one, with no wires and no results. Never deletes items. Derived nodes are skipped with `shows_canvas_items`. |
 | `run_node` | paid | One of `nodeId` (with `withUpstream?`), `all` or `groupId`; `skipNodeIds?` for a chain | Image and tool steps: `{ status, mediaIds, jobId }`. Video: `{ status: 'submitted', jobId }`. Chain: `{ status, steps: [{ nodeId, status, mediaIds, message? }], notRun? }`, or `status: 'running'` after ten minutes, `stopping` when the chat turn was stopped during a step, or `all_skipped` when `skipNodeIds` leaves nothing to run. | Approval card lists every step. Fingerprint is the run or chain signature. After approval it is recomputed, and a change returns `inputs_changed`. Uses `runPaidTool` (`tools/paidRun.ts:301`). |
 | `workflows` | free, `delete` asks | `list`, `insert` (`workflowId`), `save` (`nodeIds` or `groupId`, `name?`), `rename`, `delete`, `export` | The workflow with its node counts and groups, or the new node ids and any node whose model is no longer available | Never runs anything. `delete` uses the approval card and stops if the workflow changed while the user was deciding. |
@@ -788,6 +801,7 @@ New, under `packages/workspace/src/`:
 | `hooks/useNodeFalSettings.ts` | Node-scoped settings instance. |
 | `hooks/useNodeRunner.ts`, `hooks/useNodeChainRunner.ts` | Running. |
 | `hooks/useNodeEditSession.ts` | Edit on canvas. |
+| `services/nodeGraph/bypass.ts` | Which input a bypassed node passes on. |
 | `hooks/useNodeViewShortcuts.ts` | Node view keys. |
 | `hooks/useCanvasItemActions.ts` | One bundle of the item handlers `App.tsx` passes to `Canvas` today. |
 | `hooks/useNodeTemplates.ts` | Template list and actions. |
@@ -986,6 +1000,8 @@ Run after every milestone: `npm run typecheck`, `npm run test:workspace`, `npm -
   - After a folder is chosen the assistant says whether files are being saved or only new results will be.
   - `run_node` refuses a list with a node that does not run, instead of calling it up to date.
   - People can run chosen nodes too: with two or more nodes selected, Run all becomes Run selected, and Cmd+Enter does the same. It lists the steps first.
+- [x] **Image input and bypass review.** 17 December 2026. Two Fable reviews, one for image input with `5899d36` and `9d2afdd`, one for bypass. No must-fix finding, four should-fix and some minor ones. Fixed: Auto download saved old results when a bypass was turned on again or turned off after reopening; a file dropped on a node moved other nodes while settings were hidden; the assistant was not told which wire a connection with several sources replaced; an upload that finished after another project was opened landed in that project.
+  - *Left as they are:* connecting a wire while settings are hidden can still move nodes that were never placed. New nodes are brought into view without regard to an open assistant or notes pane, which can cover them.
 
 ## Risks and open points
 

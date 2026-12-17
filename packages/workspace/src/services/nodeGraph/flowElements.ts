@@ -1,6 +1,7 @@
 import { Position, type Edge, type Node, type NodeHandle } from '@xyflow/react';
 import type { MessageKey, Translate } from '../../../../localization/index.mjs';
 import type { CanvasImage, Point } from '../../types';
+import { isBypassed } from './bypass';
 import { getOutputType, getViewPorts } from './connections';
 import type { GraphEdgeView, GraphNodeView, GraphView } from './deriveGraph';
 import { buildFlowIds } from './flowIds';
@@ -114,7 +115,8 @@ const WITHOUT_ROLE_NAME = { 'aria-roledescription': undefined };
 
 const describeNode = (data: Pick<FlowNodeData, 'view' | 'kindLabel' | 'modelName' | 'pickedItem' | 'inputs' | 'items'>, inputCount: number, t: Translate): string => {
   const title = getNodeTitle(data.view);
-  const node = describeKind(data, inputCount, t);
+  const kind = describeKind(data, inputCount, t);
+  const node = isBypassed(data.view) ? t('nodes.a11y.bypassed', { node: kind }) : kind;
   return title ? t('nodes.a11y.named', { name: title, node }) : node;
 };
 
@@ -212,13 +214,18 @@ export const buildFlowElements = ({ view, itemsById, mapModels, t }: FlowInput):
     const summary = summaries.get(nodeId);
     return summary ? getShortName(summary, t) : '';
   };
+  const passedWires = view.runEdges === view.edges ? undefined : new Map(view.runEdges.map(edge => [edge.id, edge]));
+  const getDeliveredItem = (edge: GraphEdgeView): CanvasImage | undefined => {
+    const { from, missing } = passedWires?.get(edge.id) ?? edge;
+    return missing ? undefined : itemsById.get(from.itemId ?? '') ?? summaries.get(from.nodeId)?.pickedItem;
+  };
   const describeWire = (edge: GraphEdgeView): FlowPortWire => {
     const source = summaries.get(edge.from.nodeId);
     return {
       edgeId: edge.id,
       sourceId: toFlowId(edge.from.nodeId),
       name: edge.missing ? t('nodes.wire.deleted') : getNodeName(edge.from.nodeId),
-      item: edge.missing ? undefined : itemsById.get(edge.from.itemId ?? '') ?? source?.pickedItem,
+      item: getDeliveredItem(edge),
       sourceKind: edge.missing ? undefined : source?.kindLabel,
       isMissing: Boolean(edge.missing),
       isUnused: !edge.active,

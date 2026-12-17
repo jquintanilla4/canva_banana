@@ -5,6 +5,7 @@ import type { NodeModels } from '../../../hooks/useNodeModels';
 import type { NodeGraphReading } from '../../../hooks/useNodeGraphEdits';
 import type { CanvasImage } from '../../../types';
 import { getDeliveredItemId, getNodeOutput, isProducingView, type AiTextNodeView, type AutoDownloadNodeView, type GraphEdgeView, type GraphNodeView, type ProducingNodeView, type TranscribeNodeView } from '../../nodeGraph/deriveGraph';
+import { isBypassed } from '../../nodeGraph/bypass';
 import { getViewPorts } from '../../nodeGraph/connections';
 import { buildFlowIds, type FlowIds } from '../../nodeGraph/flowIds';
 import { listDrawings } from '../../nodeGraph/drawings';
@@ -34,14 +35,18 @@ const PREVIEW_CHARS = 160;
 const SUMMARY_RESULTS = 6;
 
 export const describeWire = ({ view }: NodeGraphReading, { toFlowId }: FlowIds, edge: GraphEdgeView): AgentNodeWire => {
-  const itemId = getDeliveredItemId(view.nodes, edge.from);
+  const delivered = view.runEdges.find(({ id }) => id === edge.id) ?? edge;
+  const hasNothing = delivered.missing === 'bypassed';
+  const itemId = hasNothing ? undefined : getDeliveredItemId(view.nodes, delivered.from);
   const source = view.nodes.find(({ id }) => id === edge.from.nodeId);
   return {
     port: edge.to.port,
     from: toFlowId(edge.from.nodeId),
     ...(itemId === undefined ? {} : { itemId }),
     ...(edge.from.itemId !== undefined && source?.kind !== 'media' ? { pinned: true as const } : {}),
-    ...(edge.missing ? { missing: true as const } : {}),
+    ...(edge.missing || (delivered.missing && !hasNothing) ? { missing: true as const } : {}),
+    ...(delivered.from.nodeId === edge.from.nodeId ? {} : { passedFrom: toFlowId(delivered.from.nodeId) }),
+    ...(hasNothing ? { nothingPassed: true as const } : {}),
   };
 };
 
@@ -235,6 +240,7 @@ const summarizeView = (context: NodeDescriptionContext, node: GraphNodeView): Ag
     name: getNodeName(node, images, models),
     ...(title ? { title } : {}),
     origin: node.origin,
+    ...(isBypassed(node) ? { bypassed: true as const } : {}),
     inputs: inputs.filter(edge => edge.active).map(edge => describeWire(reading, flowIds, edge)),
     unusedInputs: inputs.filter(edge => !edge.active).map(edge => describeWire(reading, flowIds, edge)),
     position: { x: Math.round(x), y: Math.round(y) },

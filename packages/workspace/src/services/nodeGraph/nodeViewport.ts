@@ -190,6 +190,11 @@ export const isMostlyOffScreen = ({ position, width, height }: NodeBox, { x, y, 
   getShownShare(position.x * zoom + x, width * zoom, pane.width) * getShownShare(position.y * zoom + y, height * zoom, pane.height) < 0.5
 );
 
+export const isFullyOnScreen = ({ position, width, height }: NodeBox, { x, y, zoom }: NodeViewport, pane: PaneSize): boolean => (
+  getShift(position.x * zoom + x, width * zoom, FIT_PADDING.left, pane.width - getRightPadding(pane)) === 0
+  && getShift(position.y * zoom + y, height * zoom, getTopPadding(pane), pane.height - FIT_PADDING.bottom) === 0
+);
+
 export const getNodesOnScreen = (boxes: readonly NodeBox[], { x, y, zoom }: NodeViewport, pane: PaneSize): string[] => (
   boxes.filter(box => {
     const left = box.position.x * zoom + x;

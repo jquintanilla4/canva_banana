@@ -1,12 +1,14 @@
 import type { Translate } from '../../../../../localization/index.mjs';
 import type { NodeSettingsScratchHandle } from '../../../components/nodes/NodeSettingsScratch';
-import { linkNewNode, type NodeGraphEdits, type NodeGraphReading } from '../../../hooks/useNodeGraphEdits';
+import { linkNewNode, type LinkedSources, type NodeGraphEdits, type NodeGraphReading } from '../../../hooks/useNodeGraphEdits';
 import { GOOGLE_PICKER_ID, withGoogleModel, type NodeModels } from '../../../hooks/useNodeModels';
 import type { NodeTemplates } from '../../../hooks/useNodeTemplates';
 import { englishMessage } from '../../../localization/uiMessage';
 import type { Point } from '../../../types';
-import { canConnect, findCompatiblePort, getViewPorts, type ConnectionRefusal, type ConnectionSource } from '../../nodeGraph/connections';
+import { explainNoPort, findCompatiblePort, getViewPorts, type ConnectionRefusal, type ConnectionSource } from '../../nodeGraph/connections';
+import { connectSources } from '../../nodeGraph/connectSources';
 import { isProducingView, deriveGraphView, type AiTextNodeView, type GraphEdgeView, type GraphNodeView, type ProducingNodeView } from '../../nodeGraph/deriveGraph';
+import { commitBypass } from './bypassEdits';
 import { buildFlowIds } from '../../nodeGraph/flowIds';
 import { addNode } from '../../nodeGraph/graphEdits';
 import type { CanvasMarks } from '../../nodeGraph/canvasMarks';
@@ -41,7 +43,8 @@ export type NodeEditTools = {
 };
 
 type Committed = AgentNodeEditOutcome | AgentNodeProblem;
-type LinkRequest = { source: ConnectionSource; port?: NodeInputPortId };
+type NamedSource = { name: string; source: ConnectionSource };
+type LinkRequest = { source: ConnectionSource; others: readonly NamedSource[]; port?: NodeInputPortId };
 type ImageToolNode = Extract<ProducingNode, { kind: 'imageTool' }>;
 type EditOf<Action extends AgentNodeEdit['action']> = Extract<AgentNodeEdit, { action: Action }>;
 
@@ -68,6 +71,24 @@ const findSource = (reading: NodeGraphReading, from: string, pinItemId: string |
   }
   const followsSource = savesNewResults && pinItemId === undefined && isProducingView(node) && node.pickedItemId === itemId;
   return { node, source: { nodeId: node.id, ...(itemId !== undefined && isProducingView(node) && !followsSource ? { itemId } : {}) } };
+};
+
+const findOtherSources = (reading: NodeGraphReading, names: readonly string[], savesNewResults: boolean): NamedSource[] | AgentNodeProblem => {
+  const others: NamedSource[] = [];
+  for (const name of names) {
+    const found = findSource(reading, name, undefined, savesNewResults);
+    if ('ok' in found) return found;
+    others.push({ name, source: found.source });
+  }
+  return others;
+};
+
+const describeLinks = ({ connected, skipped }: LinkedSources, named: readonly NamedSource[]): Pick<AgentNodeEditOutcome, 'connected' | 'notConnected'> => {
+  const nameOf = ({ nodeId, itemId }: ConnectionSource): string => named.find(({ source }) => source.nodeId === nodeId && source.itemId === itemId)?.name ?? nodeId;
+  return {
+    connected: connected.map(({ source, port }) => ({ from: nameOf(source), port })),
+    ...(skipped.length > 0 ? { notConnected: skipped.map(({ source, refusal }) => ({ from: nameOf(source), reason: refusal.reason, message: describeRefusal(refusal, englishMessage) })) } : {}),
+  };
 };
 
 const refusePin = (source: GraphNodeView | undefined, pinItemId: string | undefined): AgentNodeRefusal[] => (
@@ -194,6 +215,12 @@ const previewAdd = (reading: NodeGraphReading, node: GraphNode, link: LinkReques
   const derive = (graph: NodeGraphReading['graph']): NodeGraphReading => ({ ...reading, graph, view: deriveGraphView(images, graph) });
   const added = derive(addNode(reading.graph, node, { at: 0, position: DRAFT_POSITION }));
   if (!link) return { reading: added };
+  if (link.others.length > 0) {
+    const { graph, connected, skipped } = connectSources(
+      added.graph, next => deriveGraphView(images, next), { sources: [link.source, ...link.others.map(({ source }) => source)], nodeId: node.id, port: link.port }, () => crypto.randomUUID(),
+    );
+    return connected.length > 0 ? { reading: derive(graph) } : { reading: added, refusal: skipped[0].refusal };
+  }
   const result = linkNewNode(added.graph, added.view, node.id, { from: link.source, port: link.port });
   return result.ok === false ? { reading: added, refusal: result } : { reading: derive(result.graph) };
 };
@@ -232,13 +259,15 @@ const toToolContent = (node: ToolNode) => (node.kind === 'mediaTool' ? { tool: n
 const TOOL_FIELDS = ['settings'] as const satisfies readonly (keyof AgentNodeChanges)[];
 
 const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<PreparedNodeEdit> => {
-  const { kind, from, pinItemId, port, modelId, ...fields } = edit;
+  const { kind, from, alsoFrom = [], pinItemId, port, modelId, ...fields } = edit;
   const changes: AgentNodeChanges = { ...fields, ...(kind === 'tool' ? {} : { modelId }) };
   const { edits, models, getCanvasMarks } = tools;
   const reading = edits.read();
   const found = from === undefined ? undefined : findSource(reading, from, pinItemId, kind === 'autoDownload');
   if (found !== undefined && 'ok' in found) return found;
-  const link: LinkRequest | undefined = found && 'source' in found ? { source: found.source, port } : undefined;
+  const others = findOtherSources(reading, alsoFrom, kind === 'autoDownload');
+  if ('ok' in others) return others;
+  const link: LinkRequest | undefined = found && 'source' in found ? { source: found.source, others, port } : undefined;
   const id = crypto.randomUUID();
   const created = createDraft(models, id, edit);
   if ('ok' in created) return created;
@@ -255,7 +284,7 @@ const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<Pr
   }
   const tool = isToolNode(draft) ? applyToolChanges(draft, changes.settings ?? [], getToolNodeInput(preview, id)) : undefined;
   const isText = draft.kind === 'text';
-  const others = tool ? refuseOthers({ ...changes, modelId }, TOOL_FIELDS, 'not_used_by_tool') : planned ? refuseOthers(changes, RECIPE_FIELDS, 'use_prompt') : draft.kind === 'aiText'
+  const unusedChanges = tool ? refuseOthers({ ...changes, modelId }, TOOL_FIELDS, 'not_used_by_tool') : planned ? refuseOthers(changes, RECIPE_FIELDS, 'use_prompt') : draft.kind === 'aiText'
     ? refuseOthers(changes, ['instruction', 'prompt', 'modelId'], 'use_instruction')
     : refuseOthers(changes, isText ? ['text', 'prompt'] : [], isText ? 'not_used_by_text_nodes' : 'not_used_by_tool');
   return {
@@ -271,8 +300,11 @@ const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<Pr
         ? planDrawings(checked.reading, target, planned, changes, getCanvasMarks()) : planned;
       const node: GraphNode = drawn ? withRecipe(prepared, drawn.recipe) : prepared;
       const wires = listNodeInputs(checked.reading, id);
-      const { nodeId } = edits.add(node, getAddPosition(current, link?.source.nodeId), link && { from: link.source, port: wires[0]?.to.port });
-      return { ok: true, nodeIds: [nodeId], applied: [...(tool?.applied ?? drawn?.applied ?? (isText ? [{ field: 'text' as const }] : created.applied)), ...listNameChange(name || undefined)], refused: [...(tool?.refused ?? drawn?.refused ?? []), ...others, ...refusePin(found && 'source' in found ? found.node : undefined, pinItemId)], ...(wires[0] ? { port: wires[0].to.port } : {}) };
+      const { nodeId, connected = [], skipped = [] } = edits.add(node, getAddPosition(current, link?.source.nodeId), link && {
+        from: link.source, ...(others.length > 0 ? { others: others.map(({ source }) => source), port } : { port: wires[0]?.to.port }),
+      });
+      const links = link && others.length > 0 ? describeLinks({ connected, skipped }, [{ name: from ?? '', source: link.source }, ...others]) : {};
+      return { ok: true, nodeIds: [nodeId], applied: [...(tool?.applied ?? drawn?.applied ?? (isText ? [{ field: 'text' as const }] : created.applied)), ...listNameChange(name || undefined)], refused: [...(tool?.refused ?? drawn?.refused ?? []), ...unusedChanges, ...refusePin(found && 'source' in found ? found.node : undefined, pinItemId)], ...(wires[0] && others.length === 0 ? { port: wires[0].to.port } : {}), ...links };
     },
   };
 };
@@ -402,16 +434,6 @@ const prepareSet = async (tools: NodeEditTools, { nodeId, ...changes }: EditOf<'
   };
 };
 
-const REFUSAL_ORDER: readonly ConnectionRefusal['reason'][] = ['already_connected', 'port_full', 'cycle', 'empty_source', 'type_mismatch', 'unknown_port', 'unknown_node'];
-
-const explainNoPort = (reading: NodeGraphReading, source: ConnectionSource, target: GraphNodeView): ConnectionRefusal => {
-  const refusals = getViewPorts(target).flatMap(({ id }) => {
-    const check = canConnect(reading.view, source, { nodeId: target.id, port: id });
-    return check.ok === false ? [check] : [];
-  });
-  return [...refusals].sort((left, right) => REFUSAL_ORDER.indexOf(left.reason) - REFUSAL_ORDER.indexOf(right.reason))[0] ?? { ok: false, reason: 'unknown_port' };
-};
-
 type PortRecipe = { before: NodeRecipe; recipe: NodeRecipe; applied: AgentNodeApplied[] };
 type ConnectPlan = { portRecipe?: PortRecipe; portModes?: AgentPortMode[] };
 
@@ -424,8 +446,14 @@ const planConnectMode = async (tools: NodeEditTools, { to, port }: EditOf<'conne
   return planned.recipe === recipe ? { portModes } : { portRecipe: { before: recipe, recipe: planned.recipe, applied: planned.applied } };
 };
 
+const describeReplaced = (reading: NodeGraphReading, replacedEdgeIds: readonly string[]): Pick<AgentNodeEditOutcome, 'replaced'> => {
+  const flowIds = buildFlowIds(reading.view);
+  const replaced = reading.view.edges.filter(({ id }) => replacedEdgeIds.includes(id)).map(edge => describeWire(reading, flowIds, edge));
+  return replaced.length > 0 ? { replaced } : {};
+};
+
 const commitConnect = (
-  { edits, models }: NodeEditTools, { from, to, port, pinItemId }: EditOf<'connect'>, { portRecipe, portModes }: ConnectPlan,
+  { edits, models }: NodeEditTools, { from, alsoFrom = [], to, port, pinItemId }: EditOf<'connect'>, { portRecipe, portModes }: ConnectPlan,
 ): Committed => {
   const reading = edits.read();
   const target = findNodeView(reading, to);
@@ -433,14 +461,24 @@ const commitConnect = (
   if ('ok' in found) return found;
   if (!target) return unknownNode(to);
   if (getViewPorts(target).length === 0) return problem('takes_no_inputs', 'The node in to has no inputs. Wires go into generate, aiText, tool and autoDownload nodes.', { to });
+  const others = findOtherSources(reading, alsoFrom, target.kind === 'autoDownload');
+  if ('ok' in others) return others;
+  if (others.length > 0) {
+    if (portRecipe && (!isProducingView(target) || stableJson(target.node.recipe) !== stableJson(portRecipe.before))) return changedWhilePreparing();
+    const linked = edits.connectAll([found.source, ...others.map(({ source }) => source)], { nodeId: target.id, port }, portRecipe?.recipe);
+    if (linked.connected.length === 0) return refuseConnection(reading, linked.skipped[0].refusal, target, port, models, portModes);
+    return {
+      ok: true, nodeIds: [toFlowId(reading, target.id)], refused: refusePin(found.node, pinItemId), ...(portRecipe ? { applied: portRecipe.applied } : {}),
+      ...describeLinks(linked, [{ name: from, source: found.source }, ...others]),
+      ...describeReplaced(reading, linked.connected.flatMap(({ replacedEdgeIds }) => replacedEdgeIds)),
+    };
+  }
   const portId = port ?? findCompatiblePort(reading.view, found.source, target.id)?.id;
-  if (!portId) return refuseConnection(reading, explainNoPort(reading, found.source, target), target, undefined, models);
+  if (!portId) return refuseConnection(reading, explainNoPort(reading.view, found.source, target.id), target, undefined, models);
   if (portRecipe && (!isProducingView(target) || stableJson(target.node.recipe) !== stableJson(portRecipe.before))) return changedWhilePreparing();
   const result = edits.connect(found.source, { nodeId: target.id, port: portId }, portRecipe?.recipe);
   if (result.ok === false) return refuseConnection(reading, result, target, port, models, portModes);
-  const flowIds = buildFlowIds(reading.view);
-  const replaced = reading.view.edges.filter(({ id }) => result.replacedEdgeIds.includes(id)).map(edge => describeWire(reading, flowIds, edge));
-  return { ok: true, nodeIds: [toFlowId(reading, target.id)], port: portId, refused: refusePin(found.node, pinItemId), ...(portRecipe ? { applied: portRecipe.applied } : {}), ...(replaced.length > 0 ? { replaced } : {}) };
+  return { ok: true, nodeIds: [toFlowId(reading, target.id)], port: portId, refused: refusePin(found.node, pinItemId), ...(portRecipe ? { applied: portRecipe.applied } : {}), ...describeReplaced(reading, result.replacedEdgeIds) };
 };
 
 type FoundWire = { target: GraphNodeView; edge: GraphEdgeView; describe: (edges: readonly GraphEdgeView[]) => AgentNodeWire[] };
@@ -455,7 +493,7 @@ const findWire = (reading: NodeGraphReading, { from, to, port, pinItemId }: Omit
   const matches = inputs.filter(edge => (
     (port === undefined || edge.to.port === port)
     && (sourceId === undefined || edge.from.nodeId === sourceId)
-    && (pinItemId === undefined || describeWire(reading, flowIds, edge).itemId === pinItemId)
+    && (pinItemId === undefined || edge.from.itemId === pinItemId || describeWire(reading, flowIds, edge).itemId === pinItemId)
   ));
   const describe = (edges: readonly GraphEdgeView[]) => edges.map(edge => describeWire(reading, flowIds, edge));
   const [edge, ...others] = matches;
@@ -543,6 +581,8 @@ export const prepareNodeEdit = async (tools: NodeEditTools, edit: AgentNodeEdit)
     case 'group': return { ok: true, commit: () => commitGroup(tools.edits, edit, tools.t) };
     case 'update_group': return { ok: true, commit: () => commitGroupUpdate(tools.edits, edit) };
     case 'ungroup': return { ok: true, commit: () => commitUngroup(tools.edits, edit) };
+    case 'bypass':
+    case 'unbypass': return { ok: true, commit: () => commitBypass(tools.edits, edit) };
     case 'insert_workflow': return prepareWorkflowInsert(tools, edit);
     default: return { ok: true, commit: () => commitRemove(tools, edit) };
   }

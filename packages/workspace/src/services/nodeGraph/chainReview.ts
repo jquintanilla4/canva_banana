@@ -31,7 +31,8 @@ export type ChainReviewStep = {
 };
 
 type ChainReviewBlock = { nodeId: string; name: string; modelName?: string; reason: string };
-export type ChainReview = { version: number; steps: ChainReviewStep[]; blocked: ChainReviewBlock[] };
+type ChainReviewBypass = Omit<ChainReviewBlock, 'reason'>;
+export type ChainReview = { version: number; steps: ChainReviewStep[]; blocked: ChainReviewBlock[]; bypassed: ChainReviewBypass[] };
 
 type ChainReviewContext = {
   reading: { version: number; view: GraphView; images: readonly CanvasImage[] };
@@ -108,17 +109,20 @@ const describeStep = (context: ChainReviewContext, step: ChainStep, order: Reado
   }];
 };
 
-export const buildChainReview = (context: ChainReviewContext, { steps, blocked }: ChainPlan): ChainReview => {
-  const { reading, ids, scrub, t } = context;
+const nameNode = (context: ChainReviewContext, node: GraphNodeView): ChainReviewBypass => ({
+  nodeId: context.ids.toFlowId(node.id), name: getNodeTitle(node) ?? context.t(getNodeKindLabel(node)), modelName: getModelName(node, context),
+});
+
+export const buildChainReview = (context: ChainReviewContext, { steps, blocked }: ChainPlan, bypassed: readonly GraphNodeView[]): ChainReview => {
+  const { reading, scrub, t } = context;
   const order = new Map(steps.map(({ nodeId }, index) => [nodeId, index + 1]));
   return {
     version: reading.version,
     steps: steps.flatMap(step => describeStep(context, step, order)),
     blocked: blocked.flatMap(({ nodeId, reason }) => {
       const node = findRunnable(reading.view, nodeId);
-      return node ? [{
-        nodeId: ids.toFlowId(nodeId), name: getNodeTitle(node) ?? t(getNodeKindLabel(node)), modelName: getModelName(node, context), reason: scrub(describeRunFailure(reason, t)),
-      }] : [];
+      return node ? [{ ...nameNode(context, node), reason: scrub(describeRunFailure(reason, t)) }] : [];
     }),
+    bypassed: bypassed.map(node => nameNode(context, node)),
   };
 };

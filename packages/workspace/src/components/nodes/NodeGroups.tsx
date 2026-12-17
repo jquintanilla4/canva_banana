@@ -1,12 +1,14 @@
 import { useId, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useReactFlow, ViewportPortal } from '@xyflow/react';
+import { areAllBypassed, canBypass } from '../../services/nodeGraph/bypass';
+import { isBypassShortcut } from '../../hooks/useNodeViewShortcuts';
 import { useLocale } from '../../localization/LocaleProvider';
 import type { FlowNode } from '../../services/nodeGraph/flowElements';
 import { getGroupFrame, GROUP_COLORS, GROUP_MARGIN, MAX_GROUP_TITLE_CHARS, type GroupChanges } from '../../services/nodeGraph/groups';
 import { getPortColor } from '../../services/nodeGraph/nodePresentation';
 import type { NodeGroup } from '../../services/nodeGraph/types';
 import type { Point } from '../../types';
-import { KebabIcon, PlayIcon, RenameIcon, UngroupIcon, WorkflowsIcon } from '../Icons';
+import { BypassIcon, KebabIcon, PlayIcon, RenameIcon, UngroupIcon, WorkflowsIcon } from '../Icons';
 import { NodeMenu, NodeMenuList, type NodeMenuItem } from './NodeMenu';
 import { NodeNameField } from './NodeNameField';
 import type { PopoverAnchor } from './NodePopover';
@@ -34,13 +36,14 @@ type GroupFrameProps = {
   onUpdate: (changes: GroupChanges) => void;
   onUngroup: () => void;
   onRun: () => void;
+  onSetBypass: (isBypassed: boolean) => void;
   onSaveWorkflow: () => void;
   onMove: (positions: ReadonlyMap<string, Point>) => void;
   onMoveStart: () => void;
   onMoveEnd: () => void;
 };
 
-const GroupFrame = ({ group, members, isRenaming, isRunDisabled, onRenamingChange, onUpdate, onUngroup, onRun, onSaveWorkflow, onMove, onMoveStart, onMoveEnd }: GroupFrameProps) => {
+const GroupFrame = ({ group, members, isRenaming, isRunDisabled, onRenamingChange, onUpdate, onUngroup, onRun, onSetBypass, onSaveWorkflow, onMove, onMoveStart, onMoveEnd }: GroupFrameProps) => {
   const { t } = useLocale();
   const { getZoom } = useReactFlow();
   const drag = useRef<{ pointerId: number; start: Point; origins: ReadonlyMap<string, Point>; hasMoved: boolean } | null>(null);
@@ -52,6 +55,8 @@ const GroupFrame = ({ group, members, isRenaming, isRunDisabled, onRenamingChang
   const frame = getGroupFrame(members.map(({ position, width = 0, height = 0 }) => ({ ...position, width, height })));
   if (!frame) return null;
   const { title, color } = group;
+  const views = members.map(({ data }) => data.view);
+  const isOff = areAllBypassed(views);
   const tint = getPortColor(color);
 
   const moveBy = (origins: ReadonlyMap<string, Point>, { x, y }: Point) => (
@@ -87,6 +92,12 @@ const GroupFrame = ({ group, members, isRenaming, isRunDisabled, onRenamingChang
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (isBypassShortcut(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onSetBypass(!isOff);
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const arrow = ARROWS[event.key];
     const isRename = event.key === 'Enter' || event.key === 'F2';
@@ -109,6 +120,7 @@ const GroupFrame = ({ group, members, isRenaming, isRunDisabled, onRenamingChang
 
   const menuItems: NodeMenuItem[] = [
     { id: 'run', label: t('nodes.group.run'), Icon: PlayIcon, disabled: isRunDisabled, onSelect: onRun },
+    { id: 'bypass', label: t(isOff ? 'nodes.bypass.turnOff' : 'nodes.bypass.group'), Icon: BypassIcon, disabled: !views.some(canBypass), onSelect: () => onSetBypass(!isOff) },
     { id: 'rename', label: t('nodes.group.rename'), Icon: RenameIcon, onSelect: () => onRenamingChange(true) },
     ...GROUP_COLORS.map((option, index): NodeMenuItem => ({
       id: option, label: t(`nodes.group.color.${option}`), Icon: COLOR_DOTS[option], isChecked: option === color, startsGroup: index === 0, onSelect: () => onUpdate({ color: option }),
@@ -214,13 +226,14 @@ type NodeGroupsProps = {
   onUpdate: (groupId: string, changes: GroupChanges) => void;
   onUngroup: (groupId: string) => void;
   onRun: (groupId: string) => void;
+  onSetBypass: (nodeIds: readonly string[], isBypassed: boolean) => void;
   onSaveWorkflow: (nodeIds: readonly string[]) => void;
   onMove: (positions: ReadonlyMap<string, Point>) => void;
   onMoveStart: () => void;
   onMoveEnd: () => void;
 };
 
-export const NodeGroups = ({ groups, nodes, toFlowId, renamingId, onRenamingChange, onUpdate, onUngroup, onRun, onSaveWorkflow, ...shared }: NodeGroupsProps) => {
+export const NodeGroups = ({ groups, nodes, toFlowId, renamingId, onRenamingChange, onUpdate, onUngroup, onRun, onSetBypass, onSaveWorkflow, ...shared }: NodeGroupsProps) => {
   if (groups.length === 0) return null;
   const nodesById = new Map(nodes.map(node => [node.id, node]));
   return (
@@ -236,6 +249,7 @@ export const NodeGroups = ({ groups, nodes, toFlowId, renamingId, onRenamingChan
           onUpdate={changes => onUpdate(group.id, changes)}
           onUngroup={() => onUngroup(group.id)}
           onRun={() => onRun(group.id)}
+          onSetBypass={isBypassed => onSetBypass(group.nodeIds, isBypassed)}
           onSaveWorkflow={() => onSaveWorkflow(group.nodeIds)}
         />
       ))}

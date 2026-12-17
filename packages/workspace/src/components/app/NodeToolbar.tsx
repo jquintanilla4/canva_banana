@@ -1,17 +1,20 @@
 import { useLocale } from '../../localization/LocaleProvider';
 import type { CanvasMediaDownloadProgress } from '../../services/canvasMediaDownloadService';
 import { KEYBOARD_SHORTCUT_LABELS } from '../../utils/keyboardShortcutLabels';
-import { DeleteIcon, GroupIcon, MicrophoneIcon, RedoIcon, StarIcon, StopIcon, UndoIcon, UploadIcon } from '../Icons';
+import { BypassIcon, DeleteIcon, GroupIcon, MicrophoneIcon, RedoIcon, StarIcon, StopIcon, UndoIcon, UploadIcon } from '../Icons';
 import { DownloadButton, ToolButton } from '../Toolbar';
 
 export type NodeSelectionActions = {
   itemCount: number;
   canGroup: boolean;
+  canBypass: boolean;
+  isBypassed: boolean;
   isFavorite: boolean;
   deletes: 'nodes' | 'items' | null;
   toggleFavorite: () => void;
   download: () => void;
   group: () => void;
+  toggleBypass: () => void;
   remove: () => void;
 };
 
@@ -32,7 +35,7 @@ const ICON_CLASS_NAME = 'h-4 w-4';
 
 export const NodeToolbar = ({ selection, isRecording, downloadProgress, canUndo, canRedo, onRecordToggle, onUpload, onUndo, onRedo }: NodeToolbarProps) => {
   const { t } = useLocale();
-  const { itemCount, canGroup, isFavorite, deletes, toggleFavorite, download, group, remove } = selection;
+  const { itemCount, canGroup, canBypass, isBypassed, isFavorite, deletes, toggleFavorite, download, group, toggleBypass, remove } = selection;
   const RecordIcon = isRecording ? StopIcon : MicrophoneIcon;
   return (
     <header className="pointer-events-auto flex h-12 items-center space-x-4 rounded-lg bg-gray-900/70 px-3 py-2 shadow-xl backdrop-blur-sm" data-testid="node-toolbar">
@@ -63,6 +66,15 @@ export const NodeToolbar = ({ selection, isRecording, downloadProgress, canUndo,
         <DownloadButton itemCount={itemCount} progress={downloadProgress} onDownload={download} />
         <ToolButton label={t('nodes.group.create')} shortcut={KEYBOARD_SHORTCUT_LABELS.groupNodes} isActive={false} disabled={!canGroup} onClick={group}>
           <GroupIcon className={ICON_CLASS_NAME} />
+        </ToolButton>
+        <ToolButton
+          label={t(isBypassed ? 'nodes.bypass.turnOff' : 'nodes.bypass.turnOn')}
+          shortcut={KEYBOARD_SHORTCUT_LABELS.bypassNodes}
+          isActive={isBypassed}
+          disabled={!canBypass}
+          onClick={toggleBypass}
+        >
+          <BypassIcon className={ICON_CLASS_NAME} />
         </ToolButton>
         <ToolButton
           label={t(deletes === 'nodes' ? 'nodes.selection.deleteNodes' : 'nodes.selection.deleteItems')}

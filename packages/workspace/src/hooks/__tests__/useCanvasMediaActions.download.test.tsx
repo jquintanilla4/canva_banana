@@ -38,7 +38,7 @@ const createArgs = (images: CanvasImage[], selectedImageIds: string[]) => ({
   hasSingleImageSelected: selectedImageIds.length === 1,
   primaryImageId: selectedImageIds[0] ?? null,
   selectedImageIds,
-  setState: vi.fn(),
+  getCanvasDocument: () => ({ version: 1 }), setState: vi.fn(),
   setSelectedImageIds: vi.fn(),
   setReferenceImageIds: vi.fn(),
   setTool: vi.fn((_tool: Tool) => {}),

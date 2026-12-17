@@ -1,4 +1,5 @@
 import type { CanvasMediaType } from '../../types';
+import { isBypassed } from './bypass';
 import { isProducingView, isRunnableView, type AiTextNodeView, type GraphNodeView, type GraphView, type ProducingNodeView, type RunnableNodeView } from './deriveGraph';
 import { buildNodeRunInputs, getTranscribedText, type NodeRunPlan, type RunItem } from './recipe';
 import { getStepCost, type StepCost } from './runCost';
@@ -45,7 +46,7 @@ const toPendingItems = ({ view, images }: NodeRunReading, pendingIds: ReadonlySe
   const itemsById = new Map(images.map(item => [item.id, item]));
   const sizes = new Map<string, PixelSize>();
   const getInputSize = (nodeId: string): PixelSize => {
-    const edge = view.edges.find(({ to, active, missing }) => to.nodeId === nodeId && active && !missing);
+    const edge = view.runEdges.find(({ to, active, missing }) => to.nodeId === nodeId && active && !missing);
     if (!edge) return UNKNOWN_SIZE;
     if (edge.from.itemId === undefined && pending.has(edge.from.nodeId)) return getSize(edge.from.nodeId);
     const source = view.nodes.find(({ id }) => id === edge.from.nodeId);
@@ -95,9 +96,9 @@ export const signChainStep = (reading: NodeRunReading, nodeId: string, chainNode
   getPlanFor(reading, nodeId, chainNodeIds).signature ?? null
 );
 
-const mapSources = ({ nodes, edges }: GraphView, allowed: ReadonlyMap<string, RunnableNodeView>): Map<string, string[]> => {
+const mapSources = ({ nodes, runEdges }: GraphView, allowed: ReadonlyMap<string, RunnableNodeView>): Map<string, string[]> => {
   const sources = new Map<string, string[]>(nodes.filter(({ id }) => allowed.has(id)).map(({ id }) => [id, []]));
-  edges.forEach(({ active, missing, from, to }) => {
+  runEdges.forEach(({ active, missing, from, to }) => {
     if (active && !missing && from.itemId === undefined && allowed.has(from.nodeId)) sources.get(to.nodeId)?.push(from.nodeId);
   });
   return sources;
@@ -124,15 +125,30 @@ const orderByFlow = (nodeIds: readonly string[], sources: ReadonlyMap<string, re
 };
 
 const getScopeNodes = ({ nodes, groups }: GraphView, scope: ChainScope): RunnableNodeView[] => {
-  const runnable = nodes.filter(isRunnableView);
+  const runnable = nodes.filter(isRunnableView).filter(node => !isBypassed(node));
   if (scope.kind === 'freeUpstream') return runnable.filter(node => node.id === scope.nodeId || getStepCost(node) === 'free');
   if (scope.kind !== 'group') return runnable;
   const members = new Set(groups.find(({ id }) => id === scope.groupId)?.nodeIds);
   return runnable.filter(({ id }) => members.has(id));
 };
 
-export const hasUpstreamRun = ({ nodes, edges }: GraphView, nodeId: string): boolean => (
-  edges.some(({ active, missing, from, to }) => to.nodeId === nodeId && active && !missing && from.itemId === undefined
+export const listBypassed = ({ nodes, edges, groups }: GraphView, scope: ChainScope, { steps, blocked }: Pick<ChainPlan, 'steps' | 'blocked'>): GraphNodeView[] => {
+  const bypassed = nodes.filter(isBypassed);
+  if (scope.kind === 'all' || bypassed.length === 0) return bypassed;
+  if (scope.kind === 'freeUpstream') return [];
+  if (scope.kind === 'group') {
+    const members = new Set(groups.find(({ id }) => id === scope.groupId)?.nodeIds);
+    return bypassed.filter(({ id }) => members.has(id));
+  }
+  const sources = new Map<string, string[]>();
+  edges.forEach(({ active, from, to }) => { if (active && bypassed.some(({ id }) => id === from.nodeId)) sources.set(to.nodeId, [...(sources.get(to.nodeId) ?? []), from.nodeId]); });
+  const requestedIds = scope.kind === 'nodes' ? scope.nodeIds : [scope.nodeId];
+  const reached = reach(sources, [...requestedIds, ...[...steps, ...blocked].map(({ nodeId }) => nodeId)]);
+  return bypassed.filter(({ id }) => reached.has(id));
+};
+
+export const hasUpstreamRun = ({ nodes, runEdges }: GraphView, nodeId: string): boolean => (
+  !nodes.some(node => node.id === nodeId && isBypassed(node)) && runEdges.some(({ active, missing, from, to }) => to.nodeId === nodeId && active && !missing && from.itemId === undefined
     && nodes.some(node => node.id === from.nodeId && isRunnableView(node) && node.origin === 'stored'))
 );
 

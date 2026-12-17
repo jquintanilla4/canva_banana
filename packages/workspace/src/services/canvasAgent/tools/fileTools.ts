@@ -44,6 +44,7 @@ const chooseSaveFolder = async (host: CanvasAgentHost, nodeId: string) => {
 const saveNow = (host: CanvasAgentHost, nodeId: string) => {
   switch (host.saveNodeFiles(nodeId)) {
     case 'saving': return { result: { saving: true, message: 'Saving started. node_graph get shows lastFile when it is done, or problem.' } };
+    case 'bypassed': throw new AgentToolError('bypassed', 'This node is bypassed, so it saves nothing. Use edit_nodes unbypass first, if the user wants that.');
     case 'no_folder': throw new AgentToolError('no_folder', 'This node has no folder yet. Use choose_save_folder first.');
     case 'nothing_to_save': throw new AgentToolError('nothing_to_save', 'Nothing wired into this node has a file yet. It saves by itself when a result arrives.');
     default: throw new AgentToolError('not_an_auto_download_node', NOT_AUTO_DOWNLOAD);

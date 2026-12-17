@@ -4,6 +4,7 @@ import type { NodeSettingsScratchHandle } from '../components/nodes/NodeSettings
 import { englishMessage } from '../localization/uiMessage';
 import { describeSettingsForDisplay, scrubDetails } from '../services/canvasAgent/exposedSettings';
 import { describeNode, describeNodeModel, findNodeProblem, findNodeView, getControlsContext, summarizeNode } from '../services/canvasAgent/nodes/describeNodes';
+import { isBypassed } from '../services/nodeGraph/bypass';
 import { prepareNodeEdit } from '../services/canvasAgent/nodes/prepareNodeEdit';
 import { describeGroups } from '../services/canvasAgent/nodes/groupEdits';
 import { createAgentWorkflows } from '../services/canvasAgent/nodes/workflowEdits';
@@ -146,6 +147,9 @@ export function useNodeAgent(args: NodeAgentArgs): AgentNodes {
         return node && !isRunnableView(node);
       });
       if (idle !== undefined) return { ok: false, code: 'not_ready', message: `Node ${idle} does not run by itself, so nothing was run. Pass only image, video, aiText and tool nodes.` };
+      if (scope.kind === 'upstream' && reading.view.nodes.some(node => isBypassed(node) && node.id === findNodeView(reading, scope.nodeId)?.id)) {
+        return { ok: false, code: 'not_ready', message: englishMessage('nodes.blocked.bypassed'), details: { reason: 'bypassed' } };
+      }
       if (scope.kind === 'group' && !reading.view.groups.some(({ id }) => id === scope.groupId)) {
         return { ok: false, code: 'unknown_group', message: 'That group id is not in the node view. Call node_graph list to get current groups.' };
       }
@@ -168,6 +172,7 @@ export function useNodeAgent(args: NodeAgentArgs): AgentNodes {
           ...(cost === 'free' ? { free: true as const } : {}),
         })),
         blocked: review.blocked.map(({ nodeId, name, reason }, index) => ({ nodeId, name, reason, message: names.scrub(reasons[index] ?? reason) })),
+        bypassed: review.bypassed.map(({ nodeId, name }) => ({ nodeId, name })),
       };
     };
 

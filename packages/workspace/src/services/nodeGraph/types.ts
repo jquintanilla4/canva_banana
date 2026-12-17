@@ -42,7 +42,7 @@ export type NodeRecipe = {
   extras?: NodeRecipeExtras;
 };
 
-type GraphNodeBase = { id: string; title?: string; createdAt?: number };
+type GraphNodeBase = { id: string; title?: string; createdAt?: number; bypassed?: true };
 
 export type ImageToolKind = 'upscale' | 'removeBackground' | 'layerize';
 

@@ -7,7 +7,7 @@ export const NODE_BUTTON_CLASS_NAME = 'nodrag flex h-[28px] shrink-0 items-cente
 
 export const NodeFooter = ({ note, children }: { note: ReactNode; children?: ReactNode }) => (
   <footer className="mt-auto flex h-[45px] shrink-0 items-center gap-[8px] border-t border-[#262b34] px-[10px] text-[11.5px] leading-[14px] text-[#98a1ae]">
-    <div className="line-clamp-2 min-w-0 flex-1 break-words">{note}</div>
+    <div className="line-clamp-2 min-w-0 flex-1 break-words group-data-[node-bypassed]/node:relative group-data-[node-bypassed]/node:z-20 group-data-[node-bypassed]/node:text-slate-300">{note}</div>
     {children}
   </footer>
 );

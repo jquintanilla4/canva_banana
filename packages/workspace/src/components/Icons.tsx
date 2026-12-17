@@ -1,7 +1,7 @@
 import React from 'react';
 import { FaMousePointer, FaHandPaper, FaPencilAlt, FaUndo, FaRedo, FaDownload, FaTrash, FaExpandAlt, FaStickyNote, FaArrowUp, FaArrowDown, FaEraser, FaCropAlt, FaCheck, FaTimes, FaCopy, FaFileExport, FaPaintBrush, FaChevronDown, FaUpload, FaBars, FaInfoCircle, FaExpand, FaSyncAlt, FaRulerCombined, FaRegClone, FaPlay, FaPause, FaCamera, FaMicrophone, FaStop, FaUserSecret, FaCrosshairs, FaPlus, FaRobot, FaHistory, FaThumbtack, FaFolder, FaFolderPlus, FaEllipsisV, FaMapMarkerAlt, FaStar, FaLayerGroup, FaPaperclip } from 'react-icons/fa';
 import { RiCameraLensLine } from 'react-icons/ri';
-import { LuAudioLines, LuBookmark, LuCamera, LuCaptions, LuClapperboard, LuColumns2, LuCrop, LuEraser, LuMusic, LuRotateCw, LuRuler, LuScissors, LuFolderDown, LuFilm, LuFrame, LuGroup, LuImage, LuLayoutGrid, LuMap, LuMinus, LuImages, LuLayers, LuListTodo, LuPenLine, LuPenTool, LuScaling, LuSlidersHorizontal, LuSquareDashed, LuType, LuUngroup, LuWorkflow, LuWrench } from 'react-icons/lu';
+import { LuAudioLines, LuBookmark, LuCamera, LuCaptions, LuClapperboard, LuColumns2, LuCrop, LuEraser, LuMusic, LuRotateCw, LuRouteOff, LuRuler, LuScissors, LuFolderDown, LuFilm, LuFrame, LuGroup, LuImage, LuLayoutGrid, LuMap, LuMinus, LuImages, LuLayers, LuListTodo, LuPenLine, LuPenTool, LuScaling, LuSlidersHorizontal, LuSquareDashed, LuType, LuUngroup, LuWorkflow, LuWrench } from 'react-icons/lu';
 import { PiBoundingBoxBold } from 'react-icons/pi';
 import { IoNuclear, IoSparkles } from 'react-icons/io5';
 import { RxCursorArrow, RxFontSize } from 'react-icons/rx';
@@ -93,5 +93,6 @@ export const ExtractAudioNodeIcon = LuMusic as React.FC<IconProps>;
 export const TranscribeNodeIcon = LuCaptions as React.FC<IconProps>;
 export const ToolsIcon = LuWrench as React.FC<IconProps>;
 export const WorkflowsIcon = LuBookmark as React.FC<IconProps>;
+export const BypassIcon = LuRouteOff as React.FC<IconProps>;
 export const GroupIcon = LuGroup as React.FC<IconProps>;
 export const UngroupIcon = LuUngroup as React.FC<IconProps>;

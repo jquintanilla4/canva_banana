@@ -11,11 +11,16 @@ type NodeViewShortcuts = {
   onEscape: () => void;
   onGroup: () => void;
   onUngroup: (nodeId: string) => void;
+  onBypass: (focusedNodeId?: string) => void;
   getNodeInUse: () => string | undefined;
 };
 
 const isTextEntry = (target: HTMLElement): boolean => (
   target.closest('textarea, [contenteditable="true"], input:not([type="range"]):not([type="checkbox"])') !== null
+);
+
+export const isBypassShortcut = ({ key, metaKey, ctrlKey, altKey, shiftKey }: KeyboardEvent<HTMLElement>): boolean => (
+  (metaKey || ctrlKey) && !altKey && !shiftKey && key.toLowerCase() === 'b'
 );
 
 const getNodeElement = (root: HTMLElement, nodeId: string): HTMLElement | null => (
@@ -29,7 +34,7 @@ const keepFocus = (node: HTMLElement): void => {
   });
 };
 
-export function useNodeViewShortcuts({ onAdd, onSelectAll, onConnect, onDisconnect, onEnter, onRename, onDelete, onEscape, onGroup, onUngroup, getNodeInUse }: NodeViewShortcuts) {
+export function useNodeViewShortcuts({ onAdd, onSelectAll, onConnect, onDisconnect, onEnter, onRename, onDelete, onEscape, onGroup, onUngroup, onBypass, getNodeInUse }: NodeViewShortcuts) {
   return (event: KeyboardEvent<HTMLElement>): void => {
     const { target, currentTarget, key } = event;
     if (!(target instanceof HTMLElement) || !currentTarget.contains(target) || event.nativeEvent.isComposing) return;
@@ -50,6 +55,12 @@ export function useNodeViewShortcuts({ onAdd, onSelectAll, onConnect, onDisconne
       const nodeId = focusedNode?.dataset.id ?? getNodeInUse();
       if (!event.shiftKey) onGroup();
       else if (nodeId) onUngroup(nodeId);
+      return;
+    }
+    if (!isTextEntry(target) && isBypassShortcut(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onBypass(focusedNode?.dataset.id);
       return;
     }
     if (!isTextEntry(target) && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key.toLowerCase() === 'a') {

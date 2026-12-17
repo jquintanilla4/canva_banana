@@ -55,6 +55,7 @@ const buildCanvasProps = (overrides: Partial<CanvasProps> = {}): CanvasProps => 
   trackpadMode: false,
   panToAnchorRequest: null,
   onFilesDrop: vi.fn(),
+  onLinkDrop: vi.fn(),
   onAnchorNoteCreate: vi.fn(),
   onAnchorClick: vi.fn(),
   itemActions: createItemActions(),

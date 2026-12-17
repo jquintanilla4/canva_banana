@@ -329,6 +329,6 @@ describe('running a node', () => {
     await finished();
     setImages([]);
     expect(current().graph.nodes[0].data.items).toEqual([]);
-    expect(nodeOf(current().graph.view ?? { nodes: [], edges: [], positions: {}, sizes: {}, openNodeIds: new Set(), nodeIdByItemId: new Map(), groups: [] }, 'a')).toBe('missing');
+    expect(nodeOf(current().graph.view ?? { nodes: [], edges: [], runEdges: [], positions: {}, sizes: {}, openNodeIds: new Set(), nodeIdByItemId: new Map(), groups: [] }, 'a')).toBe('missing');
   });
 });

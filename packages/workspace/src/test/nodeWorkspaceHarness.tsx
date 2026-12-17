@@ -8,6 +8,7 @@ import { NodeView } from '../components/nodes/NodeView';
 import { WorkspaceSplit } from '../components/app/WorkspaceSplit';
 import type { CanvasItemActions } from '../hooks/useCanvasItemActions';
 import { useCanvasHistory } from '../hooks/useCanvasHistory';
+import type { PlaceUploads } from '../hooks/useCanvasMediaActions';
 import type { GenerationRunObserver, HandleGenerateOptions } from '../hooks/useGeneration';
 import { useItemTranscription } from '../hooks/useItemTranscription';
 import { useNodeEditSession, type ItemEditors, type NodeEditSession } from '../hooks/useNodeEditSession';
@@ -22,7 +23,7 @@ import { createNodeViewPlace, type NodeViewPlace } from '../services/nodeGraph/n
 import { GPT_IMAGE_26_MODEL_ID } from '../services/gptImage26Config';
 import { KLING_V4_VIDEO_MODEL_ID } from '../services/klingV4Config';
 import { EMPTY_NODE_GRAPH, type NodeGraphState } from '../services/nodeGraph/types';
-import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob, GenerationInputs, Path } from '../types';
+import type { CanvasImage, CanvasNote, CanvasTranscript, FalQueueJob, GenerationInputs, Path, Point } from '../types';
 import { createValueStore } from '../utils/valueStore';
 import { createItemActions } from './canvasItemActions';
 
@@ -67,7 +68,8 @@ export const createHarnessHandlers = () => ({
   addWithoutBackground: vi.fn<(itemId: string, observer: GenerationRunObserver) => Promise<void>>(async () => undefined),
   deleteItems: vi.fn(),
   showItemOnCanvas: vi.fn(),
-  onFilesDrop: vi.fn(),
+  onFilesDrop: vi.fn<(files: ArrayLike<File>, point: Point, place?: PlaceUploads) => Promise<readonly string[]>>(async () => []),
+  refuseLink: vi.fn(),
   copyText: vi.fn(),
   showMessage: vi.fn(),
   onSplitUnavailable: vi.fn(),

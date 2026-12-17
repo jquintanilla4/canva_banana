@@ -66,6 +66,7 @@ export type NodeActions = {
   writeFrom: (nodeId: string) => void;
   runWithInputs: (nodeId: string) => void;
   groupNodes: (nodeId: string) => void;
+  setBypass: (nodeId: string, isBypassed: boolean) => void;
   ungroup: (groupId: string) => void;
   saveWorkflow: (nodeId: string) => void;
   startEdit: (request: EditRequest) => void;

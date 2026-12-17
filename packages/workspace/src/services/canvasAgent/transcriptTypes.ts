@@ -25,6 +25,7 @@ export type ApprovalSummary = {
   replaceCanvas?: ReplaceCanvasSummary;
   steps?: ApprovalStep[];
   blocked?: ApprovalBlock[];
+  bypassed?: string[];
 };
 
 export type ReplaceCanvasSummary = { source: 'backup' | 'file' | 'empty'; fileName?: string; savedAt?: number; safetyCopy?: true; originalCopy?: true; nodesRunning?: true };

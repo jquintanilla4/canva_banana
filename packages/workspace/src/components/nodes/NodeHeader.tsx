@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useLocale } from '../../localization/LocaleProvider';
 import { formatDuration } from '../../services/audioService';
+import { isBypassed } from '../../services/nodeGraph/bypass';
 import type { FlowNodeData } from '../../services/nodeGraph/flowElements';
 import { MAX_NODE_NAME_CHARS } from '../../services/nodeGraph/nodeNames';
 import { getHeaderColor, getNodeTitle, getPortColor } from '../../services/nodeGraph/nodePresentation';
@@ -83,11 +84,12 @@ export const NodeHeader = ({ id, data, meta, menuItems }: NodeHeaderProps) => {
   const notes = useNodeNotes(id);
   const { isOpen, outputType, run } = data;
   const color = getPortColor(outputType ?? 'text');
-  const shownMeta = run ? <RunMeta run={run} /> : meta;
+  const isOff = isBypassed(data.view) && run?.status !== 'running' && run?.status !== 'waiting';
+  const shownMeta = isOff ? t('nodes.meta.bypassed') : run ? <RunMeta run={run} /> : meta;
   const foldLabel = t(isOpen ? 'nodes.menu.fold' : 'nodes.menu.unfold');
   return (
     <header
-      className="group/header flex h-[32px] shrink-0 items-center gap-[7px] border-b border-black/40 pl-[6px] pr-[10px] group-data-[lod=compact]/nodes:h-[52px] group-data-[lod=compact]/nodes:pl-[14px] group-data-[lod=far]/nodes:hidden"
+      className="group/header group-data-[node-bypassed]/node:relative group-data-[node-bypassed]/node:z-20 group-data-[node-bypassed]/node:saturate-50 flex h-[32px] shrink-0 items-center gap-[7px] border-b border-black/40 pl-[6px] pr-[10px] group-data-[lod=compact]/nodes:h-[52px] group-data-[lod=compact]/nodes:pl-[14px] group-data-[lod=far]/nodes:hidden"
       style={{ backgroundColor: getHeaderColor(outputType) }}
     >
       <button

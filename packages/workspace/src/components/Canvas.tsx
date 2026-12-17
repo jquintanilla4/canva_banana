@@ -139,7 +139,8 @@ interface CanvasProps {
   zoomOutTrigger: number;
   trackpadMode: boolean;
   panToAnchorRequest: PanToAnchorRequest | null;
-  onFilesDrop: (files: FileList, point: Point) => void;
+  onFilesDrop: (files: ArrayLike<File>, point: Point) => void;
+  onLinkDrop: () => void;
   onAnchorNoteCreate: (point: Point) => void;
   onAnchorClick: (noteId: string) => void;
   itemActions: CanvasItemActions;
@@ -230,6 +231,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   trackpadMode,
   panToAnchorRequest,
   onFilesDrop,
+  onLinkDrop,
   onAnchorNoteCreate,
   onAnchorClick,
   itemActions,
@@ -518,6 +520,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     onSelectionReplace,
     onMediaPlaybackToggle: toggleMediaPlayback,
     onFilesDrop: isPresentationMode ? () => {} : onFilesDrop,
+    onLinkDrop: isPresentationMode ? () => {} : onLinkDrop,
     onAnchorNoteCreate: isPresentationMode ? () => {} : onAnchorNoteCreate,
     onAnchorClick: isPresentationMode ? () => {} : onAnchorClick,
     onCropRectChange,

@@ -12,6 +12,7 @@ import {
   type CropAction,
   type TransformAction,
 } from '../hitTest';
+import { readDragKind } from '../../../utils/dragContent';
 import { isCanvasInteractionBoundaryTarget, isCanvasInteractiveTarget, shouldIgnoreCanvasMouseDown } from '../../../utils/canvasInteractionBoundary';
 
 const MIN_DRAG_PREVIEW_PX = 3; // Match marquee selection so area previews only appear after a real drag starts.
@@ -62,7 +63,8 @@ type UseCanvasInteractionsArgs = {
   onImageSelect: (id: string | null, options?: { multi?: boolean; reference?: boolean; lastFrame?: boolean; element?: boolean }) => void;
   onSelectionReplace: (imageIds: string[]) => void;
   onMediaPlaybackToggle: (imageId: string) => void;
-  onFilesDrop: (files: FileList, point: Point) => void;
+  onFilesDrop: (files: ArrayLike<File>, point: Point) => void;
+  onLinkDrop: () => void;
   onAnchorNoteCreate: (point: Point) => void;
   onAnchorClick: (noteId: string) => void;
   onCropRectChange: (rect: { x: number; y: number; width: number; height: number }) => void;
@@ -117,6 +119,7 @@ export function useCanvasInteractions({
   onSelectionReplace,
   onMediaPlaybackToggle,
   onFilesDrop,
+  onLinkDrop,
   onAnchorNoteCreate,
   onAnchorClick,
   onCropRectChange,
@@ -1030,8 +1033,8 @@ export function useCanvasInteractions({
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       invalidateCanvasRect(); // The drop position must not be derived from a stale origin.
       const point = getTransformedPoint(e.clientX, e.clientY);
-      onFilesDrop(e.dataTransfer.files, point);
-    }
+      onFilesDrop([...e.dataTransfer.files], point);
+    } else if (readDragKind(e.dataTransfer) === 'link') onLinkDrop();
   };
 
   return {

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { UiMessage } from '../localization/uiMessage';
 import { canChooseSaveFolder, checkSaveFolder, chooseSaveFolder, saveItem, type FolderChoice, type FolderProblem } from '../services/autoDownload/saveFolders';
-import { findArrivals, listAutoDownloadNodes, listConnectedItemIds, listDeliveredItemIds, NOTHING_SEEN, type AutoDownloadMemory } from '../services/nodeGraph/autoDownloads';
+import { isBypassed } from '../services/nodeGraph/bypass';
+import { findArrivals, listAutoDownloadNodes, listConnectedItemIds, listDeliveredItemIds, NOTHING_SEEN, rememberOpened, type AutoDownloadMemory } from '../services/nodeGraph/autoDownloads';
 import type { NodeGraphState, SaveFolder } from '../services/nodeGraph/types';
 import type { CanvasImage } from '../types';
 import { createValueStore, type ValueStore } from '../utils/valueStore';
@@ -9,7 +10,7 @@ import type { NodeGraphEdits } from './useNodeGraphEdits';
 
 export type AutoDownloadState = { isSaving: boolean; waiting: number; savedCount: number; lastFile?: string; problem?: FolderProblem | 'failed' };
 
-export type SaveNowResult = 'saving' | 'nothing_to_save' | 'no_folder' | 'unknown_node';
+export type SaveNowResult = 'saving' | 'nothing_to_save' | 'no_folder' | 'bypassed' | 'unknown_node';
 
 export type AutoDownloads = {
   store: ValueStore<ReadonlyMap<string, AutoDownloadState>>;
@@ -27,7 +28,7 @@ type AutoDownloadsArgs = {
   showMessage: (message: UiMessage) => void;
 };
 
-type DownloadNode = { folder?: SaveFolder; waiting: CanvasImage[] };
+type DownloadNode = { folder?: SaveFolder; waiting: CanvasImage[]; isBypassed: boolean };
 type Session = { version: number; memory: AutoDownloadMemory; nodes: Map<string, DownloadNode> };
 
 export const IDLE_AUTO_DOWNLOAD: AutoDownloadState = { isSaving: false, waiting: 0, savedCount: 0 };
@@ -63,11 +64,11 @@ export function useAutoDownloads(args: AutoDownloadsArgs): AutoDownloads {
 
     const saveWaiting = async (owner: Session, nodeId: string) => {
       const node = owner.nodes.get(nodeId);
-      if (!node || node.waiting.length === 0) return;
+      if (!node || node.isBypassed || node.waiting.length === 0) return;
       change(owner, nodeId, { isSaving: true, problem: undefined });
       let problem: AutoDownloadState['problem'];
       const tried = new Set<string>();
-      const findNext = () => (problem && problem !== 'failed' ? undefined : node.waiting.find(({ id }) => !tried.has(id)));
+      const findNext = () => (node.isBypassed || (problem && problem !== 'failed') ? undefined : node.waiting.find(({ id }) => !tried.has(id)));
       for (let item = findNext(); item; item = findNext()) {
         const { id: itemId, file: savedFile } = item;
         tried.add(itemId);
@@ -103,8 +104,11 @@ export function useAutoDownloads(args: AutoDownloadsArgs): AutoDownloads {
       const ids = new Set(nodes.map(({ id }) => id));
       [...owner.nodes.keys()].filter(id => !ids.has(id)).forEach(id => owner.nodes.delete(id));
       if ([...store.get().keys()].some(id => !ids.has(id))) store.set(new Map([...store.get()].filter(([id]) => ids.has(id))));
-      nodes.forEach(({ id, node: { folder } }) => {
+      nodes.forEach(saver => {
+        const { id, node: { folder } } = saver;
         const known = owner.nodes.get(id);
+        const wasBypassed = known?.isBypassed ?? false;
+        if (known) known.isBypassed = isBypassed(saver);
         if (known && known.waiting.length > 0) {
           const connected = listConnectedItemIds(view, id);
           const waiting = known.waiting.filter(item => connected.has(item.id));
@@ -113,9 +117,12 @@ export function useAutoDownloads(args: AutoDownloadsArgs): AutoDownloads {
             change(owner, id, { waiting: waiting.length });
           }
         }
-        if (known && known.folder?.id === folder?.id) return;
+        if (known && known.folder?.id === folder?.id) {
+          if (wasBypassed && !known.isBypassed && known.waiting.length > 0) enqueue(owner, id, []);
+          return;
+        }
         if (known) known.folder = folder;
-        else owner.nodes.set(id, { waiting: [], folder });
+        else owner.nodes.set(id, { waiting: [], folder, isBypassed: isBypassed(saver) });
         change(owner, id, { problem: undefined });
         if (!choosesFolder || !folder) return;
         if (known && known.waiting.length > 0) enqueue(owner, id, []);
@@ -134,9 +141,13 @@ export function useAutoDownloads(args: AutoDownloadsArgs): AutoDownloads {
       if (!owner || (owner.nodes.size === 0 && !graph.nodes.some(({ kind }) => kind === 'autoDownload'))) return;
       const { view, images: items } = edits.read();
       updateNodes(owner);
+      if (isNewProject) {
+        owner.memory = rememberOpened(view);
+        return;
+      }
       const { arrivals, memory } = findArrivals(view, owner.memory, new Set(items.filter(({ isCopy }) => isCopy).map(({ id }) => id)));
       owner.memory = memory;
-      if (isNewProject || arrivals.length === 0) return;
+      if (arrivals.length === 0) return;
       const itemsById = new Map(items.map(item => [item.id, item]));
       const needsFolder = arrivals.some(({ nodeId, isFirst }) => choosesFolder && !isFirst && !owner.nodes.get(nodeId)?.folder);
       new Set(arrivals.map(({ nodeId }) => nodeId)).forEach(nodeId => enqueue(
@@ -157,6 +168,7 @@ export function useAutoDownloads(args: AutoDownloadsArgs): AutoDownloads {
       const { current: owner } = session;
       const known = node && owner?.nodes.get(node.id);
       if (!node || !owner || !known) return 'unknown_node';
+      if (known.isBypassed) return 'bypassed';
       if (choosesFolder && !node.node.folder) return 'no_folder';
       const { view, images: items } = latest.current.edits.read();
       const delivered = new Set(listDeliveredItemIds(view, node.id));

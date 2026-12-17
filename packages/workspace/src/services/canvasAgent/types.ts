@@ -195,6 +195,8 @@ export type AgentNodeWire = {
   itemId?: string;
   pinned?: true;
   missing?: true;
+  passedFrom?: string;
+  nothingPassed?: true;
 };
 
 export type AgentNodeState = 'ready' | 'blocked' | 'running' | 'waiting';
@@ -241,6 +243,7 @@ export type AgentNodeSummary = {
   lastError?: string;
   lastRunInterrupted?: true;
   stale?: true;
+  bypassed?: true;
   autoDownload?: { folder: string | null; savedSinceOpened: number; waiting?: number; lastFile?: string; problem?: string; neverSavesNewResultsOf?: string[] };
   groupId?: string;
   position: Point;
@@ -287,9 +290,9 @@ export type AgentNodeChanges = {
 };
 
 export type AgentNodeEdit =
-  | ({ action: 'add'; kind: AgentMode | 'text' | 'aiText' | 'autoDownload'; from?: string; pinItemId?: string; port?: NodeInputPortId } & Omit<AgentNodeChanges, 'pickedItemId'>)
-  | ({ action: 'add'; kind: 'tool'; tool: AgentToolKind; from?: string; pinItemId?: string; port?: NodeInputPortId } & Omit<AgentNodeChanges, 'pickedItemId'>)
-  | { action: 'connect'; from: string; to: string; port?: NodeInputPortId; pinItemId?: string }
+  | ({ action: 'add'; kind: AgentMode | 'text' | 'aiText' | 'autoDownload'; from?: string; alsoFrom?: string[]; pinItemId?: string; port?: NodeInputPortId } & Omit<AgentNodeChanges, 'pickedItemId'>)
+  | ({ action: 'add'; kind: 'tool'; tool: AgentToolKind; from?: string; alsoFrom?: string[]; pinItemId?: string; port?: NodeInputPortId } & Omit<AgentNodeChanges, 'pickedItemId'>)
+  | { action: 'connect'; from: string; alsoFrom?: string[]; to: string; port?: NodeInputPortId; pinItemId?: string }
   | { action: 'disconnect'; to: string; from?: string; port?: NodeInputPortId; pinItemId?: string }
   | { action: 'reorder'; to: string; position: number; from?: string; port?: NodeInputPortId; pinItemId?: string }
   | { action: 'duplicate'; nodeId: string }
@@ -300,6 +303,7 @@ export type AgentNodeEdit =
   | { action: 'group'; nodeIds: string[]; title?: string; color?: AgentGroupColor }
   | { action: 'update_group'; groupId: string; title?: string; color?: AgentGroupColor }
   | { action: 'ungroup'; groupId: string }
+  | { action: 'bypass' | 'unbypass'; nodeIds?: string[]; groupId?: string }
   | { action: 'insert_workflow'; workflowId: string };
 
 export type AgentPortMode = { control: string; value: string; label: string; dropsInputs?: true };
@@ -333,12 +337,16 @@ export type AgentNodeApplied = {
 
 export type AgentNodeProblem = { ok: false; code: string; message: string; details?: Record<string, unknown> };
 
+export type AgentLeftOutSource = { from: string; reason: string; message: string };
+
 export type AgentNodeEditOutcome = {
   ok: true;
   nodeIds: string[];
   applied?: AgentNodeApplied[];
   refused?: AgentNodeRefusal[];
   port?: NodeInputPortId;
+  connected?: Array<{ from: string; port: NodeInputPortId }>;
+  notConnected?: AgentLeftOutSource[];
   replaced?: AgentNodeWire[];
   disconnected?: AgentNodeWire[];
   skippedIds?: string[];
@@ -372,6 +380,7 @@ export type AgentNodeChain = {
   documentVersion: number;
   steps: AgentChainStep[];
   blocked: Array<ApprovalBlock & { nodeId: string; message: string }>;
+  bypassed: Array<{ nodeId: string; name: string }>;
 } | AgentNodeProblem;
 
 export type AgentChainRequest = { documentVersion: number; steps: ReadonlyArray<Pick<AgentChainStep, 'nodeId' | 'needs' | 'signature'>> };

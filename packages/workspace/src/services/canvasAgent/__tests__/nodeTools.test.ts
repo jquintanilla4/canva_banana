@@ -218,7 +218,7 @@ describe('set_view_mode with focusItemId', () => {
 const chainStep = (nodeId: string, change: Partial<AgentChainStep> = {}): AgentChainStep => ({
   nodeId, needs: [], signature: `sign-${nodeId}`, name: `Step ${nodeId}`, modelLabel: 'Image A', details: ['Scale: 2x'], prompt: 'A red fox', inputIds: [], fromSteps: [], mode: 'image', ...change,
 });
-const chainOf = (...steps: AgentChainStep[]): Extract<AgentNodeChain, { ok: true }> => ({ ok: true, documentVersion: 1, steps, blocked: [] });
+const chainOf = (...steps: AgentChainStep[]): Extract<AgentNodeChain, { ok: true }> => ({ ok: true, documentVersion: 1, steps, blocked: [], bypassed: [] });
 const THREE_STEPS = chainOf(chainStep('a'), chainStep('b', { needs: ['a'], fromSteps: [1] }), chainStep('c', { needs: ['b'], fromSteps: [2] }));
 
 describe('run_node for several nodes', () => {

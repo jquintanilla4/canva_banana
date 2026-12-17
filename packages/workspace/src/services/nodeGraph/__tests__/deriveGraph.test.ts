@@ -13,7 +13,7 @@ const keyOf = (image: CanvasImage) => nodeOf(derive([image]), image.id).replace(
 
 describe('derived nodes', () => {
   it('shows nothing for an empty canvas', () => {
-    expect(derive([])).toEqual({ groups: [], nodes: [], edges: [], positions: {}, sizes: {}, openNodeIds: new Set(), nodeIdByItemId: new Map() });
+    expect(derive([])).toEqual({ groups: [], nodes: [], edges: [], runEdges: [], positions: {}, sizes: {}, openNodeIds: new Set(), nodeIdByItemId: new Map() });
   });
 
   it('gives every item without a recipe its own media node', () => {

@@ -1,3 +1,4 @@
+import { canBypass } from './bypass';
 import type { CanvasMediaType, Point } from '../../types';
 import { canReach, getOutputType, getViewPorts } from './connections';
 import { deriveGraphView, type GraphNodeView, type GraphView } from './deriveGraph';
@@ -48,7 +49,7 @@ const cleanRecipe = (recipe: NodeRecipe): NodeRecipe => {
 };
 
 const cleanNode = (node: GraphNode, id: string): GraphNode => {
-  const base = { id, ...(node.title?.trim() ? { title: node.title } : {}) };
+  const base = { id, ...(node.title?.trim() ? { title: node.title } : {}), ...(node.bypassed && canBypass(node) ? { bypassed: node.bypassed } : {}) };
   switch (node.kind) {
     case 'media': return { ...base, kind: 'media', itemId: null, ...(node.accepts ? { accepts: node.accepts } : {}) };
     case 'text': return { ...base, kind: 'text', text: node.text };

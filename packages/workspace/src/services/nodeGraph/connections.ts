@@ -1,11 +1,12 @@
 import type { GraphEdgeView, GraphNodeView, GraphView } from './deriveGraph';
 import { getNodePorts, type NodePortSpec } from './ports';
 import { buildToolLookup, followToolNode } from './toolWires';
-import type { GraphEdge, NodePortType } from './types';
+import type { GraphEdge, NodeInputPortId, NodePortType } from './types';
 
 export type ConnectionRefusal =
   | { ok: false; reason: 'unknown_node' | 'unknown_port' | 'empty_source' | 'type_mismatch' | 'cycle' | 'already_connected' }
-  | { ok: false; reason: 'port_full'; limit: number; mediaType?: NodePortType };
+  | { ok: false; reason: 'port_full'; limit: number; mediaType?: NodePortType }
+  | { ok: false; reason: 'input_conflict'; ports: readonly [NodeInputPortId, NodeInputPortId] };
 
 export type ConnectionCheck = { ok: true; replaces: GraphEdgeView[] } | ConnectionRefusal;
 
@@ -86,4 +87,18 @@ export const findCompatiblePort = (view: GraphView, from: ConnectionSource, node
     return check.ok ? [{ port, replaces: check.replaces.length > 0 }] : [];
   });
   return (fits.find(({ replaces }) => !replaces) ?? fits[0])?.port;
+};
+
+const REFUSAL_ORDER: readonly ConnectionRefusal['reason'][] = [
+  'already_connected', 'input_conflict', 'port_full', 'cycle', 'empty_source', 'type_mismatch', 'unknown_port', 'unknown_node',
+];
+
+export const explainNoPort = (view: GraphView, from: ConnectionSource, nodeId: string): ConnectionRefusal => {
+  const target = view.nodes.find(node => node.id === nodeId);
+  const refusals = (target ? getViewPorts(target) : []).flatMap(({ id }) => {
+    const check = canConnect(view, from, { nodeId, port: id });
+    return check.ok === false ? [check] : [];
+  });
+  return refusals.sort((left, right) => REFUSAL_ORDER.indexOf(left.reason) - REFUSAL_ORDER.indexOf(right.reason))[0]
+    ?? { ok: false, reason: target ? 'unknown_port' : 'unknown_node' };
 };

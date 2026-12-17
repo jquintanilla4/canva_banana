@@ -1,4 +1,5 @@
 import type { CanvasImage, Point } from '../../types';
+import { canBypass, isBypassed } from './bypass';
 import { canConnect, canReach, getViewPorts, getWireSource, type ConnectionRefusal, type ConnectionSource, type ConnectionTarget } from './connections';
 import { deriveGraphView, getDeliveredItemId, isProducingView, type GraphView } from './deriveGraph';
 import { buildFlowIds } from './flowIds';
@@ -89,6 +90,24 @@ export const editNode = <Kind extends GraphNode['kind']>(
     node.id === stored.nodeId && isEditable(node) ? { ...edit.update(node), id: node.id } : node
   ));
   return { graph: { ...stored.graph, nodes }, nodeId: stored.nodeId };
+};
+
+export const bypassNodes = (
+  graph: NodeGraphState, view: GraphView, nodeIds: readonly string[], isOn: boolean, createId: CreateId,
+): { graph: NodeGraphState; changedIds: string[]; skippedIds: string[] } => {
+  const chosen = view.nodes.filter(({ id }) => nodeIds.includes(id));
+  const skippedIds = chosen.filter(node => !canBypass(node)).map(({ id }) => id);
+  const changing = chosen.filter(node => canBypass(node) && isBypassed(node) !== isOn);
+  return changing.reduce((current, { id }) => {
+    const stored = materializeNode(current.graph, view, id, createId);
+    if (!stored) return { ...current, skippedIds: [...current.skippedIds, id] };
+    const nodes = stored.graph.nodes.map((node): GraphNode => {
+      if (node.id !== stored.nodeId) return node;
+      const { bypassed: _bypassed, ...rest } = node;
+      return isOn ? { ...rest, bypassed: true } : rest;
+    });
+    return { ...current, graph: { ...stored.graph, nodes }, changedIds: [...current.changedIds, stored.nodeId] };
+  }, { graph, changedIds: [] as string[], skippedIds });
 };
 
 export const renameNode = (graph: NodeGraphState, view: GraphView, nodeId: string, name: string, createId: CreateId): NodeGraphState => {
@@ -251,6 +270,11 @@ export const replaceMedia = (
   };
 };
 
+const isSameWire = (left: GraphEdge, right: GraphEdge): boolean => (
+  left.to.nodeId === right.to.nodeId && left.to.port === right.to.port
+    && left.from.nodeId === right.from.nodeId && left.from.itemId === right.from.itemId
+);
+
 export const removeNodes = (
   graph: NodeGraphState,
   images: readonly CanvasImage[],
@@ -269,11 +293,19 @@ export const removeNodes = (
     runs: omitKeys(graph.runs, removed),
   }, omitKeys(graph.folded ?? {}, removed)), removed);
   const { nodeIdByItemId } = deriveGraphView(images, remaining);
-  const edges = graph.edges.filter(edge => !removed.has(edge.to.nodeId)).flatMap(edge => {
+  const kept = graph.edges.filter(edge => !removed.has(edge.to.nodeId)).flatMap((edge): GraphEdge[] => {
     if (!removed.has(edge.from.nodeId)) return [edge];
-    const itemId = getDeliveredItemId(view.nodes, edge.from);
-    return itemId === undefined ? [] : [{ ...edge, from: { nodeId: nodeIdByItemId.get(itemId) ?? edge.from.nodeId, itemId } }];
+    const delivered = view.runEdges.find(({ id }) => id === edge.id);
+    if (delivered?.missing === 'bypassed') return [];
+    const { from } = delivered ?? edge;
+    if (!removed.has(from.nodeId)) return [{ ...edge, from }];
+    const itemId = getDeliveredItemId(view.nodes, from);
+    return itemId === undefined ? [] : [{ ...edge, from: { nodeId: nodeIdByItemId.get(itemId) ?? from.nodeId, itemId } }];
   });
+  const isRewired = ({ id }: GraphEdge): boolean => graph.edges.some(edge => edge.id === id && removed.has(edge.from.nodeId));
+  const edges = kept.filter((edge, index) => !isRewired(edge) || !kept.some((other, otherIndex) => (
+    isSameWire(edge, other) && (otherIndex < index || (otherIndex > index && !isRewired(other)))
+  )));
   return { graph: { ...remaining, edges }, removedIds: [...removed], skippedIds };
 };
 

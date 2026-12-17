@@ -1,13 +1,15 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { areAllBypassed } from '../services/nodeGraph/bypass';
 import { findCompatiblePort, type ConnectionRefusal, type ConnectionSource, type ConnectionTarget } from '../services/nodeGraph/connections';
 import { deriveGraphView, isProducingView, type GraphNodeView, type GraphView } from '../services/nodeGraph/deriveGraph';
+import { connectSources, type ConnectedSource, type SkippedSource } from '../services/nodeGraph/connectSources';
 import { buildFlowIds } from '../services/nodeGraph/flowIds';
 import { pinSlotNotes } from '../services/nodeGraph/notePins';
 import { ALL_OPEN, withRoomForResults, type NodeOpenState } from '../services/nodeGraph/nodeMetrics';
 import { createGroup, removeGroup, updateGroup, type GroupChanges } from '../services/nodeGraph/groups';
-import { findFreePosition, spreadNodes } from '../services/nodeGraph/layout';
+import { arrangeGrid, findFreePosition, spreadNodes } from '../services/nodeGraph/layout';
 import {
-  addNode, connect, disconnect, duplicateNode, editNode, fillSlot, foldNodes, holdPlaces, keepPlaces, moveNodes, removeNodes, removeUnusedWires, reorderWire,
+  addNode, bypassNodes, connect, disconnect, duplicateNode, editNode, fillSlot, foldNodes, holdPlaces, keepPlaces, moveNodes, removeNodes, removeUnusedWires, reorderWire,
   renameNode, replaceMedia, tidy,
   type ConnectResult,
 } from '../services/nodeGraph/graphEdits';
@@ -29,12 +31,18 @@ type NodeGraphEditsArgs = {
 
 export type NodeGraphReading = { version: number; images: CanvasImage[]; graph: NodeGraphState; view: GraphView };
 
-export type NodeLink = { from: ConnectionSource; port?: NodeInputPortId } | { to: ConnectionTarget };
+export type NodeLink = { from: ConnectionSource; others?: readonly ConnectionSource[]; port?: NodeInputPortId } | { to: ConnectionTarget };
 
 type NodeContentChanges = { recipe?: NodeRecipe; text?: string; pickedItemId?: string; aiText?: AiTextChanges; folder?: SaveFolder; tool?: MediaToolSettings; language?: string | null };
 type NodeChanges = NodeContentChanges & { title?: string };
 
-type AddedNode = { nodeId: string; refusal?: ConnectionRefusal };
+export type LinkedSources = { connected: ConnectedSource[]; skipped: SkippedSource[] };
+
+type AddedNode = { nodeId: string; refusal?: ConnectionRefusal } & Partial<LinkedSources>;
+
+export type BypassChange = { isBypassed: boolean; nodeIds: string[]; changedIds: string[]; skippedIds: string[] };
+
+export type SourceTarget = { nodeId: string; port?: NodeInputPortId };
 
 export type NodeGraphEdits = {
   read: () => NodeGraphReading;
@@ -47,6 +55,8 @@ export type NodeGraphEdits = {
   addDraft: (id: string, draft: { text: string; signature: string; modelId: string }) => boolean;
   pickResult: (id: string, itemId: string) => void;
   connect: (from: ConnectionSource, to: ConnectionTarget, recipe?: NodeRecipe) => ConnectResult;
+  connectAll: (sources: readonly ConnectionSource[], to: SourceTarget, recipe?: NodeRecipe) => LinkedSources;
+  findLeftOut: (itemIds: readonly string[], toId: string) => LinkedSources;
   disconnect: (edgeId: string) => boolean;
   reorder: (edgeId: string, offset: number) => boolean;
   removeUnusedWires: (id: string) => void;
@@ -55,6 +65,7 @@ export type NodeGraphEdits = {
   duplicate: (id: string, offset: Point) => string | null;
   tidy: (ids?: readonly string[]) => void;
   fold: (ids: readonly string[], isFolded: boolean) => void;
+  bypass: (ids: readonly string[], isBypassed?: boolean) => BypassChange;
   group: (ids: readonly string[], look: { title: string; color: NodeGroupColor }) => string | null;
   updateGroup: (groupId: string, changes: GroupChanges) => boolean;
   ungroup: (groupId: string) => boolean;
@@ -72,18 +83,41 @@ export const linkNewNode = (graph: NodeGraphState, view: GraphView, nodeId: stri
   return port ? connect(graph, view, { from, to: { nodeId, port } }, createId) : { ok: false, reason: 'type_mismatch' };
 };
 
-export type UploadTarget = { slotId?: string; replacesId?: string; position?: Point; to?: ConnectionTarget };
+export type UploadTarget = { slotId?: string; replacesId?: string; position?: Point; to?: ConnectionTarget; intoId?: string };
+
+const UPLOADS_PER_COLUMN = 4;
+const UPLOAD_WIRE_GAP = 96;
+
+const listItemSources = ({ nodeIdByItemId }: GraphView, itemIds: readonly string[]): ConnectionSource[] => (
+  itemIds.flatMap(itemId => {
+    const nodeId = nodeIdByItemId.get(itemId);
+    return nodeId ? [{ nodeId }] : [];
+  })
+);
+
+const holdOpenPlaces = (graph: NodeGraphState, before: GraphView, images: readonly CanvasImage[], openState: NodeOpenState): NodeGraphState => (
+  openState.showSettings ? holdPlaces(graph, before, next => deriveGraphView(images, next, openState)) : graph
+);
 
 const connectItem = (state: AppState, item: CanvasImage, to: ConnectionTarget, openState: NodeOpenState): NodeGraphState => {
   const view = deriveGraphView(state.images, state.nodeGraph, openState);
   const sourceId = view.nodeIdByItemId.get(item.id);
   const targetId = buildFlowIds(view).toNodeId(to.nodeId);
   if (!sourceId || !targetId) return state.nodeGraph;
-  const result = connect(state.nodeGraph, view, { from: { nodeId: sourceId }, to: { ...to, nodeId: targetId } }, createId);
+  const result = connect(keepPlaces(state.nodeGraph, view, [targetId]), view, { from: { nodeId: sourceId }, to: { ...to, nodeId: targetId } }, createId);
   return result.ok ? result.graph : state.nodeGraph;
 };
 
-const placeItems = (state: AppState, added: readonly CanvasImage[], { slotId, position }: UploadTarget, openState: NodeOpenState): AppState => {
+const connectItems = (state: AppState, items: readonly CanvasImage[], intoId: string, openState: NodeOpenState): NodeGraphState => {
+  const derive = (graph: NodeGraphState): GraphView => deriveGraphView(state.images, graph, openState);
+  const view = derive(state.nodeGraph);
+  const nodeId = buildFlowIds(view).toNodeId(intoId);
+  if (!nodeId) return state.nodeGraph;
+  const sources = listItemSources(view, items.map(({ id }) => id));
+  return connectSources(keepPlaces(state.nodeGraph, view, [nodeId]), derive, { sources, nodeId, keepsExisting: true }, createId).graph;
+};
+
+const placeItems = (state: AppState, added: readonly CanvasImage[], { slotId, position, intoId }: UploadTarget, openState: NodeOpenState): AppState => {
   const [first] = added;
   if (!first) return state;
   const view = deriveGraphView(state.images, state.nodeGraph, openState);
@@ -91,16 +125,26 @@ const placeItems = (state: AppState, added: readonly CanvasImage[], { slotId, po
   const graph = filled?.ok ? filled.graph : state.nodeGraph;
   const notes = filled?.ok && slotId !== undefined ? pinSlotNotes(state.notes, slotId, first, state.images) : state.notes;
   const unplaced = filled?.ok ? added.slice(1) : added;
-  const origin = position ?? (slotId === undefined ? undefined : state.nodeGraph.positions[slotId]);
-  if (!origin || unplaced.length === 0) return { ...state, notes, nodeGraph: graph };
-  const placed = unplaced.reduce((current, item) => {
-    const currentView = deriveGraphView(state.images, current, openState);
-    const nodeId = currentView.nodeIdByItemId.get(item.id);
-    if (!nodeId) return current;
-    const sizes = withRoomForResults(currentView.nodes, currentView.sizes);
-    const others = { ...currentView, sizes, nodes: currentView.nodes.filter(({ id }) => id !== nodeId && Object.hasOwn(current.positions, id)) };
-    return moveNodes(current, { [nodeId]: findFreePosition(others, currentView.sizes[nodeId], origin) });
-  }, graph);
+  const targetId = intoId === undefined ? undefined : buildFlowIds(view).toNodeId(intoId);
+  const unplacedIds = new Set(unplaced.map(({ id }) => id));
+  const isWaiting = (node: GraphNodeView): boolean => (
+    node.kind === 'media' && node.itemId !== null && unplacedIds.has(node.itemId) && !Object.hasOwn(graph.positions, node.id)
+  );
+  const opened = graph === state.nodeGraph ? view : deriveGraphView(state.images, graph, openState);
+  const nodeIds = unplaced.flatMap(({ id }) => opened.nodeIdByItemId.get(id) ?? []);
+  const columnCount = Math.ceil(targetId === undefined ? Math.sqrt(nodeIds.length) : nodeIds.length / UPLOADS_PER_COLUMN);
+  const openSizes = deriveGraphView(state.images, { ...graph, folded: undefined }, ALL_OPEN).sizes;
+  const grid = arrangeGrid(nodeIds.map(id => openSizes[id]), columnCount);
+  const target = targetId === undefined ? undefined : view.positions[targetId];
+  const wanted = target
+    ? { x: target.x - grid.width - UPLOAD_WIRE_GAP, y: target.y }
+    : position ?? (slotId === undefined ? undefined : state.nodeGraph.positions[slotId]);
+  if (!wanted || nodeIds.length === 0) return { ...state, notes, nodeGraph: graph };
+  const others = { ...opened, sizes: withRoomForResults(opened.nodes, openSizes), nodes: opened.nodes.filter(node => !isWaiting(node)) };
+  const origin = findFreePosition(others, grid, wanted);
+  const placed = moveNodes(graph, Object.fromEntries(nodeIds.map((id, index) => (
+    [id, { x: origin.x + grid.offsets[index].x, y: origin.y + grid.offsets[index].y }]
+  ))));
   return { ...state, notes, nodeGraph: placed };
 };
 
@@ -123,9 +167,17 @@ const replaceItem = (state: AppState, item: CanvasImage, replacesId: string, ope
 
 export const attachItems = (state: AppState, added: readonly CanvasImage[], target: UploadTarget, openState: NodeOpenState = ALL_OPEN): AppState => {
   const [first] = added;
-  if (first && target.replacesId !== undefined) return replaceItem(state, first, target.replacesId, openState) ?? state;
-  const placed = placeItems(state, added, target, openState);
-  return first && target.to ? { ...placed, nodeGraph: connectItem(placed, first, target.to, openState) } : placed;
+  if (!first) return state;
+  if (target.replacesId !== undefined) return replaceItem(state, first, target.replacesId, openState) ?? state;
+  const addedIds = new Set(added.map(({ id }) => id));
+  const addedAt = Date.now();
+  const images = state.images.map(image => (addedIds.has(image.id) ? { ...image, addedAt } : image));
+  const placed = placeItems({ ...state, images }, added, target, openState);
+  const nodeGraph = target.to ? connectItem(placed, first, target.to, openState)
+    : target.intoId !== undefined ? connectItems(placed, added, target.intoId, openState) : placed.nodeGraph;
+  if (target.slotId !== undefined) return { ...placed, nodeGraph };
+  const before = deriveGraphView(images.filter(({ id }) => !addedIds.has(id)), state.nodeGraph, openState);
+  return { ...placed, nodeGraph: holdPlaces(nodeGraph, before, next => deriveGraphView(images, next, openState)) };
 };
 
 const getDefaultOpenState = (): NodeOpenState => ALL_OPEN;
@@ -163,8 +215,7 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
 
     const writeInPlace = (next: NodeGraphState) => {
       const { images, view } = read();
-      const openState = getOpenState();
-      write(openState.showSettings ? holdPlaces(next, view, graph => deriveGraphView(images, graph, openState)) : next);
+      write(holdOpenPlaces(next, view, images, getOpenState()));
     };
 
     const resolveIn = (view: GraphView, id: string): string | undefined => buildFlowIds(view).toNodeId(id);
@@ -213,6 +264,14 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
         if (!link) {
           writeInPlace(added);
           return { nodeId: node.id };
+        }
+        if ('from' in link && link.others) {
+          const sources = [link.from, ...link.others].map(source => ({ ...source, nodeId: resolveIn(view, source.nodeId) ?? source.nodeId }));
+          const { graph: linked, connected, skipped } = connectSources(
+            added, next => deriveGraphView(images, next, getOpenState()), { sources, nodeId: node.id, port: link.port }, createId,
+          );
+          writeInPlace(keepPlaces(linked, view, sources.map(({ nodeId }) => nodeId)));
+          return { nodeId: node.id, connected, skipped };
         }
         const addedView = deriveGraphView(images, added, getOpenState());
         const result = linkNewNode(added, addedView, node.id, link);
@@ -281,6 +340,34 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
         if (result.ok) writeInPlace(result.graph);
         return result;
       },
+      connectAll: (from, to, recipe) => {
+        const { graph, view, images } = withRecipe(read(), to.nodeId, recipe);
+        const nodeId = resolveIn(view, to.nodeId) ?? to.nodeId;
+        const sources = from.map(source => ({ ...source, nodeId: resolveIn(view, source.nodeId) ?? source.nodeId }));
+        const { graph: linked, connected, skipped } = connectSources(
+          keepPlaces(graph, view, [nodeId, ...sources.map(source => source.nodeId)]),
+          next => deriveGraphView(images, next, getOpenState()), { sources, nodeId, port: to.port }, createId,
+        );
+        if (connected.length > 0) writeInPlace(linked);
+        return { connected, skipped };
+      },
+      findLeftOut: (itemIds, toId) => {
+        const { graph, view, images } = read();
+        const nodeId = resolveIn(view, toId) ?? toId;
+        const wires = view.edges.filter(edge => edge.active && edge.to.nodeId === nodeId);
+        const sources = listItemSources(view, itemIds);
+        const findWire = (source: ConnectionSource) => wires.find(({ from }) => from.nodeId === source.nodeId);
+        const { skipped } = connectSources(
+          graph, next => deriveGraphView(images, next, getOpenState()), { sources: sources.filter(source => !findWire(source)), nodeId, keepsExisting: true }, createId,
+        );
+        return {
+          connected: sources.flatMap(source => {
+            const wire = findWire(source);
+            return wire ? [{ source, port: wire.to.port, replacedEdgeIds: [] }] : [];
+          }),
+          skipped,
+        };
+      },
       disconnect: edgeId => {
         const { graph, view } = read();
         const edge = view.edges.find(candidate => candidate.id === edgeId);
@@ -331,6 +418,14 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
       fold: (ids, isFolded) => {
         const { graph, view } = read();
         write(foldNodes(graph, ids.flatMap(id => resolveIn(view, id) ?? []), isFolded));
+      },
+      bypass: (ids, wanted) => {
+        const { graph, view } = read();
+        const nodeIds = [...new Set(ids.flatMap(id => resolveIn(view, id) ?? []))];
+        const isBypassed = wanted ?? !areAllBypassed(view.nodes.filter(({ id }) => nodeIds.includes(id)));
+        const { graph: next, changedIds, skippedIds } = bypassNodes(keepPlaces(graph, view, nodeIds), view, nodeIds, isBypassed, createId);
+        if (changedIds.length > 0) writeInPlace(next);
+        return { isBypassed, nodeIds, changedIds, skippedIds };
       },
       group: (ids, look) => {
         const { graph, view } = read();

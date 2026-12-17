@@ -125,6 +125,7 @@ import { createNodeViewPlace } from './services/nodeGraph/nodeViewPlace';
 import { useCanvasItemActions } from './hooks/useCanvasItemActions';
 import { useNodeModels } from './hooks/useNodeModels';
 import { useNodeEditSession } from './hooks/useNodeEditSession';
+import { useFilePaste } from './hooks/useFilePaste';
 import { useNodeWorkspace } from './hooks/useNodeWorkspace';
 import { BackToNodeChip } from './components/app/BackToNodeChip';
 import { useTopRailFit } from './hooks/useTopRailFit';
@@ -602,6 +603,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     isRemovingBackground,
     downloadProgress,
     handleFilesDrop,
+    refuseLink,
     handleFileChange,
     handleDownload,
     downloadItems,
@@ -619,6 +621,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     hasSingleImageSelected,
     primaryImageId,
     selectedImageIds,
+    getCanvasDocument,
     setState,
     setSelectedImageIds,
     setReferenceImageIds,
@@ -1192,7 +1195,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     view: workspaceView, getCanvasDocument, setState, replaceState, handleGenerate, retryFalJob: handleRetryFalJob, falJobs,
     editors: nodeEditors, runStore: nodeRunStore, projectName: activeSnapshotFileName, models: nodeModels, itemActions: canvasItemActions,
     downloadItems: handleDownload, resizeItems: openResizeToast, removeBackground: itemId => { void handleBackgroundRemoval(itemId); }, addWithoutBackground, transcribeItem,
-    deleteItems: deleteCanvasItems, showItemOnCanvas, canvasViewApiRef, onFilesDrop: handleFilesDrop, copyText: copyPromptText, showMessage: showBriefToast,
+    deleteItems: deleteCanvasItems, showItemOnCanvas, canvasViewApiRef, onFilesDrop: handleFilesDrop, refuseLink, copyText: copyPromptText, showMessage: showBriefToast,
     isItemBusy: isRemovingBackground || isResizing, showsDetails: showMetadataOverlay,
     images, nodeGraph, selectedImageIds, soundItemIds, notes: displayedNotes, createNote, openNote: focusNoteInPanel, panCanvasTo: handleJumpToAnchor,
     presentation: isPresentationMode, trackpadMode,
@@ -1226,6 +1229,11 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       timeline: { isOpen: isVideoTimelineOpen },
     },
     setState, onCommit: handleCommit, notify: key => showBriefToast({ key }), t,
+  });
+
+  useFilePaste({
+    disabled: hasBlockingOverlay || isPresentationMode || isCanvasEditSession || nodeEdit.isDrawing, isNodePaneActive: nodeWorkspace.isNodePaneActive,
+    canvasViewApiRef, addToNodes: nodeWorkspace.pasteFiles, addToCanvas: handleFilesDrop,
   });
 
   useKeyboardShortcuts({
@@ -1983,6 +1991,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           onSelectionReplace={replaceCanvasSelection}
           onCommit={handleCommit}
           onFilesDrop={handleFilesDrop}
+          onLinkDrop={refuseLink}
           zoomToFitTrigger={zoomToFitTrigger}
           zoomToSelectionTrigger={zoomToSelectionTrigger}
           zoomInTrigger={zoomInTrigger}

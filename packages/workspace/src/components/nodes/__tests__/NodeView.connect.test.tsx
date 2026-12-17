@@ -32,11 +32,11 @@ const open = (options: HarnessOptions) => {
   return { ...workspace, node, handle, wires, choose };
 };
 
-const connectingIn = (workspace: ReturnType<typeof open>) => {
+const connectingIn = (workspace: ReturnType<typeof open>, selectedIds: readonly string[] = []) => {
   const notify = vi.fn<(message: string) => void>();
   const onDropOnPane = vi.fn<(link: NodeLink, point: Point) => void>();
   const { result } = renderHook(() => useNodeConnections({
-    edits: workspace.current().nodeViewProps.edits, nodes: workspace.current().graph.nodes, notify, announce: vi.fn(), onDropOnPane, t: translate,
+    edits: workspace.current().nodeViewProps.edits, nodes: workspace.current().graph.nodes, selectedIds, notify, announce: vi.fn(), onDropOnPane, t: translate,
   }));
   const drop = (from: { nodeId: string; id: string; type: 'source' | 'target' }, to?: { nodeId: string; id: string; type: 'source' | 'target' }) => act(() => {
     result.current.onConnectStart(new MouseEvent('mousedown'), { nodeId: from.nodeId, handleId: from.id, handleType: from.type });
@@ -266,6 +266,23 @@ describe('wiring nodes', () => {
     ['a', 'c', 'Delete', 'Backspace'].forEach(key => fireEvent.keyDown(field, { key }));
     expect(screen.queryByRole('menu')).toBeNull();
     expect(graph().nodes).toHaveLength(1);
+  });
+
+  it('connects every selected picture with one wire, starting with the one it is dragged from', () => {
+    const workspace = open({
+      images: ['a', 'b', 'c'].map((id, index) => item(id, { addedAt: index + 1 })), nodeGraph: graphOf({ nodes: [generateNode('picture'), klingNode('shot')], positions: inARow('picture', 'shot') }),
+    });
+    const { drop, onDropOnPane, notify } = connectingIn(workspace, ['media:a', 'media:b', 'media:c']);
+    const output = { nodeId: 'media:b', id: 'output', type: 'source' } as const;
+    drop(output, { nodeId: 'picture', id: 'source', type: 'target' });
+    expect(workspace.wires()).toEqual(['media:b > picture.source', 'media:a > picture.references', 'media:c > picture.references']);
+    act(() => workspace.history().undo());
+    expect(workspace.wires()).toEqual([]);
+    drop(output);
+    expect(onDropOnPane).toHaveBeenLastCalledWith({ from: { nodeId: 'media:b' }, others: [{ nodeId: 'media:a' }, { nodeId: 'media:c' }] }, { x: 40, y: 50 });
+    drop(output, { nodeId: 'shot', id: 'start', type: 'target' });
+    expect(workspace.wires()).toEqual(['media:b > shot.start', 'media:a > shot.end']);
+    expect(notify).toHaveBeenCalledWith('Not connected: c.bin. Use Start frame or References, not both');
   });
 
   it('passes dropped files on with the place they were dropped', () => {

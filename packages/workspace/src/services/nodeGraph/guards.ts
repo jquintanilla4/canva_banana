@@ -155,6 +155,7 @@ const normalizeNode = (value: unknown): GraphNode[] => {
     ...(typeof value.title === 'string' ? { title: value.title } : {}),
     ...(isFiniteNumber(value.createdAt) ? { createdAt: value.createdAt } : {}),
   };
+  const step = { ...base, ...(value.bypassed === true ? { bypassed: true as const } : {}) };
   const result = {
     ...(isId(value.adoptedGroupKey) ? { adoptedGroupKey: value.adoptedGroupKey } : {}),
     ...(isId(value.pickedItemId) ? { pickedItemId: value.pickedItemId } : {}),
@@ -168,23 +169,23 @@ const normalizeNode = (value: unknown): GraphNode[] => {
       return [{ ...base, kind: 'text', text: toText(value.text) }];
     case 'aiText':
       return [{
-        ...base, kind: 'aiText', instruction: trimToLimit(toText(value.instruction), MAX_INSTRUCTION_CHARS), llmModelId: toText(value.llmModelId), ...normalizeDrafts(value),
+        ...step, kind: 'aiText', instruction: trimToLimit(toText(value.instruction), MAX_INSTRUCTION_CHARS), llmModelId: toText(value.llmModelId), ...normalizeDrafts(value),
       }];
     case 'autoDownload':
-      return [{ ...base, kind: 'autoDownload', ...(folder ? { folder } : {}) }];
+      return [{ ...step, kind: 'autoDownload', ...(folder ? { folder } : {}) }];
     case 'generate':
-      return recipe ? [{ ...base, ...result, kind: 'generate', recipe }] : [];
+      return recipe ? [{ ...step, ...result, kind: 'generate', recipe }] : [];
     case 'imageTool':
       return isKeyOf(IMAGE_TOOLS, value.tool)
-        ? [{ ...base, ...result, kind: 'imageTool', tool: value.tool, ...(recipe ? { recipe } : {}) }]
+        ? [{ ...step, ...result, kind: 'imageTool', tool: value.tool, ...(recipe ? { recipe } : {}) }]
         : [];
     case 'mediaTool': {
       const settings = normalizeToolSettings(value.settings);
-      return settings ? [{ ...base, kind: 'mediaTool', settings, ...(isId(value.pickedItemId) ? { pickedItemId: value.pickedItemId } : {}) }] : [];
+      return settings ? [{ ...step, kind: 'mediaTool', settings, ...(isId(value.pickedItemId) ? { pickedItemId: value.pickedItemId } : {}) }] : [];
     }
     case 'transcribe': {
       const { language } = value;
-      return [{ ...base, kind: 'transcribe', ...(typeof language === 'string' && TRANSCRIPT_LANGUAGE_PATTERN.test(language) ? { language } : {}) }];
+      return [{ ...step, kind: 'transcribe', ...(typeof language === 'string' && TRANSCRIPT_LANGUAGE_PATTERN.test(language) ? { language } : {}) }];
     }
     default:
       return [];

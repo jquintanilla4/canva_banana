@@ -44,7 +44,7 @@ const StatusLine: React.FC<{ entry: ApprovalEntry; title: string }> = ({ entry, 
   );
 };
 
-const ApprovalSteps: React.FC<{ steps: readonly ApprovalStep[]; blocked?: readonly ApprovalBlock[]; getPreview: ApprovalCardActions['getPreview'] }> = ({ steps, blocked = [], getPreview }) => {
+const ApprovalSteps: React.FC<{ steps: readonly ApprovalStep[]; blocked?: readonly ApprovalBlock[]; bypassed?: readonly string[]; getPreview: ApprovalCardActions['getPreview'] }> = ({ steps, blocked = [], bypassed = [], getPreview }) => {
   const { t } = useLocale();
   const canRunTogether = steps.some(({ fromSteps }, index) => index > 0 && !fromSteps.includes(index));
   return (
@@ -72,6 +72,12 @@ const ApprovalSteps: React.FC<{ steps: readonly ApprovalStep[]; blocked?: readon
         <div className="mt-2 border-t border-white/10 pt-2 text-xs leading-4">
           <p className="text-gray-400">{t('nodes.chain.blocked', { count: blocked.length })}</p>
           {blocked.map(({ name, reason }, index) => <p key={index} className="mt-1 break-words text-gray-300">{name}. <span className="text-amber-200/90">{reason}</span></p>)}
+        </div>
+      )}
+      {bypassed.length > 0 && (
+        <div className="mt-2 border-t border-white/10 pt-2 text-xs leading-4">
+          <p className="text-gray-400">{t('nodes.chain.bypassed', { count: bypassed.length })}</p>
+          {bypassed.map((name, index) => <p key={index} className="mt-1 break-words text-gray-300">{name}</p>)}
         </div>
       )}
     </>
@@ -116,7 +122,7 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
           </div>
         </div>
       )}
-      {summary.steps && <ApprovalSteps steps={summary.steps} blocked={summary.blocked} getPreview={actions.getPreview} />}
+      {summary.steps && <ApprovalSteps steps={summary.steps} blocked={summary.blocked} bypassed={summary.bypassed} getPreview={actions.getPreview} />}
       {summary.batch && (
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
           {[

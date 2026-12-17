@@ -191,6 +191,24 @@ describe('node tools on the real workspace', () => {
     expect(app.state().nodeGraph).toEqual(before.nodeGraph);
   }, SLOW_TEST_MS);
 
+  it('connects several pictures in one step and says which were left out', async () => {
+    const app = openNodeAgent({ images: ['a', 'b', 'c'].map((id, index) => item(id, { addedAt: index + 1 })) });
+    const { context } = app.tools();
+    const before = app.state().nodeGraph;
+    const added = await app.run(() => editNodesTool.run({ action: 'add', kind: 'image', nodeIds: ['a', 'b', 'c'], modelId: GPT_IMAGE_26_MODEL_ID, prompt: 'Together' }, context));
+    expect(added.result).toMatchObject({ changed: true, connected: [{ from: 'a', port: 'source' }, { from: 'b', port: 'references' }, { from: 'c', port: 'references' }] });
+    expect(nodeOf(added).inputs).toHaveLength(3);
+    act(() => app.history().undo());
+    expect(app.state().nodeGraph).toEqual(before);
+    const { id } = nodeOf(await app.run(() => editNodesTool.run({ action: 'add', kind: 'upscale' }, context)));
+    const connected = await app.run(() => editNodesTool.run({ action: 'connect', nodeIds: ['a', 'b'], to: id }, context));
+    expect(connected.result).toMatchObject({ connected: [{ from: 'a', port: 'source' }], notConnected: [{ from: 'b', reason: 'port_full', message: expect.stringContaining('Limit: 1') }] });
+    const swapped = await app.run(() => editNodesTool.run({ action: 'connect', nodeIds: ['b', 'c'], to: id }, context));
+    expect(swapped.result).toMatchObject({ connected: [{ from: 'b', port: 'source' }], replacedInputs: [{ port: 'source', itemId: 'a' }] });
+    await expect(app.run(() => editNodesTool.run({ action: 'connect', from: 'c', nodeIds: ['a'], to: id }, context))).rejects.toMatchObject({ code: 'conflicting_sources' });
+    await expect(app.run(() => editNodesTool.run({ action: 'connect', nodeIds: ['a', 'ghost'], to: id }, context))).rejects.toMatchObject({ code: 'unknown_node' });
+  }, SLOW_TEST_MS);
+
   it('chooses the mode for a node that is there already, when it connects or sets', async () => {
     const app = openNodeAgent({ images: [item('photo')] });
     const { context } = app.tools();

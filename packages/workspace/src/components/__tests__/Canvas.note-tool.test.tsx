@@ -71,6 +71,7 @@ const renderCanvas = (overrides: HarnessOverrides = {}) => {
       trackpadMode={false}
       panToAnchorRequest={null}
       onFilesDrop={vi.fn()}
+      onLinkDrop={vi.fn()}
       onAnchorNoteCreate={onAnchorNoteCreate}
       onAnchorClick={onAnchorClick}
       itemActions={createItemActions()}

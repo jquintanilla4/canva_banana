@@ -322,6 +322,27 @@ export const findFreePosition = (view: LayoutInput, size: NodeSize, wanted: Poin
   return findSpot({ x: Math.round(wanted.x), y: Math.round(wanted.y) });
 };
 
+export type NodeGrid = NodeSize & { offsets: Point[] };
+
+const sumBefore = (lengths: readonly number[], index: number): number => (
+  lengths.slice(0, index).reduce((total, length) => total + length + NEW_NODE_GAP, 0)
+);
+
+export const arrangeGrid = (sizes: readonly NodeSize[], columnCount: number): NodeGrid => {
+  const largest = (lengths: readonly number[]): number => Math.max(0, ...lengths);
+  const widths = Array.from({ length: Math.min(columnCount, sizes.length) }, (_, column) => (
+    largest(sizes.filter((_size, index) => index % columnCount === column).map(({ width }) => width))
+  ));
+  const heights = Array.from({ length: Math.ceil(sizes.length / columnCount) }, (_, row) => (
+    largest(sizes.slice(row * columnCount, (row + 1) * columnCount).map(({ height }) => height))
+  ));
+  return {
+    width: Math.max(0, sumBefore(widths, widths.length) - NEW_NODE_GAP),
+    height: Math.max(0, sumBefore(heights, heights.length) - NEW_NODE_GAP),
+    offsets: sizes.map((_size, index) => ({ x: sumBefore(widths, index % columnCount), y: sumBefore(heights, Math.floor(index / columnCount)) })),
+  };
+};
+
 export const spreadNodes = ({ nodes, positions, sizes }: Omit<LayoutInput, 'edges'>, storedIds: ReadonlySet<string>): Record<string, Point> => {
   const boxes = nodes
     .filter(({ id }) => storedIds.has(id))

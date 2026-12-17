@@ -98,7 +98,7 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   downloadOutcome: CanvasDownloadOutcome | null;
   uploadPicker: 'opened' | 'needs_user_click';
   saveFolderChoice: 'chosen' | 'cancelled' | 'needs_user_click' | 'failed';
-  saveNowResult: 'saving' | 'nothing_to_save' | 'no_folder';
+  saveNowResult: 'saving' | 'nothing_to_save' | 'no_folder' | 'bypassed';
   playback: Record<string, AgentPlayback>;
   playbackBlocked: boolean;
   videoFrameRoles: VideoFrameRole[];
@@ -769,7 +769,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       state.nodeRunStops.push(nodeId);
       return state.nodes.some(({ id, makes, state: runState }) => id === nodeId && makes === 'text' && runState === 'running');
     },
-    prepareNodeChain: () => state.nodeChain ?? { ok: true, documentVersion: state.documentVersion, steps: [], blocked: [] },
+    prepareNodeChain: () => state.nodeChain ?? { ok: true, documentVersion: state.documentVersion, steps: [], blocked: [], bypassed: [] },
     startNodeChain: async (request, observer) => {
       state.nodeChainRuns.push(request);
       if (state.nodeChainOutcome) return state.nodeChainOutcome;

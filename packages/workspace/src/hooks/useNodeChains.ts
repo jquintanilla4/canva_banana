@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Translate } from '../../../localization/index.mjs';
-import { keepChainSteps, planChain, runsFreeInputsFirst, type ChainScope } from '../services/nodeGraph/chainPlan';
+import { keepChainSteps, listBypassed, planChain, runsFreeInputsFirst, type ChainScope } from '../services/nodeGraph/chainPlan';
 import { buildChainReview, type ChainReview, type ChainReviewStep } from '../services/nodeGraph/chainReview';
 import { buildFlowIds } from '../services/nodeGraph/flowIds';
 import type { NodeEditors } from '../services/nodeGraph/nodeEditors';
@@ -55,7 +55,7 @@ export function useNodeChains(args: NodeChainsArgs): NodeChains {
       const plan = planChain(reading, resolved, (pending, node) => editors.getError(ids.toFlowId(node.id)) ?? findProblem(pending, node));
       if (chainRunner.isRunning() || plan.steps.some(({ nodeId }) => runner.store.isBusy(ids.toFlowId(nodeId)))) return { status: 'busy' };
       const context = { reading, ids, runs: runner.store.getSnapshot(), mapModels: models.mapModels, getWritingModelName: models.getWritingModelName, scrub: (text: string) => models.scrub(text), tokenHubSeedanceEnabled: models.tokenHubSeedanceEnabled, locale, t };
-      return { status: 'ready', review: buildChainReview(context, plan) };
+      return { status: 'ready', review: buildChainReview(context, plan, listBypassed(reading.view, resolved, plan)) };
     },
   }), [chainRunner, editors, edits, runner]);
 }

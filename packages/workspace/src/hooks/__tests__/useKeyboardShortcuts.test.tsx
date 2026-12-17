@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { Tool } from '../../types';
 import { useKeyboardShortcuts } from '../useKeyboardShortcuts';
 
 describe('useKeyboardShortcuts', () => {
@@ -338,5 +339,17 @@ describe('useKeyboardShortcuts', () => {
       expect(listen.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1);
       listen.mockRestore();
     });
+  });
+
+  it('picks the brush with B alone, not with the bypass shortcut', () => {
+    const onToolChange = vi.fn();
+    renderHook(() => useKeyboardShortcuts({ onGenerate: vi.fn(), appMode: 'ANNOTATE', onToolChange, requestZoomIn: vi.fn(), requestZoomOut: vi.fn() }));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', metaKey: true, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true }));
+    });
+    expect(onToolChange).not.toHaveBeenCalled();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true })); });
+    expect(onToolChange).toHaveBeenCalledWith(Tool.BRUSH);
   });
 });

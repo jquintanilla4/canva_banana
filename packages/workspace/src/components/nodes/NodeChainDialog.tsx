@@ -9,7 +9,7 @@ import { getWorkspacePortal } from '../../services/runtimeConfig';
 import { CANVAS_INTERACTION_BOUNDARY_PROPS } from '../../utils/canvasInteractionBoundary';
 import { isRepeatClick, shieldFromRepeatPress } from '../../utils/repeatClicks';
 import { OVERLAY_LAYER_CLASS_NAMES } from '../../utils/overlayLayers';
-import { PlayIcon } from '../Icons';
+import { BypassIcon, PlayIcon } from '../Icons';
 import { NodeKindIcon } from './NodeKindIcon';
 
 const MAX_INPUTS = 4;
@@ -57,7 +57,7 @@ type NodeChainDialogProps = {
   onClose: () => void;
 };
 
-export const NodeChainDialog = ({ review: { steps, blocked }, title, onConfirm, onClose }: NodeChainDialogProps) => {
+export const NodeChainDialog = ({ review: { steps, blocked, bypassed }, title, onConfirm, onClose }: NodeChainDialogProps) => {
   const { t } = useLocale();
   const [droppedIds, setDroppedIds] = useState<ReadonlySet<string>>(new Set());
   const panelRef = useRef<HTMLDivElement>(null);
@@ -157,6 +157,19 @@ export const NodeChainDialog = ({ review: { steps, blocked }, title, onConfirm, 
                   <li key={nodeId} className="px-[10px] py-[6px]">
                     <span className="block truncate text-[13px] leading-[18px] text-gray-200">{[name, modelName].filter(Boolean).join(' · ')}</span>
                     <span className="block text-[12px] leading-[16px] text-amber-200/90">{reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {bypassed.length > 0 && (
+            <section className="mt-[10px] border-t border-[#262b34] pb-[6px] pt-[12px]" data-testid="node-chain-bypassed">
+              <h3 className="px-[10px] text-[12px] leading-[16px] text-gray-400">{t('nodes.chain.bypassed', { count: bypassed.length })}</h3>
+              <ul className="pt-[2px]">
+                {bypassed.map(({ nodeId, name, modelName }) => (
+                  <li key={nodeId} className="flex items-center gap-[8px] px-[10px] py-[6px] text-[13px] leading-[18px] text-gray-300">
+                    <BypassIcon className="size-[13px] shrink-0 text-gray-400" aria-hidden="true" />
+                    <span className="min-w-0 truncate">{[name, modelName].filter(Boolean).join(' · ')}</span>
                   </li>
                 ))}
               </ul>

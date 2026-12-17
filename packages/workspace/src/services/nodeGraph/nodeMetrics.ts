@@ -166,7 +166,7 @@ const readInputs = (view: ProducingNodeView, { edges: ownEdges, itemsById, nodes
   const edges = [...ownEdges, ...transcribedEdges];
   const sources = new Set<GraphNodeView>([view, ...edges.flatMap(({ from }) => nodesById.get(from.nodeId) ?? [])]);
   const items = edges.flatMap(edge => getPossibleItemIds(edge, nodesById.get(edge.from.nodeId))).flatMap(id => itemsById.get(id ?? '') ?? []);
-  return resolveNodeInputs({ nodes: [...sources], edges }, view.id, items);
+  return resolveNodeInputs({ nodes: [...sources], runEdges: edges }, view.id, items);
 };
 
 const measureDrawings = (recipe: NodeRecipe, { primaryImageId }: RecipeInputIds, { itemsById }: MeasureContext): number => (
