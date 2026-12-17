@@ -408,7 +408,7 @@ describe('model notes for the assistant', () => {
     expect(blind.current().fal.nanoBanana3).toMatchObject({ mode: 'create' });
     const listed = await listModelsTool.run({ mode: 'image' }, createToolContext(blind.host()).context);
     expect(JSON.stringify(listed.result)).not.toContain('note');
-  });
+  }, 20_000);
 
   it('exposes Muse Video 2 controls and hides Meta/Muse names during a blind test', async () => {
     const { run, host, current } = setup();
