@@ -1,5 +1,5 @@
 import React from 'react';
-import type { MessageKey } from '../../../localization/index.mjs';
+import type { Locale, MessageKey, Translate } from '../../../localization/index.mjs';
 import type { Flux3KeyframeTiming } from '../types';
 import type { VolcengineAssetMention, VolcengineSettings } from '../services/volcengineSettings';
 import { VolcengineSettingsPopover } from './VolcengineSettingsPopover';
@@ -86,6 +86,7 @@ export interface PromptBarVolcengineControl {
   assetMentions?: readonly VolcengineAssetMention[];
   onSettingsChange: (settings: VolcengineSettings) => void;
   disabled: boolean;
+  nameText?: (text: string) => string;
 }
 
 export interface PromptBarRegionControl {
@@ -136,34 +137,54 @@ export interface PromptBarSettingsPopoverControl {
 
 export type PromptBarControl = PromptBarSelectControl | PromptBarColorControl | PromptBarActionControl | PromptBarKeyframesControl | PromptBarVolcengineControl | PromptBarRegionControl | PromptBarSettingsPopoverControl;
 
-const scrubText = <T,>(value: T, scrub: (text: string) => string): T => (typeof value === 'string' ? scrub(value) as T : value);
+type TextScrubber = { scrub: (text: string) => string; t: Translate };
 
-export const scrubPromptBarControl = (control: PromptBarControl, scrub: (text: string) => string): PromptBarControl => {
-  const errorMessage = scrubText(control.kind === 'volcengine-settings' ? undefined : control.errorMessage, scrub);
+const scrubText = <Text extends UiMessage | undefined>(value: Text, { scrub, t }: TextScrubber): Text | string => {
+  if (typeof value === 'string') return scrub(value);
+  if (!value) return value;
+  const text = renderUiMessage(value, t);
+  const scrubbed = scrub(text);
+  return scrubbed === text ? value : scrubbed;
+};
+
+const scrubOption = <Option extends { label: string; labelKey?: MessageKey; tooltip?: string }>(option: Option, scrubber: TextScrubber): Option => {
+  const { scrub, t } = scrubber;
+  const hidesName = option.labelKey !== undefined && scrub(t(option.labelKey)) !== t(option.labelKey);
+  return {
+    ...option,
+    label: hidesName && option.labelKey ? scrub(t(option.labelKey)) : scrub(option.label),
+    labelKey: hidesName ? undefined : option.labelKey,
+    tooltip: scrubText(option.tooltip, scrubber),
+  };
+};
+
+export const scrubPromptBarControl = (control: PromptBarControl, scrub: (text: string) => string, t: Translate): PromptBarControl => {
+  const scrubber: TextScrubber = { scrub, t };
+  const errorMessage = scrubText(control.kind === 'volcengine-settings' ? undefined : control.errorMessage, scrubber);
   switch (control.kind) {
-    case 'volcengine-settings': return { ...control, ariaLabel: scrubText(control.ariaLabel, scrub) };
+    case 'volcengine-settings': return { ...control, ariaLabel: scrubText(control.ariaLabel, scrubber), nameText: scrub };
     case 'settings-popover': return {
       ...control,
-      label: scrubText(control.label, scrub),
-      ariaLabel: scrubText(control.ariaLabel, scrub),
+      label: scrubText(control.label, scrubber),
+      ariaLabel: scrubText(control.ariaLabel, scrubber),
       errorMessage,
       fields: control.fields.map(field => ({
         ...field,
-        label: scrubText(field.label, scrub),
-        hint: scrubText(field.hint, scrub),
-        placeholder: scrubText(field.placeholder, scrub),
-        accepts: scrubText(field.accepts, scrub),
+        label: scrubText(field.label, scrubber),
+        hint: scrubText(field.hint, scrubber),
+        placeholder: scrubText(field.placeholder, scrubber),
+        accepts: scrubText(field.accepts, scrubber),
         ...(field.options ? {
-          options: field.options.map(option => ({ ...option, label: scrub(option.label), tooltip: scrubText(option.tooltip, scrub) })),
+          options: field.options.map(option => scrubOption(option, scrubber)),
         } : {}),
       })),
     };
     case 'region': return {
       ...control,
-      prefixLabel: scrubText(control.prefixLabel, scrub),
-      ariaLabel: scrubText(control.ariaLabel, scrub),
-      displayLabel: scrubText(control.displayLabel, scrub),
-      tooltip: scrubText(control.tooltip, scrub),
+      prefixLabel: scrubText(control.prefixLabel, scrubber),
+      ariaLabel: scrubText(control.ariaLabel, scrubber),
+      displayLabel: scrubText(control.displayLabel, scrubber),
+      tooltip: scrubText(control.tooltip, scrubber),
       errorMessage,
     };
     case 'color': return { ...control, prefixLabel: scrub(control.prefixLabel), ariaLabel: scrub(control.ariaLabel), errorMessage };
@@ -171,11 +192,11 @@ export const scrubPromptBarControl = (control: PromptBarControl, scrub: (text: s
     case 'keyframes': return { ...control, label: scrub(control.label), ariaLabel: scrub(control.ariaLabel), errorMessage };
     default: return {
       ...control,
-      prefixLabel: scrubText(control.prefixLabel, scrub),
-      ariaLabel: scrubText(control.ariaLabel, scrub),
-      tooltip: scrubText(control.tooltip, scrub),
+      prefixLabel: scrubText(control.prefixLabel, scrubber),
+      ariaLabel: scrubText(control.ariaLabel, scrubber),
+      tooltip: scrubText(control.tooltip, scrubber),
       errorMessage,
-      options: control.options.map(option => ({ ...option, label: scrub(option.label), tooltip: scrubText(option.tooltip, scrub) })),
+      options: control.options.map(option => scrubOption(option, scrubber)),
     };
   }
 };
@@ -202,6 +223,22 @@ export const isDraftModePromptBarControl = (control: PromptBarControl): boolean 
 
 const getControlTooltip = (control: PromptBarSelectControl): UiMessage | undefined =>
   control.tooltip ?? control.options.find(option => option.value === control.value)?.tooltip;
+
+export const describeSelectControl = (control: PromptBarSelectControl, locale: Locale, t: Translate) => {
+  const modelText = (source: string) => locale === 'en' ? source : localizeModelText(source, t);
+  const describe = (message: UiMessage) => typeof message === 'string' ? modelText(message) : renderUiMessage(message, t);
+  const tooltip = getControlTooltip(control);
+  return {
+    ariaLabel: describe(control.ariaLabel),
+    prefixLabel: control.prefixLabel ? describe(control.prefixLabel) : undefined,
+    tooltip: tooltip ? describe(tooltip) : undefined,
+    options: control.options.map(option => ({
+      ...option,
+      label: option.labelKey ? t(option.labelKey) : locale === 'en' ? option.label : localizeModelOption(option.label, t),
+      tooltip: option.tooltip ? modelText(option.tooltip) : undefined,
+    })),
+  };
+};
 
 export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<PromptBarControl> }> = ({ controls }) => {
   const { t, locale } = useLocale();
@@ -287,18 +324,7 @@ export const PromptBarModelControlList: React.FC<{ controls?: ReadonlyArray<Prom
         );
       }
 
-      const tooltip = getControlTooltip(control);
-      const controlTooltip = tooltip
-        ? (typeof tooltip === 'string' ? modelText(tooltip) : renderUiMessage(tooltip, t))
-        : undefined;
-      const ariaLabel = typeof control.ariaLabel === 'string' ? modelText(control.ariaLabel) : renderUiMessage(control.ariaLabel, t);
-      const prefixLabel = typeof control.prefixLabel === 'string' ? modelText(control.prefixLabel)
-        : control.prefixLabel ? renderUiMessage(control.prefixLabel, t) : undefined;
-      const options = control.options.map(option => ({
-        ...option,
-        label: option.labelKey ? t(option.labelKey) : locale === 'en' ? option.label : localizeModelOption(option.label, t),
-        tooltip: option.tooltip ? modelText(option.tooltip) : undefined,
-      }));
+      const { ariaLabel, prefixLabel, options, tooltip: controlTooltip } = describeSelectControl(control, locale, t);
       return (
         <div className="relative flex items-center gap-1" key={control.id} title={controlTooltip}>
           {control.hideSelectedValue ? (

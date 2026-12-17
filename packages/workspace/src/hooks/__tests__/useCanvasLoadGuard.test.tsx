@@ -3,16 +3,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useCanvasContent, type CanvasContent } from '../useCanvasContent';
 import { useCanvasLoadGuard } from '../useCanvasLoadGuard';
 import type { SafetyBackupOutcome } from '../useSnapshotIO';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 type Save = (keepIds?: readonly string[]) => Promise<SafetyBackupOutcome>;
 
-const emptyContent: CanvasContent = { images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [], prompt: '' };
+const emptyContent: CanvasContent = { images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH, prompt: '' };
 const always = () => true;
 
-const setup = (save: Save) => {
+const setup = (save: Save, areNodesRunning: () => boolean = () => false) => {
   const setToastMessage = vi.fn();
   const rendered = renderHook(({ content, saveSafetyBackup }: { content: CanvasContent; saveSafetyBackup: Save }) => (
-    useCanvasLoadGuard({ getCanvasContent: useCanvasContent(content), saveSafetyBackup, setToastMessage })
+    useCanvasLoadGuard({ getCanvasContent: useCanvasContent(content), saveSafetyBackup, setToastMessage, areNodesRunning })
   ), { initialProps: { content: emptyContent, saveSafetyBackup: save } });
   return { setToastMessage, ...rendered };
 };
@@ -20,6 +21,24 @@ const setup = (save: Save) => {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('useCanvasLoadGuard', () => {
+  it.each([true, false])('asks before anything else while a node runs, and follows the answer %s', async answer => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(answer);
+    const save = vi.fn(async () => 'saved' as const);
+    const { result, setToastMessage } = setup(save, always);
+    await expect(result.current(always)).resolves.toBe(answer);
+    expect(confirm.mock.calls).toEqual([[expect.stringContaining('A node is still running')]]);
+    expect(save).toHaveBeenCalledTimes(answer ? 1 : 0);
+    expect(setToastMessage.mock.calls).toEqual(answer ? [] : [[{ key: 'snapshot.loadCancelled' }]]);
+  });
+
+  it('asks when a run starts while the safety copy is saved', async () => {
+    let isRunning = false;
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { result } = setup(async () => { isRunning = true; return 'saved'; }, () => isRunning);
+    await expect(result.current(always)).resolves.toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
   it('saves a copy, spares the backup being loaded, and never asks when it works', async () => {
     const confirm = vi.spyOn(window, 'confirm');
     const save = vi.fn(async () => 'saved' as const);
@@ -95,5 +114,26 @@ describe('useCanvasLoadGuard', () => {
     finish('saved');
     await expect(guarded).resolves.toBe(true);
     expect(setToastMessage).toHaveBeenLastCalledWith(null);
+  });
+
+  it('asks about closing, and reports the safety copy only when one was made', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const onSafetyCopy = vi.fn();
+    const running = setup(async () => 'saved', always);
+    await expect(running.result.current(always, [], { intent: 'close', onSafetyCopy })).resolves.toBe(false);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('If you close the snapshot now'));
+    expect(running.setToastMessage).toHaveBeenCalledWith({ key: 'snapshot.closeCancelled' });
+    expect(onSafetyCopy).not.toHaveBeenCalled();
+
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    confirm.mockReturnValue(true);
+    const failing = setup(async () => { throw new Error('Disk full'); });
+    await expect(failing.result.current(always, [], { intent: 'close', onSafetyCopy })).resolves.toBe(true);
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Close anyway?'));
+    expect(onSafetyCopy).not.toHaveBeenCalled();
+
+    const working = setup(async () => 'saved');
+    await expect(working.result.current(always, [], { intent: 'close', onSafetyCopy })).resolves.toBe(true);
+    expect(onSafetyCopy).toHaveBeenCalledExactlyOnceWith('saved');
   });
 });

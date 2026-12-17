@@ -58,9 +58,6 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   bounding_boxes: 'agent.tool.bounding_boxes',
   video_frame: 'agent.tool.video_frame',
   media_playback: 'agent.tool.media_playback',
-  video_areas: 'agent.tool.video_areas',
-  video_bar: 'agent.tool.video_bar',
-  submit_video_bar: 'agent.tool.submit_video_bar',
   rerun_item: 'agent.tool.rerun_item',
   render_seedance_draft: 'agent.tool.render_seedance_draft',
   edit_svg_layers: 'agent.tool.edit_svg_layers',
@@ -69,6 +66,11 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   app_chrome: 'agent.tool.app_chrome',
   snapshot_file: 'agent.tool.snapshot_file',
   replace_canvas: 'agent.tool.replace_canvas',
+  node_graph: 'agent.tool.node_graph',
+  edit_nodes: 'agent.tool.edit_nodes',
+  remove_nodes: 'agent.tool.remove_nodes',
+  run_node: 'agent.tool.run_node',
+  workflows: 'agent.tool.workflows',
 };
 
 const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -84,7 +86,6 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   open_csv_file: 'agent.tool.running.open_csv_file',
   view_items: 'agent.tool.running.view_items',
   transcribe_item: 'agent.tool.running.transcribe_item',
-  submit_video_bar: 'agent.tool.running.submit_video_bar',
   rerun_item: 'agent.tool.running.rerun_item',
   render_seedance_draft: 'agent.tool.running.render_seedance_draft',
   edit_svg_layers: 'agent.tool.running.edit_svg_layers',
@@ -98,6 +99,10 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   bounding_boxes: 'agent.tool.running.bounding_boxes',
   snapshot_file: 'agent.tool.running.snapshot_file',
   replace_canvas: 'agent.tool.running.replace_canvas',
+  edit_nodes: 'agent.tool.running.edit_nodes',
+  remove_nodes: 'agent.tool.running.remove_nodes',
+  run_node: 'agent.tool.running.run_node',
+  workflows: 'agent.tool.running.workflows',
 };
 
 const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
@@ -115,28 +120,32 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   clear_debug_log: 'agent.approval.title.clear_debug_log',
   replace_canvas: 'agent.approval.title.replace_canvas',
   open_canvas_file: 'agent.approval.title.open_canvas_file',
+  close_canvas: 'agent.approval.title.close_canvas',
   transcribe_item: 'agent.approval.title.transcribe_item',
   delete_note: 'agent.approval.title.delete_note',
   clear_strokes: 'agent.approval.title.clear_strokes',
-  remove_video_bar: 'agent.approval.title.remove_video_bar',
-  submit_video_bar: 'agent.approval.title.submit_video_bar',
   rerun_item: 'agent.approval.title.rerun_item',
   render_seedance_draft: 'agent.approval.title.render_seedance_draft',
   edit_svg_layers: 'agent.approval.title.edit_svg_layers',
   layerize_image: 'agent.approval.title.layerize_image',
   remove_background: 'agent.approval.title.remove_background',
+  run_node: 'agent.approval.title.run_node',
+  remove_nodes: 'agent.approval.title.remove_nodes',
+  delete_workflow: 'agent.approval.title.delete_workflow',
 };
 
 const CONFIRM_LABEL_KEYS: Record<string, TranslationKey> = {
   delete_items: 'agent.approval.confirmDelete',
   delete_note: 'agent.approval.confirmDelete',
-  remove_video_bar: 'agent.approval.confirmDelete',
   clear_strokes: 'agent.approval.confirm.clear_strokes',
   cancel_csv_batch: 'agent.approval.confirm.cancel_csv_batch',
   clear_failed_jobs: 'agent.approval.confirm.clear_failed_jobs',
   clear_debug_log: 'agent.approval.confirm.clear_debug_log',
   replace_canvas: 'agent.approval.confirm.replace_canvas',
   open_canvas_file: 'agent.approval.confirm.open_canvas_file',
+  close_canvas: 'agent.approval.confirm.close_canvas',
+  remove_nodes: 'agent.approval.confirm.remove_nodes',
+  delete_workflow: 'agent.approval.confirmDelete',
 };
 
 const DESCRIPTION_KEYS: Record<string, TranslationKey> = {
@@ -145,7 +154,11 @@ const DESCRIPTION_KEYS: Record<string, TranslationKey> = {
   clear_failed_jobs: 'agent.approval.description.clear_failed_jobs',
   clear_debug_log: 'agent.approval.description.clear_debug_log',
   clear_strokes: 'agent.approval.description.clear_strokes',
+  remove_nodes: 'agent.approval.description.remove_nodes',
+  delete_workflow: 'agent.approval.description.delete_workflow',
 };
+
+const RETIRED_AREA_TOOL = /^(video_(areas|bar)|(submit|remove)_video_bar)$/;
 
 export const getConfirmLabel = (name: string, t: Translate): string => {
   const key = CONFIRM_LABEL_KEYS[name];
@@ -157,12 +170,15 @@ export const getApprovalDescription = (name: string, count: number, t: Translate
   return key ? t(key, { count }) : null;
 };
 
-export const getApprovalTitle = (name: string, t: Translate): string => {
+export const getApprovalTitle = (name: string, t: Translate, stepCount = 0): string => {
+  if (name === 'run_node' && stepCount > 0) return t(stepCount === 1 ? 'agent.approval.steps.title.one' : 'agent.approval.steps.title', { count: stepCount });
+  if (RETIRED_AREA_TOOL.test(name)) return t('agent.tool.promptArea');
   const key = APPROVAL_TITLE_KEYS[name];
   return key ? t(key) : t('agent.approval.title.generic', { name });
 };
 
 export const getToolLabel = (name: string, t: Translate, status: ToolEntry['status'] = 'done'): string => {
+  if (RETIRED_AREA_TOOL.test(name)) return t('agent.tool.promptArea');
   const runningKey = RUNNING_LABEL_KEYS[name];
   if (status === 'running' && runningKey) return t(runningKey);
   if (status !== 'done' && status !== 'running' && APPROVAL_TITLE_KEYS[name]) return getApprovalTitle(name, t);

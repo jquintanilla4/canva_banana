@@ -3,6 +3,7 @@ import type { CanvasImage } from '../types';
 import { loadAudioFromBlob, loadAudioFromUrl, revokeAudioObjectUrl } from '../services/audioService';
 import { createLazyVideoFromUrl, isVideoPlaybackUnavailable, loadMediaFromBlob, loadMediaFromUrl, markVideoPlaybackUnavailable, revokeVideoObjectUrl } from '../services/mediaService';
 import { ensureRealSnapshotFile, getSnapshotMediaObjectUrl } from '../services/snapshotService';
+import { recordCopies } from '../services/nodeGraph/graphEdits';
 import type { AppState } from './useCanvasHistory';
 
 const DUPLICATE_GAP = 20;
@@ -119,8 +120,12 @@ export function useDuplicateCanvasMedia({
       try {
         const overrides = await buildDuplicate(sourceImage, lifetime.signal);
         if (!overrides || lifetime.signal.aborted) return;
-        const duplicatedImage: CanvasImage = { ...sourceImage, ...overrides, id: crypto.randomUUID(), y: sourceImage.y + sourceImage.height + DUPLICATE_GAP };
-        setState(prev => ({ ...prev, images: [...prev.images, duplicatedImage] }));
+        const duplicatedImage: CanvasImage = { ...sourceImage, ...overrides, id: crypto.randomUUID(), isCopy: true, y: sourceImage.y + sourceImage.height + DUPLICATE_GAP };
+        setState(prev => ({
+          ...prev,
+          images: [...prev.images, duplicatedImage],
+          nodeGraph: recordCopies(prev.nodeGraph, new Map([[imageId, [duplicatedImage.id]]])),
+        }));
         focusSelection({ imageId: duplicatedImage.id });
       } catch (err) {
         console.error('Failed to duplicate media:', err);
@@ -136,7 +141,7 @@ export function useDuplicateCanvasMedia({
       if (!sourceImage) return null;
       try {
         const overrides = await buildDuplicate(sourceImage, lifetime.signal);
-        return overrides ? { ...sourceImage, ...overrides, id: crypto.randomUUID(), y: sourceImage.y + sourceImage.height + DUPLICATE_GAP } : null;
+        return overrides ? { ...sourceImage, ...overrides, id: crypto.randomUUID(), isCopy: true, y: sourceImage.y + sourceImage.height + DUPLICATE_GAP } : null;
       } catch {
         return null;
       }

@@ -25,10 +25,9 @@ export const buildHappyWanControls = (
   settings: HappyWanSettings,
   update: (patch: Partial<HappyWanSettings>) => void,
   isLoading: boolean,
-  idPrefix?: string,
   provider: 'fal' | 'qianwen' = 'fal',
 ): PromptBarSelectControl[] => {
-  const id = (name: string) => [idPrefix, 'happy-wan', name].filter(Boolean).join('-');
+  const id = (name: string) => `happy-wan-${name}`;
   const outputOptions = HAPPY_WAN_OUTPUT_OPTIONS[settings.action];
   const usesSourceAspectRatio = outputOptions.aspectRatio === 'source';
   const usesSourceDuration = outputOptions.duration === 'source';

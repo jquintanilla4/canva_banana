@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFakeAgentHost, createToolContext, fakeCanvasItem, type FakeAgentHostState } from '../../../test/fakeAgentHost';
+import { createFakeAgentHost, createToolContext, fakeCanvasItem, fakeNode, type FakeAgentHostState } from '../../../test/fakeAgentHost';
 import { getViewTool, setViewOptionsTool, setViewTool } from '../tools/viewTools';
 import { setNegativePromptTool } from '../tools/promptTools';
 import { getGenerationSettingsTool } from '../tools/settingsTools';
@@ -100,5 +100,74 @@ describe('set_negative_prompt', () => {
     const { context } = setup();
     await expectToolError(() => setNegativePromptTool.run({ text: 'blurry' }, context), 'negative_prompt_unavailable');
     expect((await getGenerationSettingsTool.run({}, context)).result).not.toHaveProperty('negativePrompt');
+  });
+
+  describe('in the node view', () => {
+    const nodeView = {
+      scale: 0.5, totalNodes: 3, nodes: [{ id: 'n-near', kind: 'generate', itemIds: ['near'] }, { id: 'n-far', kind: 'media', itemIds: ['far'] }],
+    };
+    const inNodes = () => {
+      const result = setup({ nodeView });
+      result.state.workspaceView = { ...result.state.workspaceView, mode: 'split', activePane: 'nodes', visiblePanes: ['canvas', 'nodes'] };
+      return result;
+    };
+
+    it('describes the view in use, and the other one on request', async () => {
+      const { context } = inNodes();
+      expect((await getViewTool.run({}, context)).result).toMatchObject({ target: 'nodes', zoomPercent: 50, visibleCount: 2, visibleNodes: nodeView.nodes, totalNodes: 3 });
+      expect((await getViewTool.run({ target: 'canvas' }, context)).result).toMatchObject({ zoomPercent: 100, visibleItemIds: ['near'] });
+    });
+
+    it('brings a node without an item into view by its node id, in the node view only', async () => {
+      const { state, context } = inNodes();
+      state.nodes = [fakeNode('draft')];
+      await setViewTool.run({ action: 'focus_items', ids: ['draft', 'near'] }, context);
+      state.workspaceView = { ...state.workspaceView, selectedNodeIds: ['draft'] };
+      state.selection = { ...state.selection, selectedIds: [] };
+      await setViewTool.run({ action: 'focus_items' }, context);
+      expect(state.nodeViewRequests).toEqual([{ kind: 'items', ids: ['draft', 'near'] }, { kind: 'items', ids: ['draft'] }]);
+      await expectToolError(() => setViewTool.run({ action: 'focus_items', ids: ['ghost'] }, context), 'unknown_item');
+      await expectToolError(() => setViewTool.run({ action: 'focus_items', ids: ['draft'], target: 'canvas' }, context), 'not_on_canvas');
+      expect(state.viewRequests).toEqual([]);
+    });
+
+    it('fits a node view that holds only nodes without items', async () => {
+      const { state, context } = setup({ items: [], nodeView: { scale: 1, totalNodes: 1, nodes: [] } });
+      await expectToolError(() => setViewTool.run({ action: 'fit_all', target: 'nodes' }, context), 'empty_canvas');
+      state.nodes = [fakeNode('draft')];
+      await setViewTool.run({ action: 'fit_all', target: 'nodes' }, context);
+      expect(state.nodeViewRequests).toEqual([{ kind: 'fit' }]);
+    });
+
+    it('moves only the view it targets', async () => {
+      const { state, context } = inNodes();
+      const { result } = await setViewTool.run({ action: 'focus_items', ids: ['near'] }, context);
+      expect(result).toMatchObject({ target: 'nodes', zoomPercent: 50 });
+      await setViewTool.run({ action: 'fit_all' }, context);
+      await setViewTool.run({ action: 'zoom_in' }, context);
+      const zoomed = await setViewTool.run({ action: 'set_zoom', zoomPercent: 1000 }, context);
+      expect(zoomed.result).toMatchObject({ zoomPercent: 200, clamped: true });
+      expect(state.nodeViewRequests).toEqual([{ kind: 'items', ids: ['near'] }, { kind: 'fit' }, { kind: 'step', direction: 'in' }, { kind: 'scale', scale: 10 }]);
+      expect(state.viewRequests).toEqual([]);
+      await setViewTool.run({ action: 'zoom_in', target: 'canvas' }, context);
+      expect(state.viewRequests).toEqual([{ kind: 'step', direction: 'in' }]);
+      expect(state.nodeViewRequests).toHaveLength(4);
+    });
+
+    it('says when the overlay is on but the zoom is too small to draw it', async () => {
+      const { context } = setup({ nodeView: { ...nodeView, scale: 0.2 } });
+      const hidden = { overlayHiddenInNodeView: expect.stringContaining('30 percent') };
+      expect((await getViewTool.run({ target: 'nodes' }, context)).result).not.toMatchObject(hidden);
+      expect((await setViewOptionsTool.run({ metadataOverlay: true }, context)).result).toMatchObject(hidden);
+      expect((await getViewTool.run({ target: 'nodes' }, context)).result).toMatchObject(hidden);
+      const { result } = await setViewTool.run({ action: 'set_zoom', zoomPercent: 100, target: 'nodes' }, context);
+      expect(result).not.toHaveProperty('overlayHiddenInNodeView');
+    });
+
+    it('says how to open the node view when it is closed', async () => {
+      const { context } = setup();
+      await expectToolError(() => getViewTool.run({ target: 'nodes' }, context), 'node_view_closed');
+      await expectToolError(() => setViewTool.run({ action: 'fit_all', target: 'nodes' }, context), 'node_view_closed');
+    });
   });
 });

@@ -5,6 +5,7 @@ import type { AgentToolClass, ApprovalSummary, ResultCard } from '../transcriptT
 import type { ApprovalDecision } from '../approvals';
 import type { CanvasAgentHost } from '../types';
 import type { CsvAttachmentStore } from '../csvAttachment';
+import { unwrapQuotedArguments } from './unwrapQuotedArguments';
 
 export type AgentToolContext = {
   host: CanvasAgentHost;
@@ -62,6 +63,7 @@ export const toAgentTool = <P extends TSchema>(
   label: spec.name,
   description: spec.description,
   parameters: spec.parameters,
+  prepareArguments: args => unwrapQuotedArguments(args) as Static<P>,
   executionMode: 'sequential',
   execute: async (toolCallId, params, signal) => {
     try {

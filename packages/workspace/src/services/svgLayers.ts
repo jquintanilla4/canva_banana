@@ -194,5 +194,5 @@ export const prepareSvgLayerEdit = async (image: CanvasImage, doc: SvgLayerDocum
     type: SVG_MIME_TYPE, lastModified: Math.max(Date.now(), image.file.lastModified + 1),
   });
   const element = await loadImageFromBlob(file);
-  return { ...image, element, file, metadata: { ...image.metadata, source: 'derived' } };
+  return { ...image, element, file, metadata: { ...image.metadata, source: 'derived', revision: crypto.randomUUID() } };
 };

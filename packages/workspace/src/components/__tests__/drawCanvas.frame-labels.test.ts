@@ -202,8 +202,7 @@ describe('drawCanvas frame role labels', () => {
       referenceImageIds: tagged ? [second.id] : [], referenceVideoIds: [], referenceAudioIds: [], elementImageIds: [],
       primaryImageId: first.id, primarySelectionMediaType: 'image', sourceVideoId: null,
       videoLastFrameImageId: referenceMode ? null : second.id,
-      flux3CanvasLabels: {}, videoPromptAreaLabelMap: {}, acceptedVideoPromptImageIds: [],
-      acceptedVideoPromptVideoIds: [], acceptedVideoPromptAudioIds: [], acceptedVideoPromptElementIds: [],
+      flux3CanvasLabels: {},
     }));
     drawCanvas({
       canvas: buildCanvas(), ctx, pan: { x: 0, y: 0 }, scale: 1, images: [first, second], notes: [], paths: [],

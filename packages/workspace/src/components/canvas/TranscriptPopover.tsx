@@ -7,9 +7,28 @@ type TranscriptPopoverProps = {
   onClose: () => void;
 };
 
+export function TranscriptText({ transcript }: Pick<TranscriptPopoverProps, 'transcript'>) {
+  const { t } = useLocale();
+  return (
+    <div className="max-h-64 overflow-y-auto">
+      {transcript.segments.length === 0 ? (
+        <p className="whitespace-pre-wrap">{transcript.text || t('canvas.transcriptEmpty')}</p>
+      ) : (
+        <ol className="space-y-1">
+          {transcript.segments.map((segment, index) => (
+            <li key={index} className="flex gap-2">
+              <span className="shrink-0 font-mono text-xs text-gray-400">{formatDuration(segment.start)}</span>
+              <span>{segment.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 export function TranscriptPopover({ transcript, onClose }: TranscriptPopoverProps) {
   const { t } = useLocale();
-  const hasSegments = transcript.segments.length > 0;
   return (
     <div
       role="dialog"
@@ -21,19 +40,7 @@ export function TranscriptPopover({ transcript, onClose }: TranscriptPopoverProp
         {transcript.language && <span className="text-xs uppercase text-gray-400">{transcript.language}</span>}
         <button type="button" onClick={onClose} className="rounded px-2 text-gray-300 hover:bg-gray-700" aria-label={t('canvas.transcriptClose')}>×</button>
       </div>
-      <div className="max-h-64 overflow-y-auto">
-        {!hasSegments && <p className="whitespace-pre-wrap">{transcript.text || t('canvas.transcriptEmpty')}</p>}
-        {hasSegments && (
-          <ol className="space-y-1">
-            {transcript.segments.map((segment, index) => (
-              <li key={index} className="flex gap-2">
-                <span className="shrink-0 font-mono text-xs text-gray-400">{formatDuration(segment.start)}</span>
-                <span>{segment.text}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
+      <TranscriptText transcript={transcript} />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { CanvasImage, CanvasRect } from '../../types';
+import type { CanvasImage } from '../../types';
 import { getItemPrompt, getItemSourceId } from './canvasItems';
 import { newerFirst } from './itemRecency';
 
@@ -6,12 +6,9 @@ export type ArrangeBy = 'recency' | 'prompt' | 'source';
 
 export type ArrangeGroup = { key: string; ids: string[] };
 
-export type ArrangeSkip = { id: string; reason: 'video_prompt_area' };
-
 export type ArrangePlan = {
   positions: Map<string, { x: number; y: number }>;
   groups: ArrangeGroup[];
-  skipped: ArrangeSkip[];
 };
 
 export const ITEM_GAP = 32;
@@ -77,24 +74,17 @@ export const groupItems = (allItems: readonly CanvasImage[], ids: readonly strin
   return collectGroups(entries, entry => findRoot(entry.item, byId, existingIds));
 };
 
-export const areaAt = (item: { x: number; y: number; width: number; height: number }, areas: readonly (CanvasRect & { id: string })[]) => {
-  const centerX = item.x + item.width / 2;
-  const centerY = item.y + item.height / 2;
-  return areas.find(area => centerX >= area.x && centerX <= area.x + area.width && centerY >= area.y && centerY <= area.y + area.height)?.id ?? null;
-};
-
 export const planArrangement = (
   allItems: readonly CanvasImage[],
   ids: readonly string[],
   by: ArrangeBy,
-  options: { columns?: number; areas?: readonly (CanvasRect & { id: string })[] } = {},
+  options: { columns?: number } = {},
 ): ArrangePlan => {
   const groups = groupItems(allItems, ids, by);
   const byId = new Map(allItems.map(item => [item.id, item]));
   const arranged = groups.flatMap(group => group.ids).map(id => byId.get(id)).filter((item): item is CanvasImage => Boolean(item));
   const positions = new Map<string, { x: number; y: number }>();
-  const skipped: ArrangeSkip[] = [];
-  if (arranged.length === 0) return { positions, groups, skipped };
+  if (arranged.length === 0) return { positions, groups };
   const originX = Math.min(...arranged.map(item => item.x));
   let cursorY = Math.min(...arranged.map(item => item.y));
   groups.forEach(group => {
@@ -111,18 +101,12 @@ export const planArrangement = (
     }
     cursorY += GROUP_GAP - ITEM_GAP;
   });
-  const areas = options.areas ?? [];
   arranged.forEach(item => {
     const target = positions.get(item.id);
     if (!target) return;
-    if (areaAt(item, areas) !== areaAt({ ...item, ...target }, areas)) {
-      positions.delete(item.id);
-      skipped.push({ id: item.id, reason: 'video_prompt_area' });
-      return;
-    }
     if (target.x === item.x && target.y === item.y) positions.delete(item.id);
   });
-  return { positions, groups, skipped };
+  return { positions, groups };
 };
 
 export const applyPositions = (images: readonly CanvasImage[], positions: ReadonlyMap<string, { x: number; y: number }>): CanvasImage[] => images.map(image => {

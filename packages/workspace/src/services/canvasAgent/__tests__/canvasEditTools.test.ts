@@ -16,9 +16,8 @@ const errorCode = async (promise: unknown) => {
   return 'none';
 };
 
-const setup = (areas: Array<{ id: string; x: number; y: number; width: number; height: number }> = []) => {
+const setup = () => {
   const fake = createFakeAgentHost({ items: [box('a', 0), box('b', 200), box('c', 400)] });
-  fake.host.getVideoPromptAreas = () => areas;
   return { ...fake, ...createToolContext(fake.host) };
 };
 
@@ -44,21 +43,6 @@ describe('transform_items', () => {
     expect(outcome.card).toBeUndefined();
     expect(outcome.result).toMatchObject({ changed: [], unchanged: ['a'] });
     expect(state.items).toBe(before);
-  });
-
-  it('moves items across video prompt area edges and reports membership changes', async () => {
-    const { context, state, host } = setup();
-    let areas = [{ id: 'area-1', x: 1000, y: 0, width: 500, height: 500, memberIds: [] as string[] }];
-    host.getVideoPromptAreas = () => areas;
-    const apply = host.applyCanvasEdit;
-    host.applyCanvasEdit = async edit => {
-      const editId = await apply(edit);
-      areas = [{ ...areas[0], memberIds: state.items.filter(item => item.x >= 1000).map(item => item.id) }];
-      return editId;
-    };
-    const outcome = await transformItemsTool.run({ changes: [{ id: 'a', x: 1100 }, { id: 'b', x: 250 }] }, context);
-    expect(outcome.result).toMatchObject({ changed: [{ id: 'a', x: 1100 }, { id: 'b', x: 250 }], areaChanges: [{ id: 'a', from: null, to: 'area-1' }] });
-    expect(state.items[0].x).toBe(1100);
   });
 
   it('rejects unknown ids and waits while the user is editing', async () => {

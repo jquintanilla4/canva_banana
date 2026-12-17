@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createFauxCore, fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
+import { createModels } from '@earendil-works/pi-ai/models';
+import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter';
 import { createSecureBackendServer } from './server.mjs';
 import { CANVAS_AGENT_STREAM_PATH } from './canvas-agent-stream.mjs';
 import { createCanvasAgentModelCatalog } from './canvas-agent-models.mjs';
@@ -206,14 +208,14 @@ test('canvas agent stream caps the tools active across tool declarations', async
   const url = await startServer(t, { streamImpl });
   const tools = (prefix, count) => Array.from({ length: count }, (_, index) => ({ name: `${prefix}${index}`, description: 'd', parameters: { type: 'object', properties: {} } }));
   const declare = (toolsAdded, extra = {}) => ({ role: 'system', content: '', toolsAdded, timestamp: 1, ...extra });
-  const tooMany = { messages: [declare(tools('a', 40)), declare(tools('b', 25)), userMessage('hi')] };
+  const tooMany = { messages: [declare(tools('a', 50)), declare(tools('b', 31)), userMessage('hi')] };
   assert.equal((await post(url, requestBody({ context: tooMany }))).status, 400);
   const badRemoval = { messages: [declare(tools('a', 2), { toolsRemoved: ['a0'] }), userMessage('hi')] };
   assert.equal((await post(url, requestBody({ context: badRemoval }))).status, 400);
   assert.equal(contexts.length, 0);
-  const atCap = { messages: [declare(tools('a', 40)), declare(tools('b', 24)), userMessage('hi')] };
+  const atCap = { messages: [declare(tools('a', 50)), declare(tools('b', 30)), userMessage('hi')] };
   assert.equal((await post(url, requestBody({ context: atCap }))).status, 200);
-  const swapped = { messages: [declare(tools('a', 64)), declare(tools('b', 10), { toolsRemoved: tools('a', 10).map(({ name }) => ({ name })) }), userMessage('hi')] };
+  const swapped = { messages: [declare(tools('a', 80)), declare(tools('b', 10), { toolsRemoved: tools('a', 10).map(({ name }) => ({ name })) }), userMessage('hi')] };
   assert.equal((await post(url, requestBody({ context: swapped }))).status, 200);
 });
 
@@ -260,6 +262,60 @@ test('canvas agent stream hides provider error details', async (t) => {
   assert.ok(error.usage);
 });
 
+const openRouterStreamWith = (fetchImpl) => {
+  const models = createModels();
+  models.setProvider(openrouterProvider());
+  return (model, context, options) => models.streamSimple(model, context, { ...options, fetch: fetchImpl });
+};
+
+const connectTimeout = () => new TypeError('fetch failed', { cause: new Error('Connect Timeout Error') });
+
+const completionResponse = (text) => new Response([
+  { id: 'reply-1', choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }] },
+  { id: 'reply-1', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+
+test('canvas agent stream retries a failed connection and then answers', async (t) => {
+  let attempts = 0;
+  const url = await startServer(t, {
+    streamImpl: openRouterStreamWith(async () => {
+      attempts += 1;
+      if (attempts === 1) throw connectTimeout();
+      return completionResponse('Hello.');
+    }),
+  });
+  const events = parseEvents(await (await post(url, requestBody())).text());
+  assert.equal(attempts, 2);
+  assert.equal(events.filter(({ type }) => type === 'text_delta').map(({ delta }) => delta).join(''), 'Hello.');
+  assert.equal(events.at(-1).type, 'done');
+});
+
+test('canvas agent stream says the provider is unreachable once its retries run out', async (t) => {
+  let attempts = 0;
+  const url = await startServer(t, {
+    streamImpl: openRouterStreamWith(async () => {
+      attempts += 1;
+      throw connectTimeout();
+    }),
+  });
+  const events = parseEvents(await (await post(url, requestBody())).text());
+  assert.equal(attempts, 4);
+  assert.deepEqual(events.map(({ type, errorMessage }) => [type, errorMessage]), [['error', 'provider_unreachable']]);
+});
+
+test('canvas agent stream does not retry a request the provider refuses', async (t) => {
+  let attempts = 0;
+  const url = await startServer(t, {
+    streamImpl: openRouterStreamWith(async () => {
+      attempts += 1;
+      return new Response(JSON.stringify({ error: { message: 'upstream secret detail' } }), { status: 400 });
+    }),
+  });
+  const events = parseEvents(await (await post(url, requestBody())).text());
+  assert.equal(attempts, 1);
+  assert.equal(events.at(-1).errorMessage, 'The assistant could not complete this response.');
+});
+
 test('canvas agent stream aborts the upstream call when the client disconnects', async (t) => {
   let upstreamSignal;
   let markStarted;
@@ -283,4 +339,33 @@ test('canvas agent stream aborts the upstream call when the client disconnects',
   controller.abort();
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(upstreamSignal.aborted, true);
+});
+
+test('canvas agent stream says why a request cannot start with a code and no key', async (t) => {
+  const { streamImpl } = fauxStream([]);
+  const missingKeyServer = createSecureBackendServer({ env: {}, canvasAgentStream: streamImpl });
+  const missingKeyUrl = `${await listen(missingKeyServer)}${CANVAS_AGENT_STREAM_PATH}`;
+  t.after(() => missingKeyServer.close());
+  const url = await startServer(t, { streamImpl });
+  const offlineCatalog = createCanvasAgentModelCatalog({ fetchImpl: async () => new Response('{}', { status: 502 }) });
+  const offlineUrl = await startServer(t, { streamImpl, catalog: offlineCatalog });
+  const responses = await Promise.all([
+    post(missingKeyUrl, requestBody()), post(url, requestBody({ modelId: 'openrouter/unknown' })), post(offlineUrl, requestBody()), post(url, requestBody({ context: {} })),
+  ]);
+  const bodies = await Promise.all(responses.map(response => response.json()));
+  assert.deepEqual(bodies.map(({ code }) => code), ['missing_key', 'unknown_model', 'models_unavailable', undefined]);
+  assert.doesNotMatch(JSON.stringify(bodies), /openrouter-secret/);
+});
+
+test('canvas agent stream writes text from one instruction and its images, without tools', async (t) => {
+  const { streamImpl, contexts } = fauxStream([fauxAssistantMessage('A fox runs.')]);
+  const url = await startServer(t, { streamImpl });
+  const image = { type: 'image', data: 'AAAA', mimeType: 'image/jpeg' };
+  const response = await post(url, requestBody({
+    context: { messages: [{ role: 'system', content: 'Write prompts.', timestamp: 1 }, userMessage([{ type: 'text', text: 'Describe these' }, image, image, image, image])] },
+  }));
+  assert.equal(response.status, 200);
+  const text = parseEvents(await response.text()).filter(({ type }) => type === 'text_delta').map(({ delta }) => delta).join('');
+  assert.equal(text, 'A fox runs.');
+  assert.equal(contexts[0].context.messages.some(message => message.toolsAdded), false);
 });

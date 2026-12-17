@@ -6,6 +6,9 @@ export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
 
 export type ApprovalDetail = { key: string; value: string };
 
+export type ApprovalStep = { name: string; modelLabel?: string; details: string[]; prompt?: string; inputIds: string[]; fromSteps: number[]; free?: true };
+export type ApprovalBlock = { name: string; reason: string };
+
 export type ApprovalSummary = {
   tool: string;
   toolClass: 'paid' | 'destructive';
@@ -20,9 +23,12 @@ export type ApprovalSummary = {
   alwaysAsk?: true;
   draftRender?: { resolution: '1080p' | '4k'; action: 'render' | 'resume' | 'restore' };
   replaceCanvas?: ReplaceCanvasSummary;
+  steps?: ApprovalStep[];
+  blocked?: ApprovalBlock[];
+  bypassed?: string[];
 };
 
-export type ReplaceCanvasSummary = { source: 'backup' | 'file'; fileName?: string; savedAt?: number; safetyCopy?: true };
+export type ReplaceCanvasSummary = { source: 'backup' | 'file' | 'empty'; fileName?: string; savedAt?: number; safetyCopy?: true; originalCopy?: true; nodesRunning?: true };
 
 export type BatchApprovalSummary = {
   fileName: string;
@@ -32,12 +38,12 @@ export type BatchApprovalSummary = {
   resolution?: string;
 };
 
-export const CANVAS_EDIT_ACTIONS = ['arrange', 'delete', 'tidy', 'transform', 'reorder', 'duplicate', 'crop', 'resize', 'favorite', 'captureFrame', 'notes', 'clearStrokes', 'drawStrokes', 'boundingBoxes', 'videoArea', 'videoBar', 'removeBackground', 'svgLayers'] as const;
+export const CANVAS_EDIT_ACTIONS = ['arrange', 'delete', 'tidy', 'transform', 'reorder', 'duplicate', 'crop', 'resize', 'favorite', 'captureFrame', 'notes', 'clearStrokes', 'drawStrokes', 'boundingBoxes', 'videoArea', 'videoBar', 'removeBackground', 'svgLayers', 'nodes'] as const;
 
 export type CanvasEditAction = typeof CANVAS_EDIT_ACTIONS[number];
 
 export type ResultCard =
-  | { kind: 'media'; mediaIds: string[]; mediaType: 'image' | 'video'; modelLabel: string }
+  | { kind: 'media'; mediaIds: string[]; mediaType: 'image' | 'video' | 'audio'; modelLabel: string; replacedCount?: number }
   | { kind: 'canvasEdit'; action: CanvasEditAction; itemCount: number; editId?: string }
   | { kind: 'job'; jobId: string; modelLabel: string }
   | { kind: 'batch'; batchId: string; total: number }

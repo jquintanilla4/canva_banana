@@ -8,6 +8,7 @@ import { buildSnapshotBinaryFromState, normalizeSnapshotImageMetadata, restoreSn
 import { resolveGenerationTransferOptions } from '../../utils/generationTransferSettings';
 import type { GenerationInputs } from '../../types';
 import { getModelUiCapabilities } from '../modelCapabilities';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 describe('Ideogram 4.6 prompt bar and saved settings', () => {
   const input = {
@@ -219,8 +220,7 @@ describe('Ideogram 4.6 prompt bar and saved settings', () => {
         }],
         notes: [],
         paths: [],
-        videoPromptAreas: [],
-        videoPromptBars: [],
+        nodeGraph: EMPTY_NODE_GRAPH,
         meta: {} as SnapshotMetaState,
       });
       const restored = await restoreSnapshotFromFile(

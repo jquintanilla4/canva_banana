@@ -5,6 +5,7 @@ import { getNaturalSize, loadMediaFromBlob } from './mediaService';
 import { ensureRealSnapshotFile } from './snapshotService';
 import { decodeSvgBytes, isSvgImage, normalizeImageFile, parseSvg, readBlobBytes, SVG_MIME_TYPE } from './svgMedia';
 import { removeBackground as removeFalBackground } from './falService';
+import { getTurnMatrix, isQuarterTurn, resolveRotatedSize, type RotateOptions } from './nodeGraph/toolGeometry';
 
 export type RasterImageExportFormat = 'image/png' | 'image/jpeg' | 'image/webp';
 export type ImageExportFormat = RasterImageExportFormat | 'image/svg+xml';
@@ -167,22 +168,36 @@ export const cropCanvasImage = async (image: CanvasImage, crop: LocalImageCrop):
   return { ...image, file, element, ...natural, width: crop.width, height: crop.height,
     x: image.x + image.width / 2 + Math.cos(rotation) * offsetX - Math.sin(rotation) * offsetY - crop.width / 2,
     y: image.y + image.height / 2 + Math.sin(rotation) * offsetX + Math.cos(rotation) * offsetY - crop.height / 2,
-    metadata: { ...image.metadata, source: image.metadata?.source ?? 'derived' } };
+    metadata: { ...image.metadata, source: image.metadata?.source ?? 'derived', revision: crypto.randomUUID() } };
 };
 
 const RESIZE_EXTENSIONS: ReadonlyArray<[string, string]> = [['png', '.png'], ['jpeg', '.jpg'], ['jpg', '.jpg'], ['image/webp', '.webp']];
 
-export const resizeCanvasImage = async (img: CanvasImage, nextWidth: number, nextHeight: number): Promise<CanvasImage> => {
+const resizeSvgPixels = async (image: CanvasImage, width: number, height: number): Promise<File> => (
+  wrapSvgCrop(await getSvgSource(image), width, height, outputName(image, '-resized', SVG_MIME_TYPE))
+);
+
+export const resizeCanvasImage = async (
+  img: CanvasImage, nextWidth: number, nextHeight: number, { pixels = false }: { pixels?: boolean } = {},
+): Promise<CanvasImage> => {
   const centerX = img.x + img.width / 2;
   const centerY = img.y + img.height / 2;
-  if (preservesOriginalImage(img)) return { ...img, width: nextWidth, height: nextHeight, x: centerX - nextWidth / 2, y: centerY - nextHeight / 2 };
+  if (pixels && isSvgImage(img)) {
+    const file = await resizeSvgPixels(img, nextWidth, nextHeight);
+    const element = await loadMediaFromBlob(file, 'image');
+    return {
+      ...img, file, element, ...getNaturalSize(element), width: nextWidth, height: nextHeight, x: centerX - nextWidth / 2, y: centerY - nextHeight / 2,
+      metadata: { ...img.metadata, source: img.metadata?.source ?? 'derived', revision: crypto.randomUUID() },
+    };
+  }
+  if (!pixels && preservesOriginalImage(img)) return { ...img, width: nextWidth, height: nextHeight, x: centerX - nextWidth / 2, y: centerY - nextHeight / 2 };
   const canvas = document.createElement('canvas');
   canvas.width = nextWidth;
   canvas.height = nextHeight;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Unable to resize image.');
   ctx.drawImage(img.element, 0, 0, nextWidth, nextHeight);
-  const targetType = img.file?.type || 'image/png';
+  const targetType = isGifImage(img) ? 'image/png' : img.file?.type || 'image/png';
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(result => {
       if (result) resolve(result);
@@ -204,11 +219,69 @@ export const resizeCanvasImage = async (img: CanvasImage, nextWidth: number, nex
     file: resizedFile,
     x: centerX - nextWidth / 2,
     y: centerY - nextHeight / 2,
-    metadata: { ...img.metadata, source: img.metadata?.source ?? 'derived' },
+    metadata: { ...img.metadata, source: img.metadata?.source ?? 'derived', revision: crypto.randomUUID() },
   };
 };
 
-export const removeImageBackground = async (image: CanvasImage): Promise<CanvasImage> => {
+const KEPT_FORMATS: readonly RasterImageExportFormat[] = ['image/png', 'image/jpeg', 'image/webp'];
+
+const getTurnedFormat = (image: CanvasImage, degrees: number): RasterImageExportFormat => (
+  (isQuarterTurn(degrees) ? KEPT_FORMATS.find(format => format === image.file.type) : undefined) ?? 'image/png'
+);
+
+export const rotateCanvasImage = async (image: CanvasImage, options: RotateOptions): Promise<CanvasImage> => {
+  const natural = getNaturalSize(image.element);
+  if (image.mediaType !== 'image' || !Number.isFinite(options.degrees) || !finitePositive(image.width) || !finitePositive(image.height)) throw new Error('The image turn is invalid.');
+  const input = { width: natural.naturalWidth, height: natural.naturalHeight };
+  const size = resolveRotatedSize(options, input);
+  const { a, b, c, d } = getTurnMatrix(options);
+  const shiftX = size.width / 2 - (a * input.width + c * input.height) / 2;
+  const shiftY = size.height / 2 - (b * input.width + d * input.height) / 2;
+  let file: File;
+  if (isSvgImage(image)) {
+    const source = await normalizeImageFile(await ensureRealSnapshotFile(image.file));
+    const root = createRoot(size.width, size.height, [0, 0, size.width, size.height]);
+    const child = await embedSource(root, source, input.width, input.height);
+    child.setAttribute('transform', `matrix(${[a, b, c, d, shiftX, shiftY].join(' ')})`);
+    file = svgFile(root, outputName(image, '-rotated', SVG_MIME_TYPE));
+  } else {
+    const format = getTurnedFormat(image, options.degrees);
+    const canvas = document.createElement('canvas');
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Unable to rotate image.');
+    context.setTransform(a, b, c, d, shiftX, shiftY);
+    context.drawImage(image.element, 0, 0, input.width, input.height);
+    const blob = await encodeCanvas(canvas, format);
+    file = new File([blob], outputName(image, '-rotated', format), { type: blob.type });
+  }
+  const element = await loadMediaFromBlob(file, 'image');
+  const width = size.width * image.width / input.width;
+  const height = size.height * image.height / input.height;
+  return {
+    ...image, file, element, ...getNaturalSize(element), width, height,
+    x: image.x + (image.width - width) / 2,
+    y: image.y + (image.height - height) / 2,
+    metadata: { ...image.metadata, source: image.metadata?.source ?? 'derived', revision: crypto.randomUUID() },
+  };
+};
+
+export type BackgroundPlacement = 'replace' | 'add';
+export type BackgroundResult = { image: CanvasImage; asCopy: boolean };
+
+const BACKGROUND_COPY_GAP = 32;
+
+const placeBackgroundResult = (source: CanvasImage, result: CanvasImage, placement: BackgroundPlacement): BackgroundResult => {
+  const copy = { ...result, id: crypto.randomUUID(), x: source.x + source.width + BACKGROUND_COPY_GAP, y: source.y };
+  if (placement === 'add') {
+    const { isFavorite: _isFavorite, addedAt: _addedAt, ...added } = copy;
+    return { image: { ...added, metadata: { source: 'derived' } }, asCopy: true };
+  }
+  return preservesOriginalImage(source) ? { image: copy, asCopy: true } : { image: result, asCopy: false };
+};
+
+export const removeImageBackground = async (image: CanvasImage, placement: BackgroundPlacement): Promise<BackgroundResult> => {
   if (image.mediaType !== 'image' || !(image.element instanceof HTMLImageElement)) throw new Error('Background removal is only available for images.');
   const { imageBase64 } = await removeFalBackground(image.element);
   const blob = await (await fetch(`data:image/png;base64,${imageBase64}`)).blob();
@@ -216,10 +289,10 @@ export const removeImageBackground = async (image: CanvasImage): Promise<CanvasI
   const { naturalWidth, naturalHeight } = getNaturalSize(element);
   const fileNameBase = image.file?.name?.replace(/\.[^.]+$/, '') || 'image';
   const file = new File([blob], `${fileNameBase}-nobg.png`, { type: blob.type || image.file.type || 'image/png' });
-  return {
+  return placeBackgroundResult(image, {
     ...image, element, file, naturalWidth, naturalHeight,
     width: element.width || naturalWidth,
     height: element.height || naturalHeight,
-    metadata: { ...image.metadata, source: 'derived' as const },
-  };
+    metadata: { ...image.metadata, source: 'derived' as const, revision: crypto.randomUUID() },
+  }, placement);
 };

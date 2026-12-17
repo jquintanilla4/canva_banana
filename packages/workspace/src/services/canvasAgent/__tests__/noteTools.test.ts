@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../../test/fakeAgentHost';
+import { fakeNode, createFakeAgentHost, createToolContext, fakeCanvasItem } from '../../../test/fakeAgentHost';
 import type { CanvasImage, CanvasNote } from '../../../types';
 import { AgentToolError } from '../tools/defineTool';
 import { clearStrokesTool, notesTool } from '../tools/noteTools';
@@ -55,6 +55,20 @@ describe('notes', () => {
     expect(state.notes.at(-1)).not.toHaveProperty('anchor');
     expect(await errorCode(notesTool.run({ action: 'add' }, context))).toBe('missing_text');
     expect(await errorCode(notesTool.run({ action: 'add', text: 'x', anchorItemId: 'zzz' }, context))).toBe('unknown_item');
+  });
+
+  it('puts a note on a node, lists which node each note is on, and refuses an unknown node', async () => {
+    const { context, state } = setup();
+    state.nodes = [fakeNode('text-1')];
+    const { result } = await notesTool.run({ action: 'add', text: 'Try a shorter version', nodeId: 'text-1' }, context);
+    expect(result).toEqual({ added: { id: expect.any(String), text: 'Try a shorter version', pin: 2, nodeId: 'text-1', nodeName: state.nodes[0].name } });
+    expect(state.notes.at(-1)).toMatchObject({ label: 2, nodeId: 'text-1' });
+    expect(state.notes.at(-1)).not.toHaveProperty('anchor');
+    const added = state.notes[state.notes.length - 1];
+    expect((await notesTool.run({ action: 'show', noteId: added.id }, context)).result).toEqual({ shown: added.id, pinned: true });
+    expect(await errorCode(notesTool.run({ action: 'add', text: 'x', nodeId: 'zzz' }, context))).toBe('unknown_node');
+    state.nodes = [];
+    expect((await notesTool.run({ action: 'list' }, context)).result).toMatchObject({ notes: [{}, {}, { id: added.id, pin: 2 }] });
   });
 
   it('edits and shows notes, and skips an edit that changes nothing', async () => {

@@ -3,7 +3,7 @@ import React from 'react';
 import { PromptBar } from '../PromptBar';
 import { ProviderSwitcher } from '../ProviderSwitcher';
 import { Tooltip } from '../Tooltip';
-import { LayersIcon, PlusIcon } from '../Icons';
+import { LayersIcon } from '../Icons';
 import type { ApiProviderId } from '../../types';
 import type { UseFalSettingsResult } from '../../hooks/useFalSettings';
 import { applyModelPickerChoice } from '../../services/seedanceVideoPicker';
@@ -12,6 +12,7 @@ type PromptBarProps = React.ComponentProps<typeof PromptBar>;
 
 type AppFooterProps = {
   footerRef?: PromptBarProps['footerRef'];
+  compact?: boolean;
   hidden: boolean; // Crop/transform sessions take over the footer area.
   providers: ApiProviderId[];
   apiProvider: ApiProviderId;
@@ -24,7 +25,6 @@ type AppFooterProps = {
   onPromptChange: (value: string) => void;
   onSubmit: () => void;
   onLayerize?: () => void;
-  isEmbeddedPromptBarActive: boolean;
   disablePromptInput: boolean;
   submitDisabled: boolean;
   submitLabel?: string;
@@ -44,14 +44,13 @@ type AppFooterProps = {
   klingSuggestionsEnabled: boolean;
   klingReferenceCount: number;
   klingSuggestionOptions: PromptBarProps['klingSuggestionOptions'];
-  showCreateVideoPromptBarButton: boolean;
-  onCreateVideoPromptBar: () => void;
   focusRequestToken: PromptBarProps['focusRequestToken'];
 };
 
 // Footer chrome: the provider switcher and the global prompt bar.
 export function AppFooter({
   footerRef,
+  compact = false,
   hidden,
   providers,
   apiProvider,
@@ -64,7 +63,6 @@ export function AppFooter({
   onPromptChange,
   onSubmit,
   onLayerize,
-  isEmbeddedPromptBarActive,
   disablePromptInput,
   submitDisabled,
   submitLabel,
@@ -84,8 +82,6 @@ export function AppFooter({
   klingSuggestionsEnabled,
   klingReferenceCount,
   klingSuggestionOptions,
-  showCreateVideoPromptBarButton,
-  onCreateVideoPromptBar,
   focusRequestToken,
 }: AppFooterProps) {
   const { t } = useLocale();
@@ -110,7 +106,7 @@ export function AppFooter({
         promptAttachments={promptAttachments}
         onPromptChange={onPromptChange}
         onSubmit={onSubmit}
-        submitAccessory={onLayerize && !isEmbeddedPromptBarActive ? (
+        submitAccessory={onLayerize ? (
           <Tooltip label={t('prompt.layerize')}>
             <button
               type="button"
@@ -124,10 +120,10 @@ export function AppFooter({
           </Tooltip>
         ) : undefined}
         isLoading={isLoading}
-        inputDisabled={disablePromptInput || isEmbeddedPromptBarActive}
-        submitDisabled={submitDisabled || isEmbeddedPromptBarActive}
+        inputDisabled={disablePromptInput}
+        submitDisabled={submitDisabled}
         submitLabel={submitLabel}
-        submitDisabledReason={isEmbeddedPromptBarActive ? null : submitDisabledReason}
+        submitDisabledReason={submitDisabledReason}
         modelOptions={modelOptions}
         selectedModel={selectedModel}
         onModelChange={handleModelChange}
@@ -152,20 +148,7 @@ export function AppFooter({
         klingSuggestionsEnabled={klingSuggestionsEnabled}
         klingReferenceCount={klingReferenceCount}
         klingSuggestionOptions={klingSuggestionOptions}
-        sizeMode={isEmbeddedPromptBarActive ? 'mini' : 'full'}
-        leadingAccessory={showCreateVideoPromptBarButton ? (
-          <Tooltip label={t('prompt.createBar')}>
-            <button
-              type="button"
-              onClick={onCreateVideoPromptBar}
-              disabled={isLoading}
-              className={`flex shrink-0 self-start items-center justify-center rounded-2xl bg-gray-900/70 text-white shadow-xl transition-all duration-300 ease-out hover:bg-gray-800/80 disabled:cursor-not-allowed disabled:opacity-45 ${isEmbeddedPromptBarActive ? 'h-[2.28rem] w-[2.28rem]' : 'h-[3.2rem] w-[3.2rem]'}`}
-              aria-label={t('prompt.createBar')}
-            >
-              <PlusIcon className="h-4 w-4" />
-            </button>
-          </Tooltip>
-        ) : undefined}
+        sizeMode={compact ? 'mini' : 'full'}
         focusRequestToken={focusRequestToken}
       />
     </>

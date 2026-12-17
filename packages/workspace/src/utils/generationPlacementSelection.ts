@@ -13,7 +13,6 @@ export type GenerationPlacementSelectionActions = {
   setVideoLastFrameImageId: SetNullableId;
   setSourceVideoId: SetNullableId;
   setSourceAudioId: SetNullableId;
-  setSelectedVideoPromptAreaId: SetNullableId;
   setTool?: SetTool;
 };
 
@@ -33,18 +32,10 @@ export const applyGenerationPlacementSelection = (
   actions.setReferenceVideoIds([]);
   actions.setReferenceAudioIds([]);
   actions.setElementImageIds([]);
-  if (options.preserveVideoSourceState) {
-    actions.setSelectedVideoPromptAreaId(null);
-  } else if (payload.mediaType === 'image') {
+  if (!options.preserveVideoSourceState) {
     actions.setVideoLastFrameImageId(null);
-    actions.setSourceVideoId(null);
+    actions.setSourceVideoId(payload.mediaType === 'image' ? null : selectedMediaIds[0] ?? null);
     actions.setSourceAudioId(null);
-    actions.setSelectedVideoPromptAreaId(null);
-  } else {
-    actions.setVideoLastFrameImageId(null);
-    actions.setSourceVideoId(selectedMediaIds[0] ?? null);
-    actions.setSourceAudioId(null);
-    actions.setSelectedVideoPromptAreaId(null);
   }
   actions.setTool?.(Tool.FREE_SELECTION);
 };

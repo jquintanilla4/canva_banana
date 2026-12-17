@@ -5,9 +5,11 @@ import { resolveTranscriptLanguage } from '../services/transcript';
 
 type CanvasDocument = { version: number; images: readonly CanvasImage[] };
 
-export type TranscribeItemOptions = { language?: string | null };
+export type TranscribeItemOptions = { language?: string | null; signal?: AbortSignal };
 
 export type TranscribeItemResult = { transcript: CanvasTranscript; charged: boolean; stored: boolean };
+
+export type TranscribeItem = (id: string, options?: TranscribeItemOptions) => Promise<TranscribeItemResult>;
 
 type UseItemTranscriptionInput = {
   getCanvasDocument: () => CanvasDocument;
@@ -23,6 +25,22 @@ export const getMediaDurationSeconds = (item: CanvasImage): number | undefined =
   return duration !== undefined && Number.isFinite(duration) && duration > 0 ? duration : undefined;
 };
 
+type SharedJob = { result: Promise<TranscribeItemResult>; waiting: number; stop: () => void };
+
+const waitForJob = (job: SharedJob, signal: AbortSignal | undefined): Promise<TranscribeItemResult> => {
+  job.waiting += 1;
+  if (!signal) return job.result;
+  return new Promise((resolve, reject) => {
+    const leave = () => {
+      reject(signal.reason);
+      job.waiting -= 1;
+      if (job.waiting === 0) job.stop();
+    };
+    signal.addEventListener('abort', leave, { once: true });
+    void job.result.then(resolve, reject).finally(() => signal.removeEventListener('abort', leave));
+  });
+};
+
 const removeFromSet = (set: ReadonlySet<string>, id: string): ReadonlySet<string> => {
   const next = new Set(set);
   next.delete(id);
@@ -30,7 +48,7 @@ const removeFromSet = (set: ReadonlySet<string>, id: string): ReadonlySet<string
 };
 
 export const useItemTranscription = ({ getCanvasDocument, updateImagesMetadata, transcribe = transcribeMediaWithFal }: UseItemTranscriptionInput) => {
-  const running = useRef(new Map<string, Promise<TranscribeItemResult>>());
+  const running = useRef(new Map<string, SharedJob>());
   const [transcribingIds, setTranscribingIds] = useState<ReadonlySet<string>>(() => new Set());
 
   const transcribeItem = useCallback((id: string, options: TranscribeItemOptions = {}): Promise<TranscribeItemResult> => {
@@ -38,11 +56,14 @@ export const useItemTranscription = ({ getCanvasDocument, updateImagesMetadata, 
     const item = images.find(image => image.id === id);
     if (!isTranscribableItem(item)) return Promise.reject(new Error('Only video and audio items can be transcribed.'));
     if (item.metadata?.transcript) return Promise.resolve({ transcript: item.metadata.transcript, charged: false, stored: true });
+    const { language: chosenLanguage, signal } = options;
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const inFlight = running.current.get(id);
-    if (inFlight) return inFlight;
+    if (inFlight) return waitForJob(inFlight, signal);
 
-    const language = resolveTranscriptLanguage(options.language, item.metadata?.generation?.prompt ?? item.metadata?.prompt);
-    const job = transcribe(item.file, { language, durationSeconds: getMediaDurationSeconds(item) })
+    const controller = new AbortController();
+    const language = resolveTranscriptLanguage(chosenLanguage, item.metadata?.generation?.prompt ?? item.metadata?.prompt);
+    const result = transcribe(item.file, { language, durationSeconds: getMediaDurationSeconds(item), abortSignal: controller.signal })
       .then(transcript => {
         const current = getCanvasDocument();
         const stored = current.version === version && current.images.some(image => image.id === id && image.file === item.file);
@@ -53,13 +74,23 @@ export const useItemTranscription = ({ getCanvasDocument, updateImagesMetadata, 
         }
         return { transcript, charged: true, stored };
       })
-      .finally(() => {
-        running.current.delete(id);
-        setTranscribingIds(current => removeFromSet(current, id));
-      });
+      .finally(() => forget());
+    const forget = () => {
+      if (running.current.get(id) !== job) return;
+      running.current.delete(id);
+      setTranscribingIds(current => removeFromSet(current, id));
+    };
+    const job: SharedJob = {
+      result,
+      waiting: 0,
+      stop: () => {
+        forget();
+        controller.abort();
+      },
+    };
     running.current.set(id, job);
     setTranscribingIds(current => new Set(current).add(id));
-    return job;
+    return waitForJob(job, signal);
   }, [getCanvasDocument, transcribe, updateImagesMetadata]);
 
   return { transcribeItem, transcribingIds };

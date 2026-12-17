@@ -7,13 +7,17 @@ export const CANVAS_AGENT_STREAM_PATH = '/api/canvas-agent/stream';
 
 const MAX_BODY_BYTES = 6 * MAX_JSON_BODY_BYTES;
 const MAX_MESSAGES = 120;
-const MAX_TOOLS = 64;
+const MAX_TOOLS = 80;
 const MAX_SYSTEM_CHARS = 24_000;
 const MAX_TEXT_CHARS = 16_000;
 const MAX_IMAGE_PARTS = 4;
 const MAX_OUTPUT_TOKENS = 4096;
 const REQUEST_TIMEOUT_MS = 120_000;
+const MAX_CONNECTION_RETRIES = 3;
+const MAX_RETRY_DELAY_MS = 10_000;
 const GENERIC_ERROR = 'The assistant could not complete this response.';
+const PROVIDER_UNREACHABLE = 'provider_unreachable';
+const CONNECTION_FAILURE_PATTERN = /^(Request timed out|Connection error)\b/;
 const EMPTY_USAGE = Object.freeze({
   input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
   cost: Object.freeze({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }),
@@ -40,9 +44,10 @@ const getOpenRouterModels = () => {
 };
 
 class CanvasAgentRequestError extends Error {
-  constructor(status, detail) {
+  constructor(status, detail, code) {
     super(detail);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -125,6 +130,11 @@ export const normalizeCanvasAgentContext = (context) => {
   return { messages };
 };
 
+const publicErrorMessage = (event) => {
+  if (event.reason === 'aborted') return 'aborted';
+  return CONNECTION_FAILURE_PATTERN.test(event.error?.errorMessage ?? '') ? PROVIDER_UNREACHABLE : GENERIC_ERROR;
+};
+
 const contentAt = (event) => event.partial?.content?.[event.contentIndex];
 
 export const toProxyEvent = (event) => {
@@ -154,7 +164,7 @@ export const toProxyEvent = (event) => {
       return {
         type: 'error',
         reason: event.reason === 'aborted' ? 'aborted' : 'error',
-        errorMessage: event.reason === 'aborted' ? 'aborted' : GENERIC_ERROR,
+        errorMessage: publicErrorMessage(event),
         usage: event.error?.usage ?? EMPTY_USAGE,
       };
     default:
@@ -176,17 +186,17 @@ const resolveModel = async (modelId, apiKey, catalog) => {
   try {
     entry = await catalog.find(apiKey, modelId);
   } catch (error) {
-    if (error instanceof CanvasAgentModelsUnavailableError) throw new CanvasAgentRequestError(503, 'The assistant model list is unavailable. Try again shortly.');
+    if (error instanceof CanvasAgentModelsUnavailableError) throw new CanvasAgentRequestError(503, 'The assistant model list is unavailable. Try again shortly.', 'models_unavailable');
     throw error;
   }
-  if (!entry) reject('This assistant model is not available. Choose another model.');
+  if (!entry) throw new CanvasAgentRequestError(400, 'This assistant model is not available. Choose another model.', 'unknown_model');
   return getOpenRouterModels().getModel('openrouter', modelId) ?? toGenericPiModel(entry);
 };
 
 export const handleCanvasAgentStream = async ({ request, response, env, corsHeaders, sendJson, streamImpl, catalog }) => {
   const apiKey = env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
-    sendJson(response, 503, { detail: 'OPENROUTER_API_KEY must be set on the Node backend.' }, corsHeaders);
+    sendJson(response, 503, { detail: 'OPENROUTER_API_KEY must be set on the Node backend.', code: 'missing_key' }, corsHeaders);
     return;
   }
   let model;
@@ -198,7 +208,7 @@ export const handleCanvasAgentStream = async ({ request, response, env, corsHead
     context = withResolvedApi(normalizeCanvasAgentContext(payload.context), model);
   } catch (error) {
     if (!(error instanceof CanvasAgentRequestError)) throw error;
-    sendJson(response, error.status, { detail: error.message }, corsHeaders);
+    sendJson(response, error.status, { detail: error.message, ...(error.code && { code: error.code }) }, corsHeaders);
     return;
   }
   const controller = new AbortController();
@@ -215,9 +225,10 @@ export const handleCanvasAgentStream = async ({ request, response, env, corsHead
     if (!response.destroyed && event) response.write(`data: ${JSON.stringify(event)}\n\n`);
   };
   try {
+    const requestOptions = { apiKey, signal, maxRetries: MAX_CONNECTION_RETRIES, maxRetryDelayMs: MAX_RETRY_DELAY_MS };
     const options = forcesReasoning(model)
-      ? { apiKey, maxTokens: Math.min(model.maxTokens || REASONING_OUTPUT_TOKENS, REASONING_OUTPUT_TOKENS), reasoning: 'low', signal }
-      : { apiKey, maxTokens: MAX_OUTPUT_TOKENS, signal };
+      ? { ...requestOptions, maxTokens: Math.min(model.maxTokens || REASONING_OUTPUT_TOKENS, REASONING_OUTPUT_TOKENS), reasoning: 'low' }
+      : { ...requestOptions, maxTokens: MAX_OUTPUT_TOKENS };
     const stream = streamImpl
       ? streamImpl(model, context, options)
       : getOpenRouterModels().streamSimple(model, context, options);

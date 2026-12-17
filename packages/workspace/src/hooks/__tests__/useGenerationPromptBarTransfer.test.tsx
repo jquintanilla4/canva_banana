@@ -42,8 +42,6 @@ const buildHookArgs = (displayedImages: CanvasImage[]) => ({
   setPrompt: vi.fn(),
   transferFluxImageLayout: vi.fn(),
   setCameraSettings: vi.fn(),
-  setActiveEmbeddedPromptBarId: vi.fn(),
-  setSelectedVideoPromptAreaId: vi.fn(),
   setVideoNegativePromptForModel: vi.fn(),
   setToastMessage: vi.fn(),
   resetEditContext: vi.fn(),

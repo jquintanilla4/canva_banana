@@ -36,6 +36,13 @@ describe('canvas agent transcript', () => {
     expect(normalizeTranscriptEntries(JSON.parse(JSON.stringify(sample)))).toEqual(sample);
   });
 
+  it('remembers how many results of a run were replaced', () => {
+    const card = { kind: 'media', mediaIds: ['a', 'b'], mediaType: 'image', modelLabel: '', replacedCount: 1 };
+    const entries = [{ kind: 'tool', id: 'c', turnId: 't', name: 'run_node', args: '{}', status: 'done', result: '{}', card }];
+    expect(normalizeTranscriptEntries(entries)).toEqual(entries);
+    expect(normalizeTranscriptEntries([{ ...entries[0], card: { ...card, replacedCount: 'all' } }])).toEqual([{ ...entries[0], card: { kind: 'media', mediaIds: ['a', 'b'], mediaType: 'image', modelLabel: '' } }]);
+  });
+
   it('returns null for missing entries so legacy messages are used', () => {
     expect(normalizeTranscriptEntries(undefined)).toBeNull();
     expect(normalizeTranscriptEntries({})).toBeNull();
@@ -47,6 +54,14 @@ describe('canvas agent transcript', () => {
       { kind: 'approval', id: 'a', toolCallId: 'c', requestId: 'r', status: 'pending', summary: { tool: 'generate_image', toolClass: 'paid', inputIds: [], details: [] } },
     ]);
     expect(entries?.map(entry => 'status' in entry ? entry.status : null)).toEqual(['interrupted', 'expired']);
+  });
+
+  it('keeps what a replace question said about copies and running nodes', () => {
+    const entries = [{ source: 'backup', safetyCopy: true, nodesRunning: true }, { source: 'backup', originalCopy: true }, { source: 'file' }, { source: 'empty', fileName: 'scene.bcsnap' }].map((replaceCanvas, index) => ({
+      kind: 'approval', id: `a${index}`, toolCallId: `c${index}`, requestId: `r${index}`, status: 'denied',
+      summary: { tool: 'replace_canvas', toolClass: 'destructive', inputIds: [], details: [], replaceCanvas },
+    }));
+    expect(normalizeTranscriptEntries(entries)).toEqual(entries);
   });
 
   it('drops malformed entries and clamps sizes', () => {

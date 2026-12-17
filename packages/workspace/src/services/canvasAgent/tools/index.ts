@@ -18,7 +18,7 @@ import { visionTools } from './visionTools';
 import { debugLogTools } from './debugLogTools';
 import { accessibilityTools } from './accessibilityTools';
 import { viewTools } from './viewTools';
-import { videoAreaTools } from './videoAreaTools';
+import { nodeTools } from './nodeTools';
 import { rerunTools } from './rerunTools';
 import { imageExtraTools } from './imageExtraTools';
 import { chromeTools } from './chromeTools';
@@ -45,7 +45,7 @@ export const canvasAgentToolSpecs: readonly CanvasAgentToolSpec[] = [
   ...debugLogTools,
   ...accessibilityTools,
   ...viewTools,
-  ...videoAreaTools,
+  ...nodeTools,
   ...rerunTools,
   ...imageExtraTools,
   ...chromeTools,

@@ -40,6 +40,17 @@ describe('FalQueuePanel', () => {
     expect(screen.getByText('Uploading source image...')).not.toBeNull();
   });
 
+  it('starts collapsed and out of the way where it is asked to', () => {
+    const props = { onDismiss: vi.fn(), onRetry: vi.fn(), blindTestEnabled: false, openSourceAliasEnabled: false, blindTestMapping: new Map<string, string>() };
+    const { container } = render(<FalQueuePanel {...props} jobs={[buildJob()]} isCompact place={{ bottom: '200px', right: '26px' }} />);
+    expect(screen.getByTestId('queue-count').textContent).toBe('1');
+    expect(container.querySelector('aside')?.hasAttribute('data-node-obstacle')).toBe(true);
+    expect(screen.queryByText('Uploading source image...')).toBeNull();
+    expect(container.querySelector('aside')?.style.bottom).toBe('200px');
+    fireEvent.click(screen.getByRole('button', { name: /expand/i }));
+    expect(screen.getByText('Uploading source image...')).not.toBeNull();
+  });
+
   it('labels TokenHub jobs with their provider', () => {
     render(
       <FalQueuePanel

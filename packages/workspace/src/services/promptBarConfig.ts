@@ -184,7 +184,6 @@ import {
 } from './modelConfig';
 
 type Flux3PromptBarControlsInput = {
-  idPrefix?: string;
   variant: Flux3Variant;
   aspectRatio: Flux3AspectRatio;
   resolution: Flux3Resolution;
@@ -202,11 +201,11 @@ type Flux3PromptBarControlsInput = {
 };
 
 export const buildFlux3PromptBarControls = ({
-  idPrefix, variant, aspectRatio, resolution, duration, generateAudio, keyframeTimings, keyframeError,
+  variant, aspectRatio, resolution, duration, generateAudio, keyframeTimings, keyframeError,
   isLoading, onVariantChange, onAspectRatioChange, onResolutionChange, onDurationChange,
   onGenerateAudioChange, onKeyframeTimingChange,
 }: Flux3PromptBarControlsInput): ReadonlyArray<PromptBarModelControl> => {
-  const id = (name: string) => idPrefix ? `${idPrefix}-flux3-${name}` : `flux3-${name}`;
+  const id = (name: string) => `flux3-${name}`;
   const policy = getFlux3ModePolicy(variant);
   const durationOptions = FLUX3_DURATION_OPTIONS.filter(option => !policy.requiresExplicitDuration || option.value !== 'auto');
   const controls: PromptBarModelControl[] = [buildSeedancePickerControl({
@@ -271,7 +270,6 @@ const buildSeedancePickerControl = ({
 }); // Seedance generations share one picker shape and styling contract.
 
 type Seedance2PromptBarControlsInput = {
-  idPrefix?: string;
   seedance2Variant: Seedance2Variant;
   seedance2JimengModelVersion?: JimengSeedance2ModelVersionSelectionValue;
   seedance2AspectRatio: Seedance2AspectRatioSelectionValue;
@@ -302,15 +300,13 @@ type Seedance2PromptBarControlsInput = {
   onSeedance2OutputFormatChange?: (value: Seedance2OutputFormatSelectionValue) => void;
 };
 
-const buildSeedance2ControlId = (controlName: string, idPrefix?: string): string =>
-  idPrefix ? `${idPrefix}-seedance2-${controlName}-select` : `seedance2-${controlName}-select`;
+const buildSeedance2ControlId = (controlName: string): string => `seedance2-${controlName}-select`;
 
 const getSeedance2BooleanSelectionValue = (value: boolean): Seedance2BooleanSelectionValue => (
   value ? 'true' : 'false'
 );
 
 export const buildSeedance2PromptBarControls = ({
-  idPrefix,
   seedance2Variant,
   seedance2JimengModelVersion = 'seedance2.0fast',
   seedance2VolcengineModel = 'standard',
@@ -383,7 +379,7 @@ export const buildSeedance2PromptBarControls = ({
     ? 'reference'
     : seedance2Variant; // FAL/Jimeng cannot display Volcengine-only Edit/Extend state.
   const controls: PromptBarModelControl[] = [buildSeedancePickerControl({
-    id: buildSeedance2ControlId('variant', idPrefix),
+    id: buildSeedance2ControlId('variant'),
     ariaLabel: 'Select Seedance 2 variant',
     options: (showVolcengineModelPicker ? SEEDANCE2_VOLCENGINE_VARIANT_OPTIONS : SEEDANCE2_VARIANT_OPTIONS)
       .map(option => ({ value: option.value, label: option.label, tooltip: option.tooltip })), // Edit/Extend stay Volcengine-only; FAL and Jimeng keep Smart/Reference.
@@ -394,7 +390,7 @@ export const buildSeedance2PromptBarControls = ({
 
   if (showJimengModelVersion) {
     controls.push({
-      id: buildSeedance2ControlId('jimeng-channel', idPrefix),
+      id: buildSeedance2ControlId('jimeng-channel'),
       prefixLabel: 'Channel',
       ariaLabel: 'Select Jimeng Seedance 2 channel',
       options: JIMENG_SEEDANCE2_MODEL_VERSION_OPTIONS.map(option => ({
@@ -412,7 +408,7 @@ export const buildSeedance2PromptBarControls = ({
   if (showVolcengineModelPicker) {
     const modelOptions = SEEDANCE2_VOLCENGINE_MODEL_OPTIONS.filter(option => option.provider === selectedVolcengineModel.provider);
     controls.push({
-      id: buildSeedance2ControlId('volcengine-model', idPrefix),
+      id: buildSeedance2ControlId('volcengine-model'),
       prefixLabel: 'Model',
       ariaLabel: selectedVolcengineModel.provider === 'tokenhub' ? 'Select Seedance 2 TokenHub model' : 'Select Seedance 2 Volcengine model',
       options: modelOptions.map(option => ({
@@ -428,7 +424,7 @@ export const buildSeedance2PromptBarControls = ({
   }
 
   controls.push(buildSeedancePickerControl({
-    id: buildSeedance2ControlId('aspect-ratio', idPrefix),
+    id: buildSeedance2ControlId('aspect-ratio'),
     prefixLabel: 'AR',
     ariaLabel: 'Select Seedance 2 aspect ratio',
     options: aspectRatioOptions,
@@ -439,7 +435,7 @@ export const buildSeedance2PromptBarControls = ({
     tooltip: isSeedance25AdaptiveLocked ? 'Seedance 2.5 first-frame, Edit, and Extend tasks require the Adaptive aspect ratio.' : undefined,
   }),
   buildSeedancePickerControl({
-    id: buildSeedance2ControlId('duration', idPrefix),
+    id: buildSeedance2ControlId('duration'),
     ariaLabel: 'Select Seedance 2 duration',
     options: (isSeedance25VolcengineSelection
       ? SEEDANCE2_VOLCENGINE_25_DURATION_OPTIONS
@@ -454,7 +450,7 @@ export const buildSeedance2PromptBarControls = ({
     tooltip: editDurationLocked ? 'Edit follows the source video duration.' : undefined,
   }),
   buildSeedancePickerControl({
-    id: buildSeedance2ControlId('resolution', idPrefix),
+    id: buildSeedance2ControlId('resolution'),
     prefixLabel: 'Resolution',
     ariaLabel: 'Select Seedance 2 resolution',
     options: resolutionOptions,
@@ -466,7 +462,7 @@ export const buildSeedance2PromptBarControls = ({
 
   if (showVolcengineModelPicker && selectedVolcengineModel.supportsOutputFormat) {
     controls.push(buildSeedancePickerControl({
-      id: buildSeedance2ControlId('output-format', idPrefix),
+      id: buildSeedance2ControlId('output-format'),
       prefixLabel: 'Format',
       ariaLabel: 'Select Seedance 2.5 output format',
       options: SEEDANCE2_OUTPUT_FORMAT_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -478,7 +474,7 @@ export const buildSeedance2PromptBarControls = ({
 
   if (showAudio) {
     controls.push(buildSeedancePickerControl({
-      id: buildSeedance2ControlId('audio', idPrefix),
+      id: buildSeedance2ControlId('audio'),
       prefixLabel: 'Audio',
       ariaLabel: 'Toggle Seedance 2 audio generation',
       options: SEEDANCE2_AUDIO_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -491,7 +487,7 @@ export const buildSeedance2PromptBarControls = ({
   if (showVolcengineModelPicker && selectedVolcengineModel.provider === 'volcengine' && onSeedanceArkSettingsChange) {
     controls.push({
       kind: 'volcengine-settings',
-      id: buildSeedance2ControlId('ark-settings', idPrefix),
+      id: buildSeedance2ControlId('ark-settings'),
       settings: seedanceArkSettings ?? {},
       supportsDraft: selectedVolcengineModel.supportsDraft,
       assetMentions: arkAssetMentions,
@@ -507,7 +503,6 @@ const SEEDANCE25_DRAFT_TOOLTIP = 'Preview at 480p, then render the preview at 10
 const SEEDANCE25_DRAFT_RESOLUTION_TOOLTIP = 'Draft mode previews at 480p. Render the draft at 1080p or 4K from the canvas.';
 
 type Seedance25PromptBarControlsInput = {
-  idPrefix?: string;
   variant: Seedance25Variant;
   aspectRatio: Seedance25AspectRatioSelectionValue;
   resolution: Seedance25ResolutionSelectionValue;
@@ -530,7 +525,6 @@ type Seedance25PromptBarControlsInput = {
 };
 
 export const buildSeedance25PromptBarControls = ({
-  idPrefix,
   variant,
   aspectRatio,
   resolution,
@@ -551,7 +545,7 @@ export const buildSeedance25PromptBarControls = ({
   onDurationChange,
   onGenerateAudioChange,
 }: Seedance25PromptBarControlsInput): ReadonlyArray<PromptBarModelControl> => {
-  const buildId = (name: string) => idPrefix ? `${idPrefix}-seedance25-${name}-select` : `seedance25-${name}-select`;
+  const buildId = (name: string) => `seedance25-${name}-select`;
   const isDraft = showDraft && draft;
   const controls: PromptBarModelControl[] = [buildSeedancePickerControl({
     id: buildId('variant'),
@@ -628,7 +622,6 @@ export const buildSeedance25PromptBarControls = ({
 };
 
 type MiniMaxH3PromptBarControlsInput = {
-  idPrefix?: string;
   variant: MiniMaxH3Variant;
   aspectRatio: MiniMaxH3AspectRatioSelectionValue;
   duration: MiniMaxH3DurationSelectionValue;
@@ -640,7 +633,6 @@ type MiniMaxH3PromptBarControlsInput = {
 };
 
 export const buildMiniMaxH3PromptBarControls = ({
-  idPrefix,
   variant,
   aspectRatio,
   duration,
@@ -650,7 +642,7 @@ export const buildMiniMaxH3PromptBarControls = ({
   onAspectRatioChange,
   onDurationChange,
 }: MiniMaxH3PromptBarControlsInput): ReadonlyArray<PromptBarModelControl> => {
-  const controlId = (name: string): string => idPrefix ? `${idPrefix}-minimax-h3-${name}-select` : `minimax-h3-${name}-select`; // Embedded ids stay unique.
+  const controlId = (name: string): string => `minimax-h3-${name}-select`;
   const aspectRatioOptions = variant === 'reference'
     ? MINIMAX_H3_ASPECT_RATIO_OPTIONS
     : MINIMAX_H3_ASPECT_RATIO_OPTIONS.filter(option => option.value !== 'adaptive');
@@ -686,7 +678,6 @@ export const buildMiniMaxH3PromptBarControls = ({
 };
 
 type KlingV3PromptBarControlsInput = {
-  idPrefix?: string;
   klingV3Duration: KlingV3DurationSelectionValue;
   klingV3GenerateAudio: boolean;
   klingV3CfgScale: KlingV3CfgScaleSelectionValue;
@@ -702,15 +693,13 @@ type KlingV3PromptBarControlsInput = {
   onKlingV3Shot2DurationChange: (value: KlingV3ShotDurationSelectionValue) => void;
 };
 
-const buildKlingV3ControlId = (controlName: string, idPrefix?: string): string =>
-  idPrefix ? `${idPrefix}-kling-v3-${controlName}-select` : `kling-v3-${controlName}-select`;
+const buildKlingV3ControlId = (controlName: string): string => `kling-v3-${controlName}-select`;
 
 const getKlingV3BooleanSelectionValue = (value: boolean): 'true' | 'false' => (
   value ? 'true' : 'false'
 );
 
 export const buildKlingV3PromptBarControls = ({
-  idPrefix,
   klingV3Duration,
   klingV3GenerateAudio,
   klingV3CfgScale,
@@ -726,7 +715,7 @@ export const buildKlingV3PromptBarControls = ({
   onKlingV3Shot2DurationChange,
 }: KlingV3PromptBarControlsInput): ReadonlyArray<PromptBarModelControl> => {
   const controls: PromptBarModelControl[] = [{
-    id: buildKlingV3ControlId('multi', idPrefix),
+    id: buildKlingV3ControlId('multi'),
     prefixLabel: 'Multi',
     ariaLabel: 'Toggle Kling 3.0 Pro multi prompt',
     options: KLING_V3_MULTI_PROMPT_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -737,7 +726,7 @@ export const buildKlingV3PromptBarControls = ({
 
   if (klingV3MultiPromptEnabled) {
     controls.push({
-      id: buildKlingV3ControlId('shot-1-duration', idPrefix),
+      id: buildKlingV3ControlId('shot-1-duration'),
       prefixLabel: 'Shot 1',
       ariaLabel: 'Select Kling 3.0 Pro first shot duration',
       options: KLING_V3_SHOT_DURATION_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -746,7 +735,7 @@ export const buildKlingV3PromptBarControls = ({
       disabled: isLoading,
     });
     controls.push({
-      id: buildKlingV3ControlId('shot-2-duration', idPrefix),
+      id: buildKlingV3ControlId('shot-2-duration'),
       prefixLabel: 'Shot 2',
       ariaLabel: 'Select Kling 3.0 Pro second shot duration',
       options: KLING_V3_SHOT_DURATION_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -756,7 +745,7 @@ export const buildKlingV3PromptBarControls = ({
     });
   } else {
     controls.push({
-      id: buildKlingV3ControlId('duration', idPrefix),
+      id: buildKlingV3ControlId('duration'),
       ariaLabel: 'Select Kling 3.0 Pro duration',
       options: KLING_V3_DURATION_OPTIONS.map(option => ({ value: option.value, label: option.label })),
       value: klingV3Duration,
@@ -766,7 +755,7 @@ export const buildKlingV3PromptBarControls = ({
   }
 
   controls.push({
-    id: buildKlingV3ControlId('audio', idPrefix),
+    id: buildKlingV3ControlId('audio'),
     prefixLabel: 'Audio',
     ariaLabel: 'Toggle Kling 3.0 Pro audio generation',
     options: KLING_V3_AUDIO_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -775,7 +764,7 @@ export const buildKlingV3PromptBarControls = ({
     disabled: isLoading,
   });
   controls.push({
-    id: buildKlingV3ControlId('cfg', idPrefix),
+    id: buildKlingV3ControlId('cfg'),
     prefixLabel: 'CFG',
     ariaLabel: 'Select Kling 3.0 Pro CFG scale',
     options: KLING_V3_CFG_SCALE_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -790,7 +779,6 @@ export const buildKlingV3PromptBarControls = ({
 export type PromptBarControlsInput = {
   tokenHubSeedanceEnabled?: boolean;
   apiProvider: 'google' | 'fal';
-  controlIdPrefix?: string; // Keeps embedded control ids unique.
   falModelId: string;
   falModelMode: FalModelMode;
   isVideoMode: boolean;
@@ -1092,7 +1080,6 @@ export const buildPromptBarModelControls = (
 ): ReadonlyArray<PromptBarModelControl> | undefined => {
   const {
     apiProvider,
-    controlIdPrefix,
     falModelId,
     falModelMode,
     isVideoMode,
@@ -1363,14 +1350,13 @@ export const buildPromptBarModelControls = (
 
   if (usingFal && isVideoMode && isHappyWanVideoModel(input.falModelId) && input.onHappyWanChange) {
     controls.push(...buildHappyWanControls(
-      resolveHappyWanSettings(input.happyWan, input.falModelId), input.onHappyWanChange, isLoading, controlIdPrefix,
+      resolveHappyWanSettings(input.happyWan, input.falModelId), input.onHappyWanChange, isLoading,
       getHappyWanProvider(input.falModelId),
     ));
   }
 
   if (usingFal && isVideoMode && isKlingV4VideoModel(input.falModelId)) {
     controls.push(...buildKlingV4Controls({
-      idPrefix: controlIdPrefix,
       isLoading,
       variant: input.klingV4Variant,
       resolution: input.klingV4Resolution,
@@ -1411,7 +1397,6 @@ export const buildPromptBarModelControls = (
 
   if (isKlingV3VideoModel) {
     controls.push(...buildKlingV3PromptBarControls({
-      idPrefix: controlIdPrefix,
       klingV3Duration,
       klingV3GenerateAudio,
       klingV3CfgScale,
@@ -1862,7 +1847,6 @@ export const buildPromptBarModelControls = (
 
   if (isMiniMaxH3VideoModel) {
     controls.push(...buildMiniMaxH3PromptBarControls({
-      idPrefix: controlIdPrefix,
       variant: miniMaxH3Variant,
       aspectRatio: miniMaxH3AspectRatio,
       duration: miniMaxH3Duration,
@@ -1876,7 +1860,6 @@ export const buildPromptBarModelControls = (
 
   if (isFlux3VideoModel) {
     controls.push(...buildFlux3PromptBarControls({
-      idPrefix: controlIdPrefix,
       variant: flux3Variant,
       aspectRatio: flux3AspectRatio,
       resolution: flux3Resolution,
@@ -1896,7 +1879,6 @@ export const buildPromptBarModelControls = (
 
   if (isSeedance2VideoModel) {
     controls.push(...buildSeedance2PromptBarControls({
-      idPrefix: controlIdPrefix,
       seedance2Variant,
       seedance2JimengModelVersion,
       seedance2VolcengineModel,
@@ -1930,7 +1912,6 @@ export const buildPromptBarModelControls = (
 
   if (isSeedance25VideoModel) {
     controls.push(...buildSeedance25PromptBarControls({
-      idPrefix: controlIdPrefix,
       variant: seedance25Variant,
       aspectRatio: seedance25AspectRatio,
       resolution: seedance25Resolution,
@@ -1955,14 +1936,14 @@ export const buildPromptBarModelControls = (
 
   if (isJimengMultiframeVideoModel) {
     controls.push(buildSeedancePickerControl({
-      id: controlIdPrefix ? `${controlIdPrefix}-jimeng-multiframe-duration-select` : 'jimeng-multiframe-duration-select',
+      id: 'jimeng-multiframe-duration-select',
       ariaLabel: 'Select Jimeng Multi-frame duration',
       options: JIMENG_MULTIFRAME_DURATION_OPTIONS.map(option => ({ ...option })),
       value: jimengMultiframeDuration,
       onChange: value => onJimengMultiframeDurationChange?.(value as JimengMultiframeDurationSelectionValue),
       isLoading,
     }), buildSeedancePickerControl({
-      id: controlIdPrefix ? `${controlIdPrefix}-jimeng-multiframe-resolution-select` : 'jimeng-multiframe-resolution-select',
+      id: 'jimeng-multiframe-resolution-select',
       prefixLabel: 'Resolution',
       ariaLabel: 'Select Jimeng Multi-frame resolution',
       options: [{ value: '720p', label: '720p' }, { value: '1080p', label: '1080p' }],

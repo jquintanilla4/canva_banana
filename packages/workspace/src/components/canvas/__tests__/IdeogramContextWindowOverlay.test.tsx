@@ -47,9 +47,9 @@ describe('IdeogramContextWindowOverlay', () => {
     expect(onChange).toHaveBeenLastCalledWith({ xMin: 300, yMin: 250, xMax: 800, yMax: 750 });
 
     const seHandle = screen.getByTestId('ideogram-context-handle-se');
-    fireEvent.pointerDown(seHandle, { button: 0, pointerId: 2, clientX: 350, clientY: 350 });
-    fireEvent.pointerMove(seHandle, { pointerId: 2, clientX: 400, clientY: 400 });
-    fireEvent.pointerUp(seHandle, { pointerId: 2 });
+    fireEvent.pointerDown(seHandle, { button: 0, pointerId: 1, clientX: 350, clientY: 350 });
+    fireEvent.pointerMove(seHandle, { pointerId: 1, clientX: 400, clientY: 400 });
+    fireEvent.pointerUp(seHandle, { pointerId: 1 });
     expect(onChange).toHaveBeenLastCalledWith({ xMin: 200, yMin: 200, xMax: 800, yMax: 800 });
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
@@ -102,9 +102,9 @@ describe('IdeogramContextWindowOverlay', () => {
     expect(screen.getByTestId('ideogram-context-window-overlay').style.transform).toMatch(/^rotate\(1\.570\d*rad\)$/);
     const eHandle = screen.getByTestId('ideogram-context-handle-e');
     expect(eHandle.getAttribute('aria-label')).toContain('E');
-    fireEvent.pointerDown(eHandle, { button: 0, pointerId: 3, clientX: 500, clientY: 500 });
-    fireEvent.pointerMove(eHandle, { pointerId: 3, clientX: 500, clientY: 600 });
-    fireEvent.pointerUp(eHandle, { pointerId: 3 });
+    fireEvent.pointerDown(eHandle, { button: 0, pointerId: 1, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(eHandle, { pointerId: 1, clientX: 500, clientY: 600 });
+    fireEvent.pointerUp(eHandle, { pointerId: 1 });
     expect(onChange).toHaveBeenLastCalledWith({ xMin: 100, yMin: 100, xMax: 1636, yMax: 356 });
   });
 });

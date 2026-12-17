@@ -12,6 +12,14 @@ export const localeOptions = Object.freeze([
 ]);
 export const titleBarMenuIds = Object.freeze(['file', 'edit', 'view', 'history', 'window', 'help']);
 
+export const appInfo = Object.freeze({
+  name: 'The Institute',
+  publisher: 'The Institute',
+  openSource: Object.freeze([
+    Object.freeze({ name: 'React Flow', author: 'xyflow', url: 'https://reactflow.dev' }),
+  ]),
+});
+
 const catalogs = { en, ja, 'zh-CN': zhCN, 'ko-KR': koKR };
 
 export const normalizeLocale = value => (

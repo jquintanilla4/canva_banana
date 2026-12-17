@@ -1,4 +1,5 @@
 import type { CanvasImage, CanvasMediaType, CanvasRect } from '../../types';
+import { getImportedFileName } from '../nodeGraph/nodePresentation';
 import { isSvgImage } from '../svgMedia';
 import { radiansToDegrees } from './canvasEdits';
 import { getClipDuration } from '../mediaPosition';
@@ -18,6 +19,7 @@ export type CanvasItemDescriptor = {
   rotationDegrees?: number;
   added?: string;
   source: string;
+  name?: string;
   prompt?: string;
   model?: string;
   sourceItemId?: string;
@@ -30,7 +32,6 @@ export type CanvasItemDescriptor = {
   transcriptPreview?: string;
   region: CanvasRegion;
   onScreen?: true;
-  areaId?: string;
   draft?: ReturnType<typeof describeDraft>;
 };
 
@@ -38,7 +39,6 @@ export type CanvasRegion = 'top-left' | 'top' | 'top-right' | 'left' | 'center' 
 
 export type CanvasItemContext = {
   visible?: CanvasRect | null;
-  areas?: ReadonlyArray<{ id: string; memberIds?: readonly string[] }>;
   describeModel?: ModelDescriber;
 };
 
@@ -76,14 +76,15 @@ export type CanvasItemFilter = {
   mediaType?: CanvasMediaType;
   source?: string;
   promptContains?: string;
+  nameContains?: string;
   sourceItemId?: string;
   selectedOnly?: boolean;
   onScreenOnly?: boolean;
   favoritesOnly?: boolean;
-  areaId?: string;
 };
 
 const PROMPT_PREVIEW_CHARS = 200;
+const NAME_CHARS = 120;
 
 export const getItemPrompt = (item: CanvasImage): string => (
   item.metadata?.generation?.prompt ?? item.metadata?.prompt ?? ''
@@ -105,9 +106,10 @@ export const describeCanvasItem = (
   order: number,
   existingIds: ReadonlySet<string>,
   selectedIds: ReadonlySet<string>,
-  layout: { bounds: CanvasRect | null; visible?: CanvasRect | null; areaByItem?: ReadonlyMap<string, string>; describeModel?: ModelDescriber; items?: readonly CanvasImage[] } = { bounds: null },
+  layout: { bounds: CanvasRect | null; visible?: CanvasRect | null; describeModel?: ModelDescriber; items?: readonly CanvasImage[] } = { bounds: null },
 ): CanvasItemDescriptor => {
   const prompt = getItemPrompt(item);
+  const name = item.file ? getImportedFileName(item) : undefined;
   const label = item.metadata?.generation?.modelLabel ?? item.metadata?.modelLabel;
   const model = layout.describeModel ? layout.describeModel(item.metadata?.generation?.modelId, label) : label;
   const sourceItemId = getItemSourceId(item, existingIds);
@@ -127,6 +129,7 @@ export const describeCanvasItem = (
     ...(Math.abs(item.rotation) > 0.001 ? { rotationDegrees: radiansToDegrees(item.rotation) } : {}),
     ...(item.addedAt !== undefined ? { added: formatAddedAt(item.addedAt) } : {}),
     source: item.metadata?.source ?? 'imported',
+    ...(name ? { name: name.slice(0, NAME_CHARS) } : {}),
     ...(prompt ? { prompt: prompt.slice(0, PROMPT_PREVIEW_CHARS) } : {}),
     ...(model ? { model } : {}),
     ...(sourceItemId ? { sourceItemId } : {}),
@@ -139,7 +142,6 @@ export const describeCanvasItem = (
     ...(transcript ? { transcriptPreview: transcript.slice(0, PROMPT_PREVIEW_CHARS) } : {}),
     region: regionOf(item, layout.bounds),
     ...(layout.visible && rectsOverlap(item, layout.visible) ? { onScreen: true as const } : {}),
-    ...(layout.areaByItem?.has(item.id) ? { areaId: layout.areaByItem.get(item.id) } : {}),
     ...(draft ? { draft } : {}),
   };
 };
@@ -147,23 +149,22 @@ export const describeCanvasItem = (
 export const describeCanvasItems = (items: readonly CanvasImage[], selectedIds: readonly string[], context: CanvasItemContext = {}): CanvasItemDescriptor[] => {
   const existingIds = new Set(items.map(item => item.id));
   const selected = new Set(selectedIds);
-  const areaByItem = new Map<string, string>();
-  context.areas?.forEach(area => area.memberIds?.forEach(id => { if (!areaByItem.has(id)) areaByItem.set(id, area.id); }));
-  const layout = { bounds: getContentBounds(items), visible: context.visible, areaByItem, describeModel: context.describeModel, items };
+  const layout = { bounds: getContentBounds(items), visible: context.visible, describeModel: context.describeModel, items };
   return items.map((item, order) => describeCanvasItem(item, order, existingIds, selected, layout));
 };
 
 export const filterCanvasItems = (items: readonly CanvasItemDescriptor[], filter: CanvasItemFilter = {}): CanvasItemDescriptor[] => {
   const needle = filter.promptContains?.trim().toLowerCase();
+  const nameNeedle = filter.nameContains?.trim().toLowerCase();
   return items.filter(item => (
     (!filter.mediaType || item.type === filter.mediaType)
     && (!filter.source || item.source === filter.source)
     && (!needle || (item.prompt ?? '').toLowerCase().includes(needle))
+    && (!nameNeedle || (item.name ?? '').toLowerCase().includes(nameNeedle))
     && (!filter.sourceItemId || item.sourceItemId === filter.sourceItemId)
     && (!filter.selectedOnly || item.selected === true)
     && (!filter.favoritesOnly || item.favorite === true)
     && (!filter.onScreenOnly || item.onScreen === true)
-    && (!filter.areaId || item.areaId === filter.areaId)
   ));
 };
 

@@ -24,7 +24,7 @@ const describe = (entry: ChatTranscriptEntry, t: Translate): Announcement[] => {
   }
   if (entry.kind === 'notice') return [{ id: entry.id, text: entry.text }];
   if (entry.kind !== 'approval' || entry.status !== 'pending') return [];
-  const title = getApprovalTitle(entry.summary.tool, t);
+  const title = getApprovalTitle(entry.summary.tool, t, entry.summary.outputCount);
   const named = entry.summary.modelLabel ? t('agent.approval.titleWithModel', { title, model: entry.summary.modelLabel }) : title;
   return [{ id: entry.id, text: t('agent.announce.approval', { title: named }) }];
 };

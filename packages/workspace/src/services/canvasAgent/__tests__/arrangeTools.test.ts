@@ -29,12 +29,19 @@ describe('arrange_items', () => {
     const { context, state } = setup();
     const outcome = await arrangeItemsTool.run({ by: 'source' }, context);
 
-    expect(outcome.result).toMatchObject({ moved: 3, groups: [{ key: 'root', count: 2 }, { key: 'ungrouped', count: 1 }], skipped: [] });
+    expect(outcome.result).toMatchObject({ moved: 3, groups: [{ key: 'root', count: 2 }, { key: 'ungrouped', count: 1 }] });
     expect(outcome.card).toEqual({ kind: 'canvasEdit', action: 'arrange', itemCount: 3, editId: 'edit-1' });
     expect(state.items.map(item => [item.id, item.x])).toEqual([['root', 0], ['other', 0], ['edit', 132]]);
 
     await undoLastChangeTool.run({}, context);
     expect(state.items.map(item => [item.id, item.x])).toEqual([['root', 900], ['other', 0], ['edit', 400]]);
+  });
+
+  it('says when the canvas it arranged is not on screen', async () => {
+    const { context, state } = setup();
+    expect((await arrangeItemsTool.run({ by: 'source' }, context)).result).not.toHaveProperty('canvasVisible');
+    state.workspaceView = { ...state.workspaceView, mode: 'nodes', activePane: 'nodes', visiblePanes: ['nodes'] };
+    expect((await arrangeItemsTool.run({ by: 'recency' }, context)).result).toMatchObject({ canvasVisible: false });
   });
 
   it('refuses to undo after an unrelated change, and when there is nothing to undo', async () => {

@@ -73,15 +73,6 @@ describe('planArrangement', () => {
     ]);
   });
 
-  it('skips moves that would change video prompt area membership', () => {
-    const area = { id: 'area-1', x: 0, y: 0, width: 300, height: 300 };
-    const items = [item('inside', { x: 400, y: 400 }), item('newer', { x: 10, y: 10 })];
-    const plan = planArrangement(items, ['inside', 'newer'], 'recency', { columns: 1, areas: [area] });
-
-    expect(plan.skipped).toEqual([{ id: 'inside', reason: 'video_prompt_area' }]);
-    expect(plan.positions.has('inside')).toBe(false);
-  });
-
   it('leaves out items that are already in place', () => {
     const plan = planArrangement([item('a', { x: 0, y: 0 })], ['a'], 'recency');
     expect(plan.positions.size).toBe(0);

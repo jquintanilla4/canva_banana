@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { BatchCardActions } from './batchCardActions';
 import type { FluxBatchPage } from '../../services/fluxBatchService';
-import type { MessageKey } from '../../../../localization/index.mjs';
+import type { MessageKey, Translate } from '../../../../localization/index.mjs';
 import type { FalQueueJob } from '../../types';
 import { useLocale } from '../../localization/LocaleProvider';
 import { writeClipboardText } from '../../services/clipboardService';
@@ -50,6 +50,7 @@ const EDIT_LABEL_KEYS: Record<CanvasEditCard['action'], { one: MessageKey; other
   boundingBoxes: { one: 'agent.result.edit.boundingBoxes.one', other: 'agent.result.edit.boundingBoxes.other' },
   videoArea: { one: 'agent.result.edit.videoArea.one', other: 'agent.result.edit.videoArea.other' },
   videoBar: { one: 'agent.result.edit.videoBar.one', other: 'agent.result.edit.videoBar.other' },
+  nodes: { one: 'agent.result.edit.nodes.one', other: 'agent.result.edit.nodes.other' },
   removeBackground: { one: 'agent.result.edit.removeBackground.one', other: 'agent.result.edit.removeBackground.other' },
 };
 
@@ -126,6 +127,12 @@ const PromptDraftView: React.FC<{ card: PromptDraftCard; actions: ResultCardActi
   );
 };
 
+const describeMediaCard = ({ mediaIds, modelLabel, replacedCount: replaced = 0 }: MediaCard, t: Translate): string => {
+  const count = mediaIds.length;
+  if (replaced > 0) return replaced < count ? t('agent.result.media.addedReplaced', { added: count - replaced, replaced }) : t('agent.result.media.replaced', { count });
+  return modelLabel ? t('agent.result.media.added', { count, model: modelLabel }) : t('agent.result.media.addedMixed', { count });
+};
+
 const MediaCardView: React.FC<{ card: MediaCard; actions: ResultCardActions }> = ({ card, actions }) => {
   const { t } = useLocale();
   const [removed, setRemoved] = useState(false);
@@ -133,7 +140,7 @@ const MediaCardView: React.FC<{ card: MediaCard; actions: ResultCardActions }> =
   return (
     <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5">
       <p className="mb-2 text-[11px] font-semibold text-gray-400">
-        {t('agent.result.media.added', { count: card.mediaIds.length, model: card.modelLabel })}
+        {describeMediaCard(card, t)}
       </p>
       {present.length > 0 ? (
         <>

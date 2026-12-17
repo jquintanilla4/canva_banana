@@ -1,6 +1,6 @@
 import type { ModelUiCapabilities, ModelUiCapabilityContext } from '../services/modelCapabilities';
-import { isFalVideoModelId } from '../services/modelConfig';
-import { getVideoPromptAreaCapabilityProfile, isUsableVideoPromptAreaModel } from './videoPromptAreas';
+import { isFalVideoModelId, WAN_VISION_ENHANCER_MODEL_ID } from '../services/modelConfig';
+import { getVideoModelInputProfile } from '../services/videoModelInputProfiles';
 
 export type VideoFrameRole = 'start' | 'end' | 'reference';
 export type VideoFrameAction = VideoFrameRole | 'canvas' | 'download';
@@ -13,9 +13,9 @@ export function getVideoFrameRoles({
   context: ModelUiCapabilityContext;
   hasFrameConflictingReferences: boolean;
 }): VideoFrameRole[] {
-  if (!enabled || !isFalVideoModelId(model.id) || !isUsableVideoPromptAreaModel(model.id)) return [];
+  if (!enabled || !isFalVideoModelId(model.id) || model.id === WAN_VISION_ENHANCER_MODEL_ID) return [];
 
-  const profile = getVideoPromptAreaCapabilityProfile(model.id, context.seedance2Variant, context);
+  const profile = getVideoModelInputProfile(model.id, context.seedance2Variant, context);
   if (profile.maxImages === 0 || !profile.supportedMediaTypes.includes('image')) return [];
   const { klingV4GenerateMode, happyWanAction, flux3FflfMode } = model.selection;
   if (happyWanAction === 'extend') return [];

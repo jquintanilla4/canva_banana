@@ -40,7 +40,8 @@ export type TranscribeOptions = {
 };
 
 export const transcribeMediaWithFal = async (file: File, options: TranscribeOptions): Promise<CanvasTranscript> => {
-  const abortSignal = options.abortSignal ?? getWorkspaceSignal();
+  const signals = [options.abortSignal, getWorkspaceSignal()].filter(signal => signal !== undefined);
+  const abortSignal = signals.length > 0 ? AbortSignal.any(signals) : undefined;
   abortSignal?.throwIfAborted();
   ensureFalClientConfigured();
   const realFile = await ensureRealSnapshotFile(file);

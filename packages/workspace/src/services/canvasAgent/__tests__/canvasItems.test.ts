@@ -31,6 +31,16 @@ describe('spatial item descriptors', () => {
     expect(filterCanvasItems(described, { onScreenOnly: true }).map(item => item.id)).toEqual(['tl', 'c']);
   });
 
+  it('finds an added item by part of its file name and gives generated items no name', () => {
+    const items = [
+      fakeCanvasItem('added', { file: new File(['x'], 'cliffs-location-scout.jpg', { type: 'image/jpeg' }), metadata: { source: 'imported' } }),
+      fakeCanvasItem('made', { file: new File(['x'], 'cliffs-generated.png', { type: 'image/png' }), metadata: { source: 'generated' } }),
+    ];
+    const described = describeCanvasItems(items, []);
+    expect(described.map(({ name }) => name)).toEqual(['cliffs-location-scout.jpg', undefined]);
+    expect(filterCanvasItems(described, { nameContains: 'Cliffs' }).map(({ id }) => id)).toEqual(['added']);
+  });
+
   it('names the picture a reference video was made from, not the original behind it', () => {
     const generation = (inputs: object) => ({ metadata: { source: 'generated', generation: inputs } }) as Partial<Parameters<typeof fakeCanvasItem>[1] & object>;
     const items = [
@@ -41,12 +51,5 @@ describe('spatial item descriptors', () => {
       fakeCanvasItem('from-deleted', { mediaType: 'video', ...generation({ referenceImageIds: ['gone'], originalSourceImageId: 'winter' }) }),
     ];
     expect(describeCanvasItems(items, []).map(item => item.sourceItemId)).toEqual([undefined, 'winter', 'autumn', 'from-picture', 'winter']);
-  });
-
-  it('names the prompt area each item belongs to', () => {
-    const areas = [{ id: 'area-1', memberIds: ['c', 'r'] }, { id: 'area-2', memberIds: ['r'] }];
-    const described = describeCanvasItems(grid, [], { areas });
-    expect(described.map(item => item.areaId)).toEqual([undefined, 'area-1', undefined, 'area-1']);
-    expect(filterCanvasItems(described, { areaId: 'area-1' }).map(item => item.id)).toEqual(['c', 'r']);
   });
 });

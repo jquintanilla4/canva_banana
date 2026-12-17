@@ -4,8 +4,10 @@ import {
   getBackupSession,
   listBackupSessions,
   pruneBackupSessions,
+  pruneOriginalBackups,
   pruneSafetyBackups,
   saveBackupSessionBinary,
+  saveBackupSessionSource,
 } from '../backupService';
 import { mountWorkspaceRuntime } from '../runtimeConfig';
 import { SnapshotMediaReadError, type SnapshotBinary, type SnapshotImageManifest } from '../snapshotService';
@@ -23,7 +25,7 @@ describe('backupService', () => {
     updatedAt: number;
     fileName: string;
     size: number;
-    kind?: 'safety';
+    kind?: 'safety' | 'original';
   }>) => {
     const deleteBackupSnapshot = vi.fn(async ({ id }: { id: string }) => {
       const index = summaries.findIndex(summary => summary.id === id);
@@ -111,6 +113,22 @@ describe('backupService', () => {
     await pruneSafetyBackups(1, ['safety-1']);
     expect(deleteBackupSnapshot.mock.calls.slice(1)).toEqual([[{ id: 'safety-2' }]]);
     expect(summaries.map(summary => summary.id)).toEqual(['safety-3', 'normal-2', 'safety-1']);
+  });
+
+  it('limits original copies on their own, without touching safety copies or normal backups', async () => {
+    const kinds = { safety: { kind: 'safety' as const }, original: { kind: 'original' as const }, normal: {} };
+    const summaries = [2, 1].flatMap(age => (['safety', 'original', 'normal'] as const).map(name => (
+      { id: `${name}-${age}`, createdAt: age, updatedAt: age, fileName: 'scene.bcsnap', size: 1, ...kinds[name] }
+    )));
+    installDesktopBackupBridge(summaries);
+    vi.stubGlobal('indexedDB', { open: vi.fn(() => { throw new Error('IndexedDB unavailable'); }) });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await pruneOriginalBackups(1);
+    expect(summaries.map(({ id }) => id)).toEqual(['safety-2', 'original-2', 'normal-2', 'safety-1', 'normal-1']);
+    await pruneSafetyBackups(0);
+    await pruneBackupSessions(0);
+    expect(summaries.map(({ id }) => id)).toEqual(['original-2']);
   });
 
   it('lists native backups when legacy IndexedDB is unavailable', async () => {
@@ -213,6 +231,24 @@ describe('backupService', () => {
     }, binary)).rejects.toBeInstanceOf(SnapshotMediaReadError);
 
     expect(abortSnapshotWrite).toHaveBeenCalledWith({ writeId: 'backup-write-1' });
+  });
+
+  it('copies the exact bytes of a project file, also from a desktop range source', async () => {
+    const bytes = new Uint8Array(9 * 1024 * 1024).fill(7, 100, 8_500_000);
+    const sources = [new File([bytes], 'old.bcsnap'), {
+      fileName: 'old.bcsnap', size: bytes.length, type: '',
+      readRange: async (offset: number, length: number) => bytes.slice(offset, offset + length).buffer,
+    }];
+    for (const source of sources) {
+      installDesktopBackupBridge([]);
+      const { beginBackupSnapshot, finishSnapshotWrite, writeSnapshotChunk } = window.canvaBananaDesktop!.fileMenu!;
+      await saveBackupSessionSource({ id: 'original', createdAt: 1, updatedAt: 1, fileName: 'old.bcsnap', size: 0, kind: 'safety' }, source);
+      expect(beginBackupSnapshot).toHaveBeenCalledWith({ id: 'original', createdAt: 1, updatedAt: 1, fileName: 'old.bcsnap', size: bytes.length, kind: 'safety' });
+      const chunks = vi.mocked(writeSnapshotChunk!).mock.calls.map(([{ data }]) => new Uint8Array(data as ArrayBuffer));
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(Buffer.concat(chunks).equals(Buffer.from(bytes))).toBe(true);
+      expect(finishSnapshotWrite).toHaveBeenCalledOnce();
+    }
   });
 
   it('composes real media Blobs zero-copy when materializing web backups', async () => {

@@ -4,12 +4,14 @@ const MEDIA_WAIT_MS = 15_000;
 const END_MARGIN_SECONDS = 0.01;
 const SAME_TIME_SECONDS = 0.001;
 
-export const getClipElement = (item: CanvasImage): HTMLMediaElement | null => {
+export type ClipItem = Pick<CanvasImage, 'mediaType'> & Partial<Pick<CanvasImage, 'element' | 'audioElement' | 'audioDuration' | 'videoDuration'>>;
+
+export const getClipElement = (item: ClipItem): HTMLMediaElement | null => {
   if (item.mediaType === 'audio') return item.audioElement ?? null;
   return item.mediaType === 'video' && item.element instanceof HTMLVideoElement ? item.element : null;
 };
 
-export const getClipDuration = (item: CanvasImage): number | undefined => {
+export const getClipDuration = (item: ClipItem): number | undefined => {
   const played = getClipElement(item)?.duration;
   return [played, item.audioDuration, item.videoDuration].find((duration): duration is number => (
     duration !== undefined && Number.isFinite(duration) && duration > 0

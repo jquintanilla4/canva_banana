@@ -20,7 +20,7 @@ export const useSvgLayerEditor = (
     setState(state => ({
       ...state,
       images: state.images.map(item => matches(item)
-        ? { ...item, file: edited.file, element: edited.element, metadata: { ...item.metadata, source: 'derived' } }
+        ? { ...item, file: edited.file, element: edited.element, metadata: { ...item.metadata, source: 'derived', revision: edited.metadata?.revision } }
         : item),
     }));
     close();

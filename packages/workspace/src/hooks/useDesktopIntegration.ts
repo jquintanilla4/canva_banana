@@ -14,6 +14,7 @@ const shouldAutoOpenDesktopOnboarding = (status: DesktopSettingsStatus): boolean
 type DesktopMenuCommandHandlers = {
   importSnapshot: () => void;
   exportSnapshot: () => Promise<void>;
+  closeSnapshot: () => Promise<void>;
   openBackups: () => void;
   toggleAutosave: () => void;
   toggleZoomLevelBadge: () => void;
@@ -56,6 +57,7 @@ export function useDesktopIntegration({
   const {
     importSnapshot,
     exportSnapshot,
+    closeSnapshot,
     openBackups,
     toggleAutosave,
     toggleZoomLevelBadge,
@@ -141,6 +143,9 @@ export function useDesktopIntegration({
         case 'exportSnapshot':
           void exportSnapshot();
           break;
+        case 'closeSnapshot':
+          void closeSnapshot();
+          break;
         case 'openBackups':
           openBackups();
           break;
@@ -178,6 +183,7 @@ export function useDesktopIntegration({
       }
     });
   }, [
+    closeSnapshot,
     exportSnapshot,
     importSnapshot,
     toggleAutosave,

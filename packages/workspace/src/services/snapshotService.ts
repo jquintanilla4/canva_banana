@@ -11,6 +11,10 @@ import { resolveGptImage26RunSettings, serializeGptImage26GenerationOptions } fr
 import { isGptImage26Quality, isGptImage26Background, isGptImage26ReasoningEffort, isGptImage26OutputFormat } from './gptImage26Config';
 import { isTokenHubGptImage25Quality, isTokenHubGptImage25Background, isTokenHubGptImage25Variant } from './tokenHubGptImage25Config';
 import { isTokenHubNanoBananaThinkingLevel } from './tokenHubNanoBananaConfig';
+import { normalizeNodeGraph } from './nodeGraph/guards';
+import type { SavedNodePlace } from './nodeGraph/nodeViewPlace';
+import { migrateVideoAreas } from './nodeGraph/legacyVideoAreas';
+import type { NodeGraphState } from './nodeGraph/types';
 import { normalizeStoryboardSnapshot } from './storyboardSnapshot';
 import { normalizeTranscript } from './transcript';
 import { isKrea3Variant, isKrea3ReasoningLevel } from './krea3Config';
@@ -24,7 +28,7 @@ import {
 } from './ideogram46Config';
 import { resolveNanoBanana3Settings } from './nanoBanana3Config';
 import { isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat } from './grokImageConfig';
-import { getHappyWanProvider, HAPPY_WAN_ENDPOINTS, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from './happyWanConfig';
+import { getHappyWanProvider, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from './happyWanConfig';
 import { isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from './klingV4Config';
 import type {
   ApiProviderId,
@@ -33,8 +37,6 @@ import type {
   CanvasImageMetadata,
   CanvasMediaType,
   CanvasNote,
-  CanvasVideoPromptArea,
-  CanvasVideoPromptBar,
   Flux3KeyframeTiming,
   Flux3ImageAspectRatio,
   Flux3ImageResolution,
@@ -50,7 +52,6 @@ import {
   isFalAspectRatioSelectionValue,
   isFalImageSizeSelectionValue,
   isFalModelMode,
-  isFalVideoModelId,
   isFalResolutionSelectionValue,
   isFlux2MaxImageSizeSelectionValue,
   isFlux3ImageAspectRatio,
@@ -61,7 +62,6 @@ import {
   isGenerationProvider,
   isJimengMultiframeDurationSelectionValue,
   isJimengMultiframeResolutionSelectionValue,
-  isJimengMultiframeVideoModel,
   isJimengSeedance2ModelVersion,
   isGptImage25Quality,
   isGptImage25Background,
@@ -74,8 +74,6 @@ import {
   isKlingV3DurationSelectionValue,
   isKlingV3ShotDurationSelectionValue,
   isLipsyncSyncMode,
-  isRemovedHailuoModelId,
-  isRemovedOneToAllAnimateModelId,
   isRecraftV4ProImageSizeSelectionValue,
   isSeedance15AspectRatioSelectionValue,
   isSeedance15DurationSelectionValue,
@@ -98,16 +96,13 @@ import {
   isVeo31DurationSelectionValue,
   isVeo31ResolutionSelectionValue,
   isVeo31Variant,
-  normalizeFalModelId,
   normalizeKlingO3Variant,
   normalizeVeo31Variant,
   normalizeRecraftRgbColor,
   RECRAFT_V4_PRO_MAX_COLORS,
   isGenerationKind,
-  JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
   KLING_V3_VIDEO_MODEL_ID,
   FAL_SEEDANCE_2_VIDEO_MODEL_ID,
-  SEEDANCE_2_VIDEO_MODEL_ID,
 } from './modelConfig';
 import { mapWithConcurrency } from '../utils/mapWithConcurrency';
 import {
@@ -124,37 +119,8 @@ import {
 } from './mediaService';
 import { generateWaveformImage, loadAudioFromBlob, loadAudioFromUrl } from './audioService';
 import { createSnapshotRangeCursor } from './snapshotRangeReader';
-import { DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR } from '../utils/canvasColorOptions';
 import { getCanvasMediaDurationSeconds } from '../utils/canvasMediaDuration';
 import { parseFlux3KeyframeTimings } from '../utils/flux3';
-
-const isVideoPromptAreaMediaRole = (value: unknown): value is CanvasVideoPromptArea['mediaRoles'][string] =>
-  value === 'primary'
-  || value === 'reference'
-  || value === 'element'
-  || value === 'tail'
-  || value === 'sourceVideo'
-  || value === 'sourceAudio'; // Snapshot role guard.
-
-const normalizeSnapshotPromptBarFalOptions = (value: unknown, modelId?: string): GenerationInputs['falOptions'] | undefined => {
-  const hasSavedAction = modelId === HAPPY_WAN_ENDPOINTS.edit || modelId === HAPPY_WAN_ENDPOINTS.extend;
-  if ((!value || typeof value !== 'object') && !hasSavedAction) return undefined;
-  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
-  const normalized = { ...raw } as GenerationInputs['falOptions'];
-  if ('happyWan' in raw || hasSavedAction) normalized.happyWan = resolveHappyWanSettings(raw.happyWan, modelId);
-  if ('klingV4Variant' in raw && !isKlingV4Variant(raw.klingV4Variant)) delete normalized.klingV4Variant;
-  if ('klingV4Resolution' in raw && !isKlingV4Resolution(raw.klingV4Resolution)) delete normalized.klingV4Resolution;
-  if ('klingV4AspectRatio' in raw && !isKlingV4AspectRatio(raw.klingV4AspectRatio)) delete normalized.klingV4AspectRatio;
-  if ('klingV4Duration' in raw && !isKlingV4Duration(raw.klingV4Duration)) delete normalized.klingV4Duration;
-  if ('flux3Variant' in raw && !isFlux3Variant(raw.flux3Variant)) delete normalized.flux3Variant;
-  if ('flux3AspectRatio' in raw && !isFlux3AspectRatio(raw.flux3AspectRatio)) delete normalized.flux3AspectRatio;
-  if ('flux3Resolution' in raw && !isFlux3Resolution(raw.flux3Resolution)) delete normalized.flux3Resolution;
-  if ('flux3Duration' in raw && !isFlux3Duration(raw.flux3Duration)) delete normalized.flux3Duration;
-  if ('flux3GenerateAudio' in raw && typeof raw.flux3GenerateAudio !== 'boolean') delete normalized.flux3GenerateAudio;
-  if ('flux3KeyframeTimings' in raw) normalized.flux3KeyframeTimings = parseFlux3KeyframeTimings(raw.flux3KeyframeTimings);
-  if ('seedanceArkSettings' in raw) normalized.seedanceArkSettings = normalizeVolcengineSettings(raw.seedanceArkSettings);
-  return normalized;
-};
 
 const MAX_DATE_MS = 8.64e15;
 
@@ -197,8 +163,9 @@ export type SnapshotManifestV2 = {
       images: SnapshotImageManifest[];
       notes: CanvasNote[];
       paths: Path[];
-      videoPromptAreas?: CanvasVideoPromptArea[];
-      videoPromptBars?: CanvasVideoPromptBar[];
+      videoPromptAreas?: unknown;
+      videoPromptBars?: unknown;
+      nodeGraph?: NodeGraphState;
       meta?: {
       appMode: string;
       tool: string;
@@ -275,6 +242,7 @@ export type SnapshotManifestV2 = {
         klingV3Shot2Duration?: string;
 	      selectedImageIds: string[];
 	      noteLabelCounter?: number;
+      nodeView?: SavedNodePlace;
 	      referenceImageIds: string[];
       referenceVideoIds?: string[];
       referenceAudioIds?: string[];
@@ -378,8 +346,9 @@ export type SerializedSnapshotV1 = {
     images: SerializedCanvasImageV1[];
     notes: CanvasNote[];
     paths: Path[];
-    videoPromptAreas?: CanvasVideoPromptArea[];
-    videoPromptBars?: CanvasVideoPromptBar[];
+    videoPromptAreas?: unknown;
+    videoPromptBars?: unknown;
+    nodeGraph?: NodeGraphState;
     meta?: SnapshotMetaState;
   };
 };
@@ -471,6 +440,7 @@ export type SnapshotMetaState = {
   klingV3Shot2Duration?: string;
   selectedImageIds: string[];
   noteLabelCounter?: number;
+  nodeView?: SavedNodePlace;
   referenceImageIds: string[];
   referenceVideoIds?: string[];
   referenceAudioIds?: string[];
@@ -495,8 +465,8 @@ export type RestoredSnapshotState = {
   images: CanvasImage[];
   notes: CanvasNote[];
   paths: Path[];
-  videoPromptAreas: CanvasVideoPromptArea[];
-  videoPromptBars: CanvasVideoPromptBar[];
+  nodeGraph: NodeGraphState;
+  migratedVideoAreaCount: number;
   meta?: SerializedSnapshotV1['state']['meta'];
   sourceFormat: SnapshotSourceFormat; // Records the detected content format instead of trusting the filename.
   sourceRetention: 'required' | 'not-required'; // Lazy desktop binary media keeps its range source open.
@@ -891,7 +861,7 @@ const getSnapshotRangeMediaLimit = (source: SnapshotByteSource): number | null =
     : SNAPSHOT_MAX_RANGE_MEDIA_BYTES; // Unmarked range sources keep the conservative memory guard.
 };
 
-const readSnapshotSourceRange = async (
+export const readSnapshotSourceRange = async (
   source: SnapshotByteSource,
   offset: number,
   length: number,
@@ -914,6 +884,19 @@ const readSnapshotSourceRange = async (
   return source.readRange(offset, length);
 };
 
+const joinSnapshotSourceChunks = async (source: SnapshotByteSource, offset: number, length: number, type: string): Promise<Blob> => {
+  const parts: BlobPart[] = [];
+  for (let cursor = 0; cursor < length; cursor += SNAPSHOT_MEDIA_READ_CHUNK_BYTES) {
+    const chunkLength = Math.min(SNAPSHOT_MEDIA_READ_CHUNK_BYTES, length - cursor);
+    parts.push(await readSnapshotSourceRange(source, offset + cursor, chunkLength));
+  }
+  return new Blob(parts, { type });
+};
+
+export const copySnapshotSource = async (source: SnapshotByteSource): Promise<Blob> => (
+  isFileSnapshotSource(source) ? source : joinSnapshotSourceChunks(source, 0, source.size, source.type ?? 'application/octet-stream')
+);
+
 const readSnapshotSourceBlob = async (
   source: SnapshotByteSource,
   offset: number,
@@ -928,12 +911,7 @@ const readSnapshotSourceBlob = async (
     const objectUrl = await source.getMediaUrl(offset, length, type, fileName);
     return new SnapshotRangeBlob({ source, offset, length, type, name: fileName, objectUrl });
   }
-  const parts: BlobPart[] = [];
-  for (let cursor = 0; cursor < length; cursor += SNAPSHOT_MEDIA_READ_CHUNK_BYTES) {
-    const chunkLength = Math.min(SNAPSHOT_MEDIA_READ_CHUNK_BYTES, length - cursor);
-    parts.push(await readSnapshotSourceRange(source, offset + cursor, chunkLength));
-  }
-  return new Blob(parts, { type });
+  return joinSnapshotSourceChunks(source, offset, length, type);
 };
 
 const assertSnapshotSourceTextCanBeRead = (source: SnapshotByteSource): void => {
@@ -1286,11 +1264,10 @@ export const buildSnapshotBinaryFromState = async (params: {
   images: CanvasImage[];
   notes: CanvasNote[];
   paths: Path[];
-  videoPromptAreas: CanvasVideoPromptArea[];
-  videoPromptBars: CanvasVideoPromptBar[];
+  nodeGraph: NodeGraphState;
   meta: SnapshotMetaState;
 }, options: SnapshotBuildOptions = {}): Promise<SnapshotBinary> => {
-  const { images, notes, paths, videoPromptAreas, videoPromptBars, meta } = params;
+  const { images, notes, paths, nodeGraph, meta } = params;
   const imagesWithManifests: SnapshotBinary['images'] = await mapWithConcurrency(
     images,
     SNAPSHOT_FALLBACK_RENDER_CONCURRENCY,
@@ -1314,8 +1291,7 @@ export const buildSnapshotBinaryFromState = async (params: {
         ...path,
         points: path.points.map(point => ({ ...point })),
       })),
-      videoPromptAreas: videoPromptAreas.map(area => ({ ...area, orderedMediaIds: [...area.orderedMediaIds] })),
-      videoPromptBars: videoPromptBars.map(bar => ({ ...bar })),
+      nodeGraph,
       meta,
     },
   };
@@ -1337,8 +1313,9 @@ export const restoreSnapshotFromFile = async (
   let restoredImages: CanvasImage[] = [];
   let snapshotNotes: CanvasNote[] = [];
   let snapshotPaths: Path[] = [];
-  let snapshotVideoPromptAreas: CanvasVideoPromptArea[] = [];
-  let snapshotVideoPromptBars: CanvasVideoPromptBar[] = [];
+  let savedAreas: unknown;
+  let savedBars: unknown;
+  let snapshotNodeGraph: unknown;
   let meta: SerializedSnapshotV1['state']['meta'] | undefined;
   let sourceRetentionRequired = false;
   // Audio snapshots need special handling because they render as waveform images.
@@ -1513,12 +1490,9 @@ export const restoreSnapshotFromFile = async (
         points: Array.isArray(path.points) ? path.points.map(point => ({ ...point })) : [],
       }))
       : [];
-    snapshotVideoPromptAreas = Array.isArray(state.videoPromptAreas)
-      ? state.videoPromptAreas.map(area => ({ ...area, orderedMediaIds: Array.isArray(area.orderedMediaIds) ? [...area.orderedMediaIds] : [] }))
-      : [];
-    snapshotVideoPromptBars = Array.isArray(state.videoPromptBars)
-      ? state.videoPromptBars.map(bar => ({ ...bar }))
-      : [];
+    savedAreas = state.videoPromptAreas;
+    savedBars = state.videoPromptBars;
+    snapshotNodeGraph = state.nodeGraph;
     meta = state.meta as SerializedSnapshotV1['state']['meta'];
   } else {
     const raw = await readSnapshotSourceText(file);
@@ -1527,7 +1501,7 @@ export const restoreSnapshotFromFile = async (
       throw new Error('Snapshot file is invalid.');
     }
 
-    const { images = [], notes = [], paths = [], videoPromptAreas = [], videoPromptBars = [], meta: parsedMeta } = parsed.state;
+    const { images = [], notes = [], paths = [], videoPromptAreas, videoPromptBars, nodeGraph, meta: parsedMeta } = parsed.state;
 
     if (!Array.isArray(images) || !Array.isArray(notes) || !Array.isArray(paths)) {
       throw new Error('Snapshot data is incomplete.');
@@ -1608,12 +1582,9 @@ export const restoreSnapshotFromFile = async (
         ? path.points.map(point => ({ ...point }))
         : [],
     }));
-    snapshotVideoPromptAreas = Array.isArray(videoPromptAreas)
-      ? videoPromptAreas.map(area => ({ ...area, orderedMediaIds: Array.isArray(area.orderedMediaIds) ? [...area.orderedMediaIds] : [] }))
-      : [];
-    snapshotVideoPromptBars = Array.isArray(videoPromptBars)
-      ? videoPromptBars.map(bar => ({ ...bar }))
-      : [];
+    savedAreas = videoPromptAreas;
+    savedBars = videoPromptBars;
+    snapshotNodeGraph = nodeGraph;
     meta = parsedMeta as SerializedSnapshotV1['state']['meta'];
   }
 
@@ -1630,10 +1601,10 @@ export const restoreSnapshotFromFile = async (
         ? { x: rawAnchor.x, y: rawAnchor.y }
         : undefined;
       const rawLabel = (note as { label?: unknown }).label;
-      const label = anchor && typeof rawLabel === 'number' && Number.isInteger(rawLabel) && rawLabel > 0
-        ? rawLabel
-        : undefined;
-      const pinnedFields = anchor && label !== undefined ? { label, anchor } : {}; // Keep pin identity and position atomic.
+      const rawNodeId = (note as { nodeId?: unknown }).nodeId;
+      const label = typeof rawLabel === 'number' && Number.isInteger(rawLabel) && rawLabel > 0 ? rawLabel : undefined;
+      const place = anchor ? { anchor } : typeof rawNodeId === 'string' && rawNodeId.length > 0 ? { nodeId: rawNodeId } : undefined;
+      const pinnedFields = place && label !== undefined ? { label, ...place } : {};
       return {
         id: typeof note?.id === 'string' && note.id.length > 0 ? note.id : crypto.randomUUID(),
         text: typeof note?.text === 'string' ? note.text : '',
@@ -1665,85 +1636,6 @@ export const restoreSnapshotFromFile = async (
     };
   });
 
-  const sanitizedVideoPromptAreas: CanvasVideoPromptArea[] = snapshotVideoPromptAreas.map((area, index) => {
-    const orderedMediaIds = Array.isArray(area?.orderedMediaIds) ? area.orderedMediaIds.filter((id): id is string => typeof id === 'string') : [];
-    const rawMediaRoles = area?.mediaRoles && typeof area.mediaRoles === 'object' ? area.mediaRoles : {};
-    const mediaRoles = Object.entries(rawMediaRoles).reduce<NonNullable<CanvasVideoPromptArea['mediaRoles']>>((acc, [mediaId, role]) => {
-      if (orderedMediaIds.includes(mediaId) && isVideoPromptAreaMediaRole(role)) {
-        acc[mediaId] = role;
-      }
-      return acc;
-    }, {}); // Keep only roles for media still in the area.
-    return {
-      id: typeof area?.id === 'string' && area.id.length > 0 ? area.id : crypto.randomUUID(),
-      sequence: typeof area?.sequence === 'number' && Number.isFinite(area.sequence) ? area.sequence : index + 1,
-      label: typeof area?.label === 'string' && area.label.length > 0 ? area.label : `Video prompt area ${String(index + 1).padStart(2, '0')}`,
-      borderColor: typeof area?.borderColor === 'string' && area.borderColor.length > 0 ? area.borderColor : DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR,
-      x: typeof area?.x === 'number' ? area.x : 0,
-      y: typeof area?.y === 'number' ? area.y : 0,
-      width: typeof area?.width === 'number' ? area.width : 280,
-      height: typeof area?.height === 'number' ? area.height : 220,
-      promptBarId: typeof area?.promptBarId === 'string' ? area.promptBarId : null,
-      orderedMediaIds,
-      mediaRoles,
-    };
-  });
-  const sanitizedVideoPromptBars: CanvasVideoPromptBar[] = snapshotVideoPromptBars.map(bar => {
-    const savedModelId = typeof bar?.modelId === 'string' ? bar.modelId : undefined;
-    const migratedModelId = migrateSavedHappyWanModelId(savedModelId, bar?.falOptions?.happyWan);
-    const rawModelId = isHappyWanVideoModel(migratedModelId) ? normalizeFalModelId(migratedModelId) : migratedModelId;
-    const modelId = rawModelId && (isFalVideoModelId(rawModelId) || isRemovedHailuoModelId(rawModelId) || isRemovedOneToAllAnimateModelId(rawModelId) || isJimengMultiframeVideoModel(rawModelId))
-      ? rawModelId
-      : SEEDANCE_2_VIDEO_MODEL_ID; // Keep removed model ids so generation can block them safely.
-    const isJimengBar = modelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID;
-    const falOptions = normalizeSnapshotPromptBarFalOptions(bar?.falOptions, savedModelId);
-    const falJimengModelVersion: CanvasVideoPromptBar['seedance2JimengModelVersion'] | undefined = falOptions && isJimengSeedance2ModelVersion((falOptions as { seedance2JimengModelVersion?: unknown }).seedance2JimengModelVersion)
-      ? (falOptions as { seedance2JimengModelVersion: CanvasVideoPromptBar['seedance2JimengModelVersion'] }).seedance2JimengModelVersion
-      : undefined; // Older embedded bars kept the Jimeng channel inside falOptions.
-    const seedance2JimengModelVersion = isJimengSeedance2ModelVersion(bar?.seedance2JimengModelVersion) ? bar.seedance2JimengModelVersion : falJimengModelVersion;
-    const seedance2AspectRatioRaw = isSeedance2AspectRatioSelectionValue(bar?.seedance2AspectRatio) ? bar.seedance2AspectRatio : '16:9';
-    const seedance2ResolutionRaw = isSeedance2ResolutionSelectionValue(bar?.seedance2Resolution) ? bar.seedance2Resolution : '720p';
-    const seedance2AspectRatio = isJimengBar && seedance2AspectRatioRaw === 'adaptive' ? '16:9' : seedance2AspectRatioRaw; // Jimeng snapshots cannot restore adaptive.
-    const seedance2Resolution = isJimengBar && (seedance2ResolutionRaw === '1080p' || seedance2ResolutionRaw === '4k') && seedance2JimengModelVersion !== 'seedance2.0_vip' ? '720p' : seedance2ResolutionRaw; // Only VIP restores 1080p/4K.
-    const seedance2VolcengineModel = isSeedance2VolcengineModel(bar?.seedance2VolcengineModel) ? bar.seedance2VolcengineModel : 'standard';
-    const seedance2DurationWide = isSeedance2VolcengineDurationSelectionValue(bar?.seedance2Duration) ? bar.seedance2Duration : '5';
-    const isVolcengineBar = modelId === SEEDANCE_2_VIDEO_MODEL_ID;
-    const seedance2Duration = getSeedance2VolcengineModelCapabilities(seedance2VolcengineModel).maxDurationSeconds === 30
-      || isSeedance2DurationSelectionValue(seedance2DurationWide)
-      || (isVolcengineBar && seedance2DurationWide === 'auto')
-      ? seedance2DurationWide
-      : '5'; // Direct Volcengine bars keep Auto; only 2.5 keeps explicit 16-30s durations.
-    return {
-      id: typeof bar?.id === 'string' && bar.id.length > 0 ? bar.id : crypto.randomUUID(),
-      assignedAreaId: typeof bar?.assignedAreaId === 'string' ? bar.assignedAreaId : null,
-      x: typeof bar?.x === 'number' ? bar.x : 0,
-      y: typeof bar?.y === 'number' ? bar.y : 0,
-      width: typeof bar?.width === 'number' ? bar.width : 920,
-      height: typeof bar?.height === 'number' ? bar.height : 190,
-      prompt: typeof bar?.prompt === 'string' ? bar.prompt : '',
-      negativePrompt: typeof bar?.negativePrompt === 'string' ? bar.negativePrompt : '',
-      modelId,
-      falOptions,
-      klingV3MultiPrompt: typeof bar?.klingV3MultiPrompt === 'string' ? bar.klingV3MultiPrompt : '',
-      klingV3Duration: isKlingV3DurationSelectionValue(bar?.klingV3Duration) ? bar.klingV3Duration : '5',
-      klingV3GenerateAudio: typeof bar?.klingV3GenerateAudio === 'boolean' ? bar.klingV3GenerateAudio : true,
-      klingV3CfgScale: isKlingV3CfgScaleSelectionValue(bar?.klingV3CfgScale) ? bar.klingV3CfgScale : '0.5',
-      klingV3MultiPromptEnabled: Boolean(bar?.klingV3MultiPromptEnabled),
-      klingV3Shot1Duration: isKlingV3ShotDurationSelectionValue(bar?.klingV3Shot1Duration) ? bar.klingV3Shot1Duration : '5',
-      klingV3Shot2Duration: isKlingV3ShotDurationSelectionValue(bar?.klingV3Shot2Duration) ? bar.klingV3Shot2Duration : '5',
-      seedance2Variant: isSeedance2Variant(bar?.seedance2Variant) ? bar.seedance2Variant : 'reference',
-      seedance2JimengModelVersion,
-      seedance2VolcengineModel,
-      seedance2AspectRatio,
-      seedance2Resolution,
-      seedance2Duration,
-      seedance2GenerateAudio: Boolean(bar?.seedance2GenerateAudio),
-      seedance2CameraFixed: Boolean(bar?.seedance2CameraFixed),
-      seedance2OutputFormat: isSeedance2OutputFormatSelectionValue(bar?.seedance2OutputFormat) ? bar.seedance2OutputFormat : 'mp4',
-      ...(bar?.seedanceArkSettings ? { seedanceArkSettings: normalizeVolcengineSettings(bar.seedanceArkSettings) } : {}),
-    };
-  });
-
   const normalizedMeta = meta && typeof meta === 'object'
     ? {
         ...meta,
@@ -1759,12 +1651,15 @@ export const restoreSnapshotFromFile = async (
         flux3KeyframeTimings: parseFlux3KeyframeTimings((meta as { flux3KeyframeTimings?: unknown }).flux3KeyframeTimings),
       }
     : meta;
+  const { graph, migratedCount } = migrateVideoAreas(normalizeNodeGraph(snapshotNodeGraph), restoredImages, {
+    areas: savedAreas, bars: savedBars, footer: normalizedMeta,
+  });
   return {
     images: restoredImages,
     notes: sanitizedNotes,
     paths: sanitizedPaths,
-    videoPromptAreas: sanitizedVideoPromptAreas,
-    videoPromptBars: sanitizedVideoPromptBars,
+    nodeGraph: graph,
+    migratedVideoAreaCount: migratedCount,
     meta: normalizedMeta,
     sourceFormat: isBinarySnapshot ? 'binary-v2' : 'legacy-json', // Callers use the parsed format for safe write decisions.
     sourceRetention: sourceRetentionRequired ? 'required' : 'not-required', // Empty, materialized, and legacy imports no longer own a source handle.
@@ -2505,6 +2400,7 @@ export const normalizeSnapshotImageMetadata = (
       ? { volcengineLastFrameTaskId: rawMetadata.volcengineLastFrameTaskId }
       : {}),
     ...(transcript ? { transcript } : {}),
+    ...(typeof rawMetadata.revision === 'string' && rawMetadata.revision.length > 0 ? { revision: rawMetadata.revision } : {}),
   };
 
   return metadata;

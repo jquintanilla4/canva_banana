@@ -20,7 +20,7 @@ export type GenerationRunResult =
   | { status: 'placed'; mediaIds: string[]; mediaType: 'image' | 'video'; modelLabel?: string; modelId?: string; jobId?: string }
   | { status: 'submitted'; jobId: string }
   | { status: 'running'; mediaIds: string[]; jobId?: string }
-  | { status: 'failed'; message: string; mediaIds: string[]; jobId?: string }
+  | { status: 'failed'; message: string; mediaIds: string[]; jobId?: string; refusal?: AgentToolError }
   | { status: 'not_started' };
 
 export type PreparedPaidRun = {
@@ -28,6 +28,7 @@ export type PreparedPaidRun = {
   fingerprint: () => string;
   waitFor: WaitFor;
   start: (observer: GenerationRunObserver) => Promise<unknown>;
+  changedMessage?: string;
   extras?: Record<string, unknown>;
 };
 
@@ -249,7 +250,10 @@ export const startAndWait = (prepared: Pick<PreparedPaidRun, 'start' | 'waitFor'
       if (first) finish({ status: 'placed', mediaIds: mediaIds(), mediaType: first.mediaType, modelLabel: first.modelLabel, modelId: first.modelId, jobId });
       else finish(jobId ? { status: 'failed', message: 'The generation finished without a result.', mediaIds: [], jobId } : { status: 'not_started' });
     },
-    error => finish({ status: 'failed', message: error instanceof Error ? error.message : String(error), mediaIds: mediaIds(), jobId }),
+    error => finish({
+      status: 'failed', message: error instanceof Error ? error.message : String(error), mediaIds: mediaIds(), jobId,
+      ...(error instanceof AgentToolError ? { refusal: error } : {}),
+    }),
   );
 });
 
@@ -272,35 +276,39 @@ const toOutcome = (result: GenerationRunResult, prepared: PreparedPaidRun, host:
         ...(result.jobId ? { card: { kind: 'job', jobId: result.jobId, modelLabel } as ResultCard } : {}),
       };
     case 'failed':
+      if (result.refusal) throw result.refusal;
       throw new AgentToolError('generation_failed', result.message, { jobId: result.jobId });
     default:
       throw new AgentToolError('not_started', 'The app did not start this generation. A confirmation in the app may have been declined, or the app found nothing to run, for example because the item is gone or the result is already on the canvas.');
   }
 };
 
+export const DECLINED_RESULT = { denied: true, message: 'The user declined this request. Do not retry unless they ask again.' };
+
 export const approvePaid = async (
   summary: ApprovalSummary,
   fingerprint: () => string,
   { signal, requestApproval }: Pick<AgentToolContext, 'signal' | 'requestApproval'>,
+  changedMessage = 'The prompt bar or selection changed while waiting for approval. Prepare the request again.',
 ): Promise<AgentToolOutcome | null> => {
   const before = fingerprint();
   const decision = await requestApproval(summary);
   if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
   if (decision !== 'approved') {
     return {
-      result: { denied: true, message: 'The user declined this request. Do not retry unless they ask again.' },
+      result: DECLINED_RESULT,
       denied: true,
     };
   }
   if (fingerprint() !== before) {
-    throw new AgentToolError('inputs_changed', 'The prompt bar or selection changed while waiting for approval. Prepare the request again.');
+    throw new AgentToolError('inputs_changed', changedMessage);
   }
   return null;
 };
 
 export const runPaidTool = async (prepare: () => Promise<PreparedPaidRun>, { host, signal, requestApproval }: AgentToolContext): Promise<AgentToolOutcome> => {
   const prepared = await prepare();
-  const declined = await approvePaid(prepared.summary, prepared.fingerprint, { signal, requestApproval });
+  const declined = await approvePaid(prepared.summary, prepared.fingerprint, { signal, requestApproval }, prepared.changedMessage);
   if (declined) return declined;
   const waitMs = prepared.waitFor === 'queued' ? QUEUE_WAIT_MS : PLACEMENT_WAIT_MS;
   return toOutcome(await startAndWait(prepared, waitMs, signal), prepared, host);

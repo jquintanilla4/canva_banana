@@ -41,6 +41,7 @@ import { serializeGptImage25GenerationOptions } from '../../services/gptImage25R
 import { HAPPY_WAN_ENDPOINTS, HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHappyWanSettings } from '../../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
 import { filterDebugLogEntries, presentDebugLogEntries } from '../../utils/debugLogPresenter';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 vi.mock('../../services/falService', async () => {
   const actual = await vi.importActual<typeof import('../../services/falService')>('../../services/falService');
@@ -960,7 +961,7 @@ describe('useGeneration (seedance 2)', () => {
       .mockReturnValueOnce(frameResponse);
     vi.stubGlobal('fetch', fetchMock);
     let version = 0;
-    let state: AppState = { images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] };
+    let state: AppState = { images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH };
     const { result } = renderHook(() => useGeneration({
       appMode: 'CANVAS', tool: Tool.FREE_SELECTION, prompt: 'A landscape', apiProvider: 'fal',
       fal, selection: createSelectionStub(), images: [], paths: [], videoNegativePrompt: '',
@@ -995,7 +996,7 @@ describe('useGeneration (seedance 2)', () => {
     if (isFrameAvailable) vi.mocked(loadMediaFromBlob).mockResolvedValueOnce(document.createElement('img'));
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('video', { headers: { 'Content-Type': 'video/mp4' } }))
       .mockResolvedValueOnce(isFrameAvailable ? new Response('frame', { headers: { 'Content-Type': 'image/jpeg' } }) : new Response('', { status: 503 })));
-    let state: AppState = { images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] };
+    let state: AppState = { images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH };
     const setToastMessage = vi.fn();
     const { result } = renderHook(() => useGeneration({
       appMode: 'CANVAS', tool: Tool.FREE_SELECTION, prompt: 'A landscape', apiProvider: 'fal',
@@ -1312,7 +1313,7 @@ describe('useGeneration (seedance 2)', () => {
     markVideoPlaybackUnavailable(video);
     vi.mocked(loadMediaFromBlob).mockResolvedValueOnce(video);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('video', { headers: { 'Content-Type': 'video/mp4' } })));
-    let state: AppState = { images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] };
+    let state: AppState = { images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH };
     const { result } = renderHook(() => useGeneration({
       appMode: 'CANVAS', tool: Tool.FREE_SELECTION, prompt: '', apiProvider: 'fal',
       tokenHubSeedanceEnabled: true, fal: createFalStub(), selection: createSelectionStub(),
@@ -2742,7 +2743,7 @@ describe('useGeneration (seedance 2)', () => {
       const { result } = renderHook(() => useGeneration(args));
       await act(async () => { await result.current.handleGenerate(); });
       const stateUpdater = vi.mocked(args.setState).mock.calls[0]?.[0];
-      const state = stateUpdater?.({ images: [], notes: [], paths: [], videoPromptAreas: [], videoPromptBars: [] });
+      const state = stateUpdater?.({ images: [], notes: [], paths: [], nodeGraph: EMPTY_NODE_GRAPH });
       expect(state?.images[0]).toMatchObject({ id: 'canvas-result', hasAudio: false, metadata: { generation: {
         jimengOptions: { canvasModel: 'seedance_2.0_fast', seedance2GenerateAudio: false },
       } } });

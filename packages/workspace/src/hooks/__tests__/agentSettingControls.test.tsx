@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { formatMessage, type Locale, type MessageKey, type Translate } from '../../../../localization/index.mjs';
 import { FAL_SEEDANCE_25_VIDEO_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID, SEEDANCE2_VOLCENGINE_MODEL_OPTIONS, SEEDANCE_2_VIDEO_MODEL_ID } from '../../services/modelConfig';
 import { buildPromptBarModelControls } from '../../services/promptBarConfig';
-import { buildEmbeddedPromptBarControlsInput, buildFooterPromptBarControlsInput } from '../../services/promptBarSettingsView';
+import { buildFooterPromptBarControlsInput } from '../../services/promptBarSettingsView';
 import { RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID } from '../../services/recraftConfig';
 import { IDEOGRAM_46_MODEL_ID } from '../../services/ideogram46Config';
 import { NANO_BANANA_3_MODEL_ID } from '../../services/nanoBanana3Config';
@@ -14,8 +14,7 @@ import { createVariationsTool, editImageTool, generateImageTool, generateVideoTo
 import { listModelsTool } from '../../services/canvasAgent/tools/inspectTools';
 import { setGenerationSettingsTool } from '../../services/canvasAgent/tools/settingsTools';
 import { createToolContext } from '../../test/fakeAgentHost';
-import type { CanvasImage, CanvasVideoPromptBar, VideoPromptAreaMembership } from '../../types';
-import { getNewVideoPromptBarDefaults } from '../../utils/videoPromptBarDefaults';
+import type { CanvasImage } from '../../types';
 import { useCanvasAgentHost, type CanvasAgentHostInput } from '../useCanvasAgentHost';
 import { useFalSettings } from '../useFalSettings';
 import { useFlux3PromptState } from '../useFlux3PromptState';
@@ -412,24 +411,5 @@ describe('the same settings elsewhere', () => {
     await run(() => generateVideoTool.run({ prompt: 'Go', modelId: FLUX_3_VIDEO_MODEL_ID, referenceIds: ['a', 'b'] }, context));
     expect(approvals[0].details.some(detail => detail.key === translateTo(locale)('flux.timing'))).toBe(true);
     expect(approvals[0].details.some(detail => detail.key === 'Keyframe timing')).toBe(false);
-  });
-
-  it('reaches keyframe times and advanced settings in canvas prompt bars', () => {
-    const { current } = setup();
-    const { fal } = current();
-    let bar = { id: 'bar-1', assignedAreaId: 'area', x: 0, y: 0, width: 920, height: 190, ...getNewVideoPromptBarDefaults(fal), modelId: FLUX_3_VIDEO_MODEL_ID,
-      falOptions: { flux3Variant: 'keyframes', flux3Duration: '8' } } as unknown as CanvasVideoPromptBar;
-    const membership = { acceptedImageIds: ['a', 'b'], acceptedVideoIds: [], acceptedAudioIds: [], elementImageIds: [], ignoredMediaIds: [], orderLabels: {} } as unknown as VideoPromptAreaMembership;
-    const controls = () => expandSettingControls(buildPromptBarModelControls(buildEmbeddedPromptBarControlsInput({
-      bar, barMembership: membership, fal, isLoading: false, updateBar: (_id, updater) => { bar = updater(bar); },
-    })) ?? []);
-    const second = controls().find(control => control.id.endsWith('-flux3-keyframes-button-2'));
-    expect(second).toMatchObject({ value: '8', itemId: 'b' });
-    second?.apply('3');
-    expect(bar.falOptions?.flux3KeyframeTimings).toEqual([{ imageId: 'a', timestampSeconds: 0 }, { imageId: 'b', timestampSeconds: 3 }]);
-
-    bar = { ...bar, modelId: SEEDANCE_2_VIDEO_MODEL_ID, seedance2VolcengineModel: DRAFT_VERSION as CanvasVideoPromptBar['seedance2VolcengineModel'] };
-    controls().find(control => control.id.endsWith('-draft'))?.apply('true');
-    expect(bar.seedanceArkSettings).toEqual({ draft: true });
   });
 });

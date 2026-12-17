@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearDebugLogs, getDebugLogs } from '../../services/debugLog';
 import type { CanvasImage } from '../../types';
 import { useCanvasHistory, type AppState } from '../useCanvasHistory';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 const buildImage = (id: string, overrides: Partial<CanvasImage> = {}): CanvasImage => ({
   id,
@@ -23,8 +24,7 @@ const buildState = (images: CanvasImage[]): AppState => ({
   images,
   paths: [],
   notes: [],
-  videoPromptAreas: [],
-  videoPromptBars: [],
+  nodeGraph: EMPTY_NODE_GRAPH,
 }); // Unrelated canvas slices stay empty in image race tests.
 
 describe('useCanvasHistory image drafts', () => {

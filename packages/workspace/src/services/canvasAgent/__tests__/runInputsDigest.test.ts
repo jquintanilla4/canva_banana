@@ -37,6 +37,18 @@ describe('run input digests', () => {
     expect(describeItemContent([], ['a'], tokenOf)).toEqual([['a', null]]);
   });
 
+  it.each([
+    { name: 'an SVG', type: 'image/svg+xml', rotation: 0, isRedrawn: true },
+    { name: 'a GIF', type: 'image/gif', rotation: 0, isRedrawn: true },
+    { name: 'a turned PNG', type: 'image/png', rotation: 0.5, isRedrawn: true },
+    { name: 'a PNG', type: 'image/png', rotation: 0, isRedrawn: false },
+  ])('notices a new size of $name only when the picture is sent at that size', ({ type, rotation, isRedrawn }) => {
+    const tokenOf = createIdentityTokens();
+    const picture = { ...fakeCanvasItem('a'), rotation, width: 100, height: 50, file: new File(['a'], 'a', { type }) } as CanvasImage;
+    const describe = (item: CanvasImage) => JSON.stringify(describeItemContent([item], ['a'], tokenOf));
+    expect(describe({ ...picture, width: 200, height: 100 }) !== describe(picture)).toBe(isRedrawn);
+  });
+
   it('collects every canvas id a saved generation reads', () => {
     expect(collectGenerationInputIds({
       kind: 'video', prompt: '', provider: 'fal', primaryImageId: 'p', referenceImageIds: ['r'], referenceVideoIds: ['v'],

@@ -7,20 +7,34 @@ export const isSameCanvasContent = (left: CanvasContent, right: CanvasContent): 
   left.images === right.images
   && left.paths === right.paths
   && left.notes === right.notes
-  && left.videoPromptAreas === right.videoPromptAreas
-  && left.videoPromptBars === right.videoPromptBars
+  && left.nodeGraph === right.nodeGraph
   && left.fluxImageLayout === right.fluxImageLayout
   && left.prompt === right.prompt
 );
 
-export const isCanvasContentEmpty = ({ images, paths, notes, videoPromptAreas, videoPromptBars }: Omit<AppState, 'fluxImageLayout'>): boolean => (
-  [images, paths, notes, videoPromptAreas, videoPromptBars].every(list => list.length === 0)
+type Identified = { readonly id: string };
+
+export const hasLostItems = (previous: readonly Identified[], current: readonly Identified[]): boolean => {
+  if (previous === current) return false;
+  const currentIds = new Set(current.map(item => item.id));
+  return previous.some(item => !currentIds.has(item.id));
+};
+
+export const hasLostContent = (previous: AppState, current: AppState): boolean => (
+  hasLostItems(previous.images, current.images)
+  || hasLostItems(previous.notes, current.notes)
+  || hasLostItems(previous.nodeGraph.nodes, current.nodeGraph.nodes)
+  || current.paths.length < previous.paths.length
 );
 
-export function useCanvasContent({ images, paths, notes, videoPromptAreas, videoPromptBars, fluxImageLayout, prompt }: CanvasContent): () => CanvasContent {
+export const isCanvasContentEmpty = ({ images, paths, notes, nodeGraph }: Omit<AppState, 'fluxImageLayout'>): boolean => (
+  [images, paths, notes, nodeGraph.nodes, nodeGraph.edges].every(list => list.length === 0)
+);
+
+export function useCanvasContent({ images, paths, notes, nodeGraph, fluxImageLayout, prompt }: CanvasContent): () => CanvasContent {
   const content = useMemo(
-    () => ({ images, paths, notes, videoPromptAreas, videoPromptBars, fluxImageLayout, prompt }),
-    [images, paths, notes, videoPromptAreas, videoPromptBars, fluxImageLayout, prompt],
+    () => ({ images, paths, notes, nodeGraph, fluxImageLayout, prompt }),
+    [images, paths, notes, nodeGraph, fluxImageLayout, prompt],
   );
   const latest = useRef(content);
   useLayoutEffect(() => { latest.current = content; }, [content]);

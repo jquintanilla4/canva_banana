@@ -43,6 +43,7 @@ import * as tokenHubGptImage25Policy from '../../services/tokenHubGptImage25RunS
 import { generateTokenHubImage, generateTokenHubImageEdit } from '../../services/tokenHubImageService';
 import { TOKENHUB_NANO_BANANA_21_MODEL_ID, TOKENHUB_NANO_BANANA_21_PROVIDER_MODEL } from '../../services/tokenHubNanoBananaConfig';
 import { generateTokenHubNanoBanana, generateTokenHubNanoBananaEdit } from '../../services/tokenHubNanoBananaService';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 vi.mock('../../services/tokenHubImageService', async importOriginal => ({
   ...await importOriginal<typeof import('../../services/tokenHubImageService')>(),
@@ -270,7 +271,7 @@ const createSelectionStub = (overrides: Partial<SelectionStateResult> = {}): Sel
 });
 
 const createStateHarness = () => {
-  let state: AppState = { images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] };
+  let state: AppState = { images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH };
   const setState = vi.fn((updater: (prevState: AppState) => AppState) => {
     state = updater(state);
   });
@@ -395,6 +396,31 @@ describe('useGeneration placement notifications', () => {
     expect(onGenerationPlaced).not.toHaveBeenCalled();
     if (outcome === 'snapshot switch') expect(jobs).toHaveLength(0);
     else expect(jobs[0]).toMatchObject({ status: 'FAILED', requestId: 'fal-ready', retryInputs: { kind: 'layerize' } });
+  });
+
+  it.each([true, false])('keeps a paid picture after the document changed only when the caller asks for it (%s)', async keepsResultAfterDocumentChange => {
+    const primary = { ...buildCanvasImage('seedream-source'), element: document.createElement('img') };
+    const state = createStateHarness();
+    const onPlaced = vi.fn();
+    let jobs: FalQueueJob[] = [];
+    let version = 0;
+    vi.mocked(layerizeSeedream55Image).mockImplementationOnce(async (_source, options) => {
+      options?.onQueueUpdate?.({ status: 'COMPLETED', requestId: 'fal-ready' });
+      version += 1;
+      return { requestId: 'fal-ready', layers: [{ dataUrl: 'data:image/png;base64,YmFzZQ==', bounds: null }] };
+    });
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.SELECTION, prompt: '', promptPrefix: '', apiProvider: 'fal',
+      fal: createFalStub(), selection: createSelectionStub(),
+      images: [primary], paths: [], videoNegativePrompt: '', setError: vi.fn(), setIsLoading: vi.fn(),
+      setFalJobs: update => { jobs = typeof update === 'function' ? update(jobs) : update; },
+      setState: state.setState, getCanvasDocument: () => ({ version }), setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    await act(async () => result.current.handleGenerate({
+      kind: 'layerize', prompt: '', provider: 'fal', modelId: SEEDREAM_55_MODEL_ID, modelMode: 'image', primaryImageId: primary.id,
+    }, { keepsResultAfterDocumentChange, runObserver: { onPlaced } }));
+    expect(state.state.images).toHaveLength(keepsResultAfterDocumentChange ? 1 : 0);
+    expect(onPlaced).toHaveBeenCalledTimes(keepsResultAfterDocumentChange ? 1 : 0);
   });
 
   it.each([false, true])('keeps ordinary Seedream 5.5 Generate on its image path with selected image %s', async selected => {

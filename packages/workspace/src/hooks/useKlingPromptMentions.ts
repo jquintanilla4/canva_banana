@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { CanvasMediaType } from '../types';
 
-type UseKlingPromptMentionsArgs = {
+export type UseKlingPromptMentionsArgs = {
   isKlingO3VideoModel: boolean;
   isKlingO3EditMode: boolean;
   isKlingV4VideoModel?: boolean;
@@ -19,7 +19,9 @@ type UseKlingPromptMentionsResult = {
   klingReferenceCount: number;
 };
 
-export const useKlingPromptMentions = ({
+const NO_MENTIONS: UseKlingPromptMentionsResult = { klingPromptMentions: [], klingReferenceCount: 0 };
+
+export const buildPromptMentions = ({
   isKlingO3VideoModel,
   isKlingO3EditMode,
   isKlingV4VideoModel = false,
@@ -31,55 +33,34 @@ export const useKlingPromptMentions = ({
   hasSingleImageSelected,
   primarySelectionMediaType,
 }: UseKlingPromptMentionsArgs): UseKlingPromptMentionsResult => {
-  const isKlingO3VideoInputMode = isKlingO3EditMode; // Only Kling O3 edit uses a source video mention path.
-  return useMemo(() => {
-    if (!isKlingO3VideoModel && !isKlingV4VideoModel && !isMultimodalReferenceMode && !isFlux3ImageModel) {
-      return { klingPromptMentions: [], klingReferenceCount: 0 };
-    }
-
-    const hasPrimaryImageSelected = hasSingleImageSelected && primarySelectionMediaType === 'image';
-    const hasPrimaryVideoSelected = hasSingleImageSelected && primarySelectionMediaType === 'video';
-
-    const referenceMentions = referenceOrderLabels ? Object.values(referenceOrderLabels) : []; // Canvas badges become autocomplete options.
-    const elementMentions = elementOrderLabels
-      ? Object.values(elementOrderLabels).map(label => (label.startsWith('@') ? label : `@${label}`))
-      : [];
-
-    const merged = [...referenceMentions, ...elementMentions];
-    const seen = new Set<string>();
-    let klingPromptMentions = merged.filter(label => {
-      if (!label || seen.has(label)) {
-        return false;
-      }
-      seen.add(label);
-      return true;
-    });
-
-    if (
-      isKlingO3VideoModel &&
-      isKlingO3VideoInputMode &&
-      hasPrimaryVideoSelected &&
-      klingPromptMentions.length === 0 &&
-      referenceImageIds.length === 0
-    ) {
-      klingPromptMentions = ['Video'];
-    }
-
-    const klingReferenceCount = klingPromptMentions.length
-      || referenceImageIds.length
-      || (hasPrimaryImageSelected ? 1 : 0);
-
-    return { klingPromptMentions, klingReferenceCount };
-  }, [
-    elementOrderLabels,
-    hasSingleImageSelected,
-    primarySelectionMediaType,
-    isKlingO3VideoModel,
-    isKlingO3VideoInputMode,
-    isKlingV4VideoModel,
-    isMultimodalReferenceMode,
-    isFlux3ImageModel,
-    referenceImageIds.length,
-    referenceOrderLabels,
-  ]);
+  if (!isKlingO3VideoModel && !isKlingV4VideoModel && !isMultimodalReferenceMode && !isFlux3ImageModel) return NO_MENTIONS;
+  const labels = [
+    ...Object.values(referenceOrderLabels ?? {}),
+    ...Object.values(elementOrderLabels ?? {}).map(label => (label.startsWith('@') ? label : `@${label}`)),
+  ];
+  const mentions = [...new Set(labels.filter(Boolean))];
+  const mentionsSourceVideo = isKlingO3VideoModel && isKlingO3EditMode && hasSingleImageSelected && primarySelectionMediaType === 'video'
+    && mentions.length === 0 && referenceImageIds.length === 0;
+  const klingPromptMentions = mentionsSourceVideo ? ['Video'] : mentions;
+  const hasPrimaryImage = hasSingleImageSelected && primarySelectionMediaType === 'image';
+  return { klingPromptMentions, klingReferenceCount: klingPromptMentions.length || referenceImageIds.length || (hasPrimaryImage ? 1 : 0) };
 };
+
+export const useKlingPromptMentions = ({
+  isKlingO3VideoModel,
+  isKlingO3EditMode,
+  isKlingV4VideoModel,
+  isMultimodalReferenceMode,
+  isFlux3ImageModel,
+  referenceOrderLabels,
+  elementOrderLabels,
+  referenceImageIds,
+  hasSingleImageSelected,
+  primarySelectionMediaType,
+}: UseKlingPromptMentionsArgs): UseKlingPromptMentionsResult => useMemo(() => buildPromptMentions({
+  isKlingO3VideoModel, isKlingO3EditMode, isKlingV4VideoModel, isMultimodalReferenceMode, isFlux3ImageModel,
+  referenceOrderLabels, elementOrderLabels, referenceImageIds, hasSingleImageSelected, primarySelectionMediaType,
+}), [
+  elementOrderLabels, hasSingleImageSelected, isFlux3ImageModel, isKlingO3EditMode, isKlingO3VideoModel, isKlingV4VideoModel,
+  isMultimodalReferenceMode, primarySelectionMediaType, referenceImageIds, referenceOrderLabels,
+]);

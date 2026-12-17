@@ -31,6 +31,7 @@ vi.mock('../../services/snapshotService', async () => ({
 }));
 
 import { useDuplicateCanvasMedia } from '../useDuplicateCanvasMedia';
+import { EMPTY_NODE_GRAPH, type NodeGraphState } from '../../services/nodeGraph/types';
 
 type SnapshotBackedFile = File & { snapshotObjectUrl: string };
 
@@ -68,16 +69,15 @@ const buildState = (image: CanvasImage): AppState => ({
   images: [image],
   notes: [],
   paths: [],
-  videoPromptAreas: [],
-  videoPromptBars: [],
+  nodeGraph: EMPTY_NODE_GRAPH,
 });
 
-const renderDuplicateHook = (sourceImage: CanvasImage) => {
+const renderDuplicateHook = (sourceImage: CanvasImage, nodeGraph: NodeGraphState = EMPTY_NODE_GRAPH) => {
   const setSelectedImageIds = vi.fn();
   const setReferenceImageIds = vi.fn();
   const setVideoLastFrameImageId = vi.fn();
   const hook = renderHook(() => {
-    const [state, setState] = useState(() => buildState(sourceImage));
+    const [state, setState] = useState(() => ({ ...buildState(sourceImage), nodeGraph }));
     const duplicate = useDuplicateCanvasMedia({
       displayedImages: state.images,
       setState,
@@ -120,6 +120,15 @@ describe('useDuplicateCanvasMedia', () => {
     expect(duplicate.isPlaying).toBe(false);
     expect(duplicate.y).toBe(sourceImage.y + sourceImage.height + 20);
     expect(setSelectedImageIds).toHaveBeenLastCalledWith([duplicate.id]);
+  });
+
+  it('puts the copy of a node result in the same run', async () => {
+    const sourceImage = buildMedia('image', buildFile('image'));
+    mediaMocks.loadMediaFromBlob.mockResolvedValueOnce(document.createElement('img'));
+    const { result } = renderDuplicateHook(sourceImage, { ...EMPTY_NODE_GRAPH, runs: { node: [{ runId: 'run', itemIds: [sourceImage.id], signature: 's', at: 1 }] } });
+    act(() => result.current.duplicateImage(sourceImage.id));
+    await waitFor(() => expect(result.current.state.images).toHaveLength(2));
+    expect(result.current.state.nodeGraph.runs.node[0].itemIds).toEqual(result.current.state.images.map(({ id }) => id));
   });
 
   it('prepares copies for the assistant without committing or changing the selection', async () => {

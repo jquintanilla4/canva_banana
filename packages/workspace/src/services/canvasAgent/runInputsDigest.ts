@@ -1,5 +1,6 @@
 import type { CanvasImage, GenerationInputs, Path } from '../../types';
 import { toPicturePaths } from '../../utils/annotationPaths';
+import { getDrawnGeometry } from '../drawnGeometry';
 
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
@@ -46,7 +47,7 @@ export const describeItemContent = (
   tokenOf: ReturnType<typeof createIdentityTokens>,
 ) => [...new Set(ids)].sort().map(id => {
   const item = items.find(candidate => candidate.id === id);
-  return item ? [id, item.mediaType, item.rotation, item.naturalWidth, item.naturalHeight, tokenOf(item.file)] : [id, null];
+  return item ? [id, item.mediaType, item.rotation, item.naturalWidth, item.naturalHeight, tokenOf(item.file), getDrawnGeometry(item)] : [id, null];
 });
 
 export const collectGenerationInputIds = (inputs: GenerationInputs | undefined): string[] => {

@@ -2,13 +2,15 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { formatMessage, type Translate } from '../../../../localization/index.mjs';
 import type { PromptBarControl } from '../../components/promptBarControls';
-import { buildRunInputsSignature, describeSettingsForDisplay, useCanvasAgentHost, type AgentRunInputs, type CanvasAgentHostInput } from '../useCanvasAgentHost';
+import { describeSettingsForDisplay } from '../../services/canvasAgent/exposedSettings';
+import { buildRunInputsSignature, useCanvasAgentHost, type AgentRunInputs, type CanvasAgentHostInput } from '../useCanvasAgentHost';
 import { createIdentityTokens } from '../../services/canvasAgent/runInputsDigest';
 import type { CanvasImage } from '../../types';
 import { useCanvasHistory, type AppState } from '../useCanvasHistory';
-import type { CanvasAgentHost } from '../../services/canvasAgent/types';
+import type { AgentNodes, CanvasAgentHost } from '../../services/canvasAgent/types';
 import * as videoTrimExport from '../../services/videoTrimExport';
 import * as canvasMediaDownload from '../../services/canvasMediaDownloadService';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 const englishT: Translate = (key, values) => formatMessage('en', key, values);
 
@@ -138,8 +140,8 @@ describe('useCanvasAgentHost', () => {
       zoomToFit: vi.fn(() => true),
       zoomBy: vi.fn(),
       setScale: vi.fn(() => 1.5),
-      setMediaPlaying: vi.fn(async () => true),
-      seekMedia: vi.fn(async () => 2),
+      keepCentered: vi.fn(), centerOn: vi.fn(), revealItem: vi.fn(), setMediaPlaying: vi.fn(async () => true),
+      seekMedia: vi.fn(async () => 2), setSoundFocus: vi.fn(),
     };
     const setOption = vi.fn();
     const setNegative = vi.fn();
@@ -163,13 +165,30 @@ describe('useCanvasAgentHost', () => {
     expect(setNegative).toHaveBeenCalledWith('text');
   });
 
+  it('reads and changes the node view through the workspace, and selects matching nodes', () => {
+    const view = { mode: 'split', requestedMode: 'split', activePane: 'nodes', visiblePanes: ['canvas', 'nodes'], selectedNodeIds: ['n'], selectedNodeItemIds: ['a'], focusItemId: null, showSettings: true, map: 'open' } as const;
+    const nodeView = { scale: 0.5, totalNodes: 1, nodes: [] };
+    const workspace = { nodes: {} as AgentNodes, getView: () => ({ ...view, visiblePanes: [...view.visiblePanes], selectedNodeIds: ['n'], selectedNodeItemIds: ['a'] }), setView: vi.fn(() => 'ok' as const), getNodeView: () => nodeView, setNodeView: vi.fn(() => true), selectItems: vi.fn() };
+    const { result } = renderHook(() => useCanvasAgentHost(hostInput({ workspace })));
+    expect(result.current.getWorkspaceView()).toEqual(view);
+    expect(result.current.getNodeView()).toBe(nodeView);
+    expect(result.current.setWorkspaceView({ viewMode: 'nodes' })).toBe('ok');
+    expect(workspace.setView).toHaveBeenCalledWith({ viewMode: 'nodes' });
+    expect(result.current.setNodeView({ kind: 'fit' })).toBe(true);
+    result.current.select(['a']);
+    expect(workspace.selectItems).toHaveBeenCalledWith(['a']);
+    const bare = renderHook(() => useCanvasAgentHost(hostInput()));
+    expect(bare.result.current.getWorkspaceView()).toMatchObject({ mode: 'canvas', visiblePanes: ['canvas'] });
+    expect(bare.result.current.getNodeView()).toBeNull();
+  });
+
   it('plays, seeks and reads clips through the canvas, and retries a last frame', async () => {
     const api = { setMediaPlaying: vi.fn(async () => true), seekMedia: vi.fn(async () => 2) };
     const retryLastFrame = vi.fn(async () => ({ status: 'placed' as const, frameId: 'end' }));
     const audioElement = document.createElement('audio');
     audioElement.currentTime = 3;
     const sound = { id: 'sound', mediaType: 'audio', audioElement, audioDuration: 8, isPlaying: true } as unknown as CanvasImage;
-    const getCanvasDocument = () => ({ version: 1, images: [sound], state: { images: [sound], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] } });
+    const getCanvasDocument = () => ({ version: 1, images: [sound], state: { images: [sound], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH } });
     const { result } = renderHook(() => useCanvasAgentHost(hostInput({ viewApiRef: { current: api as never }, retryLastFrame, getCanvasDocument } as never)));
     expect(result.current.getPlayback('sound')).toEqual({ playing: true, atSeconds: 3, durationSeconds: 8 });
     expect(result.current.getPlayback('ghost')).toBeNull();
@@ -190,7 +209,7 @@ describe('useCanvasAgentHost', () => {
     const assignVideoFrame = vi.fn(() => [frame.id]);
     const removeVideoFrame = vi.fn(() => true);
     const input = hostInput({ videoFrameRoles: ['start'], getCanvasDocument: () => ({
-      version: 1, images: [video], state: { images: [video], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] },
+      version: 1, images: [video], state: { images: [video], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH },
     }) });
     input.selection.assignVideoFrame = assignVideoFrame;
     input.selection.removeVideoFrame = removeVideoFrame;
@@ -229,7 +248,7 @@ describe('useCanvasAgentHost', () => {
   describe('redo against the real canvas history', () => {
     const image = (id: string, x: number) => ({ id, x, y: 0, width: 10, height: 10, mediaType: 'image' }) as unknown as CanvasImage;
     const setupHistory = () => renderHook(() => {
-      const history = useCanvasHistory({ images: [image('a', 0)], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+      const history = useCanvasHistory({ images: [image('a', 0)], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH });
       const host = useCanvasAgentHost(hostInput({
         getCanvasDocument: history.getCanvasDocument,
         mutateCanvas: history.setState,
@@ -273,7 +292,7 @@ describe('useCanvasAgentHost', () => {
         history => history.setState(state => ({ ...state, images: [...state.images, image('c', 9)] })),
         history => history.undo(),
         history => { history.undo(); history.redo(); history.redo(); history.setState(state => ({ ...state })); },
-        history => history.resetHistory({ images: [image('a', 0)], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] }),
+        history => history.resetHistory({ images: [image('a', 0)], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH }),
       ];
       for (const change of cases) {
         const { result, unmount } = setupHistory();
@@ -291,7 +310,7 @@ describe('useCanvasAgentHost', () => {
 
   it('commits assistant note and stroke edits as undoable history entries', async () => {
     const { result } = renderHook(() => {
-      const history = useCanvasHistory({ images: [], paths: [{ points: [{ x: 0, y: 0 }], color: '#fff', size: 2, tool: 'annotate' }] as unknown as AppState['paths'], notes: [{ id: 'n1', text: 'old' }], videoPromptAreas: [], videoPromptBars: [] });
+      const history = useCanvasHistory({ images: [], paths: [{ points: [{ x: 0, y: 0 }], color: '#fff', size: 2, tool: 'annotate' }] as unknown as AppState['paths'], notes: [{ id: 'n1', text: 'old' }], nodeGraph: EMPTY_NODE_GRAPH });
       const host = useCanvasAgentHost(hostInput({
         getCanvasDocument: history.getCanvasDocument,
         mutateCanvas: history.setState,
@@ -315,20 +334,6 @@ describe('useCanvasAgentHost', () => {
     expect(result.current.host.getStrokeCount()).toBe(1);
     act(() => { expect(result.current.host.undoEdit(noteEdit as string, 'agent')).toBe(true); });
     expect(result.current.host.getNotes()).toEqual([{ id: 'n1', text: 'old' }]);
-  });
-
-  it('updates video prompt area membership when the assistant moves items, as a drag does', async () => {
-    const area = { id: 'area-1', sequence: 1, label: 'A', x: 1000, y: 0, width: 500, height: 500, orderedMediaIds: [], promptBarId: null };
-    const { result } = renderHook(() => {
-      const history = useCanvasHistory({ images: [{ id: 'a', x: 0, y: 0, width: 10, height: 10, rotation: 0, mediaType: 'image' } as unknown as CanvasImage], paths: [], notes: [], videoPromptAreas: [area], videoPromptBars: [] });
-      const host = useCanvasAgentHost(hostInput({ getCanvasDocument: history.getCanvasDocument, mutateCanvas: history.setState, undoCanvas: history.undo }));
-      return { history, host };
-    });
-    let pending: Promise<string | null> = Promise.resolve(null);
-    act(() => { pending = result.current.host.applyCanvasEdit({ kind: 'move', positions: new Map([['a', { x: 1100, y: 100 }]]) }); });
-    await pending;
-    expect(result.current.history.getCanvasDocument().state.videoPromptAreas[0].orderedMediaIds).toEqual(['a']);
-    expect(result.current.host.getVideoPromptAreas()[0].memberIds).toEqual(['a']);
   });
 
   it('shows the agent blind test codenames instead of model ids and names', () => {
@@ -382,7 +387,7 @@ describe('useCanvasAgentHost', () => {
   });
 
   it('records a canvas edit only when the state changed, and guards undo by that state', async () => {
-    const document = { version: 1, images: [] as never[], state: { images: [], videoPromptAreas: [], videoPromptBars: [] } as unknown as AppState };
+    const document = { version: 1, images: [] as never[], state: { images: [], nodeGraph: EMPTY_NODE_GRAPH } as unknown as AppState };
     const undoCanvas = vi.fn();
     const input = hostInput({
       getCanvasDocument: () => document,

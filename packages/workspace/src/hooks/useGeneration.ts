@@ -70,6 +70,7 @@ import {
   KLING_V3_VIDEO_MODEL_ID,
   KLING_O3_VIDEO_EDIT_MODEL_ID,
   JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
+  isSeedance2VideoModel as isSeedance2ModelId,
   JIMENG_SEEDANCE_25_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE2_MODEL_VERSION_OPTIONS,
   JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
@@ -307,8 +308,9 @@ export type GenerationRunObserver = {
   onError?: (message: UiMessage) => void;
 };
 
-type HandleGenerateOptions = {
+export type HandleGenerateOptions = {
   runObserver?: GenerationRunObserver;
+  keepsResultAfterDocumentChange?: boolean;
   fluxImageLayoutFrame?: CanvasRect;
   retryJobId?: string; // Existing queue row to replace during retry.
   resumeSeedanceJobId?: string;
@@ -697,6 +699,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     };
     const originatingDocumentVersion = getCanvasDocument?.().version;
     const isOriginatingDocumentOpen = () => getCanvasDocument?.().version === originatingDocumentVersion;
+    const acceptsImageResult = options.keepsResultAfterDocumentChange ? () => true : isOriginatingDocumentOpen;
     const savedCanvasName = options.originalJimengCanvasDocumentName;
     const canvasJobDocumentName = savedCanvasName === undefined ? jimengCanvasDocumentName : savedCanvasName ?? undefined;
     const approveJimengCanvas: RequestJimengCanvasApproval = async job => {
@@ -767,7 +770,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     };
     const reportImageFailure = (
       error: unknown, usingFal: boolean, imageJob: ReturnType<typeof startImageJob> | undefined,
-      isCurrent = isOriginatingDocumentOpen,
+      isCurrent = acceptsImageResult,
     ) => {
       if (workspaceSignal?.aborted || !isCurrent()) return;
       const message = error instanceof Error ? error.message : 'An unknown error occurred.';
@@ -785,14 +788,14 @@ export const useGeneration = (args: UseGenerationArgs) => {
       if (getSeedream55ModelProvider(imageJob?.modelId)) setError(displayMessage, imageJob?.modelId);
       else setError(displayMessage);
     };
-    const removeStaleImageJob = (job: ReturnType<typeof startImageJob> | undefined, isCurrent = isOriginatingDocumentOpen) => {
+    const removeStaleImageJob = (job: ReturnType<typeof startImageJob> | undefined, isCurrent = acceptsImageResult) => {
       if (job && !workspaceSignal?.aborted && !isCurrent()) {
         setFalJobs(jobs => jobs.flatMap(row => row.id !== job.id ? [row] : keepsJimengCanvasQueueRow(row)
           ? [{ ...row, status: 'FAILED', phase: 'failed', phaseMessage: 'Open the target canvas and choose Resume here.' }]
           : []));
       }
     };
-    const commitImagePlacement = ({ images: preparedImages, context, placeOn, isCurrent = isOriginatingDocumentOpen }: {
+    const commitImagePlacement = ({ images: preparedImages, context, placeOn, isCurrent = acceptsImageResult }: {
       images: CanvasImage[];
       context: GeneratedMediaDebugContext;
       placeOn: (canvasImages: readonly CanvasImage[]) => CanvasImage[];
@@ -839,7 +842,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const falModelModeForRun = requestedProviderForRun === 'qianwen' ? 'video'
       : isSavedTokenHubImage || isNanoBanana3Model(overrideModelId) ? 'image'
       : isFalModelMode(generationOverride?.modelMode) ? generationOverride.modelMode
-      : isKlingV4VideoModel(rawOverrideModelId) || isHappyWanVideoModel(rawOverrideModelId) ? 'video' : falModelMode;
+      : isFalVideoModelId(overrideModelId) ? 'video'
+      : isFalImageModelId(overrideModelId) ? 'image' : falModelMode;
     const falImageModelIdForRun = isFalImageModelId(overrideModelId) ? overrideModelId : falImageModelId;
     const isJimengOverrideModelId = overrideModelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID
       || overrideModelId === JIMENG_SEEDANCE_25_VIDEO_MODEL_ID
@@ -862,6 +866,24 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return; // Check explicit saved ids before substitution, or the resolved model for provider-only reruns.
     }
     const falModelIdForRun: FalModelId = falModelModeForRun === 'video' ? falVideoModelIdForRun : falImageModelIdForRun;
+    if (isUnsupportedRemovedHailuoRun) {
+      setError('Hailuo 2.3 is no longer available and cannot be regenerated. Select a supported video model and create a new generation instead.');
+      return;
+    }
+    if (isUnsupportedRemovedOneToAllRun) {
+      setError('1-to-All Animate is no longer available and cannot be regenerated. Select a supported video model and create a new generation instead.');
+      return;
+    }
+    if (rawOverrideModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID) {
+      setError('Jimeng Multi-frame is retired. Select a supported video model to start a new generation.');
+      return;
+    }
+    const runsNamedModel = falModelIdForRun === overrideModelId
+      || (providerForcedVideoModelId !== null && isSeedance2ModelId(overrideModelId));
+    if (requestedProviderForRun !== 'google' && rawOverrideModelId && !runsNamedModel) {
+      setError({ key: 'generation.modelMismatch' });
+      return;
+    }
     if (generationOverride && isSeedream55LayerizeGeneration(generationOverride)) {
       let job: ReturnType<typeof startImageJob> | undefined;
       try {
@@ -1021,8 +1043,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const wan27VideoAudioSettingForRun: Wan27VideoAudioSettingSelectionValue = wan27VideoAudioSettingOverride === 'auto' || wan27VideoAudioSettingOverride === 'origin'
       ? wan27VideoAudioSettingOverride
       : wan27VideoAudioSetting;
-    const hasMiniMaxH3GenerationOverride = Boolean(generationOverride) && falVideoModelIdForRun === MINIMAX_H3_VIDEO_MODEL_ID; // Saved and embedded H3 runs must not inherit the global bar.
-    const miniMaxH3VariantDefault: MiniMaxH3Variant = hasMiniMaxH3GenerationOverride ? 'reference' : miniMaxH3Variant; // Untouched H3 overrides match the embedded Reference default.
+    const hasMiniMaxH3GenerationOverride = Boolean(generationOverride) && falVideoModelIdForRun === MINIMAX_H3_VIDEO_MODEL_ID;
+    const miniMaxH3VariantDefault: MiniMaxH3Variant = hasMiniMaxH3GenerationOverride ? 'reference' : miniMaxH3Variant;
     const miniMaxH3VariantForRun: MiniMaxH3Variant = isMiniMaxH3Variant(falOptionsOverride.miniMaxH3Variant)
       ? falOptionsOverride.miniMaxH3Variant
       : miniMaxH3VariantDefault;
@@ -1034,7 +1056,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       : miniMaxH3AspectRatioDefault;
     const miniMaxH3DurationForRun: MiniMaxH3DurationSelectionValue = isMiniMaxH3DurationSelectionValue(falOptionsOverride.miniMaxH3Duration)
       ? falOptionsOverride.miniMaxH3Duration
-      : hasMiniMaxH3GenerationOverride ? '5' : miniMaxH3Duration; // Embedded and saved overrides use the model default.
+      : hasMiniMaxH3GenerationOverride ? '5' : miniMaxH3Duration;
     const isHappyWanForRun = apiProviderForRun === 'fal' && falModelModeForRun === 'video' && isHappyWanVideoModel(falVideoModelIdForRun);
     const happyWanForRun = generationOverride
       ? resolveHappyWanSettings(
@@ -1122,7 +1144,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       : klingV3ControlOrientation;
     const volcengineOptionsOverride = generationOverride?.volcengineOptions ?? {};
     const jimengOptionsOverride = generationOverride?.jimengOptions ?? {};
-    const seedanceOptionsOverride = { ...falOptionsOverride, ...volcengineOptionsOverride, ...jimengOptionsOverride }; // Embedded bars store backend-specific Seedance settings in provider bags.
+    const seedanceOptionsOverride = { ...falOptionsOverride, ...volcengineOptionsOverride, ...jimengOptionsOverride };
     const rawSeedance2VariantForRun = isSeedance2Variant(seedanceOptionsOverride.seedance2Variant)
       ? seedanceOptionsOverride.seedance2Variant
       : seedance2Variant;
@@ -1532,19 +1554,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return;
     }
 
-    if (isUnsupportedRemovedHailuoRun) {
-      setError('Hailuo 2.3 is no longer available and cannot be regenerated. Select a supported video model and create a new generation instead.');
-      return;
-    }
-
-    if (isUnsupportedRemovedOneToAllRun) {
-      setError('1-to-All Animate is no longer available and cannot be regenerated. Select a supported video model and create a new generation instead.');
-      return;
-    }
-
-    if (rawOverrideModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID || isJimengMultiframeVideoModelForRun) {
+    if (isJimengMultiframeVideoModelForRun) {
       setError('Jimeng Multi-frame is retired. Select a supported video model to start a new generation.');
-      return; // Saved requests must not silently switch to a different paid model.
+      return;
     }
 
     if (requiresPrompt && !trimmedUserPrompt) {
@@ -1776,7 +1788,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           seedance2Resolution: seedance2ResolutionForRun,
           seedance2Duration: seedance2DurationWideForRun,
           seedance2CameraFixed: seedance2CameraFixedForRun,
-        }, Boolean(activePrimary)); // Retry, embedded, and live first-frame requests share the same final provider clamps.
+        }, Boolean(activePrimary));
         const seedance2VolcengineDurationForRun = safeVolcengineSettings.seedance2Duration;
         const jimengSeedance25AspectRatioForRun = normalizeJimengSeedance25AspectRatio(seedance25AspectRatioForRun); // Persist provider-valid values for retries and snapshots.
         const jimengSeedance25DurationForRun = normalizeJimengSeedance25Duration(seedance25DurationForRun);
@@ -3687,7 +3699,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? { providerJobId: resumeJimengImageJobId }
       : { jimengCanvasAttemptId: canvasRequestId }) : undefined;
     const imageJob = tracksImageJob ? startImageJob(imageRetryInputs, jobPromptDescription, canvasImageJob) : undefined;
-    const isCurrentImageRun = usingVolcengineImage || usingJimengCanvasImage ? isOriginatingDocumentOpen : () => true;
+    const isCurrentImageRun = usingJimengCanvasImage ? isOriginatingDocumentOpen : usingVolcengineImage ? acceptsImageResult : () => true;
     const falJobId = imageJob?.id;
     const handleFalPhaseUpdate = imageJob?.onPhaseUpdate;
     const handleImageQueueUpdate = imageJob?.onQueueUpdate;

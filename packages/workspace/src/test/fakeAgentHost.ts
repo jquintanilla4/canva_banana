@@ -6,14 +6,16 @@ import type { MentionEdit } from '../hooks/useCanvasHistory';
 import type { CameraSettingsSelection } from '../utils/cameraSettings';
 import type { CanvasDownloadOutcome } from '../hooks/useCanvasMediaActions';
 import type { GenerationRunObserver } from '../hooks/useGeneration';
-import type { AgentBackupSummary, AgentBoundingBoxes, AgentChromeState, AgentDebugLogView, AgentFileState, AgentMode, AgentOption, AgentPlayback, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
+import type { ChainStart } from '../hooks/useNodeChainRunner';
+import type { NodeRunOutcome } from '../hooks/useNodeRunner';
+import type { EditStart } from '../hooks/useNodeEditSession';
+import type { AgentBackupSummary, AgentBoundingBoxes, AgentChromeState, AgentDebugLogView, AgentFileState, AgentMode, AgentOption, AgentPlayback, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, AgentChainRequest, AgentNodeChain, AgentNodeDetail, AgentNodeEdit, AgentNodeEditing, AgentNodeEditRequest, AgentNodeEditResult, AgentNodeGroup, AgentNodeProblem, AgentNodeView, AgentWorkflow, AgentWorkspaceView, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { LastFrameOutcome } from '../hooks/useSeedanceDraftFinalization';
 import type { DebugLogEntry } from '../services/debugLog';
 import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
 import type { AgentToolContext } from '../services/canvasAgent/tools/defineTool';
 import { createCsvAttachmentStore } from '../services/canvasAgent/csvAttachment';
-import type { VideoAreaState } from '../utils/videoPromptAreaEdits';
 import type { VideoFrameRole } from '../utils/videoFrameRoles';
 
 const FAKE_MIN_SCALE = 0.1;
@@ -32,8 +34,6 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   runs: FakeGenerationRun[];
   removed: string[];
   savedSettings: Record<string, FakeSavedSettings>;
-  videoPromptAreas: Array<{ id: string; x: number; y: number; width: number; height: number; memberIds?: string[] }>;
-  videoAreaState: VideoAreaState;
   savedRunFallbacks?: unknown;
   chrome: AgentChromeState;
   files: AgentFileState;
@@ -57,6 +57,29 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   itemRevisions: Record<string, number>;
   view: AgentView | null;
   viewRequests: AgentViewRequest[];
+  workspaceView: AgentWorkspaceView;
+  viewLocked: boolean;
+  nodeView: AgentNodeView | null;
+  nodeViewRequests: AgentViewRequest[];
+  nodeFolds: Record<string, boolean>;
+  nodes: AgentNodeDetail[];
+  nodeChains: Record<string, string[]>;
+  nodeEdits: AgentNodeEdit[];
+  nodeEditing: AgentNodeEditing | null;
+  nodeEditRequests: AgentNodeEditRequest[];
+  nodeEditStart: EditStart;
+  nodeEditHidesChat: boolean;
+  nodeEditResult: AgentNodeEditResult | null;
+  nodeRuns: string[];
+  nodeRunOutcome: NodeRunOutcome | null;
+  nodeRunStops: string[];
+  workflows: AgentWorkflow[];
+  unavailableWorkflowModels: boolean;
+  nodeGroups: AgentNodeGroup[];
+  nodeChain: AgentNodeChain | null;
+  nodeChainOutcome: ChainStart | null;
+  nodeChainRuns: AgentChainRequest[];
+  nodeChainStops: number;
   viewOptions: Record<AgentViewOption, boolean>;
   negativePrompt: { available: boolean; value: string };
   historyMoveLands: boolean;
@@ -74,6 +97,8 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   downloads: string[][];
   downloadOutcome: CanvasDownloadOutcome | null;
   uploadPicker: 'opened' | 'needs_user_click';
+  saveFolderChoice: 'chosen' | 'cancelled' | 'needs_user_click' | 'failed';
+  saveNowResult: 'saving' | 'nothing_to_save' | 'no_folder' | 'bypassed';
   playback: Record<string, AgentPlayback>;
   playbackBlocked: boolean;
   videoFrameRoles: VideoFrameRole[];
@@ -99,6 +124,30 @@ export const fakeCanvasItem = (id: string, extra: Partial<CanvasImage> & { promp
     metadata: { source: 'generated', ...(prompt ? { prompt } : {}) },
     ...rest,
   } as unknown as CanvasImage;
+};
+
+export const fakeNode = (id: string, extra: Partial<AgentNodeDetail> = {}): AgentNodeDetail => ({
+  id, kind: 'generate', name: 'Generate image: Image A', displayName: 'Generate image: Image A', origin: 'stored', makes: 'image', model: { id: 'image-model-a', label: 'Image A' },
+  prompt: 'A red fox', promptPreview: 'A red fox', inputs: [], unusedInputs: [], resultCount: 0, resultIds: [], state: 'ready', position: { x: 0, y: 0 },
+  ports: [{ id: 'prompt', accepts: ['text'], max: 1, used: 0 }, { id: 'source', accepts: ['image'], max: 1, used: 0 }],
+  settings: [], outputs: [], isDraft: false, ...extra,
+});
+
+const UNKNOWN_WORKFLOW: AgentNodeProblem = { ok: false, code: 'unknown_workflow', message: 'That workflow id is not in My workflows.' };
+
+const listEditedNodes = (edit: Exclude<AgentNodeEdit, { action: 'add' }>): string[] => {
+  switch (edit.action) {
+    case 'set': return [edit.nodeId];
+    case 'move': return edit.positions.map(({ nodeId }) => nodeId);
+    case 'connect':
+    case 'disconnect':
+    case 'reorder': return [edit.to];
+    case 'duplicate': return [edit.nodeId];
+    case 'update_group':
+    case 'ungroup':
+    case 'insert_workflow': return [];
+    default: return edit.nodeIds ?? [];
+  }
 };
 
 const aspectRatioControl = (value = 'default'): AgentSettingsControl => ({
@@ -138,17 +187,15 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     runs: [],
     removed: [],
     savedSettings: {},
-    videoPromptAreas: [],
-    videoAreaState: { areas: [], bars: [] },
     files: { fileName: null, savesToFile: false, autosave: true },
     saveCount: 0,
     backups: [],
     safetyBackups: 0,
     fileBusy: false,
     chrome: {
-      panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false },
-      availablePanels: ['notes', 'queue', 'backups', 'debug_log', 'jimeng_setup'],
-      blockingPanels: ['backups', 'debug_log', 'manage_keys', 'app_icon'],
+      panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false, about: false },
+      availablePanels: ['notes', 'queue', 'backups', 'debug_log', 'jimeng_setup', 'about'],
+      blockingPanels: ['backups', 'debug_log', 'manage_keys', 'app_icon', 'about'],
       presentation: false,
       language: 'en',
       languages: [{ id: 'en', name: 'English' }, { id: 'ja', name: '日本語' }],
@@ -166,6 +213,32 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     itemRevisions: {},
     view: { scale: 1, visible: { x: 0, y: 0, width: 1000, height: 800 } },
     viewRequests: [],
+    workspaceView: {
+      mode: 'canvas', requestedMode: 'canvas', activePane: 'canvas', visiblePanes: ['canvas'], selectedNodeIds: [], selectedNodeItemIds: [], focusItemId: null,
+      showSettings: true, map: 'off',
+    },
+    viewLocked: false,
+    nodeView: null,
+    nodeViewRequests: [],
+    nodeFolds: {},
+    nodes: [],
+    nodeChains: {},
+    nodeEdits: [],
+    nodeEditing: null,
+    nodeEditRequests: [],
+    nodeEditStart: 'started',
+    nodeEditHidesChat: false,
+    nodeEditResult: null,
+    nodeRuns: [],
+    nodeRunOutcome: null,
+    nodeRunStops: [],
+    workflows: [],
+    unavailableWorkflowModels: false,
+    nodeGroups: [],
+    nodeChain: null,
+    nodeChainOutcome: null,
+    nodeChainRuns: [],
+    nodeChainStops: 0,
     viewOptions: { metadataOverlay: false, fileNames: true, trackpadMode: false, zoomBadge: true },
     negativePrompt: { available: false, value: '' },
     historyMoveLands: true,
@@ -183,6 +256,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     downloads: [],
     downloadOutcome: null,
     uploadPicker: 'opened',
+    saveFolderChoice: 'chosen',
+    saveNowResult: 'saving',
     playback: {},
     playbackBlocked: false,
     videoFrameRoles: [],
@@ -300,9 +375,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     },
     applyCanvasEdit: async edit => {
       pendingRedo = null;
-      if (edit.kind === 'notes' || edit.kind === 'clearStrokes' || edit.kind === 'addStrokes' || edit.kind === 'boundingBoxes' || edit.kind === 'videoAreas') {
+      if (edit.kind === 'notes' || edit.kind === 'clearStrokes' || edit.kind === 'addStrokes' || edit.kind === 'boundingBoxes') {
         if (edit.kind === 'notes') state.notes = edit.update(state.notes);
-        else if (edit.kind === 'videoAreas') state.videoAreaState = edit.update(state.videoAreaState, state.items as CanvasImage[]);
         else if (edit.kind === 'addStrokes') {
           state.drawnPaths.push(...edit.paths);
           state.strokeCount += edit.paths.length;
@@ -414,6 +488,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     },
     getNotes: () => state.notes,
     nextNoteLabel: () => state.notes.reduce((max, note) => Math.max(max, note.label ?? 0), 0) + 1,
+    getNodeNotePlace: nodeId => (state.nodes.some(({ id }) => id === nodeId) ? { nodeId } : null),
+    findNoteNode: ({ nodeId }) => state.nodes.find(({ id }) => id === nodeId)?.id ?? null,
     showNote: id => { state.shownNotes.push(id); },
     getStrokeCount: () => state.strokeCount,
     getStrokes: () => state.drawnPaths,
@@ -446,15 +522,6 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       canvasListeners.add(listener);
       return () => { canvasListeners.delete(listener); };
     },
-    getVideoPromptAreas: () => state.videoPromptAreas,
-    getVideoAreaState: () => ({ ...state.videoAreaState, memberships: {}, canCreate: true }),
-    newVideoBarDefaults: () => { throw new Error('Not used by the fake host.'); },
-    getVideoBarModelOptions: () => [],
-    setVideoBarModel: () => null,
-    describeVideoBar: () => ({ model: { id: 'video-model-a', label: 'Video A' }, controls: [], usesNegativePrompt: false, usesSecondShotPrompt: false, submitError: null, submitBlocked: false }),
-    setVideoBarSetting: () => 'unknown_control',
-    prepareVideoBarRun: () => ({ ok: false, reason: 'no_bar' }),
-    submitVideoBarRun: async () => {},
     rerunItem: async () => {},
     getSavedRunFallbackSignature: () => JSON.stringify(state.savedRunFallbacks ?? null),
     getChromeState: () => state.chrome,
@@ -494,6 +561,15 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return 'saved';
     },
     replaceCanvas: async (request, beforeReplace, assertUnchanged) => {
+      if (request.source === 'empty') {
+        const { fileName } = state.files;
+        await beforeReplace(fileName ?? '');
+        state.onReplacementLoading?.();
+        assertUnchanged();
+        state.items = [];
+        state.files = { ...state.files, fileName: null, savesToFile: false };
+        return { status: 'closed', fileName };
+      }
       if (request.source === 'file') {
         if (!state.pickedFile) return { status: 'cancelled' };
         await beforeReplace(state.pickedFile);
@@ -581,6 +657,145 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
         state.view = { scale: 2, visible: { x: minX, y: minY, width: maxX - minX, height: maxY - minY } };
       }
       return true;
+    },
+    getWorkspaceView: () => state.workspaceView,
+    setWorkspaceView: ({ viewMode, focusItemId, showSettings, nodeId, map }) => {
+      if (state.viewLocked) return 'locked';
+      if (nodeId !== undefined && showSettings !== undefined) state.nodeFolds[nodeId] = !showSettings;
+      const mode = viewMode ?? (focusItemId && state.workspaceView.mode === 'canvas' ? 'split' : state.workspaceView.mode);
+      state.workspaceView = {
+        ...state.workspaceView,
+        mode,
+        requestedMode: mode,
+        activePane: focusItemId || mode === 'nodes' ? 'nodes' : mode === 'canvas' ? 'canvas' : state.workspaceView.activePane,
+        visiblePanes: mode === 'split' ? ['canvas', 'nodes'] : [mode],
+        focusItemId: focusItemId === undefined ? state.workspaceView.focusItemId : focusItemId,
+        showSettings: (nodeId === undefined ? showSettings : undefined) ?? state.workspaceView.showSettings,
+        map: map ?? state.workspaceView.map,
+      };
+      return 'ok';
+    },
+    getNodeView: () => state.nodeView,
+    setNodeView: request => {
+      if (!state.nodeView) return false;
+      state.nodeViewRequests.push(request);
+      if (request.kind === 'scale') state.nodeView = { ...state.nodeView, scale: Math.min(2, request.scale) };
+      return true;
+    },
+    getNodeGraph: () => ({ documentVersion: state.documentVersion, nodeIds: state.nodes.map(({ id }) => id), groups: state.nodeGroups }),
+    getNodeChain: itemId => state.nodeChains[itemId] ?? [],
+    summarizeNode: nodeId => {
+      const node = host.describeNode(nodeId);
+      if (!node) return null;
+      const { prompt: _prompt, text: _text, instruction: _instruction, drafts: _drafts, ports: _ports, settings: _settings, outputs: _outputs, isDraft: _isDraft, displayName: _displayName, ...summary } = node;
+      return summary;
+    },
+    describeNode: nodeId => state.nodes.find(({ id, itemId, resultIds = [] }) => id === nodeId || itemId === nodeId || resultIds.includes(nodeId)) ?? null,
+    applyNodeEdit: async edit => {
+      state.nodeEdits.push(edit);
+      if (state.nodeEditResult) return state.nodeEditResult;
+      const editId = `node-edit-${state.nodeEdits.length}`;
+      if (edit.action === 'add') {
+        const node = fakeNode(`node-${state.nodes.length + 1}`, { prompt: edit.prompt ?? '', isDraft: !edit.prompt });
+        state.nodes = [...state.nodes, node];
+        return { ok: true, editId, nodeIds: [node.id], applied: [], refused: [] };
+      }
+      if (edit.action === 'insert_workflow') {
+        if (!state.workflows.some(({ id }) => id === edit.workflowId)) return UNKNOWN_WORKFLOW;
+        const node = fakeNode(`inserted-${state.nodeEdits.length}`);
+        state.nodes = [...state.nodes, node];
+        return { ok: true, editId, nodeIds: [node.id], ...(state.unavailableWorkflowModels ? { unavailableIds: [node.id] } : {}) };
+      }
+      if (edit.action === 'remove') state.nodes = state.nodes.filter(({ id }) => !edit.nodeIds.includes(id));
+      const nodeIds = listEditedNodes(edit);
+      return { ok: true, editId, nodeIds, applied: [], refused: [] };
+    },
+    prepareNodeRun: nodeId => {
+      const node = host.describeNode(nodeId);
+      if (!node) return { ok: false, code: 'unknown_node', message: 'That node id is not in the node view.' };
+      if (node.state !== 'ready') return { ok: false, code: node.state === 'running' ? 'already_running' : 'not_ready', message: node.blockedReason ?? 'Already running.' };
+      const { inputs, settings, resultIds = [] } = node;
+      const prompt = node.instruction ?? node.prompt ?? '';
+      return {
+        ok: true, nodeId: node.id, modelLabel: node.model?.label ?? '', mode: node.makes ?? 'image', prompt, details: [], resultIds,
+        inputIds: inputs.flatMap(({ itemId }) => itemId ?? []), signature: JSON.stringify([prompt, inputs, settings]),
+      };
+    },
+    startNodeRun: async (nodeId, _signature, observer) => {
+      state.nodeRuns.push(nodeId);
+      if (state.nodeRunOutcome) return state.nodeRunOutcome;
+      const isVideo = host.describeNode(nodeId)?.makes === 'video';
+      observer.onJobQueued?.(`node-job-${state.nodeRuns.length}`);
+      if (isVideo) return new Promise(() => {});
+      const itemId = `node-result-${state.nodeRuns.length}`;
+      state.items = [...state.items, fakeCanvasItem(itemId)];
+      observer.onPlaced?.({ mediaIds: [itemId], mediaType: 'image', modelLabel: 'Image A' });
+      return { status: 'placed', itemIds: [itemId] };
+    },
+    getWorkflows: () => ({
+      list: async () => ({ ok: true, workflows: state.workflows }),
+      save: async (nodeIds, name = `Workflow ${state.workflows.length + 1}`) => {
+        const workflow: AgentWorkflow = { id: `workflow-${state.workflows.length + 1}`, name, nodeCount: nodeIds.length, nodes: { image: nodeIds.length }, groups: [] };
+        state.workflows = [workflow, ...state.workflows];
+        return { ok: true, workflow };
+      },
+      rename: async (workflowId, name) => {
+        const workflow = state.workflows.find(({ id }) => id === workflowId);
+        if (!workflow) return UNKNOWN_WORKFLOW;
+        const renamed = { ...workflow, name };
+        state.workflows = state.workflows.map(current => (current === workflow ? renamed : current));
+        return { ok: true, workflow: renamed };
+      },
+      remove: async workflowId => {
+        const workflow = state.workflows.find(({ id }) => id === workflowId);
+        if (!workflow) return UNKNOWN_WORKFLOW;
+        state.workflows = state.workflows.filter(current => current !== workflow);
+        return { ok: true, workflow };
+      },
+      exportFile: async workflowId => {
+        const workflow = state.workflows.find(({ id }) => id === workflowId);
+        return workflow ? { ok: true, fileName: `${workflow.name}.json` } : UNKNOWN_WORKFLOW;
+      },
+    }),
+    dismissCutOffRun: nodeId => {
+      const wasShown = state.nodes.some(({ id, lastRunInterrupted }) => id === nodeId && lastRunInterrupted);
+      state.nodes = state.nodes.map(({ lastRunInterrupted, ...node }) => (node.id === nodeId || !lastRunInterrupted ? node : { ...node, lastRunInterrupted }));
+      return wasShown;
+    },
+    chooseSaveFolder: async nodeId => (state.nodes.some(({ id, kind }) => id === nodeId && kind === 'autoDownload') ? state.saveFolderChoice : 'unknown_node'),
+    saveNodeFiles: nodeId => (state.nodes.some(({ id, kind }) => id === nodeId && kind === 'autoDownload') ? state.saveNowResult : 'unknown_node'),
+    areNodesRunning: () => state.nodes.some(({ state: runState }) => runState === 'running' || runState === 'waiting'),
+    cancelNodeRun: nodeId => {
+      state.nodeRunStops.push(nodeId);
+      return state.nodes.some(({ id, makes, state: runState }) => id === nodeId && makes === 'text' && runState === 'running');
+    },
+    prepareNodeChain: () => state.nodeChain ?? { ok: true, documentVersion: state.documentVersion, steps: [], blocked: [], bypassed: [] },
+    startNodeChain: async (request, observer) => {
+      state.nodeChainRuns.push(request);
+      if (state.nodeChainOutcome) return state.nodeChainOutcome;
+      const steps = request.steps.map(({ nodeId }) => ({ nodeId, status: 'done' as const, itemIds: [`${nodeId}-result`] }));
+      steps.forEach(({ itemIds }) => {
+        state.items = [...state.items, ...itemIds.map(id => fakeCanvasItem(id))];
+        observer.onPlaced?.({ mediaIds: itemIds, mediaType: 'image', modelLabel: 'Image A' });
+      });
+      return { status: 'finished', steps };
+    },
+    stopNodeChain: () => {
+      state.nodeChainStops += 1;
+      return state.nodeChain !== null;
+    },
+    getNodeEditing: () => state.nodeEditing,
+    startNodeEditing: request => {
+      state.nodeEditRequests.push(request);
+      if (state.nodeEditStart !== 'started') return state.nodeEditStart;
+      state.nodeEditing = { nodeId: request.nodeId, tool: request.tool, ...(state.nodeEditHidesChat ? { hidesChat: true } : {}) };
+      state.workspaceView = { ...state.workspaceView, mode: 'split', requestedMode: 'split', activePane: 'canvas', visiblePanes: ['canvas', 'nodes'] };
+      return 'started';
+    },
+    finishNodeEditing: () => {
+      const wasOpen = state.nodeEditing !== null;
+      state.nodeEditing = null;
+      return wasOpen;
     },
     getViewOptions: () => ({ ...state.viewOptions }),
     setViewOption: (option, enabled) => { state.viewOptions = { ...state.viewOptions, [option]: enabled }; },

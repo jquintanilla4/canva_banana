@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../../localization/LocaleProvider';
 import { ChatApprovalCard } from '../chat/ChatApprovalCard';
 import { BackupsModal } from '../BackupsModal';
@@ -18,6 +18,8 @@ const approval = (replaceCanvas: ApprovalEntry['summary']['replaceCanvas']): App
 
 const actions = { decide: vi.fn(() => true), getPreview: () => null };
 
+afterEach(cleanup);
+
 describe('replacing the canvas', () => {
   it('names the backup and warns that undo cannot bring the canvas back', () => {
     withLocale(<ChatApprovalCard entry={approval({ source: 'backup', fileName: 'scene.bcsnap', savedAt: Date.UTC(2026, 11, 1) })} actions={actions} />);
@@ -32,6 +34,23 @@ describe('replacing the canvas', () => {
     expect(screen.getByText('Replace the whole canvas with a canvas file you choose next.')).toBeTruthy();
   });
 
+  it('says that a running node puts its result in the canvas that opens', () => {
+    const note = 'A node is still running. Media it makes will be added to the canvas that opens. Text it is writing and steps that have not started are dropped.';
+    withLocale(<ChatApprovalCard entry={approval({ source: 'file', nodesRunning: true })} actions={actions} />);
+    expect(screen.getByText(note)).toBeTruthy();
+  });
+
+  it.each([
+    [{ source: 'empty', fileName: 'scene.bcsnap' } as const, 'Close “scene.bcsnap” and leave an empty canvas. The app stays open.'],
+    [{ source: 'empty' } as const, 'Close this canvas and leave an empty one. The app stays open.'],
+  ])('says what closing the canvas does', (replaceCanvas, text) => {
+    const entry = approval(replaceCanvas);
+    withLocale(<ChatApprovalCard entry={{ ...entry, summary: { ...entry.summary, tool: 'close_canvas' } }} actions={actions} />);
+    expect(screen.getByRole('heading', { name: 'Close the canvas' })).toBeTruthy();
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close canvas' })).toBeTruthy();
+  });
+
   it('asks for a plain click when a browser needs one to show the files', () => {
     const entry = approval(undefined);
     const { container } = withLocale(<ChatApprovalCard entry={{ ...entry, summary: { ...entry.summary, tool: 'open_canvas_file' } }} actions={actions} />);
@@ -40,7 +59,7 @@ describe('replacing the canvas', () => {
     expect(container.textContent).not.toContain('Undo cannot');
   });
 
-  it('labels safety copies in the Backups window', () => {
+  it('labels safety copies and original files in the Backups window', () => {
     withLocale(
       <BackupsModal
         isOpen
@@ -50,9 +69,11 @@ describe('replacing the canvas', () => {
         sessions={[
           { id: 'a', createdAt: 1, updatedAt: 1, fileName: 'safe.bcsnap', size: 10, kind: 'safety' },
           { id: 'b', createdAt: 1, updatedAt: 1, fileName: 'normal.bcsnap', size: 10 },
+          { id: 'c', createdAt: 1, updatedAt: 1, fileName: 'old.bcsnap', size: 10, kind: 'original' },
         ]}
       />,
     );
-    expect(screen.getAllByText('Safety copy, saved before the canvas was replaced')).toHaveLength(1);
+    expect(screen.getAllByText('Safety copy, saved before it was replaced')).toHaveLength(1);
+    expect(screen.getAllByText('Original file, as it was before its first save in this version')).toHaveLength(1);
   });
 });
