@@ -31,12 +31,12 @@ describe('CanvasMap', () => {
     const { centerOn } = openMap();
     const map = screen.getByRole('img', { name: 'Map of the canvas' });
     const [x, y, width] = (map.getAttribute('viewBox') ?? '').split(' ').map(Number);
-    fireEvent.pointerDown(map, { button: 0, clientX: 0, clientY: 0 });
-    fireEvent.pointerUp(map, { clientX: 0, clientY: 0 });
+    fireEvent.pointerDown(map, { pointerId: 1, button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerUp(map, { pointerId: 1, clientX: 0, clientY: 0 });
     expect(centerOn).toHaveBeenLastCalledWith({ x, y }, false);
-    fireEvent.pointerDown(map, { button: 0, clientX: 100, clientY: 50 });
-    fireEvent.pointerMove(map, { clientX: 119, clientY: 50 });
-    fireEvent.pointerUp(map, { clientX: 119, clientY: 50 });
+    fireEvent.pointerDown(map, { pointerId: 1, button: 0, clientX: 100, clientY: 50 });
+    fireEvent.pointerMove(map, { pointerId: 1, clientX: 119, clientY: 50 });
+    fireEvent.pointerUp(map, { pointerId: 1, clientX: 119, clientY: 50 });
     expect(centerOn).toHaveBeenCalledTimes(2);
     const [center, isDragging] = centerOn.mock.lastCall ?? [];
     expect([center.x, center.y, isDragging]).toEqual([expect.closeTo(400 + 19 * (width / 190)), 300, true]);

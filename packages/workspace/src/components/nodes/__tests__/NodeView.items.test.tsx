@@ -163,9 +163,9 @@ describe('items in nodes', () => {
     const map = await screen.findByRole('img', { name: 'Map of the nodes' });
     const getCenter = () => current().nodeViewApiRef.current?.getViewport();
     const before = getCenter();
-    fireEvent.pointerDown(map, { button: 0, clientX: 90, clientY: 50 });
-    fireEvent.pointerMove(map, { clientX: 110, clientY: 50 });
-    fireEvent.pointerUp(map, { clientX: 110, clientY: 50 });
+    fireEvent.pointerDown(map, { pointerId: 1, button: 0, clientX: 90, clientY: 50 });
+    fireEvent.pointerMove(map, { pointerId: 1, clientX: 110, clientY: 50 });
+    fireEvent.pointerUp(map, { pointerId: 1, clientX: 110, clientY: 50 });
     await waitFor(() => expect(getCenter()?.x).toBeLessThan(before?.x ?? 0));
     expect(getCenter()?.y).toBeCloseTo(before?.y ?? 0);
   });

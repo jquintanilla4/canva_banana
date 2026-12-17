@@ -159,7 +159,7 @@ describe('the free tool nodes', () => {
     expect(canvasApi.seekMedia.mock.calls).toEqual([['clip', 2], ['clip', 3.5]]);
     expect(fields.getByRole<HTMLInputElement>('spinbutton', { name: 'Time' }).value).toBe('3.5');
     expect(readSettings()).toMatchObject({ seconds: 0 });
-    fireEvent.pointerUp(slider);
+    fireEvent.pointerUp(slider, { pointerId: 1 });
     expect(readSettings()).toMatchObject({ seconds: 3.5 });
     act(() => history().undo());
     expect([readSettings(), history().canUndo]).toEqual([expect.objectContaining({ seconds: 0 }), false]);
@@ -170,14 +170,14 @@ describe('the free tool nodes', () => {
     const [start, end] = [fields.getByRole('slider', { name: 'Start' }), fields.getByRole('slider', { name: 'End' })];
     expect(end.getAttribute('aria-valuetext')).toBe('To the end');
     fireEvent.change(end, { target: { value: '5' } });
-    fireEvent.pointerUp(end);
+    fireEvent.pointerUp(end, { pointerId: 1 });
     fireEvent.change(start, { target: { value: '7' } });
-    fireEvent.pointerUp(start);
+    fireEvent.pointerUp(start, { pointerId: 1 });
     expect(readSettings()).toEqual({ tool: 'trim', start: 4.9, end: 5 });
     expect(canvasApi.seekMedia.mock.calls).toEqual([['clip', 5], ['clip', 4.9]]);
     fireEvent.change(start, { target: { value: '1' } });
     fireEvent.keyDown(start, { key: 'Escape' });
-    fireEvent.pointerUp(start);
+    fireEvent.pointerUp(start, { pointerId: 1 });
     expect(readSettings()).toMatchObject({ start: 4.9 });
     act(() => history().undo());
     act(() => history().undo());
