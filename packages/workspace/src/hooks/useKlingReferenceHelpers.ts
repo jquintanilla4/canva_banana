@@ -17,6 +17,7 @@ export type KlingReferenceHelpersInput = {
   videoReferenceOffset?: number;
   includeTailFrame?: boolean;
   tailImageId?: string | null;
+  useUnderscoreFrameLabels?: boolean;
 };
 
 type ReferenceLabels = Record<string, string>;
@@ -35,8 +36,19 @@ export const buildReferenceOrderLabels = ({
   videoReferenceOffset = 0,
   includeTailFrame = false,
   tailImageId = null,
+  useUnderscoreFrameLabels = false,
 }: KlingReferenceHelpersInput): ReferenceLabels | null => {
   if (!labelReferences) return null;
+  if (useUnderscoreFrameLabels) {
+    const labels: ReferenceLabels = {};
+    if (primaryImageMediaType === 'image' && primaryImageId) {
+      labels[primaryImageId] = '@image_1';
+    }
+    if (tailImageId && tailImageId !== primaryImageId) {
+      labels[tailImageId] = '@image_2';
+    }
+    return Object.keys(labels).length > 0 ? labels : null;
+  }
   const isPrimaryLabelled = includePrimaryImageAsReference && !isEditMode && primaryImageMediaType === 'image';
   const imageIds = new Set([
     ...(isPrimaryLabelled && primaryImageId ? [primaryImageId] : []),
@@ -74,11 +86,12 @@ export const useKlingReferenceHelpers = ({
   videoReferenceOffset,
   includeTailFrame,
   tailImageId,
+  useUnderscoreFrameLabels,
 }: KlingReferenceHelpersInput) => {
   const referenceOrderLabels = useMemo(() => buildReferenceOrderLabels({
     labelReferences, primaryImageId, primaryImageMediaType, includePrimaryImageAsReference, referenceImageIds, referenceVideoIds, referenceAudioIds,
-    isEditMode, sourceVideoId, sourceVideoLabel, videoReferenceOffset, includeTailFrame, tailImageId,
-  }), [includePrimaryImageAsReference, includeTailFrame, isEditMode, labelReferences, primaryImageId, primaryImageMediaType, referenceAudioIds, referenceImageIds, referenceVideoIds, sourceVideoId, sourceVideoLabel, tailImageId, videoReferenceOffset]);
+    isEditMode, sourceVideoId, sourceVideoLabel, videoReferenceOffset, includeTailFrame, tailImageId, useUnderscoreFrameLabels,
+  }), [includePrimaryImageAsReference, includeTailFrame, isEditMode, labelReferences, primaryImageId, primaryImageMediaType, referenceAudioIds, referenceImageIds, referenceVideoIds, sourceVideoId, sourceVideoLabel, tailImageId, useUnderscoreFrameLabels, videoReferenceOffset]);
   const elementOrderLabels = useMemo(() => buildElementOrderLabels({ labelElements, elementImageIds }), [elementImageIds, labelElements]);
   return { referenceOrderLabels, elementOrderLabels };
 };

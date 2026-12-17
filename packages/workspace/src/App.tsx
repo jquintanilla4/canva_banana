@@ -328,8 +328,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     mapModelOptions,
     blindTestMapping,
   } = useBlindTestMode();
-  const error = blindTestEnabled && getSeedream55ModelProvider(statusError?.modelId)
+  const rawError = blindTestEnabled && getSeedream55ModelProvider(statusError?.modelId)
     ? t('queue.blindImageFailed') : statusError ? displayMessage(statusError.message) : null;
+  const error = rawError && blindTestEnabled ? blindModelNames(blindTestMapping).scrub(rawError) : rawError;
 
   // App-owned blocking overlays (file menu, backups, desktop settings, app icon, debug log).
   const {
@@ -1369,6 +1370,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     isKlingO3VideoModel: fal.isKlingO3VideoModel,
     isKlingO3EditMode: fal.isKlingO3EditMode,
     isKlingV4VideoModel: fal.isKlingV4VideoModel,
+    isKlingV45VideoModel: fal.isKlingV45VideoModel,
     isMultimodalReferenceMode,
     isFlux3ImageModel: fal.isFlux3ImageModel,
     referenceOrderLabels: klingReferenceOrderLabels,
@@ -1516,6 +1518,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     taggedReferenceImageCount: referenceImageIds.length,
     taggedReferenceVideoCount: referenceVideoIds.length,
     activePrimaryImage,
+    hasVideoLastFrameImage: Boolean(videoLastFrameImageId),
     primarySelectionMediaType,
     hasSelectedStillImage,
     selectedMediaCount: selectedImageIds.length,
@@ -1545,6 +1548,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       onFlux3KeyframeTimingChange: handleFlux3KeyframeTimingChange,
     },
     hasFirstFrameImage: Boolean(activePrimaryImage),
+    hasLastFrameImage: Boolean(videoLastFrameImageId),
     nanoBanana3Prompt: prompt,
     nanoBanana3HasCanvasVideo: hasSourceVideoSelected,
     ideogram46HasMask,

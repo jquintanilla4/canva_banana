@@ -1404,6 +1404,7 @@ export const Canvas: React.FC<CanvasProps> = ({
             <SeedanceDraftActions
               key={selectedImage.id}
               draft={selectedDraft}
+              modelId={selectedImage.metadata?.generation?.modelId}
               images={images}
               scrub={blindTestMapping ? text => blindModelNames(blindTestMapping).scrub(text) : undefined}
               onRender={(resolution, recoveryId) => onRenderSeedanceDraft(selectedImage.id, resolution, recoveryId)}

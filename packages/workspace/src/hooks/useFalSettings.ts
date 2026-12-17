@@ -27,11 +27,15 @@ import { KREA_3_DEFAULTS, KREA_3_IMAGE_SIZE_OPTIONS, isKrea3Model, isKrea3Varian
 import { GROK_IMAGE_DEFAULTS, isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat, type GrokImageAspectRatio, type GrokImageResolution, type GrokImageQuality, type GrokImageOutputFormat } from '../services/grokImageConfig';
 import { resolveHappyWanSettings, type HappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, isKlingV4VideoModel as isKlingV4VideoModelId, isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from '../services/klingV4Config';
+import { KLING_V45_DEFAULTS, isKlingV45VideoModel as isKlingV45VideoModelId, isKlingV45Resolution, isKlingV45AspectRatio, isKlingV45Duration } from '../services/klingV45Config';
 import type {
   KlingV4Variant,
   KlingV4Resolution,
   KlingV4AspectRatio,
   KlingV4Duration,
+  KlingV45Resolution,
+  KlingV45AspectRatio,
+  KlingV45Duration,
   NanoBananaThinkingLevel,
   ApiProviderId,
   Ideogram46Quality,
@@ -232,6 +236,7 @@ type FalDerivedState = {
   falModelId: FalModelId;
   isVideoMode: boolean;
   isKlingV4VideoModel: boolean;
+  isKlingV45VideoModel: boolean;
   isKlingVideoModel: boolean;
   isKlingV3VideoModel: boolean;
   isKlingO3VideoModel: boolean;
@@ -264,6 +269,9 @@ type FalHandlers = {
   handleKlingV4ResolutionChange: (value: string) => void;
   handleKlingV4AspectRatioChange: (value: string) => void;
   handleKlingV4DurationChange: (value: string) => void;
+  handleKlingV45ResolutionChange: (value: string) => void;
+  handleKlingV45AspectRatioChange: (value: string) => void;
+  handleKlingV45DurationChange: (value: string) => void;
   handleKlingVariantChange: (value: string) => void;
   handleKlingV3DurationChange: (value: string) => void;
   handleKlingV3GenerateAudioChange: (value: boolean) => void;
@@ -400,6 +408,12 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   setKlingV4Resolution: Dispatch<SetStateAction<KlingV4Resolution>>;
   setKlingV4AspectRatio: Dispatch<SetStateAction<KlingV4AspectRatio>>;
   setKlingV4Duration: Dispatch<SetStateAction<KlingV4Duration>>;
+  klingV45Resolution: KlingV45Resolution;
+  klingV45AspectRatio: KlingV45AspectRatio;
+  klingV45Duration: KlingV45Duration;
+  setKlingV45Resolution: Dispatch<SetStateAction<KlingV45Resolution>>;
+  setKlingV45AspectRatio: Dispatch<SetStateAction<KlingV45AspectRatio>>;
+  setKlingV45Duration: Dispatch<SetStateAction<KlingV45Duration>>;
   klingVariant: KlingVariant;
   klingV3Duration: KlingV3DurationSelectionValue;
   klingV3GenerateAudio: boolean;
@@ -644,6 +658,9 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const [klingV4Resolution, setKlingV4Resolution] = useState<KlingV4Resolution>(KLING_V4_DEFAULTS.klingV4Resolution);
   const [klingV4AspectRatio, setKlingV4AspectRatio] = useState<KlingV4AspectRatio>(KLING_V4_DEFAULTS.klingV4AspectRatio);
   const [klingV4Duration, setKlingV4Duration] = useState<KlingV4Duration>(KLING_V4_DEFAULTS.klingV4Duration);
+  const [klingV45Resolution, setKlingV45Resolution] = useState<KlingV45Resolution>(KLING_V45_DEFAULTS.klingV45Resolution);
+  const [klingV45AspectRatio, setKlingV45AspectRatio] = useState<KlingV45AspectRatio>(KLING_V45_DEFAULTS.klingV45AspectRatio);
+  const [klingV45Duration, setKlingV45Duration] = useState<KlingV45Duration>(KLING_V45_DEFAULTS.klingV45Duration);
   const [klingV3Duration, setKlingV3Duration] = useState<KlingV3DurationSelectionValue>('5');
   const [klingV3GenerateAudio, setKlingV3GenerateAudio] = useState<boolean>(true);
   const [klingV3CfgScale, setKlingV3CfgScale] = useState<KlingV3CfgScaleSelectionValue>('0.5');
@@ -771,6 +788,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   );
   const isVideoMode = falModelMode === 'video';
   const isKlingV4VideoModel = isVideoMode && isKlingV4VideoModelId(falVideoModelId);
+  const isKlingV45VideoModel = isVideoMode && isKlingV45VideoModelId(falVideoModelId);
   const isKlingVideoModel = isVideoMode && falVideoModelId === KLING_VIDEO_MODEL_ID;
   const isKlingV3VideoModel = isVideoMode && falVideoModelId === KLING_V3_VIDEO_MODEL_ID;
   const isKlingO3VideoModel = isVideoMode && isKlingO3VideoModelId(falVideoModelId);
@@ -1019,6 +1037,18 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const handleKlingV4DurationChange = useCallback((value: string) => {
     if (isKlingV4Duration(value) && (value !== 'source' || klingV4Variant === 'edit')) setKlingV4Duration(value);
   }, [klingV4Variant]);
+
+  const handleKlingV45ResolutionChange = useCallback((value: string) => {
+    if (isKlingV45Resolution(value)) setKlingV45Resolution(value);
+  }, []);
+
+  const handleKlingV45AspectRatioChange = useCallback((value: string) => {
+    if (isKlingV45AspectRatio(value)) setKlingV45AspectRatio(value);
+  }, []);
+
+  const handleKlingV45DurationChange = useCallback((value: string) => {
+    if (isKlingV45Duration(value)) setKlingV45Duration(value);
+  }, []);
 
   const handleKlingV3DurationChange = useCallback((value: string) => {
     if (isKlingV3DurationSelectionValue(value)) {
@@ -1697,6 +1727,9 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       klingV4Resolution: setKlingV4Resolution,
       klingV4AspectRatio: setKlingV4AspectRatio,
       klingV4Duration: setKlingV4Duration,
+      klingV45Resolution: setKlingV45Resolution,
+      klingV45AspectRatio: setKlingV45AspectRatio,
+      klingV45Duration: setKlingV45Duration,
       klingV3Duration: setKlingV3Duration,
       klingV3GenerateAudio: setKlingV3GenerateAudio,
       klingV3CfgScale: setKlingV3CfgScale,
@@ -1800,6 +1833,16 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     handleKlingV4AspectRatioChange,
     handleKlingV4DurationChange,
     isKlingV4VideoModel,
+    klingV45Resolution,
+    klingV45AspectRatio,
+    klingV45Duration,
+    setKlingV45Resolution,
+    setKlingV45AspectRatio,
+    setKlingV45Duration,
+    handleKlingV45ResolutionChange,
+    handleKlingV45AspectRatioChange,
+    handleKlingV45DurationChange,
+    isKlingV45VideoModel,
     klingVariant,
     klingV3Duration,
     klingV3GenerateAudio,

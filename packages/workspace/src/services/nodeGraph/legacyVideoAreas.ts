@@ -8,6 +8,7 @@ import {
   resolveHappyWanSettings,
 } from '../happyWanConfig';
 import { KLING_V4_DEFAULTS, isKlingV4AspectRatio, isKlingV4Duration, isKlingV4Resolution, isKlingV4Variant, isKlingV4VideoModel } from '../klingV4Config';
+import { KLING_V45_DEFAULTS, isKlingV45AspectRatio, isKlingV45Duration, isKlingV45Resolution, isKlingV45VideoModel } from '../klingV45Config';
 import {
   FAL_SEEDANCE_25_VIDEO_MODEL_ID,
   FLUX_3_VIDEO_MODEL_ID,
@@ -106,6 +107,9 @@ const CHECKED_OPTIONS: readonly (readonly [keyof RecipeOptions, (value: unknown)
   ['klingV4Resolution', isKlingV4Resolution],
   ['klingV4AspectRatio', isKlingV4AspectRatio],
   ['klingV4Duration', isKlingV4Duration],
+  ['klingV45Resolution', isKlingV45Resolution],
+  ['klingV45AspectRatio', isKlingV45AspectRatio],
+  ['klingV45Duration', isKlingV45Duration],
   ['flux3Variant', isFlux3Variant],
   ['flux3AspectRatio', isFlux3AspectRatio],
   ['flux3Resolution', isFlux3Resolution],
@@ -183,6 +187,9 @@ const readFooterOptions = (modelId: string, footer: JsonRecord): RecipeOptions =
 };
 
 const getMissingOptions = (modelId: string, saved: RecipeOptions, footer: JsonRecord): RecipeOptions => {
+  if (isKlingV45VideoModel(modelId)) {
+    return { ...KLING_V45_DEFAULTS };
+  }
   if (isKlingV4VideoModel(modelId)) {
     return { ...KLING_V4_DEFAULTS, ...(saved.klingV4Variant === 'edit' ? { klingV4Duration: 'source' } : {}) };
   }

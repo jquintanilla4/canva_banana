@@ -1,6 +1,7 @@
 import { Type } from 'typebox';
 import type { CanvasImage } from '../../../types';
-import type { SeedanceFinalResolution } from '../../seedanceDraft/draft';
+import { formatSeedanceFinalResolution, getVideoDraft, type SeedanceFinalResolution } from '../../seedanceDraft/draft';
+import { getDraftFinalResolutions } from '../../seedanceDraft/finalizers';
 import { isRetiredImageModelId } from '../../fal/models';
 import { isRetiredVideoModelId } from '../../modelConfig';
 import { findUnknownIds } from '../canvasItems';
@@ -66,7 +67,7 @@ const STATE_ERRORS: Record<'on_canvas' | 'expired' | 'needs_user_recovery', [str
 export const renderSeedanceDraftTool = defineTool({
   name: 'render_seedance_draft',
   toolClass: 'paid',
-  description: 'Render a Seedance draft video as a final video at 1080p or 4K, as the draft\'s Final buttons do. list_items shows drafts with their state per resolution: "render" starts a new paid render, "resume" and "restore" continue or download one already paid for. The user is always asked, even with auto-approve on. The result reports the queued job; use wait_for_jobs to follow it.',
+  description: 'Render a draft video (Seedance 2.5 at 1080p or 4K, or Kling 4.5 Preview at 1080p) as a final video, as the draft\'s Final buttons do. list_items shows drafts with their supported resolutions and state per resolution: "render" starts a new paid render, "resume" and "restore" continue or download one already paid for. The user is always asked, even with auto-approve on. The result reports the queued job; use wait_for_jobs to follow it.',
   parameters: Type.Object({
     id: Type.String({ maxLength: 128 }),
     resolution: Type.Union([Type.Literal('1080p'), Type.Literal('4k')]),
@@ -74,13 +75,22 @@ export const renderSeedanceDraftTool = defineTool({
   run: ({ id, resolution }, context) => runPaidTool(async () => {
     const { host } = context;
     const item = findItem(host, id);
+    const draft = getVideoDraft(item);
+    if (!draft) throw new AgentToolError('not_a_draft', 'That item is not a draft video.');
+    const supported = getDraftFinalResolutions(draft.provider, item.metadata?.generation?.modelId);
+    if (!supported.includes(resolution as SeedanceFinalResolution)) {
+      throw new AgentToolError(
+        'unsupported_resolution',
+        `That draft only supports finalizing at: ${supported.map(formatSeedanceFinalResolution).join(', ')}.`,
+      );
+    }
     const stateOf = () => {
       const items = host.getSnapshot().items;
       const current = items.find(candidate => candidate.id === id);
       return current ? getDraftFinalState(items, current, resolution as SeedanceFinalResolution) : null;
     };
     const state = stateOf();
-    if (!state) throw new AgentToolError('not_a_draft', 'That item is not a Seedance draft video.');
+    if (!state) throw new AgentToolError('not_a_draft', 'That item is not a draft video.');
     if (state === 'on_canvas' || state === 'expired' || state === 'needs_user_recovery') {
       const [code, message] = STATE_ERRORS[state];
       throw new AgentToolError(code, message);

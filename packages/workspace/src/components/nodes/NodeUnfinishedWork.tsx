@@ -19,6 +19,7 @@ export const NodeUnfinishedWork = ({ item }: { item: CanvasImage }) => {
         <SeedanceDraftActions
           key={item.id}
           draft={draft}
+          modelId={item.metadata?.generation?.modelId}
           images={images}
           scrub={models.isBlind ? models.scrub : undefined}
           onRender={(resolution, recoveryId) => items.renderDraft(item.id, resolution, recoveryId)}

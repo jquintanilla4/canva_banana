@@ -31,11 +31,12 @@ import type { UseFalSettingsResult } from '../hooks/useFalSettings';
 import type { ImageDimensions } from '../types';
 import { resolveHappyWanSettings, type HappyWanSettings } from './happyWanConfig';
 import { isKlingV4VideoModel } from './klingV4Config';
+import { isKlingV45VideoModel } from './klingV45Config';
 
 type PromptBarModelFlagKey =
   | 'isVideoMode' | 'usingFal' | 'isNanoBananaModel'
   | 'isFlux3ImageModel' | 'isUpscaleModel'
-  | 'isKlingVideoModel' | 'isKlingV4VideoModel' | 'isKlingV3VideoModel' | 'isKlingO3VideoModel' | 'isKlingV3ControlVideoModel'
+  | 'isKlingVideoModel' | 'isKlingV4VideoModel' | 'isKlingV45VideoModel' | 'isKlingV3VideoModel' | 'isKlingO3VideoModel' | 'isKlingV3ControlVideoModel'
   | 'isWanAnimateVideoModel' | 'isLipsyncVideoModel' | 'isHeygenV3LipsyncVideoModel'
   | 'isGrokImagineVideoModel' | 'isVeo31VideoModel' | 'isWan27VideoModel'
   | 'isMiniMaxH3VideoModel' | 'isFlux3VideoModel' | 'isSeedance15VideoModel' | 'isSeedance2VideoModel'
@@ -61,6 +62,7 @@ export const derivePromptBarModelFlags = (
     isUpscaleModel: !isVideoMode && (modelId === CRYSTAL_UPSCALER_MODEL_ID || modelId === SEEDVR_UPSCALER_MODEL_ID),
     isKlingVideoModel: isVideoMode && modelId === KLING_VIDEO_MODEL_ID,
     isKlingV4VideoModel: isVideoMode && isKlingV4VideoModel(modelId),
+    isKlingV45VideoModel: isVideoMode && isKlingV45VideoModel(modelId),
     isKlingV3VideoModel: isVideoMode && modelId === KLING_V3_VIDEO_MODEL_ID,
     isKlingO3VideoModel: isVideoMode && isKlingO3VideoModelId(modelId),
     isKlingV3ControlVideoModel: isVideoMode && modelId === KLING_V3_CONTROL_VIDEO_MODEL_ID,
@@ -89,6 +91,7 @@ export const derivePromptBarModelFlags = (
 const PROMPT_BAR_VALUE_KEYS = [
   'falVideoDuration', 'klingVariant',
   'happyWan', 'klingV4Variant', 'klingV4Resolution', 'klingV4AspectRatio', 'klingV4Duration',
+  'klingV45Resolution', 'klingV45AspectRatio', 'klingV45Duration',
   'klingV3Duration', 'klingV3GenerateAudio', 'klingV3CfgScale', 'klingV3MultiPromptEnabled', 'klingV3Shot1Duration', 'klingV3Shot2Duration',
   'klingO3Variant', 'klingO3Duration', 'klingO3GenerateAudio', 'klingO3KeepAudio',
   'klingV3ControlKeepSound', 'klingV3ControlOrientation',
@@ -163,6 +166,9 @@ const createFooterPromptBarHandlers = (
   onKlingV4ResolutionChange: fal.handleKlingV4ResolutionChange,
   onKlingV4AspectRatioChange: fal.handleKlingV4AspectRatioChange,
   onKlingV4DurationChange: fal.handleKlingV4DurationChange,
+  onKlingV45ResolutionChange: fal.handleKlingV45ResolutionChange,
+  onKlingV45AspectRatioChange: fal.handleKlingV45AspectRatioChange,
+  onKlingV45DurationChange: fal.handleKlingV45DurationChange,
   onKlingV3DurationChange: fal.handleKlingV3DurationChange,
   onKlingV3GenerateAudioChange: fal.handleKlingV3GenerateAudioChange,
   onKlingV3CfgScaleChange: fal.handleKlingV3CfgScaleChange,
@@ -289,7 +295,10 @@ const deriveFirstFrameFlags = (
   flags: PromptBarModelFlags,
   values: PromptBarSettingsValues,
   hasFirstFrameImage: boolean,
+  hasLastFrameImage = false,
 ) => ({
+  klingV45UsesSourceAspectRatio: flags.isKlingV45VideoModel === true
+    && (hasFirstFrameImage || hasLastFrameImage),
   miniMaxH3UsesSourceAspectRatio: flags.isMiniMaxH3VideoModel === true
     && values.miniMaxH3Variant === 'standard'
     && hasFirstFrameImage,
@@ -309,6 +318,7 @@ export type FooterPromptBarInputParams = {
   fal: UseFalSettingsResult;
   flux3: FooterFlux3Handlers & { keyframeError?: string };
   hasFirstFrameImage: boolean;
+  hasLastFrameImage?: boolean;
   nanoBanana3Prompt?: string;
   nanoBanana3HasCanvasVideo?: boolean;
   ideogram46HasMask?: boolean;
@@ -326,6 +336,7 @@ export const buildFooterPromptBarControlsInput = ({
   fal,
   flux3,
   hasFirstFrameImage,
+  hasLastFrameImage,
   nanoBanana3Prompt,
   nanoBanana3HasCanvasVideo,
   ideogram46HasMask,
@@ -346,7 +357,7 @@ export const buildFooterPromptBarControlsInput = ({
     ...flags,
     ...values,
     ...(happyWanAction ? { happyWan: { ...resolveHappyWanSettings(fal.happyWan), action: happyWanAction } } : {}),
-    ...deriveFirstFrameFlags(fal.falModelId, flags, values, hasFirstFrameImage),
+    ...deriveFirstFrameFlags(fal.falModelId, flags, values, hasFirstFrameImage, hasLastFrameImage),
     gptImage26IsEditing: hasFirstFrameImage,
     ideogram46IsEditing: hasFirstFrameImage,
     nanoBanana3Prompt,

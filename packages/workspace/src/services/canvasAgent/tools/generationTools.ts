@@ -114,7 +114,7 @@ export const generateVideoTool = defineTool({
   toolClass: 'paid',
   description: 'Generate a video. firstFrameId becomes the primary selection (the start frame or main input), referenceIds follow it, and lastFrameId sets the end frame on models that take one. To animate a picture, pass it as firstFrameId. Models with a Reference variant (Seedance, MiniMax H3, Wan 2.7) pick the variant from these inputs; set it only to edit or extend a clip, or if asked. With referenceIds they use firstFrameId as a reference too, not as the start. FLUX 3 uses referenceIds in order as keyframes, each with a time setting. Get models from list_models and settings from get_generation_settings after switching. The user approves the cost first. Returns once the job is queued; use wait_for_jobs to wait for the result. HappyWan animates a still image passed as firstFrameId. With a video as firstFrameId it edits that video, or extends it when the prompt opens by asking to extend, continue, or lengthen the video, clip, shot, or scene (for example "Extend the video"). Do not open a still-image prompt with that wording. The result reports the chosen happyWanAction.',
   parameters: Type.Object({
-    prompt: promptParameter,
+    prompt: Type.Optional(Type.String({ maxLength: MAX_PROMPT_CHARS })),
     modelId: modelParameter,
     firstFrameId: Type.Optional(idParameter),
     lastFrameId: Type.Optional(idParameter),
@@ -125,7 +125,7 @@ export const generateVideoTool = defineTool({
     const references = withoutId(withoutId(referenceIds, firstFrameId), lastFrameId);
     const selectIds = [...(firstFrameId ? [firstFrameId] : []), ...references];
     const videoInputs = { firstFrameId, lastFrameId, referenceIds: references };
-    const outcome = await setUpPromptBar(context.host, { mode: 'video', modelId, selectIds, lastFrameId, prompt, settings, videoInputs });
+    const outcome = await setUpPromptBar(context.host, { mode: 'video', modelId, selectIds, lastFrameId, prompt: prompt ?? '', settings, videoInputs });
     return preparePromptBarRun(context.host, 'generate_video', 'queued', outcome);
   }, context),
 });

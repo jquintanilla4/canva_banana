@@ -56,6 +56,7 @@ import { getFlux3ModePolicy } from '../utils/flux3';
 import { getHappyWanReferenceLimits, HAPPY_WAN_PLACEHOLDERS, isHappyWanVideoModel, type HappyWanSettings } from './happyWanConfig';
 import type { NanoBanana3Mode } from './nanoBanana3Config';
 import { isKlingV4VideoModel } from './klingV4Config';
+import { isKlingV45VideoModel } from './klingV45Config';
 import { Tool } from '../types';
 import { getModelReferenceCapabilities } from './modelReferenceCapabilities';
 import {
@@ -104,6 +105,7 @@ export type ModelUiSelectionFlags = {
   happyWanAction?: HappyWanSettings['action'];
   klingV4GenerateMode: boolean;
   klingV4EditMode: boolean;
+  klingV45Mode: boolean;
   seedance15FflfMode: boolean;
   klingV3ControlVideoInputMode: boolean;
   veo31ExtendMode: boolean;
@@ -144,6 +146,7 @@ const DEFAULT_SELECTION: ModelUiSelectionFlags = {
   klingO3ReferenceMode: false,
   klingV4GenerateMode: false,
   klingV4EditMode: false,
+  klingV45Mode: false,
   seedance15FflfMode: false,
   klingV3ControlVideoInputMode: false,
   veo31ExtendMode: false,
@@ -295,6 +298,14 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
         promptPlaceholder: { key: HAPPY_WAN_PLACEHOLDERS[action] },
         selection: { happyWanAction: action },
       };
+    },
+  },
+  {
+    matches: isKlingV45VideoModel,
+    base: {
+      supportsTailFrame: true,
+      klingSuggestionsEnabled: true,
+      selection: { klingV45Mode: true },
     },
   },
   {

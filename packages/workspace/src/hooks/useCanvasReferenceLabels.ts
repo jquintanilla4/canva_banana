@@ -33,7 +33,8 @@ export const getReferenceLabelRules = (
     isEditMode: usesSourceVideo || selection.klingO3VideoInputMode || selection.klingV4EditMode,
     sourceVideoLabel: usesSourceVideo || selection.klingV4EditMode ? '@Video1' : 'Video',
     videoReferenceOffset: usesSourceVideo ? 1 : 0,
-    includeTailFrame: selection.flux3FflfMode,
+    includeTailFrame: selection.flux3FflfMode || selection.klingV45Mode,
+    useUnderscoreFrameLabels: selection.klingV45Mode,
   };
 };
 

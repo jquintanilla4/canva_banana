@@ -56,6 +56,8 @@ import { GPT_IMAGE_25_DEFAULTS } from '../services/gptImage25Config';
 import { getHappyWanAction, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, isKlingV4VideoModel, isKlingV4Duration, isKlingV4Variant } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings, serializeKlingV4GenerationOptions } from '../services/klingV4RunSettings';
+import { KLING_V45_DEFAULTS, isKlingV45VideoModel } from '../services/klingV45Config';
+import { resolveKlingV45RunSettings, serializeKlingV45GenerationOptions } from '../services/klingV45RunSettings';
 import { resolveGptImage25RunSettings, serializeGptImage25GenerationOptions } from '../services/gptImage25RunSettings';
 import { TOKENHUB_GPT_IMAGE_25_DEFAULTS, isTokenHubGptImage25Model } from '../services/tokenHubGptImage25Config';
 import { resolveTokenHubGptImage25RunSettingsFromOptions, serializeTokenHubGptImage25GenerationOptions } from '../services/tokenHubGptImage25RunSettings';
@@ -79,6 +81,10 @@ type TransferDefaultsRule = {
 // One rule per model (family); the first match wins. Video rules return complete
 // option sets; image rules are layered on top of the shared { numImages: 1 } base.
 const VIDEO_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
+  {
+    matches: isKlingV45VideoModel,
+    defaults: KLING_V45_DEFAULTS,
+  },
   {
     matches: isKlingV4VideoModel,
     defaults: restoredOptions => ({ ...KLING_V4_DEFAULTS, klingV4Duration: restoredOptions.klingV4Variant === 'edit' ? 'source' : KLING_V4_DEFAULTS.klingV4Duration }),
@@ -298,6 +304,17 @@ export const resolveGenerationTransferOptions = (
   }
   if (isHappyWanVideoModel(normalizedModelId)) {
     return { ...resolvedOptions, happyWan: resolveHappyWanSettings(resolvedOptions.happyWan, generation.modelId, getHappyWanAction(generation.prompt, Boolean(generation.sourceVideoId))) };
+  }
+  if (isKlingV45VideoModel(normalizedModelId)) {
+    const settings = resolveKlingV45RunSettings({
+      resolution: resolvedOptions.klingV45Resolution,
+      aspectRatio: resolvedOptions.klingV45AspectRatio,
+      duration: resolvedOptions.klingV45Duration,
+    });
+    return {
+      ...resolvedOptions,
+      ...serializeKlingV45GenerationOptions(settings),
+    };
   }
   if (isKlingV4VideoModel(normalizedModelId)) {
     const settings = resolveKlingV4RunSettings({

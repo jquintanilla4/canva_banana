@@ -58,6 +58,7 @@ import {
 import { getJimengMultiframeDisabledReason } from '../utils/jimengMultiframe';
 import { type getHappyWanInputConflict, HAPPY_WAN_PLACEHOLDERS, isHappyWanVideoModel, type HappyWanSettings } from '../services/happyWanConfig';
 import { isKlingV4VideoModel } from '../services/klingV4Config';
+import { isKlingV45PromptWithinLimit, isKlingV45VideoModel } from '../services/klingV45Config';
 import {
   SEEDANCE25_REFERENCE_AUDIO_LIMIT,
   SEEDANCE25_REFERENCE_IMAGE_LIMIT,
@@ -106,6 +107,7 @@ type Args = {
   falModelId: string;
   falNumImages: number;
   activePrimaryImage: unknown;
+  hasVideoLastFrameImage?: boolean;
   primarySelectionMediaType: 'image' | 'video' | 'audio' | null;
   hasSelectedStillImage: boolean;
   selectedMediaCount: number;
@@ -138,6 +140,7 @@ type BuildGenerationGuardArgsParams = {
   taggedReferenceImageCount: number;
   taggedReferenceVideoCount: number;
   activePrimaryImage: unknown;
+  hasVideoLastFrameImage?: boolean;
   primarySelectionMediaType: 'image' | 'video' | 'audio' | null;
   hasSelectedStillImage: boolean;
   selectedMediaCount: number;
@@ -166,6 +169,7 @@ export const buildGenerationGuardArgs = ({
   taggedReferenceImageCount,
   taggedReferenceVideoCount,
   activePrimaryImage,
+  hasVideoLastFrameImage,
   primarySelectionMediaType,
   hasSelectedStillImage,
   selectedMediaCount,
@@ -215,6 +219,7 @@ export const buildGenerationGuardArgs = ({
   falModelId: fal.falModelId,
   falNumImages: fal.falNumImages,
   activePrimaryImage,
+  hasVideoLastFrameImage,
   primarySelectionMediaType,
   hasSelectedStillImage,
   selectedMediaCount,
@@ -284,6 +289,7 @@ export function useGenerationGuards({
   falModelId,
   falNumImages,
   activePrimaryImage,
+  hasVideoLastFrameImage = false,
   primarySelectionMediaType,
   hasSelectedStillImage,
   selectedMediaCount,
@@ -302,6 +308,7 @@ export function useGenerationGuards({
   const isHappyWan = isVideoMode && isHappyWanVideoModel(falModelId);
   const happyWanUsesSource = isHappyWan && happyWanAction !== 'generate';
   const isKlingV4 = isVideoMode && isKlingV4VideoModel(falModelId);
+  const isKlingV45 = isVideoMode && isKlingV45VideoModel(falModelId);
   const isKlingV4EditMode = isKlingV4 && klingV4Variant === 'edit';
   const isWanVisionEnhancerVideoModel = isVideoMode && falModelId === WAN_VISION_ENHANCER_MODEL_ID;
   const isWanAnimateVideoModel = isVideoMode && falModelId === WAN_ANIMATE_MODEL_ID;
@@ -385,6 +392,15 @@ export function useGenerationGuards({
     && isKlingV3SmartVideoModel
     && primarySelectionMediaType !== null
     && !hasPrimaryImage;
+  const hasKlingV45UnsupportedSelection = apiProvider === 'fal'
+    && isVideoMode
+    && isKlingV45
+    && primarySelectionMediaType !== null
+    && !hasPrimaryImage;
+  const klingV45PromptTooLong = apiProvider === 'fal'
+    && isVideoMode
+    && isKlingV45
+    && !isKlingV45PromptWithinLimit(prompt);
   // Central place for prompt bar UX rules (disable states, placeholders) based on model/tool constraints.
   return (() => {
     const usingFal = apiProvider === 'fal';
@@ -447,12 +463,13 @@ export function useGenerationGuards({
       : null;
     const isWanPromptOptional = usingFal && (isWanVideoInputMode || (isWan27VideoModel && !isWan27ReferenceMode && !isWan27EditMode && hasPrimaryImage));
     const isKlingV3ControlPromptOptional = usingFal && isKlingV3ControlVideoModel; // Kling Control v3 prompt is optional.
+    const isKlingV45PromptOptional = usingFal && isKlingV45 && (hasPrimaryImage || hasVideoLastFrameImage);
     const isLipsyncPromptOptional = usingFal && isAudioInputMode;
     const isNanoBanana3PromptOptional = Boolean(nb3Guard?.promptOptional);
-    const requiresPrompt = !(usingFal && (isUpscaleModel || isNanoBanana3PromptOptional || isWanPromptOptional || isKlingV3ControlPromptOptional || isLipsyncPromptOptional || isJimengReferenceMode));
+    const requiresPrompt = !(usingFal && (isUpscaleModel || isNanoBanana3PromptOptional || isWanPromptOptional || isKlingV3ControlPromptOptional || isKlingV45PromptOptional || isLipsyncPromptOptional || isJimengReferenceMode));
     const isPromptMissing = requiresPrompt && promptEmpty;
     const requiresSelectedImageForUpscale = usingFal && isUpscaleModel && isTextToImage;
-    const requiresSelectedImageForVideo = usingFal && isVideoMode && !isHappyWan && !isKlingV4 && !isKlingV3SmartVideoModel && !isMiniMaxH3VideoModel && !isFlux3VideoModel && !isSeedance2VideoModel && !isSeedance25VideoModel && !isWan27VideoModel && !isVideoInputMode && !hasPrimaryImage && !isGrokImagineVideoEditMode;
+    const requiresSelectedImageForVideo = usingFal && isVideoMode && !isHappyWan && !isKlingV4 && !isKlingV45 && !isKlingV3SmartVideoModel && !isMiniMaxH3VideoModel && !isFlux3VideoModel && !isSeedance2VideoModel && !isSeedance25VideoModel && !isWan27VideoModel && !isVideoInputMode && !hasPrimaryImage && !isGrokImagineVideoEditMode;
     const requiresSelectedImageForWanAnimate = usingFal && isWanAnimateVideoModel && !hasWanAnimateStillImage;
     const requiresSelectedImageForKlingV3Control = usingFal && isKlingV3ControlVideoModel && !hasKlingV3ControlStillImage;
     const requiresSelectedImageForScail = usingFal && isScailVideoModel && !hasScailStillImage;
@@ -483,6 +500,8 @@ export function useGenerationGuards({
       hasFlux3SmartUnsupportedSelection ||
       hasWan27SmartUnsupportedSelection ||
       hasKlingV3UnsupportedSelection ||
+      hasKlingV45UnsupportedSelection ||
+      klingV45PromptTooLong ||
       requiresSelectedImageForUpscale ||
       requiresSelectedImageForVideo ||
       requiresSelectedImageForWanAnimate ||
@@ -495,6 +514,14 @@ export function useGenerationGuards({
     const promptPlaceholderText = (() => {
       if (isVideoMode) {
         if (isHappyWan) return t(HAPPY_WAN_PLACEHOLDERS[happyWanAction]);
+        if (isKlingV45) {
+          if (hasKlingV45UnsupportedSelection) {
+            return t('prompt.klingV45Still');
+          }
+          return hasPrimaryImage || hasVideoLastFrameImage
+            ? t('prompt.klingV45Frames')
+            : t('prompt.klingV45Text');
+        }
         if (isKlingV4) {
           return isKlingV4EditMode
             ? t('prompt.klingEditSource')
@@ -674,6 +701,8 @@ export function useGenerationGuards({
     const generationBlockedReason = retiredModelReason ?? ideogram46ValidationError ?? nanoBanana3ValidationError ?? flux3SmartUnsupportedSelectionReason
       ?? (usingFal && isHappyWan && happyWanInputConflict ? t(happyWanInputConflict) : null)
       ?? (usingFal && isKlingV4EditMode && !hasSourceVideo ? t('prompt.klingSourceRequired') : null)
+      ?? (hasKlingV45UnsupportedSelection ? t('prompt.klingV45Still') : null)
+      ?? (klingV45PromptTooLong ? t('generation.klingV45PromptLimit') : null)
       ?? (usingFal && isFlux3VideoModel ? flux3ValidationError : null)
       ?? jimengMultiframeDisabledReason;
 

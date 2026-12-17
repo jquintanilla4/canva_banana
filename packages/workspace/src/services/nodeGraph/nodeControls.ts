@@ -43,6 +43,7 @@ export const buildNodeControlsInput = (
   fal,
   flux3,
   hasFirstFrameImage: Boolean(ids.primaryImageId),
+  hasLastFrameImage: Boolean(ids.videoLastFrameImageId),
   nanoBanana3Prompt: prompt,
   nanoBanana3HasCanvasVideo: Boolean(ids.sourceVideoId),
   ideogram46HasMask: Boolean(ids.primaryImageId)

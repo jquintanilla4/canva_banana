@@ -5,6 +5,7 @@ export type UseKlingPromptMentionsArgs = {
   isKlingO3VideoModel: boolean;
   isKlingO3EditMode: boolean;
   isKlingV4VideoModel?: boolean;
+  isKlingV45VideoModel?: boolean;
   isMultimodalReferenceMode: boolean; // Seedance and H3 share one image/video/audio mention UX.
   isFlux3ImageModel?: boolean;
   referenceOrderLabels: Record<string, string> | null;
@@ -25,6 +26,7 @@ export const buildPromptMentions = ({
   isKlingO3VideoModel,
   isKlingO3EditMode,
   isKlingV4VideoModel = false,
+  isKlingV45VideoModel = false,
   isMultimodalReferenceMode,
   isFlux3ImageModel = false,
   referenceOrderLabels,
@@ -33,7 +35,7 @@ export const buildPromptMentions = ({
   hasSingleImageSelected,
   primarySelectionMediaType,
 }: UseKlingPromptMentionsArgs): UseKlingPromptMentionsResult => {
-  if (!isKlingO3VideoModel && !isKlingV4VideoModel && !isMultimodalReferenceMode && !isFlux3ImageModel) return NO_MENTIONS;
+  if (!isKlingO3VideoModel && !isKlingV4VideoModel && !isKlingV45VideoModel && !isMultimodalReferenceMode && !isFlux3ImageModel) return NO_MENTIONS;
   const labels = [
     ...Object.values(referenceOrderLabels ?? {}),
     ...Object.values(elementOrderLabels ?? {}).map(label => (label.startsWith('@') ? label : `@${label}`)),
@@ -50,6 +52,7 @@ export const useKlingPromptMentions = ({
   isKlingO3VideoModel,
   isKlingO3EditMode,
   isKlingV4VideoModel,
+  isKlingV45VideoModel,
   isMultimodalReferenceMode,
   isFlux3ImageModel,
   referenceOrderLabels,
@@ -58,9 +61,9 @@ export const useKlingPromptMentions = ({
   hasSingleImageSelected,
   primarySelectionMediaType,
 }: UseKlingPromptMentionsArgs): UseKlingPromptMentionsResult => useMemo(() => buildPromptMentions({
-  isKlingO3VideoModel, isKlingO3EditMode, isKlingV4VideoModel, isMultimodalReferenceMode, isFlux3ImageModel,
+  isKlingO3VideoModel, isKlingO3EditMode, isKlingV4VideoModel, isKlingV45VideoModel, isMultimodalReferenceMode, isFlux3ImageModel,
   referenceOrderLabels, elementOrderLabels, referenceImageIds, hasSingleImageSelected, primarySelectionMediaType,
 }), [
-  elementOrderLabels, hasSingleImageSelected, isFlux3ImageModel, isKlingO3EditMode, isKlingO3VideoModel, isKlingV4VideoModel,
+  elementOrderLabels, hasSingleImageSelected, isFlux3ImageModel, isKlingO3EditMode, isKlingO3VideoModel, isKlingV4VideoModel, isKlingV45VideoModel,
   isMultimodalReferenceMode, primarySelectionMediaType, referenceImageIds, referenceOrderLabels,
 ]);

@@ -39,6 +39,8 @@ import { createBrowserSnapshotWorkingSource } from '../services/browserSnapshotW
 import { isHappyWanVideoModel, resolveHappyWanSettings, type HappyWanPromptContext, type HappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, isKlingV4Variant } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings } from '../services/klingV4RunSettings';
+import { KLING_V45_DEFAULTS } from '../services/klingV45Config';
+import { resolveKlingV45RunSettings } from '../services/klingV45RunSettings';
 import { persistAutosaveSnapshot } from '../services/autosavePersistence';
 import { enqueueSnapshotAutosave } from '../services/snapshotAutosaveQueue';
 import { getAutosaveApprovedFileHandle, isFileSystemFileHandle } from '../services/fileSystemHandlePermissions';
@@ -475,6 +477,9 @@ export function useSnapshotIO({
     klingV4Resolution = KLING_V4_DEFAULTS.klingV4Resolution,
     klingV4AspectRatio = KLING_V4_DEFAULTS.klingV4AspectRatio,
     klingV4Duration = KLING_V4_DEFAULTS.klingV4Duration,
+    klingV45Resolution = KLING_V45_DEFAULTS.klingV45Resolution,
+    klingV45AspectRatio = KLING_V45_DEFAULTS.klingV45AspectRatio,
+    klingV45Duration = KLING_V45_DEFAULTS.klingV45Duration,
     jimengMultiframeDuration,
     jimengMultiframeResolution,
     jimengSessionId,
@@ -550,6 +555,9 @@ export function useSnapshotIO({
     setKlingV4Resolution = () => undefined,
     setKlingV4AspectRatio = () => undefined,
     setKlingV4Duration = () => undefined,
+    setKlingV45Resolution = () => undefined,
+    setKlingV45AspectRatio = () => undefined,
+    setKlingV45Duration = () => undefined,
     setJimengMultiframeDuration,
     setJimengMultiframeResolution,
     setJimengSessionId,
@@ -665,6 +673,9 @@ export function useSnapshotIO({
       klingV4Resolution,
       klingV4AspectRatio,
       klingV4Duration,
+      klingV45Resolution,
+      klingV45AspectRatio,
+      klingV45Duration,
       jimengMultiframeDuration,
       jimengMultiframeResolution,
       jimengSessionId,
@@ -762,6 +773,9 @@ export function useSnapshotIO({
     klingV4Resolution,
     klingV4AspectRatio,
     klingV4Duration,
+    klingV45Resolution,
+    klingV45AspectRatio,
+    klingV45Duration,
     jimengMultiframeDuration,
     jimengMultiframeResolution,
     jimengSessionId,
@@ -1314,6 +1328,14 @@ export function useSnapshotIO({
       setKlingV4Resolution(restoredKlingV4.resolution);
       setKlingV4AspectRatio(restoredKlingV4.aspectRatio);
       setKlingV4Duration(restoredKlingV4.duration);
+      const restoredKlingV45 = resolveKlingV45RunSettings({
+        resolution: meta?.klingV45Resolution,
+        aspectRatio: meta?.klingV45AspectRatio,
+        duration: meta?.klingV45Duration,
+      });
+      setKlingV45Resolution(restoredKlingV45.resolution);
+      setKlingV45AspectRatio(restoredKlingV45.aspectRatio);
+      setKlingV45Duration(restoredKlingV45.duration);
       if (meta) {
         const validAppMode: AppMode =
           meta.appMode === 'CANVAS'
@@ -1664,6 +1686,9 @@ export function useSnapshotIO({
     setKlingV4Resolution,
     setKlingV4AspectRatio,
     setKlingV4Duration,
+    setKlingV45Resolution,
+    setKlingV45AspectRatio,
+    setKlingV45Duration,
     setJimengMultiframeDuration,
     setJimengMultiframeResolution,
     setJimengSessionId,

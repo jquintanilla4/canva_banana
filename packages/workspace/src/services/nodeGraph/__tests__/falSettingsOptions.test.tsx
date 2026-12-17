@@ -83,6 +83,14 @@ describe('round trip', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('locks Kling 4.5 Preview aspect ratio to source when only an end frame is wired', () => {
+    const klingCase = VIDEO_CASES.find(candidate => candidate.modelId === 'kling/v4.5-preview');
+    expect(klingCase).toBeDefined();
+    const { readControls } = mountSettings(recipeOf(klingCase!, 'video'), { videoLastFrameImageId: 'end' });
+    settle();
+    expect(readControls().find(control => control.id === 'kling-v45-aspect-ratio-select')).toMatchObject({ disabled: true, value: 'source' });
+  });
+
   it.each(SWEEP)('$title keeps every choice of every control', ({ recipe, wiring }) => {
     const { result, onChange, readControls, rerender } = mountSettings(recipe, wiring.ids);
     const controls = readControls();

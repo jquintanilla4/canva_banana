@@ -3,6 +3,7 @@ import { GROK_IMAGINE_IMAGE_MODEL_ID } from '../../grokImageConfig';
 import { HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHappyWanSettings } from '../../happyWanConfig';
 import { IDEOGRAM_46_MODEL_ID } from '../../ideogram46Config';
 import { KLING_V4_VIDEO_MODEL_ID } from '../../klingV4Config';
+import { KLING_V45_VIDEO_MODEL_ID } from '../../klingV45Config';
 import { KREA_3_MODEL_ID } from '../../krea3Config';
 import {
   CRYSTAL_UPSCALER_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, FAL_SEEDANCE_2_VIDEO_MODEL_ID, FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX_3_VIDEO_MODEL_ID,
@@ -73,6 +74,7 @@ export const VIDEO_CASES: readonly ModelCase[] = [
   modelCase('Sync lipsync', SYNC_LIPSYNC_MODEL_ID, 'prompt sourceVideo! sourceAudio!'),
   modelCase('Kling 4 generate', KLING_V4_VIDEO_MODEL_ID, 'prompt start end references=image10,video5', { klingV4Variant: 'generate' }),
   modelCase('Kling 4 edit', KLING_V4_VIDEO_MODEL_ID, 'prompt sourceVideo! references=image10', { klingV4Variant: 'edit', klingV4Duration: 'source' }),
+  modelCase('Kling 4.5 Preview', KLING_V45_VIDEO_MODEL_ID, 'prompt start end'),
   ...[HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID].flatMap(modelId => (['generate', 'edit', 'extend'] as const).map(action => modelCase(
     `${modelId} ${action}`, modelId, 'prompt start end sourceVideo references=image50,video10,audio10', happyWan(action),
   ))),

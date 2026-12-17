@@ -87,10 +87,15 @@ export const normalizeSeedanceFinal = (value: unknown): SeedanceFinal | undefine
     ? { draftId: value.draftId, resolution: value.resolution }
     : undefined;
 
-export const createSeedanceDraft = (provider: SeedanceDraftProvider, draftId: string, submittedAt: number): SeedanceDraft => ({
+export const createSeedanceDraft = (
+  provider: SeedanceDraftProvider,
+  draftId: string,
+  submittedAt: number,
+  expiresAt?: number,
+): SeedanceDraft => ({
   provider,
   requestId: draftId,
-  expiresAt: submittedAt + SEEDANCE_DRAFT_TTL_MS,
+  expiresAt: isPositiveSafeInteger(expiresAt) ? expiresAt : submittedAt + SEEDANCE_DRAFT_TTL_MS,
 });
 
 export const getVideoDraft = (image: CanvasImage | null | undefined): SeedanceDraft | undefined => {

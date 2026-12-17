@@ -26,6 +26,7 @@ import { getNaturalSize, getVideoFileExtension, isVideoFileType, loadVolcengineV
 import { downloadVolcengineLastFrame, hasVolcengineLastFrame } from '../services/volcengineMedia';
 import { getWorkspaceSignal, workspaceFetch } from '../services/workspaceSession';
 import { findNonOverlappingPlacement, getImageBounds } from '../utils/canvasGeometry';
+import { englishMessage, renderUiMessage, type UiMessage } from '../localization/uiMessage';
 
 export type LastFrameOutcome =
   | { status: 'placed'; frameId: string }
@@ -37,7 +38,7 @@ type Options = {
   setState: Dispatch<SetStateAction<AppState>>;
   updateImagesMetadata: (update: (metadata: CanvasImage['metadata']) => CanvasImage['metadata']) => void;
   setFalJobs: Dispatch<SetStateAction<FalQueueJob[]>>;
-  setError: (error: string | null) => void;
+  setError: (error: UiMessage | null) => void;
   onGenerationPlaced?: (result: GenerationPlacedPayload) => void;
 };
 
@@ -133,7 +134,7 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
   }, [getCanvasDocument, setError, updateImagesMetadata]);
 
   const renderDraft = useCallback(async (imageId: string, resolution: SeedanceFinalResolution, recoveryId?: string, runObserver?: GenerationRunObserver) => {
-    const fail = (message: string) => {
+    const fail = (message: UiMessage) => {
       setError(message);
       runObserver?.onError?.(message);
     };
@@ -144,7 +145,8 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
     const generation = source?.metadata?.generation;
     const draft = getVideoDraft(source);
     if (!source || !generation || !draft) return;
-    const finalizer = getSeedanceDraftFinalizer(draft.provider);
+    const finalizer = getSeedanceDraftFinalizer(draft.provider, generation.modelId);
+    if (!finalizer.resolutions.includes(resolution)) return;
 
     const locked = await withDraftFinalizationLock(draft, resolution, async () => {
       if (!isOriginatingDocumentOpen()) return;
@@ -152,7 +154,7 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
       const currentImages = getCanvasDocument().images;
       if (!currentImages.some(image => image.id === imageId) || hasSeedanceFinalVideo(currentImages, draft.requestId, resolution)) return;
       if (!existing && Date.now() >= draft.expiresAt) {
-        fail('This Seedance Draft has expired. Generate a new Draft to render a final video.');
+        fail({ key: 'model.status.draftExpired' });
         return;
       }
       if (existing?.kind === 'submitting' ? !isSeedanceTaskId(recoveryId) : recoveryId !== undefined) return;
@@ -211,7 +213,7 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
         if (!isOriginatingDocumentOpen()) return;
         if (blob.type && !isVideoFileType(blob.type)) throw new Error(`${finalizer.providerLabel} did not return a video file.`);
         const extension = blob.type ? getVideoFileExtension(blob.type) : outputFormat;
-        const file = new File([blob], `seedance-final-${resolution}.${extension}`, { type: blob.type || (extension === 'mov' ? 'video/quicktime' : 'video/mp4') });
+        const file = new File([blob], `${finalizer.fileNamePrefix}-${resolution}.${extension}`, { type: blob.type || (extension === 'mov' ? 'video/quicktime' : 'video/mp4') });
         const { element } = await loadVolcengineVideoFromBlob(file);
         if (!isOriginatingDocumentOpen() || hasSeedanceFinalVideo(getCanvasDocument().images, draft.requestId, resolution)) {
           revokeVideoObjectUrl(element);
@@ -236,8 +238,14 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
           ...prev,
           images: [...prev.images, placeBeside(prev.images, final, prev.images.find(image => image.id === source.id) ?? source)],
         }));
-        onGenerationPlaced?.({ mediaIds: [final.id], mediaType: 'video', modelLabel });
-        runObserver?.onPlaced?.({ mediaIds: [final.id], mediaType: 'video', modelLabel, ...(generation.modelId ? { modelId: generation.modelId } : {}) });
+        const placedPayload: GenerationPlacedPayload = {
+          mediaIds: [final.id],
+          mediaType: 'video',
+          modelLabel,
+          ...(generation.modelId ? { modelId: generation.modelId } : {}),
+        };
+        onGenerationPlaced?.(placedPayload);
+        runObserver?.onPlaced?.(placedPayload);
         const frameUrl = result.lastFrameUrl;
         if (existing?.kind !== 'completed' && isOriginatingDocumentOpen() && returnsLastFrame && frameUrl) {
           await downloadLastFrame(final.id, requestId, version, () => frameUrl);
@@ -252,16 +260,17 @@ export const useSeedanceDraftFinalization = ({ getCanvasDocument, setState, upda
           saveTask({ kind: 'rejected', requestId });
         }
         if (signal?.aborted) return;
-        const message = unavailableTaskId && Date.now() < draft.expiresAt
+        const uiMessage: UiMessage = unavailableTaskId && Date.now() < draft.expiresAt
           ? `${finalizer.providerLabel} no longer has this final video. You can render it again from the draft.`
           : expiredRecovery
             ? `That ${finalizer.providerLabel} task expired. Check ${finalizer.providerLabel} for another task before clearing the pending render.`
-            : error instanceof Error ? error.message : 'Seedance Draft finalization failed.';
+            : error instanceof Error ? error.message : { key: 'model.status.draftFailed' };
+        const jobError = renderUiMessage(uiMessage, englishMessage);
         if (!remoteCompleted) setFalJobs(prev => prev.map(job => job.id === jobId ? {
-          ...job, status: 'FAILED', error: message, updatedAt: Date.now(),
+          ...job, status: 'FAILED', error: jobError, updatedAt: Date.now(),
         } : job));
-        runObserver?.onError?.(message);
-        if (isOriginatingDocumentOpen()) setError(message);
+        runObserver?.onError?.(uiMessage);
+        if (isOriginatingDocumentOpen()) setError(uiMessage);
       }
     });
     if (!locked && isOriginatingDocumentOpen()) fail('This draft render is already active.');

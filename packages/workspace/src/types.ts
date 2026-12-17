@@ -203,6 +203,13 @@ export type KlingV4Variant = 'generate' | 'edit';
 export type KlingV4Resolution = '720p' | '1080p';
 export type KlingV4AspectRatio = 'auto' | '16:9' | '9:16' | '1:1' | '21:9';
 export type KlingV4Duration = 'source' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15' | '16' | '17' | '18' | '19' | '20' | '21' | '22' | '23' | '24' | '25' | '26' | '27' | '28' | '29' | '30';
+export type KlingV45Resolution = '480p' | '1080p';
+export type KlingV45AspectRatio = 'auto' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9';
+export type KlingV45Duration =
+  | 'auto'
+  | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15'
+  | '16' | '17' | '18' | '19' | '20' | '21' | '22' | '23' | '24' | '25' | '26' | '27' | '28' | '29' | '30'
+  | '31' | '32' | '33' | '34' | '35' | '36' | '37' | '38' | '39' | '40' | '41' | '42' | '43' | '44' | '45';
 export type Flux3Variant = 'smart' | 'first-last-frame' | 'keyframes' | 'extend';
 export type Flux3AspectRatio = 'auto' | '21:9' | '2:1' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16';
 export type Flux3Resolution = '720p' | '1080p';
@@ -292,6 +299,9 @@ export type GenerationFalOptions = Partial<{
   klingV4Resolution: KlingV4Resolution;
   klingV4AspectRatio: KlingV4AspectRatio;
   klingV4Duration: KlingV4Duration;
+  klingV45Resolution: KlingV45Resolution;
+  klingV45AspectRatio: KlingV45AspectRatio;
+  klingV45Duration: KlingV45Duration;
   negativePrompt: string;
   wanTargetResolution: '720p' | '1080p';
   wanCreativity: 0 | 1 | 2 | 3 | 4;

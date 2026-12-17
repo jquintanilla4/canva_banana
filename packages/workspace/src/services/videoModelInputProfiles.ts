@@ -14,6 +14,7 @@ import {
 } from '../utils/seedance25References';
 import { getHappyWanProvider, getHappyWanReferenceLimits, isHappyWanVideoModel } from './happyWanConfig';
 import { isKlingV4VideoModel } from './klingV4Config';
+import { isKlingV45VideoModel } from './klingV45Config';
 import {
   FAL_SEEDANCE_25_VIDEO_MODEL_ID,
   FAL_SEEDANCE_2_VIDEO_MODEL_ID,
@@ -122,6 +123,14 @@ export const getVideoModelInputProfile = (
       maxImages: limits.images,
       maxVideos: limits.videos,
       maxAudios: limits.audios,
+      supportsTextOnly: true,
+    });
+  }
+
+  if (isKlingV45VideoModel(resolvedModelId)) {
+    return imageOnlyProfile(resolvedModelId, {
+      shiftImageRole: 'tail',
+      maxImages: 2,
       supportsTextOnly: true,
     });
   }

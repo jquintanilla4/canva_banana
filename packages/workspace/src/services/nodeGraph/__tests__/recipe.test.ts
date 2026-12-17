@@ -3,6 +3,7 @@ import { Tool, type CanvasImage, type GenerationInputs, type Path } from '../../
 import { resolveHappyWanSettings, HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID } from '../../happyWanConfig';
 import { IDEOGRAM_46_MODEL_ID } from '../../ideogram46Config';
 import { KLING_V4_VIDEO_MODEL_ID } from '../../klingV4Config';
+import { KLING_V45_VIDEO_MODEL_ID } from '../../klingV45Config';
 import {
   CRYSTAL_UPSCALER_MODEL_ID, FAL_SEEDANCE_2_VIDEO_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, GPT_IMAGE_26_MODEL_ID, GROK_IMAGINE_VIDEO_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID, JIMENG_SEEDANCE_25_VIDEO_MODEL_ID, JIMENG_SEEDANCE_2_VIDEO_MODEL_ID, NANO_BANANA_PRO_EDIT_MODEL_ID,
@@ -235,6 +236,12 @@ describe('runs that stay blocked', () => {
   it('lets Jimeng Seedance 2.5 run from a voice alone, without a prompt', () => {
     const plan = planOf(video(JIMENG_SEEDANCE_25_VIDEO_MODEL_ID, { seedance25Variant: 'reference' }, { prompt: '' }), [['voice', 'references']]);
     expect(inputsOf(plan)).toMatchObject({ prompt: '', referenceAudioIds: ['voice'] });
+  });
+
+  it('lets Kling 4.5 Preview run with an end frame alone and optional prompt, while requiring a prompt for text-to-video', () => {
+    const endOnly = planOf(video(KLING_V45_VIDEO_MODEL_ID, {}, { prompt: '' }), [['a', 'end']]);
+    expect(inputsOf(endOnly)).toMatchObject({ prompt: '', videoLastFrameImageId: 'a' });
+    expect(reasonOf(planOf(video(KLING_V45_VIDEO_MODEL_ID, {}, { prompt: '  ' }), []))).toEqual({ code: 'prompt_required' });
   });
 
   it('names nodes that cannot run', () => {

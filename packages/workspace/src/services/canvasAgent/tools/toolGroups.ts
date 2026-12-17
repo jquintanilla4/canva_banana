@@ -25,7 +25,7 @@ export const CORE_TOOL_NAMES: readonly string[] = [
 export type ToolGroup = { name: string; summary: string; tools: readonly string[] };
 
 export const TOOL_GROUPS: readonly ToolGroup[] = [
-  { name: 'jobs', summary: 'make variations, run a generated item again with its saved inputs, render a Seedance draft as a final video, list and retry generation jobs', tools: ['list_jobs', 'retry_job', 'create_variations', 'rerun_item', 'render_seedance_draft'] },
+  { name: 'jobs', summary: 'make variations, run a generated item again with its saved inputs, render a draft video as a final video, list and retry generation jobs', tools: ['list_jobs', 'retry_job', 'create_variations', 'rerun_item', 'render_seedance_draft'] },
   { name: 'edit', summary: 'move, resize, rotate, duplicate or crop items, change their pixel size, add or remove favorites (stars), change which items are drawn in front', tools: ['transform_items', 'edit_items'] },
   { name: 'draw', summary: 'draw strokes on a picture to mark what an edit should change (circle, arrow, scribble), clear strokes, place bounding boxes that say what goes where in the next image', tools: ['view_grid', 'draw_strokes', 'clear_strokes', 'bounding_boxes'] },
   { name: 'media', summary: 'save or download a video frame (first, last, current or at a time), assign or remove a start, end or reference frame, download a trimmed video copy, play, pause or jump to a time in a video or audio item; fetch a missing last frame again', tools: ['video_frame', 'media_playback'] },

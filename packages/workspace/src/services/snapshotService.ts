@@ -30,6 +30,7 @@ import { resolveNanoBanana3Settings } from './nanoBanana3Config';
 import { isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGrokImageOutputFormat } from './grokImageConfig';
 import { getHappyWanProvider, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from './happyWanConfig';
 import { isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from './klingV4Config';
+import { isKlingV45Resolution, isKlingV45AspectRatio, isKlingV45Duration } from './klingV45Config';
 import type {
   ApiProviderId,
   AppMode,
@@ -431,6 +432,9 @@ export type SnapshotMetaState = {
   klingV4Resolution?: string;
   klingV4AspectRatio?: string;
   klingV4Duration?: string;
+  klingV45Resolution?: string;
+  klingV45AspectRatio?: string;
+  klingV45Duration?: string;
   klingV3Duration?: string;
   klingV3GenerateAudio?: boolean;
   klingV3CfgScale?: string;
@@ -1648,6 +1652,9 @@ export const restoreSnapshotFromFile = async (
         klingV4Resolution: isKlingV4Resolution(meta.klingV4Resolution) ? meta.klingV4Resolution : undefined,
         klingV4AspectRatio: isKlingV4AspectRatio(meta.klingV4AspectRatio) ? meta.klingV4AspectRatio : undefined,
         klingV4Duration: isKlingV4Duration(meta.klingV4Duration) ? meta.klingV4Duration : undefined,
+        klingV45Resolution: isKlingV45Resolution(meta.klingV45Resolution) ? meta.klingV45Resolution : undefined,
+        klingV45AspectRatio: isKlingV45AspectRatio(meta.klingV45AspectRatio) ? meta.klingV45AspectRatio : undefined,
+        klingV45Duration: isKlingV45Duration(meta.klingV45Duration) ? meta.klingV45Duration : undefined,
         flux3KeyframeTimings: parseFlux3KeyframeTimings((meta as { flux3KeyframeTimings?: unknown }).flux3KeyframeTimings),
       }
     : meta;
@@ -1739,6 +1746,9 @@ export const normalizeSnapshotImageMetadata = (
       if (isKlingV4Resolution(typed.klingV4Resolution)) normalizedOptions.klingV4Resolution = typed.klingV4Resolution;
       if (isKlingV4AspectRatio(typed.klingV4AspectRatio)) normalizedOptions.klingV4AspectRatio = typed.klingV4AspectRatio;
       if (isKlingV4Duration(typed.klingV4Duration)) normalizedOptions.klingV4Duration = typed.klingV4Duration;
+      if (isKlingV45Resolution(typed.klingV45Resolution)) normalizedOptions.klingV45Resolution = typed.klingV45Resolution;
+      if (isKlingV45AspectRatio(typed.klingV45AspectRatio)) normalizedOptions.klingV45AspectRatio = typed.klingV45AspectRatio;
+      if (isKlingV45Duration(typed.klingV45Duration)) normalizedOptions.klingV45Duration = typed.klingV45Duration;
       if (isFalImageSizeSelectionValue((typed as { imageSizeSelection?: unknown }).imageSizeSelection)) {
         normalizedOptions.imageSizeSelection = typed.imageSizeSelection;
       }

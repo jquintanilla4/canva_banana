@@ -34,6 +34,7 @@ import { useLocale } from '../localization/LocaleProvider';
 import { getHappyWanReferenceLimits, isHappyWanVideoModel } from '../services/happyWanConfig';
 import { isNanoBanana3Model, type NanoBanana3Settings } from '../services/nanoBanana3Config';
 import { isKlingV4VideoModel, KLING_V4_REFERENCE_IMAGE_LIMIT, KLING_V4_REFERENCE_VIDEO_LIMIT, KLING_V4_REFERENCE_TOTAL_LIMIT } from '../services/klingV4Config';
+import { isKlingV45VideoModel } from '../services/klingV45Config';
 
 type SelectionFalSettings = Pick<
   UseFalSettingsResult,
@@ -153,6 +154,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
   const isHappyWan = isFalProvider && falModelMode === 'video' && isHappyWanVideoModel(falVideoModelId);
   const isNanoBanana3CreateMode = isFalProvider && falModelMode === 'image' && isNanoBanana3Model(falModelId) && (nanoBanana3?.mode ?? 'create') === 'create';
   const isKlingV4 = isFalProvider && falModelMode === 'video' && isKlingV4VideoModel(falVideoModelId);
+  const isKlingV45Mode = isFalProvider && falModelMode === 'video' && isKlingV45VideoModel(falVideoModelId);
   const isKlingV4GenerateMode = isKlingV4 && klingV4Variant === 'generate';
   const isKlingV4EditMode = isKlingV4 && klingV4Variant === 'edit';
 
@@ -358,6 +360,13 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
         ...multimodalReferenceLimits,
       };
     }
+    if (isKlingV45Mode) {
+      return {
+        images: NO_REFERENCE_LIMIT,
+        videos: NO_REFERENCE_LIMIT,
+        audios: NO_REFERENCE_LIMIT,
+      };
+    }
     if (isMiniMaxH3StandardMode) {
       return {
         images: NO_REFERENCE_LIMIT,
@@ -407,7 +416,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
       videos: NO_REFERENCE_LIMIT,
       audios: NO_REFERENCE_LIMIT,
     };
-  }, [falModelId, isFalProvider, isFalSeedance2SmartMode, isFlux3KeyframesMode, isFlux3VideoModel, isMiniMaxH3StandardMode, isMultimodalReferenceMode, isSeedance25SmartMode, isWan27EditMode, isWan27ReferenceMode, multimodalReferenceLimits, tool]);
+  }, [falModelId, isFalProvider, isFalSeedance2SmartMode, isFlux3KeyframesMode, isFlux3VideoModel, isKlingV45Mode, isMiniMaxH3StandardMode, isMultimodalReferenceMode, isSeedance25SmartMode, isWan27EditMode, isWan27ReferenceMode, multimodalReferenceLimits, tool]);
 
   const assignVideoFrame = useCallback((role: VideoFrameRole, image: CanvasImage, videoId: string): string[] | null => {
     const sourceIsInput = (sourceVideoId === videoId && (isVideoInputMode || happyWanUsesSource))
@@ -499,16 +508,16 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
   }, [isKlingO3VideoModel, isMultimodalReferenceMode, multimodalReferenceLabel, onError, onReferenceLimit, referenceAudioIds.length, referenceImageIds.length, referenceLimits, referenceVideoIds.length]);
 
   useEffect(() => {
-    if ((!isSeedance25SmartMode && !isFalSeedance2SmartMode) || selectedImageIds.length <= 1) {
+    if ((!isSeedance25SmartMode && !isFalSeedance2SmartMode && !isKlingV45Mode) || selectedImageIds.length <= 1) {
       return;
     }
     const primarySelection = images.find(image => image.id === selectedImageIds[0]);
     if (!isImageCanvasMedia(primarySelection)) {
-      return; // Keep unsupported video or audio selections visible so the existing guard can explain them.
+      return;
     }
-    setSelectedImageIds(prevIds => prevIds.length > 1 ? [prevIds[0]] : prevIds); // Smart uses one selected still; the end frame has its own explicit role.
+    setSelectedImageIds(prevIds => prevIds.length > 1 ? [prevIds[0]] : prevIds);
     onReferenceLimit(0);
-  }, [images, isFalSeedance2SmartMode, isSeedance25SmartMode, onReferenceLimit, selectedImageIds]);
+  }, [images, isFalSeedance2SmartMode, isKlingV45Mode, isSeedance25SmartMode, onReferenceLimit, selectedImageIds]);
 
   useEffect(() => {
     if (!primaryImageId) {
@@ -756,7 +765,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     }
 
     if (lastFrame) {
-      if (happyWanAction !== 'generate' && !isKlingV4GenerateMode && !isKlingProVideoSelection && !isKlingV3SmartMode && !isKlingO3ReferenceMode && !isWan27SmartMode && !isSeedance15FflfMode && !isSeedance2SmartMode && !isSeedance25SmartMode && !isMiniMaxH3StandardMode && !isVeo31TailCapable && !isFlux3TailCapable) {
+      if (happyWanAction !== 'generate' && !isKlingV4GenerateMode && !isKlingV45Mode && !isKlingProVideoSelection && !isKlingV3SmartMode && !isKlingO3ReferenceMode && !isWan27SmartMode && !isSeedance15FflfMode && !isSeedance2SmartMode && !isSeedance25SmartMode && !isMiniMaxH3StandardMode && !isVeo31TailCapable && !isFlux3TailCapable) {
         return;
       }
       if (!imageId) {
@@ -1000,6 +1009,7 @@ export const useSelectionState = (options: SelectionOptions): SelectionStateResu
     isHappyWan,
     isKlingProVideoSelection,
     isKlingV4GenerateMode,
+    isKlingV45Mode,
     isKlingV4EditMode,
     isKlingV3SmartMode,
     isKlingO3ReferenceMode,

@@ -67,7 +67,7 @@ import type {
   WanCreativity,
   WanTargetResolution,
 } from './modelConfig';
-import type { NanoBananaThinkingLevel, GptImage25Variant, GptImage25Background, GptImage25Quality, Ideogram46Quality, Ideogram46EditPrecision, Ideogram46Background, Ideogram46AnnotationMode, Ideogram46ContextWindow, Ideogram46ContextWindowBox, ImageDimensions, Flux3AspectRatio, Flux3Duration, Flux3ImageAspectRatio, Flux3ImageResolution, Flux3KeyframeTiming, Flux3Resolution, Flux3Variant, KlingV4Variant, KlingV4Resolution, KlingV4AspectRatio, KlingV4Duration } from '../types';
+import type { NanoBananaThinkingLevel, GptImage25Variant, GptImage25Background, GptImage25Quality, Ideogram46Quality, Ideogram46EditPrecision, Ideogram46Background, Ideogram46AnnotationMode, Ideogram46ContextWindow, Ideogram46ContextWindowBox, ImageDimensions, Flux3AspectRatio, Flux3Duration, Flux3ImageAspectRatio, Flux3ImageResolution, Flux3KeyframeTiming, Flux3Resolution, Flux3Variant, KlingV4Variant, KlingV4Resolution, KlingV4AspectRatio, KlingV4Duration, KlingV45Resolution, KlingV45AspectRatio, KlingV45Duration } from '../types';
 import { isIdeogram46Model } from './ideogram46Config';
 import { buildIdeogram46Controls } from './promptBar/ideogram46Controls';
 import { buildNanoBananaControls } from './promptBar/nanoBananaControls';
@@ -83,6 +83,8 @@ import { buildHappyWanControls } from './promptBar/happyWanControls';
 import { getHappyWanProvider, isHappyWanVideoModel, resolveHappyWanSettings, type HappyWanSettings } from './happyWanConfig';
 import { buildKlingV4Controls } from './promptBar/klingV4Controls';
 import { isKlingV4VideoModel } from './klingV4Config';
+import { buildKlingV45Controls } from './promptBar/klingV45Controls';
+import { isKlingV45VideoModel } from './klingV45Config';
 import type {
   PromptBarControl as PromptBarModelControl,
   PromptBarControlOption,
@@ -788,6 +790,7 @@ export type PromptBarControlsInput = {
   isUpscaleModel: boolean;
   isKlingVideoModel: boolean;
   isKlingV4VideoModel?: boolean;
+  isKlingV45VideoModel?: boolean;
   isKlingV3VideoModel: boolean;
   isKlingO3VideoModel: boolean;
   isKlingV3ControlVideoModel: boolean;
@@ -813,6 +816,10 @@ export type PromptBarControlsInput = {
   klingV4Resolution?: KlingV4Resolution;
   klingV4AspectRatio?: KlingV4AspectRatio;
   klingV4Duration?: KlingV4Duration;
+  klingV45Resolution?: KlingV45Resolution;
+  klingV45AspectRatio?: KlingV45AspectRatio;
+  klingV45Duration?: KlingV45Duration;
+  klingV45UsesSourceAspectRatio?: boolean;
   klingV3Duration: KlingV3DurationSelectionValue;
   klingV3GenerateAudio: boolean;
   klingV3CfgScale: KlingV3CfgScaleSelectionValue;
@@ -950,6 +957,9 @@ export type PromptBarControlsInput = {
   onKlingV4ResolutionChange: (value: string) => void;
   onKlingV4AspectRatioChange: (value: string) => void;
   onKlingV4DurationChange: (value: string) => void;
+  onKlingV45ResolutionChange?: (value: string) => void;
+  onKlingV45AspectRatioChange?: (value: string) => void;
+  onKlingV45DurationChange?: (value: string) => void;
   onKlingV3DurationChange: (value: string) => void;
   onKlingV3GenerateAudioChange: (value: boolean) => void;
   onKlingV3CfgScaleChange: (value: string) => void;
@@ -1353,6 +1363,19 @@ export const buildPromptBarModelControls = (
       resolveHappyWanSettings(input.happyWan, input.falModelId), input.onHappyWanChange, isLoading,
       getHappyWanProvider(input.falModelId),
     ));
+  }
+
+  if (usingFal && isVideoMode && isKlingV45VideoModel(input.falModelId)) {
+    controls.push(...buildKlingV45Controls({
+      isLoading,
+      resolution: input.klingV45Resolution,
+      aspectRatio: input.klingV45AspectRatio,
+      duration: input.klingV45Duration,
+      usesSourceAspectRatio: input.klingV45UsesSourceAspectRatio,
+      onResolutionChange: input.onKlingV45ResolutionChange ?? (() => undefined),
+      onAspectRatioChange: input.onKlingV45AspectRatioChange ?? (() => undefined),
+      onDurationChange: input.onKlingV45DurationChange ?? (() => undefined),
+    }));
   }
 
   if (usingFal && isVideoMode && isKlingV4VideoModel(input.falModelId)) {

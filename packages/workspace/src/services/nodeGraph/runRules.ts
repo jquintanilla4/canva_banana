@@ -4,6 +4,7 @@ import type { GenerationTransferOptions } from '../../utils/generationTransferSe
 import { hasAnnotationPaths } from '../fal/media';
 import { getHappyWanInputConflict, getHappyWanReferenceLimits, isHappyWanVideoModel } from '../happyWanConfig';
 import { isKlingV4VideoModel } from '../klingV4Config';
+import { isKlingV45VideoModel } from '../klingV45Config';
 import {
   GROK_IMAGINE_VIDEO_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
@@ -56,10 +57,11 @@ const PROMPT_OPTIONAL_VIDEO_MODELS: ReadonlySet<string> = new Set([
 
 const PROMPT_OPTIONAL_NANO_BANANA_3_MODES: ReadonlySet<string> = new Set(['upsample', 'layers', 'perception']);
 
-const isPromptOptional = ({ recipe, options, splitsLayers }: RunRuleInput): boolean => {
+const isPromptOptional = ({ recipe, options, wiredPorts, splitsLayers }: RunRuleInput): boolean => {
   if (splitsLayers) return true;
   const { modelId } = recipe;
   if (isUpscalerModel(modelId) || PROMPT_OPTIONAL_VIDEO_MODELS.has(modelId)) return true;
+  if (isKlingV45VideoModel(modelId)) return wiredPorts.has('start') || wiredPorts.has('end');
   if (modelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID) return options.seedance2Variant === 'reference';
   if (modelId === JIMENG_SEEDANCE_25_VIDEO_MODEL_ID) return options.seedance25Variant === 'reference';
   if (!isNanoBanana3Model(modelId)) return false;
@@ -186,6 +188,7 @@ const findVideoFailure = (input: RunRuleInput): NodeRunFailure | null => {
   if (modelId === GROK_IMAGINE_VIDEO_MODEL_ID) return findGrokVideoFailure(input);
   const modelFailure = isKlingV4VideoModel(modelId) ? findKlingV4Failure(input) : findReferenceMediaFailure(input);
   if (modelFailure) return modelFailure;
+  if (isKlingV45VideoModel(modelId)) return null;
   return wiredPorts.has('end') && !wiredPorts.has('start') ? { code: 'input_required', port: 'start' } : null;
 };
 

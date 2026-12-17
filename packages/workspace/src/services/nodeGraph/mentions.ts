@@ -2,7 +2,7 @@ import { buildElementOrderLabels, buildReferenceOrderLabels } from '../../hooks/
 import { getReferenceLabelRules } from '../../hooks/useCanvasReferenceLabels';
 import { buildPromptMentions } from '../../hooks/useKlingPromptMentions';
 import { buildFlux3RunPlan } from '../../utils/flux3';
-import { FLUX_3_VIDEO_MODEL_ID, KLING_O3_VIDEO_MODEL_IDS, SEEDANCE_2_VIDEO_MODEL_ID, isKlingV4VideoModel, normalizeFalModelId } from '../modelConfig';
+import { FLUX_3_VIDEO_MODEL_ID, KLING_O3_VIDEO_MODEL_IDS, SEEDANCE_2_VIDEO_MODEL_ID, isKlingV4VideoModel, isKlingV45VideoModel, normalizeFalModelId } from '../modelConfig';
 import { getActiveVolcengineSettings, getVolcengineAssetMentions } from '../volcengineSettings';
 import { getRegions, supportsDrawing } from './drawings';
 import { getRecipeCapabilities } from './nodeCapabilities';
@@ -48,6 +48,7 @@ export const listMentionOptions = (recipe: NodeRecipe, prompt: string, ids: Node
     isKlingO3VideoModel: isKlingO3,
     isKlingO3EditMode: isKlingO3 && selection.klingO3VideoInputMode,
     isKlingV4VideoModel: isKlingV4VideoModel(modelId),
+    isKlingV45VideoModel: isKlingV45VideoModel(modelId),
     isMultimodalReferenceMode: isMultimodal,
     isFlux3ImageModel: isFluxImage,
     referenceOrderLabels: buildReferenceOrderLabels({

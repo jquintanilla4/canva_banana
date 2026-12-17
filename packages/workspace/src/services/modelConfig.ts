@@ -34,6 +34,7 @@ import { TOKENHUB_NANO_BANANA_21_MODEL_ID, TOKENHUB_NANO_BANANA_MAX_OUTPUT_IMAGE
 import { KREA_3_MODEL_ID, KREA_3_MAX_INPUTS, getKrea3SelectorModelId } from './krea3Config';
 export { KREA_3_MODEL_ID, isKrea3Model } from './krea3Config';
 import { KLING_V4_VIDEO_MODEL_ID, isKlingV4VideoModel } from './klingV4Config';
+import { KLING_V45_VIDEO_MODEL_ID, isKlingV45VideoModel } from './klingV45Config';
 import { getHappyWanReferenceLimits, HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, isHappyWanVideoModel } from './happyWanConfig';
 import { RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID } from './recraftConfig';
 export * from './recraftConfig';
@@ -43,6 +44,7 @@ import { FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX3_IMAGE_MAX_INPUTS, getFlux3ImageSel
 export { FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX_3_EDIT_IMAGE_MODEL_ID, FLUX3_IMAGE_ASPECT_RATIO_OPTIONS, FLUX3_IMAGE_RESOLUTION_OPTIONS, isFlux3ImageAspectRatio, isFlux3ImageResolution } from './flux3ImageConfig';
 export { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_25_IMAGE_SIZE_OPTIONS, GPT_IMAGE_25_DEFAULTS, GPT_IMAGE_25_VARIANT_OPTIONS, GPT_IMAGE_25_BACKGROUND_OPTIONS, GPT_IMAGE_25_QUALITY_OPTIONS, isGptImage25Model, isGptImage25Variant, isGptImage25Background, isGptImage25Quality, getGptImage25Endpoint } from './gptImage25Config';
 export { KLING_V4_VIDEO_MODEL_ID, KLING_V4_TEXT_TO_VIDEO_MODEL_ID, KLING_V4_IMAGE_TO_VIDEO_MODEL_ID, KLING_V4_REFERENCE_TO_VIDEO_MODEL_ID, KLING_V4_EDIT_VIDEO_MODEL_ID, isKlingV4VideoModel } from './klingV4Config';
+export { KLING_V45_VIDEO_MODEL_ID, KLING_V45_TEXT_TO_VIDEO_MODEL_ID, KLING_V45_IMAGE_TO_VIDEO_MODEL_ID, KLING_V45_DRAFT_TO_VIDEO_MODEL_ID, isKlingV45VideoModel } from './klingV45Config';
 export * from './ideogram46Config';
 
 // Central registry of supported model IDs plus helpers for validation/labeling in the UI.
@@ -175,6 +177,7 @@ const FAL_VIDEO_MODEL_OPTIONS_BASE = [
   { value: KLING_V3_CONTROL_VIDEO_MODEL_ID, label: 'Kling 3.0 Control' },
   { value: KLING_V3_VIDEO_MODEL_ID, label: 'Kling 3.0 Pro' },
   { value: KLING_V4_VIDEO_MODEL_ID, label: 'Kling v4' },
+  { value: KLING_V45_VIDEO_MODEL_ID, label: 'Kling 4.5 Preview' },
   { value: HAPPY_WAN_VIDEO_MODEL_ID, label: 'HappyWan', labelKey: 'model.option.happyWan' },
   { value: QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, label: 'HappyWan (QW)', labelKey: 'model.option.happyWanQianwen' },
   { value: KLING_O3_VIDEO_MODEL_ID, label: 'Kling O3 Video' },
@@ -1109,6 +1112,7 @@ export const normalizeFalModelId = (value: string | undefined): FalModelId | und
   if (isSeedream55Model(value)) return SEEDREAM_55_MODEL_ID;
   if (isGptImage26Model(value)) return GPT_IMAGE_26_MODEL_ID;
   if (isGptImage25Model(value)) return GPT_IMAGE_25_MODEL_ID;
+  if (isKlingV45VideoModel(value)) return KLING_V45_VIDEO_MODEL_ID;
   if (isKlingV4VideoModel(value)) return KLING_V4_VIDEO_MODEL_ID;
   if (value === QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID) return QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID;
   if (isHappyWanVideoModel(value)) return HAPPY_WAN_VIDEO_MODEL_ID;
@@ -1240,6 +1244,7 @@ export const MODEL_REFERENCE_IMAGE_LIMITS: Partial<Record<FalModelId | typeof KL
   [HAPPY_WAN_VIDEO_MODEL_ID]: getHappyWanReferenceLimits('generate').images,
   [QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID]: getHappyWanReferenceLimits('generate').images,
   [KLING_V4_VIDEO_MODEL_ID]: 10, // Reference generation accepts ten images total.
+  [KLING_V45_VIDEO_MODEL_ID]: 0,
   [KLING_V3_CONTROL_VIDEO_MODEL_ID]: 0,
   [WAN_ANIMATE_MODEL_ID]: 0,
   [WAN_VISION_ENHANCER_MODEL_ID]: 0,

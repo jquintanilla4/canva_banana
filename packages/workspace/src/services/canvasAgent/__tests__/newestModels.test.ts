@@ -13,7 +13,8 @@ const newestLabels = (mode: 'image' | 'video') => {
 describe('newest model of each family', () => {
   it('picks the newest fal version from the real image and video models', () => {
     expect(newestLabels('image')).toEqual(['GPT Image 2.6 Sunburst', 'NanoBanana 3', 'Seedream 5.5']);
-    expect(newestLabels('video')).toEqual(expect.arrayContaining(['HappyWan', 'Seedance 2.5 (FAL)']));
+    expect(newestLabels('video')).toEqual(expect.arrayContaining(['HappyWan', 'Kling 4.5 Preview', 'Seedance 2.5 (FAL)']));
+    expect(newestLabels('video').filter(label => label.startsWith('Kling'))).toEqual(['Kling 4.5 Preview']);
     expect(newestLabels('video').filter(label => label.startsWith('Seedance'))).toEqual(['Seedance 2.5 (FAL)']);
   });
 

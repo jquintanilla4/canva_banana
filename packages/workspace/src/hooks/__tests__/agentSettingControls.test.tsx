@@ -7,6 +7,7 @@ import { buildPromptBarModelControls } from '../../services/promptBarConfig';
 import { buildFooterPromptBarControlsInput } from '../../services/promptBarSettingsView';
 import { RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID } from '../../services/recraftConfig';
 import { IDEOGRAM_46_MODEL_ID } from '../../services/ideogram46Config';
+import { KLING_V45_VIDEO_MODEL_ID } from '../../services/klingV45Config';
 import { NANO_BANANA_3_MODEL_ID } from '../../services/nanoBanana3Config';
 import { getSeedance2VolcengineModelCapabilities } from '../../services/volcengineModels';
 import { expandSettingControls } from '../../services/canvasAgent/settingControls';
@@ -30,7 +31,7 @@ const item = (id: string, mediaType: 'image' | 'video' = 'image') => ({
 const ITEMS = [item('a'), item('b'), item('c'), item('clip', 'video')];
 const DOCUMENT = { version: 1, images: ITEMS, state: { paths: [] } };
 const NOOP = () => {};
-const MODELS = { image: [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, IDEOGRAM_46_MODEL_ID, NANO_BANANA_3_MODEL_ID], video: [FLUX_3_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID] };
+const MODELS = { image: [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, IDEOGRAM_46_MODEL_ID, NANO_BANANA_3_MODEL_ID], video: [FLUX_3_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID, KLING_V45_VIDEO_MODEL_ID] };
 const DRAFT_VERSION = SEEDANCE2_VOLCENGINE_MODEL_OPTIONS.find(option => getSeedance2VolcengineModelCapabilities(option.value).supportsDraft)?.value ?? '';
 
 const setup = ({ locale = 'en', blind = false }: { locale?: Locale; blind?: boolean } = {}) => {
@@ -47,6 +48,7 @@ const setup = ({ locale = 'en', blind = false }: { locale?: Locale; blind?: bool
       apiProvider: 'fal', fal, nanoBanana3Prompt: prompt,
       flux3: { keyframeError: flux3.keyframeError ?? undefined, onFlux3DurationChange: flux3.handleDurationChange, onFlux3KeyframeTimingChange: flux3.handleKeyframeTimingChange },
       hasFirstFrameImage: Boolean(selection.activePrimaryImage),
+      hasLastFrameImage: Boolean(selection.videoLastFrameImageId),
       ideogram46SourceDimensions: selection.activePrimaryImage ? { width: selection.activePrimaryImage.naturalWidth, height: selection.activePrimaryImage.naturalHeight } : undefined,
       isLoading: false, shouldValidateFalOptions: false, isNumImagesInvalid: false,
     })) ?? [];
@@ -304,7 +306,7 @@ describe('model notes for the assistant', () => {
       const { result } = await listModelsTool.run({ mode }, createToolContext(host()).context);
       return (result as { models: Array<{ id: string; note?: string }> }).models.find(model => model.id === id)?.note ?? '';
     };
-    const controlsIn = (note: string) => [...new Set(note.match(/(?:recraft|flux3|fal-ideogram-46)-[a-z0-9-]+/g))];
+    const controlsIn = (note: string) => [...new Set(note.match(/(?:recraft|flux3|fal-ideogram-46|kling-v45)-[a-z0-9-]+/g))];
     const unknownControls = (note: string) => controlsIn(note).filter(id => !settingOf(host(), id));
     await change(RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, []);
     const recraftNote = await noteOf('image', RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID);
@@ -368,8 +370,34 @@ describe('model notes for the assistant', () => {
     await change(NANO_BANANA_3_MODEL_ID, [{ control: 'fal-nano-banana-3-system-prompt', value: longSystemPrompt }]);
     expect(current().fal.nanoBanana3.systemPrompt).toBe(longSystemPrompt);
 
+    await run(() => generateVideoTool.run({ prompt: 'Stale text', modelId: KLING_V45_VIDEO_MODEL_ID }, createToolContext(host(), 'denied').context));
+    const klingV45Note = await noteOf('video', KLING_V45_VIDEO_MODEL_ID);
+    expect(controlsIn(klingV45Note)).toEqual(['kling-v45-resolution-select', 'kling-v45-duration-select']);
+    expect(unknownControls(klingV45Note)).toEqual([]);
+    const klingEmptyPrompt = createToolContext(host(), 'denied');
+    await run(() => generateVideoTool.run({
+      modelId: KLING_V45_VIDEO_MODEL_ID,
+      lastFrameId: 'a',
+      settings: [
+        { control: 'kling-v45-resolution-select', value: '480p' },
+        { control: 'kling-v45-duration-select', value: 'auto' },
+      ],
+    }, klingEmptyPrompt.context));
+    expect(klingEmptyPrompt.approvals[0]?.prompt).toBe('');
+    expect(current().fal.klingV45Resolution).toBe('480p');
+    expect(current().fal.klingV45Duration).toBe('auto');
+    expect(settingOf(host(), 'kling-v45-aspect-ratio-select')).toMatchObject({ disabled: true, value: 'source' });
+
     const blind = setup({ blind: true });
     await blind.run(() => {
+      blind.current().fal.handleModelModeChange('video');
+      blind.current().fal.handleFalModelChange(KLING_V45_VIDEO_MODEL_ID);
+    });
+    expect(JSON.stringify(blind.host().getSnapshot().settings)).not.toMatch(/kling/i);
+    const blindVideos = await listModelsTool.run({ mode: 'video' }, createToolContext(blind.host()).context);
+    expect(JSON.stringify(blindVideos.result)).not.toContain('note');
+    await blind.run(() => {
+      blind.current().fal.handleModelModeChange('image');
       blind.current().fal.handleFalModelChange(NANO_BANANA_3_MODEL_ID);
       blind.current().fal.handleNanoBanana3Change({ ...blind.current().fal.nanoBanana3, mode: 'upsample', resolution: '4K' });
     });

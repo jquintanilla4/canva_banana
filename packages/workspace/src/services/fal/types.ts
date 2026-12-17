@@ -38,6 +38,9 @@ import type {
   KlingV4Resolution,
   KlingV4AspectRatio,
   KlingV4Duration,
+  KlingV45Resolution,
+  KlingV45AspectRatio,
+  KlingV45Duration,
   Seedance25Resolution,
 } from '../../types'; // Shared app types.
 import type {
@@ -69,7 +72,7 @@ import type { GrokImageRunSettings } from '../grokImageRunSettings';
 export type FalQueueStatus = 'IN_QUEUE' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'CANCELED'; // Fal queue status enum.
 export type FalQueueLogs = Array<{ message?: string }> | Record<string, unknown> | string | undefined; // Fal log payload shapes.
 
-export type FalVideoResult = { videoUrl: string; requestId?: string; draftId?: string };
+export type FalVideoResult = { videoUrl: string; requestId?: string; draftId?: string; draftExpiresAt?: number };
 
 export interface FalQueueUpdate {
   requestId?: string; // Server-generated request id.
@@ -262,6 +265,9 @@ export interface GenerateVideoOptions extends FalPhaseOptions {
   klingV4Resolution?: KlingV4Resolution;
   klingV4AspectRatio?: KlingV4AspectRatio;
   klingV4Duration?: KlingV4Duration;
+  klingV45Resolution?: KlingV45Resolution;
+  klingV45AspectRatio?: KlingV45AspectRatio;
+  klingV45Duration?: KlingV45Duration;
   sourceVideoUrl?: string;
   sourceAudioUrl?: string;
   keepAudio?: boolean;

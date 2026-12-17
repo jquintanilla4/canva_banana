@@ -52,6 +52,8 @@ import {
 } from '../services/qianwenHappyWan';
 import { KLING_V4_REFERENCE_IMAGE_LIMIT, KLING_V4_REFERENCE_VIDEO_LIMIT, isKlingV4Variant, isKlingV4VideoModel } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings, serializeKlingV4GenerationOptions } from '../services/klingV4RunSettings';
+import { getKlingV45ImageDimensionsErrorCode, isKlingV45PromptWithinLimit, isKlingV45VideoModel } from '../services/klingV45Config';
+import { resolveKlingV45RunSettings, serializeKlingV45GenerationOptions } from '../services/klingV45RunSettings';
 import { resolveGptImage25RunSettings, serializeGptImage25GenerationOptions, type GptImage25RunSettings } from '../services/gptImage25RunSettings';
 import { TokenHubImageRequestError } from '../services/tokenHubImageService';
 import { isTokenHubImageModel, resolveTokenHubImageOperation, type TokenHubImageOperation } from '../services/tokenHubImageOperation';
@@ -567,6 +569,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
     klingV4Resolution,
     klingV4AspectRatio,
     klingV4Duration,
+    klingV45Resolution,
+    klingV45AspectRatio,
+    klingV45Duration,
     klingO3Variant,
     klingO3Duration,
     klingO3GenerateAudio,
@@ -1079,6 +1084,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isKlingV4VideoModelForRun = apiProviderForRun === 'fal' && falModelModeForRun === 'video' && isKlingV4VideoModel(falVideoModelIdForRun);
     const isKlingV4GenerateModeForRun = isKlingV4VideoModelForRun && klingV4VariantForRun === 'generate';
     const isKlingV4EditModeForRun = isKlingV4VideoModelForRun && klingV4VariantForRun === 'edit';
+    const klingV45SettingsInput = generationOverride ? falOptionsOverride : { klingV45Resolution, klingV45AspectRatio, klingV45Duration };
+    const klingV45SettingsForRun = resolveKlingV45RunSettings({
+      resolution: klingV45SettingsInput.klingV45Resolution,
+      aspectRatio: klingV45SettingsInput.klingV45AspectRatio,
+      duration: klingV45SettingsInput.klingV45Duration,
+    });
+    const isKlingV45VideoModelForRun = apiProviderForRun === 'fal' && falModelModeForRun === 'video' && isKlingV45VideoModel(falVideoModelIdForRun);
     const wanTargetResolutionForRun = falOptionsOverride.wanTargetResolution ?? wanTargetResolution;
     const wanCreativityForRun = falOptionsOverride.wanCreativity ?? wanCreativity;
     const wanAnimateVariantForRun = falOptionsOverride.wanAnimateVariant ?? wanAnimateVariant;
@@ -1257,11 +1269,11 @@ export const useGeneration = (args: UseGenerationArgs) => {
       referenceAudioIds: baseReferenceAudioIdsForRun,
       orderedReferenceIds: generationOverride ? [] : seedanceReferenceOrderIds,
     });
-    const referenceImageIdsForRun = isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun ? []
+    const referenceImageIdsForRun = isKlingV45VideoModelForRun || (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun) ? []
       : isHappyWanForRun && generationOverride && happyWanHasReferencesForRun && activePrimary
         ? [activePrimary.id, ...mergedReferenceImageIdsForRun.filter(id => id !== activePrimary.id)]
         : mergedReferenceImageIdsForRun;
-    const elementImageIdsForRun = isKlingV4VideoModelForRun ? [] : generationOverride ? generationOverride.elementImageIds ?? [] : elementImageIds;
+    const elementImageIdsForRun = isKlingV4VideoModelForRun || isKlingV45VideoModelForRun ? [] : generationOverride ? generationOverride.elementImageIds ?? [] : elementImageIds;
     const videoLastFrameImageIdForRun = isKlingV4EditModeForRun ? null : generationOverride ? generationOverride.videoLastFrameImageId ?? null : videoLastFrameImageId;
     const sourceVideoIdForRun = isKlingV4GenerateModeForRun || (isHappyWanForRun && !happyWanUsesSourceForRun) ? null
       : (generationOverride ? generationOverride.sourceVideoId : sourceVideoId)
@@ -1375,7 +1387,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isMultimodalReferenceModeForRun = isSeedance2ReferenceModeForRun || isSeedance25ReferenceModeForRun || isMiniMaxH3ReferenceModeForRun || isFlux3KeyframesModeForRun || isKlingV4ReferenceModeForRun;
     const omitVideoPrimaryImage = isWan27ReferenceModeForRun || isMultimodalReferenceModeForRun
       || isKlingV4EditModeForRun || happyWanHasReferencesForRun || happyWanUsesSourceForRun;
-    const shouldPersistReferenceInputsForRun = !isMiniMaxH3VideoModelForRun || isMiniMaxH3ReferenceModeForRun; // H3 Standard ignores references retained from Reference mode.
+    const shouldPersistReferenceInputsForRun = (!isMiniMaxH3VideoModelForRun || isMiniMaxH3ReferenceModeForRun) && !isKlingV45VideoModelForRun;
     const wan27AudioIdForRun = isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun ? sourceAudioIdForRun : null; // Wan 2.7 Smart supports optional audio.
     const videoDurationForRun: FalVideoDuration | undefined = isKlingVideoModel
       ? (falVideoDurationForRun === '10' ? '10' : '5')
@@ -1535,10 +1547,11 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isTextToImage = (tokenHubOperation?.kind ?? requestedImageKind) === 'text_to_image';
     const isWanPromptOptional = usingFal && isVideoMode && (isWanVisionEnhancerVideoModel || isWanAnimateVideoModel || (isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun && Boolean(activePrimary)));
     const isKlingV3ControlPromptOptional = usingFal && isVideoMode && isKlingV3ControlVideoModel;
+    const isKlingV45PromptOptional = usingFal && isVideoMode && isKlingV45VideoModelForRun && (Boolean(activePrimary) || Boolean(videoLastFrameImageIdForRun));
     const requiresAudioInput = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel;
-    const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || requiresAudioInput))
+    const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || isKlingV45PromptOptional || requiresAudioInput))
       && !(usingJimeng && isMultimodalReferenceModeForRun);
-    const requiresVideoSourceImage = usingFal && isVideoMode && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV3VideoModel && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !isAnySeedance2VideoModelForRun && !isFalSeedance25VideoModelForRun && !isWan27VideoModelForRun && !isKlingO3VideoInputMode && !isFalVideoInputMode
+    const requiresVideoSourceImage = usingFal && isVideoMode && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV45VideoModelForRun && !isKlingV3VideoModel && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !isAnySeedance2VideoModelForRun && !isFalSeedance25VideoModelForRun && !isWan27VideoModelForRun && !isKlingO3VideoInputMode && !isFalVideoInputMode
       && !(isGrokImagineVideoModel && isGrokImagineVideoEditMode);
     const generationKind: GenerationKind = overrideKind
       ?? (isVideoMode
@@ -1631,6 +1644,37 @@ export const useGeneration = (args: UseGenerationArgs) => {
       }, 'HappyWan')) {
         setError({ key: 'model.happyWan.invalidMention' });
         return;
+      }
+    }
+
+    if (isKlingV45VideoModelForRun) {
+      if ((primaryImageIdForRun && !activePrimary)
+        || (!generationOverride && selectedImageIds.some(id => !isImageCanvasMedia(images.find(image => image.id === id))))) {
+        setError({ key: 'generation.klingV45StillOnly' });
+        return;
+      }
+      if (trimmedUserPrompt && !isKlingV45PromptWithinLimit(trimmedUserPrompt)) {
+        setError({ key: 'generation.klingV45PromptLimit' });
+        return;
+      }
+      if (activePrimary) {
+        const startFrameError = getKlingV45ImageDimensionsErrorCode(activePrimary.naturalWidth || activePrimary.width, activePrimary.naturalHeight || activePrimary.height);
+        if (startFrameError) {
+          setError({ key: startFrameError === 'min_size' ? 'generation.klingV45StartMinSize' : 'generation.klingV45StartAspectRatio' });
+          return;
+        }
+      }
+      if (videoLastFrameImageIdForRun) {
+        const endFrame = images.find(image => image.id === videoLastFrameImageIdForRun);
+        if (!isImageCanvasMedia(endFrame)) {
+          setError({ key: 'generation.klingV45StillOnly' });
+          return;
+        }
+        const endFrameError = getKlingV45ImageDimensionsErrorCode(endFrame.naturalWidth || endFrame.width, endFrame.naturalHeight || endFrame.height);
+        if (endFrameError) {
+          setError({ key: endFrameError === 'min_size' ? 'generation.klingV45EndMinSize' : 'generation.klingV45EndAspectRatio' });
+          return;
+        }
       }
     }
 
@@ -2417,6 +2461,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         ...(isKlingVideoModel ? { klingVariant: klingVariantForRun } : {}),
         ...(isHappyWanForRun ? { happyWan: happyWanForRun } : {}),
         ...(isKlingV4VideoModelForRun ? serializeKlingV4GenerationOptions(klingV4SettingsForRun) : {}),
+        ...(isKlingV45VideoModelForRun ? serializeKlingV45GenerationOptions(klingV45SettingsForRun) : {}),
         ...(isKlingV3VideoModel ? {
           klingV3Duration: klingV3DurationForRun,
           klingV3GenerateAudio: klingV3GenerateAudioForRun,
@@ -2897,7 +2942,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           }
         }
         let videoTailImage: (CanvasImage & { element: HTMLImageElement }) | null = null;
-        const supportsTailFrame = (isHappyWanForRun && !happyWanUsesSourceForRun) || (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun) || (isKlingVideoModel && klingVariantForRun === 'pro') || isKlingV3VideoModel || isKlingO3ReferenceMode || isVeo31TailCapable || isFlux3FflfModeForRun || (isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun) || isSeedance15VideoModel || (isFalSeedance2VideoModelForRun && seedance2VariantForRun === 'smart') || (isFalSeedance25VideoModelForRun && seedance25VariantForRun === 'smart') || (isMiniMaxH3VideoModelForRun && miniMaxH3VariantForRun === 'standard'); // Allow end-frame input for tail-capable variants.
+        const supportsTailFrame = (isHappyWanForRun && !happyWanUsesSourceForRun) || (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun) || isKlingV45VideoModelForRun || (isKlingVideoModel && klingVariantForRun === 'pro') || isKlingV3VideoModel || isKlingO3ReferenceMode || isVeo31TailCapable || isFlux3FflfModeForRun || (isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun) || isSeedance15VideoModel || (isFalSeedance2VideoModelForRun && seedance2VariantForRun === 'smart') || (isFalSeedance25VideoModelForRun && seedance25VariantForRun === 'smart') || (isMiniMaxH3VideoModelForRun && miniMaxH3VariantForRun === 'standard'); // Allow end-frame input for tail-capable variants.
         if (!resumeQianwenTaskId && supportsTailFrame && videoLastFrameImageIdForRun) {
           const tailFrame = images.find(img => img.id === videoLastFrameImageIdForRun);
           if (!isImageCanvasMedia(tailFrame)) {
@@ -3010,7 +3055,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             }));
             setToastMessage(null);
           }
-        } else if (!activePrimary && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV3VideoModel && !isWan27VideoModelForRun && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !(isFalSeedance2VideoModelForRun && (seedance2VariantForRun === 'smart' || isSeedance2ReferenceModeForRun)) && !isFalSeedance25VideoModelForRun) {
+        } else if (!activePrimary && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV45VideoModelForRun && !isKlingV3VideoModel && !isWan27VideoModelForRun && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !(isFalSeedance2VideoModelForRun && (seedance2VariantForRun === 'smart' || isSeedance2ReferenceModeForRun)) && !isFalSeedance25VideoModelForRun) {
           throw new Error('Unable to find the starting frame for this video.');
         }
 
@@ -3181,6 +3226,11 @@ export const useGeneration = (args: UseGenerationArgs) => {
             ...(isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun ? { referenceImages: referenceImagesForRun } : {}),
             ...(isKlingV4ReferenceModeForRun ? { referenceVideos: klingV4ReferenceVideoFilesForRun } : {}),
             ...(isKlingV4EditModeForRun ? { sourceVideoUrl: sourceVideoUrlForRequest } : {}),
+          } : {}),
+          ...(isKlingV45VideoModelForRun ? {
+            klingV45Resolution: klingV45SettingsForRun.resolution,
+            klingV45AspectRatio: klingV45SettingsForRun.aspectRatio,
+            klingV45Duration: klingV45SettingsForRun.duration,
           } : {}),
           ...(isScailVideoModel ? {
             sourceVideoUrl: sourceVideoUrlForRequest,
@@ -3443,6 +3493,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             || (isFalSeedance25VideoModelForRun && seedance25GenerateAudioForRun)
             || isMiniMaxH3VideoModelForRun
             || isKlingV4VideoModelForRun
+            || isKlingV45VideoModelForRun
             || (isHappyWanForRun && happyWanForRun.audio)
             || (isFlux3VideoModelForRun && flux3GenerateAudioForRun); // Saved audio settings cover browsers without track introspection.
 
@@ -3484,8 +3535,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
                 ...((isKlingO3VideoInputMode || isFalVideoInputMode) && sourceVideoIdForRun ? { sourceVideoId: sourceVideoIdForRun } : {}),
                 ...(sourceAudioIdForMetadata ? { sourceAudioId: sourceAudioIdForMetadata } : {}),
                 falOptions: buildVideoFalOptionsForRun(),
-                ...(isFalSeedance25VideoModelForRun && seedance25DraftForRun && 'draftId' in videoResult && videoResult.draftId
-                  ? { seedanceDraft: createSeedanceDraft('fal', videoResult.draftId, falVideoSubmittedAt) }
+                ...(((isFalSeedance25VideoModelForRun && seedance25DraftForRun) || (isKlingV45VideoModelForRun && klingV45SettingsForRun.resolution === '480p'))
+                  && 'draftId' in videoResult && videoResult.draftId
+                  ? { seedanceDraft: createSeedanceDraft('fal', videoResult.draftId, falVideoSubmittedAt, videoResult.draftExpiresAt) }
                   : {}),
               },
             },
@@ -4046,6 +4098,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
     klingV4Resolution,
     klingV4AspectRatio,
     klingV4Duration,
+    klingV45Resolution,
+    klingV45AspectRatio,
+    klingV45Duration,
     klingO3Variant,
     klingO3Duration,
     klingO3GenerateAudio,

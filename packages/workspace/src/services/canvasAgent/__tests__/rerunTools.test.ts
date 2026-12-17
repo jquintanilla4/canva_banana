@@ -110,4 +110,38 @@ describe('render_seedance_draft', () => {
     await renderSeedanceDraftTool.run({ id: 'draft', resolution: '1080p' }, context);
     expect(approvals[0].draftRender).toEqual({ resolution: '1080p', action: 'resume' });
   });
+
+  it('lists and finalizes Kling 4.5 Preview drafts at 1080p only and rejects 4k', async () => {
+    const klingDraft: SeedanceDraft = { provider: 'fal', requestId: 'kling45-draft-1', expiresAt: Date.now() + 86400000 };
+    const klingItem = fakeCanvasItem('kling-draft', {
+      mediaType: 'video',
+      metadata: {
+        source: 'generated',
+        generation: saved({
+          kind: 'video',
+          provider: 'fal',
+          modelId: 'kling/v4.5-preview',
+          modelMode: 'video',
+          primaryImageId: undefined,
+          falOptions: { klingV45Resolution: '480p' },
+          seedanceDraft: klingDraft,
+        }),
+      },
+    } as Partial<CanvasImage>);
+    const fake = createFakeAgentHost({ items: [klingItem] });
+    fake.host.renderSeedanceDraft = async (_id, _resolution, observer) => { observer.onJobQueued?.('kling-final-job'); };
+    const [descriptor] = describeCanvasItems(fake.state.items, []);
+    expect(descriptor.draft?.finals).toEqual({ '1080p': 'render' });
+
+    const { context, approvals } = createToolContext(fake.host);
+    await expect(renderSeedanceDraftTool.run({ id: 'kling-draft', resolution: '4k' }, context)).rejects.toMatchObject({ code: 'unsupported_resolution' });
+    const outcome = await renderSeedanceDraftTool.run({ id: 'kling-draft', resolution: '1080p' }, context);
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({
+      tool: 'render_seedance_draft',
+      modelLabel: 'Kling 4.5 Preview Final · 1080p',
+      draftRender: { resolution: '1080p', action: 'render' },
+    });
+    expect(outcome.result).toMatchObject({ status: 'submitted', jobId: 'kling-final-job' });
+  });
 });

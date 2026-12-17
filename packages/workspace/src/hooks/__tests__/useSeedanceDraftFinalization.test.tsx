@@ -1,10 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CanvasImage, FalQueueJob } from '../../types';
+import type { CanvasImage, FalQueueJob, GenerationPlacedPayload } from '../../types';
+import type { UiMessage } from '../../localization/uiMessage';
 import { renderVolcengineDraft, VolcengineDraftSubmissionRejected, VolcengineDraftTaskUnavailable } from '../../services/volcengineService';
 import { saveDraftFinalization } from '../../services/seedanceDraft/journal';
 import { completeFalSeedanceDraft } from '../../services/fal/seedance25Draft';
+import { completeFalKlingV45Draft } from '../../services/fal/klingV45Draft';
 import { beginWorkspaceSession } from '../../services/workspaceSession';
 import { isOverlapping } from '../../utils/canvasGeometry';
 import { useCanvasHistory } from '../useCanvasHistory';
@@ -18,6 +20,10 @@ vi.mock('../../services/volcengineService', async importOriginal => ({
 
 vi.mock('../../services/fal/seedance25Draft', () => ({
   completeFalSeedanceDraft: vi.fn(),
+}));
+
+vi.mock('../../services/fal/klingV45Draft', () => ({
+  completeFalKlingV45Draft: vi.fn(),
 }));
 
 vi.mock('../../services/mediaService', async importOriginal => ({
@@ -54,11 +60,11 @@ const falDraftVideo = (id: string): CanvasImage => ({
   } },
 });
 
-const renderDraft = (images: CanvasImage[]) => renderHook(() => {
+const renderDraft = (images: CanvasImage[], onGenerationPlaced?: (result: GenerationPlacedPayload) => void) => renderHook(() => {
   const history = useCanvasHistory({ images, paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH });
   const [, setFalJobs] = useState<FalQueueJob[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const { renderDraft: finalize, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames } = useSeedanceDraftFinalization({ ...history, setFalJobs, setError });
+  const [error, setError] = useState<UiMessage | null>(null);
+  const { renderDraft: finalize, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames } = useSeedanceDraftFinalization({ ...history, setFalJobs, setError, onGenerationPlaced });
   return { ...history, finalize, clearUnconfirmedRender, retryLastFrame, downloadingLastFrames, error };
 });
 
@@ -518,5 +524,65 @@ describe('Seedance Draft finalization', () => {
     await act(async () => reopened.result.current.finalize('original', '1080p'));
     expect(render.mock.calls[1]?.[0]).toEqual({ kind: 'resume', requestId: 'final-task' });
     expect(reopened.result.current.images).toHaveLength(2);
+  });
+
+  it('finalizes a Kling 4.5 Preview draft at 1080p via the Kling draft-to-video endpoint and ignores 4k', async () => {
+    const klingRender = vi.mocked(completeFalKlingV45Draft);
+    klingRender.mockReset();
+    klingRender.mockResolvedValueOnce({ videoUrl: 'https://example.com/kling-final.mp4', requestId: 'kling-final-req' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('final', { headers: { 'Content-Type': 'video/mp4' } })));
+
+    const klingDraft: CanvasImage = {
+      ...draftVideo('kling-draft'),
+      metadata: {
+        source: 'generated',
+        generation: {
+          kind: 'video',
+          provider: 'fal',
+          prompt: 'A lighthouse keeper',
+          modelId: 'kling/v4.5-preview',
+          falOptions: { klingV45Resolution: '480p', klingV45AspectRatio: '16:9', klingV45Duration: '10' },
+          seedanceDraft: { provider: 'fal', requestId: 'kling45-draft', expiresAt: Date.now() + 86400000 },
+        },
+      },
+    };
+    const onGenerationPlaced = vi.fn();
+    const { result } = renderDraft([klingDraft], onGenerationPlaced);
+
+    await act(async () => result.current.finalize('kling-draft', '4k'));
+    expect(klingRender).not.toHaveBeenCalled();
+
+    await act(async () => result.current.finalize('kling-draft', '1080p'));
+    expect(klingRender).toHaveBeenCalledWith({ kind: 'finalize', draftId: 'kling45-draft' }, expect.any(Object));
+    expect(result.current.images).toHaveLength(2);
+    expect(result.current.images[1].metadata?.modelLabel).toBe('Kling 4.5 Preview Final · 1080p');
+    expect(result.current.images[1].metadata?.generation?.falOptions?.klingV45Resolution).toBe('1080p');
+    expect(result.current.images[1].metadata?.generation?.seedanceFinal).toEqual({ draftId: 'kling45-draft', resolution: '1080p' });
+    expect(onGenerationPlaced).toHaveBeenCalledWith({
+      mediaIds: [result.current.images[1].id],
+      mediaType: 'video',
+      modelLabel: 'Kling 4.5 Preview Final · 1080p',
+      modelId: 'kling/v4.5-preview',
+    });
+  });
+
+  it('reports a localized model-neutral error when a Kling 4.5 Preview draft has expired', async () => {
+    const expiredDraft: CanvasImage = {
+      ...draftVideo('kling-expired'),
+      metadata: {
+        source: 'generated',
+        generation: {
+          kind: 'video',
+          provider: 'fal',
+          prompt: 'Old draft',
+          modelId: 'kling/v4.5-preview',
+          falOptions: { klingV45Resolution: '480p' },
+          seedanceDraft: { provider: 'fal', requestId: 'kling45-old', expiresAt: Date.now() - 1000 },
+        },
+      },
+    };
+    const { result } = renderDraft([expiredDraft]);
+    await act(async () => result.current.finalize('kling-expired', '1080p'));
+    expect(result.current.error).toEqual({ key: 'model.status.draftExpired' });
   });
 });

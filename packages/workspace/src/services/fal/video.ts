@@ -17,6 +17,8 @@ import { readIsoBmffVideoFrameRate } from '../../utils/isoBmffVideoFrameRate';
 import { FLUX3_FPS, FLUX3_MAX_KEYFRAMES, getFlux3ModePolicy, normalizeFlux3PromptMentions } from '../../utils/flux3';
 import { isKlingV4VideoModel } from '../klingV4Config';
 import { generateKlingV4Video } from './klingV4';
+import { isKlingV45VideoModel } from '../klingV45Config';
+import { generateKlingV45Video } from './klingV45';
 import {
   SEEDANCE25_REFERENCE_AUDIO_LIMIT,
   SEEDANCE25_REFERENCE_AUDIO_MAX_BYTES,
@@ -115,7 +117,7 @@ const subscribeForVideoUrl = async (
   }
 
   options.abortSignal?.throwIfAborted();
-  const data = result?.data as { video?: string | { url?: string }; draft_id?: unknown } | undefined;
+  const data = result?.data as { video?: string | { url?: string }; draft_id?: unknown; draft_expires_at?: unknown } | undefined;
   const videoEntry = data?.video;
   const videoUrl = typeof videoEntry === 'string'
     ? videoEntry
@@ -137,7 +139,15 @@ const subscribeForVideoUrl = async (
 
   const requestId = result?.requestId || latestRequestId;
   const draftId = typeof data?.draft_id === 'string' && data.draft_id ? data.draft_id : undefined;
-  return { videoUrl, requestId, ...(draftId ? { draftId } : {}) };
+  const draftExpiresAt = typeof data?.draft_expires_at === 'number' && Number.isSafeInteger(data.draft_expires_at) && data.draft_expires_at > 0
+    ? (data.draft_expires_at < 1e12 ? data.draft_expires_at * 1000 : data.draft_expires_at)
+    : undefined;
+  return {
+    videoUrl,
+    requestId,
+    ...(draftId ? { draftId } : {}),
+    ...(draftExpiresAt ? { draftExpiresAt } : {}),
+  };
 };
 
 export const generateImageToVideo = async (
@@ -160,6 +170,10 @@ export const generateImageToVideo = async (
 
   if (isHappyWanVideoModel(modelId)) {
     return generateHappyWanVideo(prompt, image, options, subscribeForVideoUrl);
+  }
+
+  if (isKlingV45VideoModel(modelId)) {
+    return generateKlingV45Video(prompt, image, options, subscribeForVideoUrl);
   }
 
   if (isKlingV4VideoModel(modelId)) {
