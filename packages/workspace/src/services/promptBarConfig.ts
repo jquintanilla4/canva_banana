@@ -67,7 +67,7 @@ import type {
   WanCreativity,
   WanTargetResolution,
 } from './modelConfig';
-import type { NanoBananaThinkingLevel, GptImage25Variant, GptImage25Background, GptImage25Quality, Ideogram46Quality, Ideogram46EditPrecision, Ideogram46Background, Ideogram46AnnotationMode, Ideogram46ContextWindow, Ideogram46ContextWindowBox, ImageDimensions, Flux3AspectRatio, Flux3Duration, Flux3ImageAspectRatio, Flux3ImageResolution, Flux3KeyframeTiming, Flux3Resolution, Flux3Variant, KlingV4Variant, KlingV4Resolution, KlingV4AspectRatio, KlingV4Duration, KlingV45Resolution, KlingV45AspectRatio, KlingV45Duration } from '../types';
+import type { NanoBananaThinkingLevel, GptImage25Variant, GptImage25Background, GptImage25Quality, Ideogram46Quality, Ideogram46EditPrecision, Ideogram46Background, Ideogram46AnnotationMode, Ideogram46ContextWindow, Ideogram46ContextWindowBox, ImageDimensions, Flux3AspectRatio, Flux3Duration, Flux3ImageAspectRatio, Flux3ImageResolution, Flux3KeyframeTiming, Flux3Resolution, Flux3Variant, KlingV4Variant, KlingV4Resolution, KlingV4AspectRatio, KlingV4Duration, KlingV45Resolution, KlingV45AspectRatio, KlingV45Duration, MuseVideo2Variant, MuseVideo2Resolution, MuseVideo2AspectRatio, MuseVideo2Duration } from '../types';
 import { isIdeogram46Model } from './ideogram46Config';
 import { buildIdeogram46Controls } from './promptBar/ideogram46Controls';
 import { buildNanoBananaControls } from './promptBar/nanoBananaControls';
@@ -85,6 +85,8 @@ import { buildKlingV4Controls } from './promptBar/klingV4Controls';
 import { isKlingV4VideoModel } from './klingV4Config';
 import { buildKlingV45Controls } from './promptBar/klingV45Controls';
 import { isKlingV45VideoModel } from './klingV45Config';
+import { buildMuseVideo2Controls } from './promptBar/museVideo2Controls';
+import { isMuseVideo2Model } from './museVideo2Config';
 import type {
   PromptBarControl as PromptBarModelControl,
   PromptBarControlOption,
@@ -791,6 +793,7 @@ export type PromptBarControlsInput = {
   isKlingVideoModel: boolean;
   isKlingV4VideoModel?: boolean;
   isKlingV45VideoModel?: boolean;
+  isMuseVideo2Model?: boolean;
   isKlingV3VideoModel: boolean;
   isKlingO3VideoModel: boolean;
   isKlingV3ControlVideoModel: boolean;
@@ -820,6 +823,10 @@ export type PromptBarControlsInput = {
   klingV45AspectRatio?: KlingV45AspectRatio;
   klingV45Duration?: KlingV45Duration;
   klingV45UsesSourceAspectRatio?: boolean;
+  museVideo2Variant?: MuseVideo2Variant;
+  museVideo2Resolution?: MuseVideo2Resolution;
+  museVideo2AspectRatio?: MuseVideo2AspectRatio;
+  museVideo2Duration?: MuseVideo2Duration;
   klingV3Duration: KlingV3DurationSelectionValue;
   klingV3GenerateAudio: boolean;
   klingV3CfgScale: KlingV3CfgScaleSelectionValue;
@@ -960,6 +967,10 @@ export type PromptBarControlsInput = {
   onKlingV45ResolutionChange?: (value: string) => void;
   onKlingV45AspectRatioChange?: (value: string) => void;
   onKlingV45DurationChange?: (value: string) => void;
+  onMuseVideo2VariantChange?: (value: string) => void;
+  onMuseVideo2ResolutionChange?: (value: string) => void;
+  onMuseVideo2AspectRatioChange?: (value: string) => void;
+  onMuseVideo2DurationChange?: (value: string) => void;
   onKlingV3DurationChange: (value: string) => void;
   onKlingV3GenerateAudioChange: (value: boolean) => void;
   onKlingV3CfgScaleChange: (value: string) => void;
@@ -1375,6 +1386,20 @@ export const buildPromptBarModelControls = (
       onResolutionChange: input.onKlingV45ResolutionChange ?? (() => undefined),
       onAspectRatioChange: input.onKlingV45AspectRatioChange ?? (() => undefined),
       onDurationChange: input.onKlingV45DurationChange ?? (() => undefined),
+    }));
+  }
+
+  if (usingFal && isVideoMode && isMuseVideo2Model(input.falModelId)) {
+    controls.push(...buildMuseVideo2Controls({
+      isLoading,
+      variant: input.museVideo2Variant,
+      resolution: input.museVideo2Resolution,
+      aspectRatio: input.museVideo2AspectRatio,
+      duration: input.museVideo2Duration,
+      onVariantChange: input.onMuseVideo2VariantChange ?? (() => undefined),
+      onResolutionChange: input.onMuseVideo2ResolutionChange ?? (() => undefined),
+      onAspectRatioChange: input.onMuseVideo2AspectRatioChange ?? (() => undefined),
+      onDurationChange: input.onMuseVideo2DurationChange ?? (() => undefined),
     }));
   }
 

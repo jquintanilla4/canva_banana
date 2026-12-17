@@ -16,6 +16,12 @@ import { getHappyWanProvider, getHappyWanReferenceLimits, isHappyWanVideoModel }
 import { isKlingV4VideoModel } from './klingV4Config';
 import { isKlingV45VideoModel } from './klingV45Config';
 import {
+  MUSE_VIDEO_2_REFERENCE_AUDIO_LIMIT,
+  MUSE_VIDEO_2_REFERENCE_IMAGE_LIMIT,
+  MUSE_VIDEO_2_REFERENCE_VIDEO_LIMIT,
+  isMuseVideo2Model,
+} from './museVideo2Config';
+import {
   FAL_SEEDANCE_25_VIDEO_MODEL_ID,
   FAL_SEEDANCE_2_VIDEO_MODEL_ID,
   FLUX_3_VIDEO_MODEL_ID,
@@ -145,6 +151,21 @@ export const getVideoModelInputProfile = (
       maxImages: 10,
       maxVideos: isEditMode ? 1 : 5,
       supportsTextOnly: !isEditMode,
+    });
+  }
+
+  if (isMuseVideo2Model(resolvedModelId)) {
+    const isContinueMode = falOptions?.museVideo2Variant === 'continue';
+    return imageOnlyProfile(resolvedModelId, {
+      defaultImageRole: 'reference',
+      defaultVideoRole: isContinueMode ? 'sourceVideo' : 'reference',
+      defaultAudioRole: 'reference',
+      shiftImageRole: 'reference',
+      supportedMediaTypes: ['image', 'video', 'audio'],
+      maxImages: MUSE_VIDEO_2_REFERENCE_IMAGE_LIMIT,
+      maxVideos: isContinueMode ? 1 : MUSE_VIDEO_2_REFERENCE_VIDEO_LIMIT,
+      maxAudios: MUSE_VIDEO_2_REFERENCE_AUDIO_LIMIT,
+      supportsTextOnly: !isContinueMode,
     });
   }
 

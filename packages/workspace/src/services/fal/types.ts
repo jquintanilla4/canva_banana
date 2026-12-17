@@ -41,6 +41,10 @@ import type {
   KlingV45Resolution,
   KlingV45AspectRatio,
   KlingV45Duration,
+  MuseVideo2Variant,
+  MuseVideo2Resolution,
+  MuseVideo2AspectRatio,
+  MuseVideo2Duration,
   Seedance25Resolution,
 } from '../../types'; // Shared app types.
 import type {
@@ -268,6 +272,10 @@ export interface GenerateVideoOptions extends FalPhaseOptions {
   klingV45Resolution?: KlingV45Resolution;
   klingV45AspectRatio?: KlingV45AspectRatio;
   klingV45Duration?: KlingV45Duration;
+  museVideo2Variant?: MuseVideo2Variant;
+  museVideo2Resolution?: MuseVideo2Resolution;
+  museVideo2AspectRatio?: MuseVideo2AspectRatio;
+  museVideo2Duration?: MuseVideo2Duration;
   sourceVideoUrl?: string;
   sourceAudioUrl?: string;
   keepAudio?: boolean;

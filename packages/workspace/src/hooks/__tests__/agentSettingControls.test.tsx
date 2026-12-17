@@ -8,6 +8,7 @@ import { buildFooterPromptBarControlsInput } from '../../services/promptBarSetti
 import { RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID } from '../../services/recraftConfig';
 import { IDEOGRAM_46_MODEL_ID } from '../../services/ideogram46Config';
 import { KLING_V45_VIDEO_MODEL_ID } from '../../services/klingV45Config';
+import { MUSE_VIDEO_2_MODEL_ID } from '../../services/museVideo2Config';
 import { NANO_BANANA_3_MODEL_ID } from '../../services/nanoBanana3Config';
 import { getSeedance2VolcengineModelCapabilities } from '../../services/volcengineModels';
 import { expandSettingControls } from '../../services/canvasAgent/settingControls';
@@ -31,7 +32,7 @@ const item = (id: string, mediaType: 'image' | 'video' = 'image') => ({
 const ITEMS = [item('a'), item('b'), item('c'), item('clip', 'video')];
 const DOCUMENT = { version: 1, images: ITEMS, state: { paths: [] } };
 const NOOP = () => {};
-const MODELS = { image: [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, IDEOGRAM_46_MODEL_ID, NANO_BANANA_3_MODEL_ID], video: [FLUX_3_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID, KLING_V45_VIDEO_MODEL_ID] };
+const MODELS = { image: [RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, IDEOGRAM_46_MODEL_ID, NANO_BANANA_3_MODEL_ID], video: [FLUX_3_VIDEO_MODEL_ID, SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID, KLING_V45_VIDEO_MODEL_ID, MUSE_VIDEO_2_MODEL_ID] };
 const DRAFT_VERSION = SEEDANCE2_VOLCENGINE_MODEL_OPTIONS.find(option => getSeedance2VolcengineModelCapabilities(option.value).supportsDraft)?.value ?? '';
 
 const setup = ({ locale = 'en', blind = false }: { locale?: Locale; blind?: boolean } = {}) => {
@@ -306,7 +307,7 @@ describe('model notes for the assistant', () => {
       const { result } = await listModelsTool.run({ mode }, createToolContext(host()).context);
       return (result as { models: Array<{ id: string; note?: string }> }).models.find(model => model.id === id)?.note ?? '';
     };
-    const controlsIn = (note: string) => [...new Set(note.match(/(?:recraft|flux3|fal-ideogram-46|kling-v45)-[a-z0-9-]+/g))];
+    const controlsIn = (note: string) => [...new Set(note.match(/(?:recraft|flux3|fal-ideogram-46|kling-v45|muse-video-2)-[a-z0-9-]+/g))];
     const unknownControls = (note: string) => controlsIn(note).filter(id => !settingOf(host(), id));
     await change(RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, []);
     const recraftNote = await noteOf('image', RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID);
@@ -407,6 +408,44 @@ describe('model notes for the assistant', () => {
     expect(blind.current().fal.nanoBanana3).toMatchObject({ mode: 'create' });
     const listed = await listModelsTool.run({ mode: 'image' }, createToolContext(blind.host()).context);
     expect(JSON.stringify(listed.result)).not.toContain('note');
+  });
+
+  it('exposes Muse Video 2 controls and hides Meta/Muse names during a blind test', async () => {
+    const { run, host, current } = setup();
+    await run(() => generateVideoTool.run({
+      prompt: 'Continue @Video1 with @Image1',
+      modelId: MUSE_VIDEO_2_MODEL_ID,
+      firstFrameId: 'clip',
+      referenceIds: ['a'],
+      settings: [
+        { control: 'muse-video-2-variant-select', value: 'continue' },
+        { control: 'muse-video-2-aspect-ratio-select', value: '16:9' },
+        { control: 'muse-video-2-duration-select', value: '12' },
+      ],
+    }, createToolContext(host(), 'denied').context));
+    const { result } = await listModelsTool.run({ mode: 'video' }, createToolContext(host()).context);
+    const museNote = (result as { models: Array<{ id: string; note?: string }> }).models.find(model => model.id === MUSE_VIDEO_2_MODEL_ID)?.note ?? '';
+    const controlsInNote = [...new Set(museNote.match(/muse-video-2-[a-z0-9-]+/g))];
+    expect(controlsInNote).toEqual([
+      'muse-video-2-variant-select',
+      'muse-video-2-duration-select',
+      'muse-video-2-resolution-select',
+      'muse-video-2-aspect-ratio-select',
+    ]);
+    expect(controlsInNote.filter(id => !settingOf(host(), id))).toEqual([]);
+    expect(current().fal.museVideo2Variant).toBe('continue');
+    expect(current().fal.museVideo2AspectRatio).toBe('16:9');
+    expect(current().fal.museVideo2Duration).toBe('12');
+    expect(settingOf(host(), 'muse-video-2-resolution-select')).toMatchObject({ value: '720p' });
+
+    const blind = setup({ blind: true });
+    await blind.run(() => {
+      blind.current().fal.handleModelModeChange('video');
+      blind.current().fal.handleFalModelChange(MUSE_VIDEO_2_MODEL_ID);
+    });
+    expect(JSON.stringify(blind.host().getSnapshot().settings)).not.toMatch(/muse|meta/i);
+    const blindVideos = await listModelsTool.run({ mode: 'video' }, createToolContext(blind.host()).context);
+    expect(JSON.stringify(blindVideos.result)).not.toContain('note');
   });
 });
 

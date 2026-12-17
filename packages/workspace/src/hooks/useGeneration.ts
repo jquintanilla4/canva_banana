@@ -54,6 +54,19 @@ import { KLING_V4_REFERENCE_IMAGE_LIMIT, KLING_V4_REFERENCE_VIDEO_LIMIT, isKling
 import { resolveKlingV4RunSettings, serializeKlingV4GenerationOptions } from '../services/klingV4RunSettings';
 import { getKlingV45ImageDimensionsErrorCode, isKlingV45PromptWithinLimit, isKlingV45VideoModel } from '../services/klingV45Config';
 import { resolveKlingV45RunSettings, serializeKlingV45GenerationOptions } from '../services/klingV45RunSettings';
+import {
+  MUSE_VIDEO_2_MAX_COMBINED_INPUT_VIDEO_SECONDS,
+  MUSE_VIDEO_2_MIN_INPUT_VIDEO_SECONDS,
+  MUSE_VIDEO_2_REFERENCE_AUDIO_LIMIT,
+  MUSE_VIDEO_2_REFERENCE_IMAGE_LIMIT,
+  MUSE_VIDEO_2_REFERENCE_VIDEO_LIMIT,
+  getMuseVideo2PromptMaxLength,
+  hasMuseVideo2PromptMentions,
+  isMuseVideo2Model,
+  isMuseVideo2Variant,
+  resolveMuseVideo2Endpoint,
+} from '../services/museVideo2Config';
+import { resolveMuseVideo2RunSettings, serializeMuseVideo2GenerationOptions } from '../services/museVideo2RunSettings';
 import { resolveGptImage25RunSettings, serializeGptImage25GenerationOptions, type GptImage25RunSettings } from '../services/gptImage25RunSettings';
 import { TokenHubImageRequestError } from '../services/tokenHubImageService';
 import { isTokenHubImageModel, resolveTokenHubImageOperation, type TokenHubImageOperation } from '../services/tokenHubImageOperation';
@@ -572,6 +585,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
     klingV45Resolution,
     klingV45AspectRatio,
     klingV45Duration,
+    museVideo2Variant,
+    museVideo2Resolution,
+    museVideo2AspectRatio,
+    museVideo2Duration,
     klingO3Variant,
     klingO3Duration,
     klingO3GenerateAudio,
@@ -1091,6 +1108,19 @@ export const useGeneration = (args: UseGenerationArgs) => {
       duration: klingV45SettingsInput.klingV45Duration,
     });
     const isKlingV45VideoModelForRun = apiProviderForRun === 'fal' && falModelModeForRun === 'video' && isKlingV45VideoModel(falVideoModelIdForRun);
+    const museVideo2SettingsInput = generationOverride
+      ? falOptionsOverride
+      : { museVideo2Variant, museVideo2Resolution, museVideo2AspectRatio, museVideo2Duration };
+    const museVideo2SettingsForRun = resolveMuseVideo2RunSettings({
+      modelId: isMuseVideo2Variant(museVideo2SettingsInput.museVideo2Variant) ? undefined : rawOverrideModelId,
+      variant: museVideo2SettingsInput.museVideo2Variant,
+      resolution: museVideo2SettingsInput.museVideo2Resolution,
+      aspectRatio: museVideo2SettingsInput.museVideo2AspectRatio,
+      duration: museVideo2SettingsInput.museVideo2Duration,
+    });
+    const isMuseVideo2ModelForRun = apiProviderForRun === 'fal' && falModelModeForRun === 'video' && isMuseVideo2Model(falVideoModelIdForRun);
+    const isMuseVideo2GenerateModeForRun = isMuseVideo2ModelForRun && museVideo2SettingsForRun.variant === 'generate';
+    const isMuseVideo2ContinueModeForRun = isMuseVideo2ModelForRun && museVideo2SettingsForRun.variant === 'continue';
     const wanTargetResolutionForRun = falOptionsOverride.wanTargetResolution ?? wanTargetResolution;
     const wanCreativityForRun = falOptionsOverride.wanCreativity ?? wanCreativity;
     const wanAnimateVariantForRun = falOptionsOverride.wanAnimateVariant ?? wanAnimateVariant;
@@ -1218,6 +1248,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
         || (falVideoModelIdForRun === MINIMAX_H3_VIDEO_MODEL_ID && miniMaxH3VariantForRun === 'reference')
         || (falVideoModelIdForRun === FLUX_3_VIDEO_MODEL_ID && flux3ModePolicyForRun.inputKind === 'keyframe-images')
         || isKlingV4GenerateModeForRun
+        || isMuseVideo2GenerateModeForRun
+        || isMuseVideo2ContinueModeForRun
       )
       && !generationOverride; // Multimodal reference models merge selected media into ordered labels.
     const basePrimaryImageIdForRun = generationOverride ? generationOverride.primaryImageId ?? null : primaryImageId;
@@ -1255,33 +1287,57 @@ export const useGeneration = (args: UseGenerationArgs) => {
     ); // A lone still stays a first frame unless references or prompt labels require the reference endpoint.
     const shouldMergeSavedKlingV4Primary = Boolean(generationOverride) && isKlingV4ReferenceModeForRun
       && baseReferenceImageIdsForRun.length + baseReferenceVideoIdsForRun.length === 0 && Boolean(primaryImageIdForRun);
+    const normalizedMuseVideo2Prompt = normalizeSeedanceReferencePromptMentions(trimmedPrompt);
+    const hasMuseVideo2ReferenceMentions = hasMuseVideo2PromptMentions(normalizedMuseVideo2Prompt);
+    const isMuseVideo2ReferenceModeForRun = isMuseVideo2GenerateModeForRun && (
+      baseReferenceImageIdsForRun.length > 0
+      || baseReferenceVideoIdsForRun.length > 0
+      || baseReferenceAudioIdsForRun.length > 0
+      || hasMuseVideo2ReferenceMentions
+      || (!generationOverride && (
+        selectedImageIds.length > 1
+        || selectedImageIds.some(id => {
+          const mediaType = images.find(image => image.id === id)?.mediaType;
+          return mediaType === 'video' || mediaType === 'audio';
+        })
+      ))
+    );
+    const shouldMergeSavedMuseVideo2Primary = Boolean(generationOverride) && isMuseVideo2ReferenceModeForRun
+      && baseReferenceImageIdsForRun.length + baseReferenceVideoIdsForRun.length + baseReferenceAudioIdsForRun.length === 0
+      && Boolean(primaryImageIdForRun);
     const {
       referenceImageIds: mergedReferenceImageIdsForRun,
       referenceVideoIds: mergedReferenceVideoIdsForRun,
-      referenceAudioIds: referenceAudioIdsForRun,
+      referenceAudioIds: mergedReferenceAudioIdsForRun,
     } = buildEffectiveSeedanceReferenceIds({
-      enabled: shouldMergeSeedanceReferenceIdsForRun || shouldMergeSavedKlingV4Primary
+      enabled: shouldMergeSeedanceReferenceIdsForRun || shouldMergeSavedKlingV4Primary || shouldMergeSavedMuseVideo2Primary
         || (!generationOverride && (happyWanHasReferencesForRun || happyWanUsesSourceForRun)),
       images,
-      selectedImageIds: shouldMergeSavedKlingV4Primary ? [primaryImageIdForRun!] : happyWanUsesSourceForRun ? [] : selectedImageIds,
+      selectedImageIds: shouldMergeSavedKlingV4Primary || shouldMergeSavedMuseVideo2Primary ? [primaryImageIdForRun!] : happyWanUsesSourceForRun ? [] : selectedImageIds,
       referenceImageIds: baseReferenceImageIdsForRun,
       referenceVideoIds: baseReferenceVideoIdsForRun,
       referenceAudioIds: baseReferenceAudioIdsForRun,
       orderedReferenceIds: generationOverride ? [] : seedanceReferenceOrderIds,
     });
-    const referenceImageIdsForRun = isKlingV45VideoModelForRun || (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun) ? []
+    const referenceImageIdsForRun = isKlingV45VideoModelForRun
+      || (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun)
+      || (isMuseVideo2GenerateModeForRun && !isMuseVideo2ReferenceModeForRun) ? []
       : isHappyWanForRun && generationOverride && happyWanHasReferencesForRun && activePrimary
         ? [activePrimary.id, ...mergedReferenceImageIdsForRun.filter(id => id !== activePrimary.id)]
         : mergedReferenceImageIdsForRun;
-    const elementImageIdsForRun = isKlingV4VideoModelForRun || isKlingV45VideoModelForRun ? [] : generationOverride ? generationOverride.elementImageIds ?? [] : elementImageIds;
-    const videoLastFrameImageIdForRun = isKlingV4EditModeForRun ? null : generationOverride ? generationOverride.videoLastFrameImageId ?? null : videoLastFrameImageId;
-    const sourceVideoIdForRun = isKlingV4GenerateModeForRun || (isHappyWanForRun && !happyWanUsesSourceForRun) ? null
+    const elementImageIdsForRun = isKlingV4VideoModelForRun || isKlingV45VideoModelForRun || isMuseVideo2ModelForRun ? [] : generationOverride ? generationOverride.elementImageIds ?? [] : elementImageIds;
+    const videoLastFrameImageIdForRun = isKlingV4EditModeForRun || isMuseVideo2ModelForRun ? null : generationOverride ? generationOverride.videoLastFrameImageId ?? null : videoLastFrameImageId;
+    const sourceVideoIdForRun = isKlingV4GenerateModeForRun || isMuseVideo2GenerateModeForRun || (isHappyWanForRun && !happyWanUsesSourceForRun) ? null
       : (generationOverride ? generationOverride.sourceVideoId : sourceVideoId)
-        ?? ((isKlingV4EditModeForRun && !generationOverride || happyWanUsesSourceForRun) && primaryImageForRun?.mediaType === 'video'
+        ?? ((isKlingV4EditModeForRun && !generationOverride || isMuseVideo2ContinueModeForRun && !generationOverride || happyWanUsesSourceForRun) && primaryImageForRun?.mediaType === 'video'
           ? primaryImageForRun.id : null);
-    const referenceVideoIdsForRun = isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun ? []
-      : happyWanUsesSourceForRun ? mergedReferenceVideoIdsForRun.filter(id => id !== sourceVideoIdForRun)
+    const referenceVideoIdsForRun = (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun)
+      || (isMuseVideo2GenerateModeForRun && !isMuseVideo2ReferenceModeForRun) ? []
+      : happyWanUsesSourceForRun || isMuseVideo2ContinueModeForRun ? mergedReferenceVideoIdsForRun.filter(id => id !== sourceVideoIdForRun)
         : mergedReferenceVideoIdsForRun;
+    const referenceAudioIdsForRun = isMuseVideo2GenerateModeForRun && !isMuseVideo2ReferenceModeForRun
+      ? []
+      : mergedReferenceAudioIdsForRun;
     const sourceAudioIdForRun = generationOverride ? generationOverride.sourceAudioId ?? null : sourceAudioId;
     const flux3RunPlan = buildFlux3RunPlan({
       prompt: trimmedPrompt,
@@ -1368,6 +1424,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       || isWan27EditModeForRun
       || isFlux3ExtendModeForRun
       || isKlingV4EditModeForRun
+      || isMuseVideo2ContinueModeForRun
       || happyWanUsesSourceForRun;
     const actualKlingModelId = isKlingVideoModel ? getKlingActualModelId(klingVariantForRun) : null;
     const actualKlingO3ModelId = isKlingO3VideoModel ? getKlingO3VideoEndpoint(klingO3VariantForRun) : null;
@@ -1384,9 +1441,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isSeedance2ReferenceModeForRun = isAnySeedance2VideoModelForRun && seedance2VariantForRun === 'reference';
     const isSeedance25ReferenceModeForRun = (isFalSeedance25VideoModelForRun || isJimengSeedance25VideoModelForRun) && seedance25VariantForRun === 'reference';
     const isMiniMaxH3ReferenceModeForRun = isMiniMaxH3VideoModelForRun && miniMaxH3VariantForRun === 'reference';
-    const isMultimodalReferenceModeForRun = isSeedance2ReferenceModeForRun || isSeedance25ReferenceModeForRun || isMiniMaxH3ReferenceModeForRun || isFlux3KeyframesModeForRun || isKlingV4ReferenceModeForRun;
+    const isMultimodalReferenceModeForRun = isSeedance2ReferenceModeForRun || isSeedance25ReferenceModeForRun || isMiniMaxH3ReferenceModeForRun || isFlux3KeyframesModeForRun || isKlingV4ReferenceModeForRun || isMuseVideo2ReferenceModeForRun;
     const omitVideoPrimaryImage = isWan27ReferenceModeForRun || isMultimodalReferenceModeForRun
-      || isKlingV4EditModeForRun || happyWanHasReferencesForRun || happyWanUsesSourceForRun;
+      || isKlingV4EditModeForRun || isMuseVideo2ContinueModeForRun || happyWanHasReferencesForRun || happyWanUsesSourceForRun;
     const shouldPersistReferenceInputsForRun = (!isMiniMaxH3VideoModelForRun || isMiniMaxH3ReferenceModeForRun) && !isKlingV45VideoModelForRun;
     const wan27AudioIdForRun = isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun ? sourceAudioIdForRun : null; // Wan 2.7 Smart supports optional audio.
     const videoDurationForRun: FalVideoDuration | undefined = isKlingVideoModel
@@ -1551,7 +1608,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const requiresAudioInput = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel;
     const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || isKlingV45PromptOptional || requiresAudioInput))
       && !(usingJimeng && isMultimodalReferenceModeForRun);
-    const requiresVideoSourceImage = usingFal && isVideoMode && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV45VideoModelForRun && !isKlingV3VideoModel && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !isAnySeedance2VideoModelForRun && !isFalSeedance25VideoModelForRun && !isWan27VideoModelForRun && !isKlingO3VideoInputMode && !isFalVideoInputMode
+    const requiresVideoSourceImage = usingFal && isVideoMode && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV45VideoModelForRun && !isMuseVideo2ModelForRun && !isKlingV3VideoModel && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !isAnySeedance2VideoModelForRun && !isFalSeedance25VideoModelForRun && !isWan27VideoModelForRun && !isKlingO3VideoInputMode && !isFalVideoInputMode
       && !(isGrokImagineVideoModel && isGrokImagineVideoEditMode);
     const generationKind: GenerationKind = overrideKind
       ?? (isVideoMode
@@ -1728,6 +1785,94 @@ export const useGeneration = (args: UseGenerationArgs) => {
       }
     }
 
+    if (isMuseVideo2ModelForRun) {
+      if (
+        referenceImageIdsForRun.length > MUSE_VIDEO_2_REFERENCE_IMAGE_LIMIT
+        || referenceVideoIdsForRun.length > MUSE_VIDEO_2_REFERENCE_VIDEO_LIMIT
+        || referenceAudioIdsForRun.length > MUSE_VIDEO_2_REFERENCE_AUDIO_LIMIT
+      ) {
+        setError({
+          key: 'model.status.refsLimit',
+          values: {
+            model: 'Muse Video 2',
+            images: MUSE_VIDEO_2_REFERENCE_IMAGE_LIMIT,
+            videos: MUSE_VIDEO_2_REFERENCE_VIDEO_LIMIT,
+            audios: MUSE_VIDEO_2_REFERENCE_AUDIO_LIMIT,
+          },
+        });
+        return;
+      }
+      if (
+        baseReferenceImageIdsForRun.some(id => !isImageCanvasMedia(images.find(image => image.id === id)))
+        || referenceImageIdsForRun.some(id => !isImageCanvasMedia(images.find(image => image.id === id)))
+        || baseReferenceVideoIdsForRun.some(id => images.find(image => image.id === id)?.mediaType !== 'video')
+        || referenceVideoIdsForRun.some(id => images.find(image => image.id === id)?.mediaType !== 'video')
+        || baseReferenceAudioIdsForRun.some(id => images.find(image => image.id === id)?.mediaType !== 'audio')
+        || referenceAudioIdsForRun.some(id => images.find(image => image.id === id)?.mediaType !== 'audio')
+      ) {
+        setError({ key: 'model.museVideo2.missingReference' });
+        return;
+      }
+      if (isMuseVideo2ContinueModeForRun) {
+        const continueSource = sourceVideoIdForRun
+          ? images.find(image => image.id === sourceVideoIdForRun && image.mediaType === 'video')
+          : undefined;
+        if (!continueSource) {
+          setError({ key: 'model.museVideo2.sourceRequired' });
+          return;
+        }
+        if (referenceVideoIdsForRun.length > 0) {
+          setError({ key: 'model.museVideo2.continueNoVideoRef' });
+          return;
+        }
+        const sourceDuration = getCanvasMediaDurationSeconds(continueSource);
+        if (sourceDuration !== null && sourceDuration < MUSE_VIDEO_2_MIN_INPUT_VIDEO_SECONDS) {
+          setError({ key: 'model.museVideo2.videoMinDuration' });
+          return;
+        }
+      } else {
+        if (!isMuseVideo2ReferenceModeForRun && primaryImageIdForRun && !activePrimary) {
+          setError({ key: 'model.museVideo2.missingStartImage' });
+          return;
+        }
+        const museVideoItems = referenceVideoIdsForRun
+          .map(id => images.find(image => image.id === id))
+          .filter((item): item is CanvasImage => Boolean(item && item.mediaType === 'video'));
+        const durations = museVideoItems.map(getCanvasMediaDurationSeconds);
+        if (durations.some(duration => duration !== null && duration < MUSE_VIDEO_2_MIN_INPUT_VIDEO_SECONDS)) {
+          setError({ key: 'model.museVideo2.videoMinDuration' });
+          return;
+        }
+        const combinedDuration = durations.reduce<number>((sum, duration) => sum + (duration ?? 0), 0);
+        if (combinedDuration > MUSE_VIDEO_2_MAX_COMBINED_INPUT_VIDEO_SECONDS) {
+          setError({ key: 'model.museVideo2.videoCombinedDuration' });
+          return;
+        }
+      }
+      const museEndpoint = resolveMuseVideo2Endpoint({
+        variant: museVideo2SettingsForRun.variant,
+        hasStartImage: Boolean(!isMuseVideo2ReferenceModeForRun && !isMuseVideo2ContinueModeForRun && activePrimary),
+        referenceImageCount: referenceImageIdsForRun.length,
+        referenceVideoCount: referenceVideoIdsForRun.length,
+        referenceAudioCount: referenceAudioIdsForRun.length,
+        hasPromptMentions: hasMuseVideo2ReferenceMentions,
+      });
+      const promptMaxLength = getMuseVideo2PromptMaxLength(museEndpoint);
+      if (normalizedMuseVideo2Prompt.length > promptMaxLength) {
+        setError({ key: 'model.museVideo2.promptLength', values: { max: promptMaxLength } });
+        return;
+      }
+      const promptMentionError = getSeedanceReferencePromptMentionError(normalizedMuseVideo2Prompt, {
+        imageCount: referenceImageIdsForRun.length,
+        videoCount: isMuseVideo2ContinueModeForRun ? 1 : referenceVideoIdsForRun.length,
+        audioCount: referenceAudioIdsForRun.length,
+      }, 'Muse Video 2');
+      if (promptMentionError) {
+        setError(promptMentionError);
+        return;
+      }
+    }
+
     if (usingFal && isVideoMode && isWanAnimateVideoModel && !activePrimary) {
       setError({ key: 'generation.replaceCharacter' });
       return;
@@ -1787,7 +1932,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
       const baseModelLabel = getFalModelLabel(falModelIdForRun);
       const klingO3VariantLabel = klingO3VariantForRun === 'edit' ? 'Edit' : 'Reference';
       const veo31VariantLabel = veo31VariantForRun === 'extend' ? 'Extend' : 'i2v/FFLF';
-      const jobModelLabel = isKlingV4VideoModelForRun
+      const jobModelLabel = isMuseVideo2ModelForRun
+        ? `${baseModelLabel} ${isMuseVideo2ContinueModeForRun ? 'Continue' : 'Generate'}`
+        : isKlingV4VideoModelForRun
         ? `${baseModelLabel} ${isKlingV4EditModeForRun ? 'Edit' : 'Generate'}`
         : isKlingVideoModel
           ? `${baseModelLabel} ${klingVariantForRun === 'pro' ? 'Pro' : 'Standard'}`
@@ -2443,7 +2590,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
 
       const falJobId = retryJobId ?? crypto.randomUUID();
 
-      let videoPromptForRequest = isKlingV4VideoModelForRun ? normalizedKlingV4Prompt : trimmedPrompt;
+      let videoPromptForRequest = isMuseVideo2ModelForRun
+        ? normalizedMuseVideo2Prompt
+        : isKlingV4VideoModelForRun ? normalizedKlingV4Prompt : trimmedPrompt;
       // Start from the retry overrides; refined below by HeyGen clip-intent extraction so retry
       // inputs and saved metadata always reflect the timing the request actually used.
       let heygenStartTimeForRequest = heygenStartTimeOverride;
@@ -2462,6 +2611,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         ...(isHappyWanForRun ? { happyWan: happyWanForRun } : {}),
         ...(isKlingV4VideoModelForRun ? serializeKlingV4GenerationOptions(klingV4SettingsForRun) : {}),
         ...(isKlingV45VideoModelForRun ? serializeKlingV45GenerationOptions(klingV45SettingsForRun) : {}),
+        ...(isMuseVideo2ModelForRun ? serializeMuseVideo2GenerationOptions(museVideo2SettingsForRun) : {}),
         ...(isKlingV3VideoModel ? {
           klingV3Duration: klingV3DurationForRun,
           klingV3GenerateAudio: klingV3GenerateAudioForRun,
@@ -2575,10 +2725,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
         ...(shouldPersistReferenceInputsForRun && referenceVideoIdsForRun.length ? { referenceVideoIds: referenceVideoIdsForRun } : {}),
         ...(shouldPersistReferenceInputsForRun && referenceAudioIdsForRun.length ? { referenceAudioIds: referenceAudioIdsForRun } : {}),
         ...(elementImageIdsForRun.length ? { elementImageIds: elementImageIdsForRun } : {}),
-        ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && !happyWanHasReferencesForRun && !happyWanUsesSourceForRun && activePrimary?.metadata?.generation?.originalSourceImageId
+        ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && !(isMuseVideo2ModelForRun && (isMuseVideo2ReferenceModeForRun || isMuseVideo2ContinueModeForRun)) && !happyWanHasReferencesForRun && !happyWanUsesSourceForRun && activePrimary?.metadata?.generation?.originalSourceImageId
           ? { originalSourceImageId: activePrimary.metadata.generation.originalSourceImageId }
           : primaryImageIdForRun && !omitVideoPrimaryImage ? { originalSourceImageId: primaryImageIdForRun } : {}),
-        ...(!isKlingV4VideoModelForRun || videoLastFrameImageIdForRun ? { videoLastFrameImageId: videoLastFrameImageIdForRun } : {}),
+        ...(!isKlingV4VideoModelForRun && !isMuseVideo2ModelForRun || videoLastFrameImageIdForRun ? { videoLastFrameImageId: videoLastFrameImageIdForRun } : {}),
         ...((isKlingO3VideoInputMode || isFalVideoInputMode) && sourceVideoIdForRun ? { sourceVideoId: sourceVideoIdForRun } : {}),
         ...(sourceAudioIdForRun || wan27AudioIdForRun ? { sourceAudioId: sourceAudioIdForRun ?? wan27AudioIdForRun ?? undefined } : {}),
         falOptions: buildVideoFalOptionsForRun(),
@@ -2873,13 +3023,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
           }
         }
 
-        const videoSourceImage = happyWanHasReferencesForRun ? null : ((isFalSeedance2VideoModelForRun || isFalSeedance25VideoModelForRun || isMiniMaxH3VideoModelForRun || isFlux3KeyframesModeForRun || isKlingV4VideoModelForRun) && (!activePrimary || isMultimodalReferenceModeForRun)) || isWan27ReferenceModeForRun
+        const videoSourceImage = happyWanHasReferencesForRun ? null : ((isFalSeedance2VideoModelForRun || isFalSeedance25VideoModelForRun || isMiniMaxH3VideoModelForRun || isFlux3KeyframesModeForRun || isKlingV4VideoModelForRun || isMuseVideo2ModelForRun) && (!activePrimary || isMultimodalReferenceModeForRun)) || isWan27ReferenceModeForRun
           ? null
           : (isWanAnimateVideoModel || isKlingV3ControlVideoModel || isScailVideoModel)
             ? activePrimary?.element as HTMLImageElement
             : (isKlingO3VideoInputMode || isFalVideoInputMode || isGrokImagineVideoEditMode) ? null : (activePrimary?.element as HTMLImageElement | undefined) ?? null;
         const referenceImageCanvasItemsForRun = isSeedance2ReferenceModeForRun || isSeedance25ReferenceModeForRun || isMiniMaxH3ReferenceModeForRun ? seedanceReferenceImageCanvasItems
-          : (isHappyWanForRun || isMultimodalReferenceModeForRun || isKlingV4EditModeForRun || isKlingO3VideoModel || isWan27ReferenceModeForRun || isWan27EditModeForRun) ? referenceImageIdsForRun
+          : (isHappyWanForRun || isMultimodalReferenceModeForRun || isKlingV4EditModeForRun || isMuseVideo2ContinueModeForRun || isKlingO3VideoModel || isWan27ReferenceModeForRun || isWan27EditModeForRun) ? referenceImageIdsForRun
           .map(id => images.find(img => img.id === id))
           .filter(isImageCanvasMedia) : [];
         const referenceImagesForRun = referenceImageCanvasItemsForRun.map(image => image.element);
@@ -3055,7 +3205,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             }));
             setToastMessage(null);
           }
-        } else if (!activePrimary && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV45VideoModelForRun && !isKlingV3VideoModel && !isWan27VideoModelForRun && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !(isFalSeedance2VideoModelForRun && (seedance2VariantForRun === 'smart' || isSeedance2ReferenceModeForRun)) && !isFalSeedance25VideoModelForRun) {
+        } else if (!activePrimary && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV45VideoModelForRun && !isMuseVideo2ModelForRun && !isKlingV3VideoModel && !isWan27VideoModelForRun && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !(isFalSeedance2VideoModelForRun && (seedance2VariantForRun === 'smart' || isSeedance2ReferenceModeForRun)) && !isFalSeedance25VideoModelForRun) {
           throw new Error('Unable to find the starting frame for this video.');
         }
 
@@ -3106,7 +3256,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
 
         const klingV4ReferenceVideoFilesForRun = isKlingV4ReferenceModeForRun
           ? referenceVideoIdsForRun.map(id => images.find(image => image.id === id)!.file)
-          : []; // Fal materializes restored files inside its bounded reference upload pool.
+          : [];
+        const museVideo2ReferenceVideoFilesForRun = isMuseVideo2ReferenceModeForRun
+          ? referenceVideoIdsForRun.map(id => images.find(image => image.id === id)!.file)
+          : [];
+        const museVideo2ReferenceAudioFilesForRun = isMuseVideo2ReferenceModeForRun || isMuseVideo2ContinueModeForRun
+          ? referenceAudioIdsForRun.map(id => images.find(image => image.id === id)!.file)
+          : [];
         const seedanceReferenceVideoFilesForRun = isMultimodalReferenceModeForRun
           ? isFalSeedance25VideoModelForRun
             ? seedanceReferenceVideoCanvasItems.map(img => img.file) // Fal materializes these lazily inside its bounded upload pool.
@@ -3231,6 +3387,18 @@ export const useGeneration = (args: UseGenerationArgs) => {
             klingV45Resolution: klingV45SettingsForRun.resolution,
             klingV45AspectRatio: klingV45SettingsForRun.aspectRatio,
             klingV45Duration: klingV45SettingsForRun.duration,
+          } : {}),
+          ...(isMuseVideo2ModelForRun ? {
+            museVideo2Variant: museVideo2SettingsForRun.variant,
+            museVideo2Resolution: museVideo2SettingsForRun.resolution,
+            museVideo2AspectRatio: museVideo2SettingsForRun.aspectRatio,
+            museVideo2Duration: museVideo2SettingsForRun.duration,
+            ...(isMuseVideo2ReferenceModeForRun || isMuseVideo2ContinueModeForRun ? {
+              referenceImages: referenceImagesForRun,
+              referenceAudios: museVideo2ReferenceAudioFilesForRun,
+            } : {}),
+            ...(isMuseVideo2ReferenceModeForRun ? { referenceVideos: museVideo2ReferenceVideoFilesForRun } : {}),
+            ...(isMuseVideo2ContinueModeForRun ? { sourceVideoUrl: sourceVideoUrlForRequest } : {}),
           } : {}),
           ...(isScailVideoModel ? {
             sourceVideoUrl: sourceVideoUrlForRequest,
@@ -3494,6 +3662,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             || isMiniMaxH3VideoModelForRun
             || isKlingV4VideoModelForRun
             || isKlingV45VideoModelForRun
+            || isMuseVideo2ModelForRun
             || (isHappyWanForRun && happyWanForRun.audio)
             || (isFlux3VideoModelForRun && flux3GenerateAudioForRun); // Saved audio settings cover browsers without track introspection.
 
@@ -3528,7 +3697,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                 ...(shouldPersistReferenceInputsForRun && referenceVideoIdsForRun.length ? { referenceVideoIds: referenceVideoIdsForRun } : {}),
                 ...(shouldPersistReferenceInputsForRun && referenceAudioIdsForRun.length ? { referenceAudioIds: referenceAudioIdsForRun } : {}),
                 ...(elementImageIdsForRun.length ? { elementImageIds: elementImageIdsForRun } : {}),
-                ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && !happyWanHasReferencesForRun && !happyWanUsesSourceForRun && activePrimary?.metadata?.generation?.originalSourceImageId
+                ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && !(isMuseVideo2ModelForRun && (isMuseVideo2ReferenceModeForRun || isMuseVideo2ContinueModeForRun)) && !happyWanHasReferencesForRun && !happyWanUsesSourceForRun && activePrimary?.metadata?.generation?.originalSourceImageId
                   ? { originalSourceImageId: activePrimary.metadata.generation.originalSourceImageId }
                   : primaryImageIdForRun && !omitVideoPrimaryImage ? { originalSourceImageId: primaryImageIdForRun } : {}),
                 ...(videoLastFrameIdForMetadata ? { videoLastFrameImageId: videoLastFrameIdForMetadata } : {}),
@@ -4101,6 +4270,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
     klingV45Resolution,
     klingV45AspectRatio,
     klingV45Duration,
+    museVideo2Variant,
+    museVideo2Resolution,
+    museVideo2AspectRatio,
+    museVideo2Duration,
     klingO3Variant,
     klingO3Duration,
     klingO3GenerateAudio,

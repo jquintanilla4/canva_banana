@@ -4,7 +4,7 @@ import { Tool, type CanvasImage, type Path } from '../../../types';
 import type { CameraSettingsSelection } from '../../../utils/cameraSettings';
 import { FLUX_3_TEXT_TO_IMAGE_MODEL_ID } from '../../flux3ImageConfig';
 import { IDEOGRAM_46_MODEL_ID } from '../../ideogram46Config';
-import { FAL_SEEDANCE_2_VIDEO_MODEL_ID, GPT_IMAGE_26_MODEL_ID, NANO_BANANA_PRO_EDIT_MODEL_ID } from '../../modelConfig';
+import { FAL_SEEDANCE_2_VIDEO_MODEL_ID, GPT_IMAGE_26_MODEL_ID, MUSE_VIDEO_2_MODEL_ID, NANO_BANANA_PRO_EDIT_MODEL_ID } from '../../modelConfig';
 import { deriveGraphView } from '../deriveGraph';
 import {
   addStrokes, captureContextWindow, captureRegions, captureStrokes, clearDrawings, getMisplacedDrawings, listDrawings, moveDrawingsTo, readStrokes,
@@ -187,5 +187,20 @@ describe('what an edit works on', () => {
     expect(mentions).toHaveLength(2);
     expect(listMentionOptions(recipe(), 'A fox', ids)).toEqual([]);
     expect(listMentionOptions(captureRegions(recipe(FLUX_3_TEXT_TO_IMAGE_MODEL_ID), [BOAT], undefined), 'A fox', { ...ids, referenceImageIds: [] })).toContain('@boat');
+    expect(listMentionOptions(
+      recipe(MUSE_VIDEO_2_MODEL_ID, { modelMode: 'video', options: { museVideo2Variant: 'generate' } }),
+      'A fox',
+      { primaryImageId: 'a', referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [], elementImageIds: [] },
+    )).toEqual([]);
+    expect(listMentionOptions(
+      recipe(MUSE_VIDEO_2_MODEL_ID, { modelMode: 'video', options: { museVideo2Variant: 'generate' } }),
+      'A fox',
+      { referenceImageIds: ['a'], referenceVideoIds: [], referenceAudioIds: ['voice'], elementImageIds: [] },
+    )).toEqual(['@Image1', '@Audio1']);
+    expect(listMentionOptions(
+      recipe(MUSE_VIDEO_2_MODEL_ID, { modelMode: 'video', options: { museVideo2Variant: 'continue' } }),
+      'A fox',
+      { sourceVideoId: 'clip', referenceImageIds: ['a'], referenceVideoIds: [], referenceAudioIds: ['voice'], elementImageIds: [] },
+    )).toEqual(['@Image1', '@Audio1', '@Video1']);
   });
 });

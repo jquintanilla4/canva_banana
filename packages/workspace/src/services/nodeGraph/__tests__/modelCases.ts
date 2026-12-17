@@ -4,6 +4,7 @@ import { HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHapp
 import { IDEOGRAM_46_MODEL_ID } from '../../ideogram46Config';
 import { KLING_V4_VIDEO_MODEL_ID } from '../../klingV4Config';
 import { KLING_V45_VIDEO_MODEL_ID } from '../../klingV45Config';
+import { MUSE_VIDEO_2_MODEL_ID } from '../../museVideo2Config';
 import { KREA_3_MODEL_ID } from '../../krea3Config';
 import {
   CRYSTAL_UPSCALER_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, FAL_SEEDANCE_2_VIDEO_MODEL_ID, FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX_3_VIDEO_MODEL_ID,
@@ -80,6 +81,8 @@ export const VIDEO_CASES: readonly ModelCase[] = [
   ))),
   modelCase('MiniMax H3 standard', MINIMAX_H3_VIDEO_MODEL_ID, 'prompt start end', { miniMaxH3Variant: 'standard' }),
   modelCase('MiniMax H3 reference', MINIMAX_H3_VIDEO_MODEL_ID, 'prompt references!=image9,video3,audio3/12', { miniMaxH3Variant: 'reference' }),
+  modelCase('Muse Video 2 generate', MUSE_VIDEO_2_MODEL_ID, 'prompt start references=image20,video5,audio5', { museVideo2Variant: 'generate' }),
+  modelCase('Muse Video 2 continue', MUSE_VIDEO_2_MODEL_ID, 'prompt sourceVideo! references=image20,audio5', { museVideo2Variant: 'continue' }),
   ...(['standard', 'fast', 'mini', 'tokenhub20'] as const).flatMap(model => seedance2Volcengine(model, SEEDANCE_20)),
   ...(['seedance25', 'tokenhub25'] as const).flatMap(model => seedance2Volcengine(model, SEEDANCE_25)),
   ...seedance2Volcengine('seedance25Flash', SEEDANCE_25_FLASH),

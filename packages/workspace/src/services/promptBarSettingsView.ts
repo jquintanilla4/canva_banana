@@ -32,11 +32,12 @@ import type { ImageDimensions } from '../types';
 import { resolveHappyWanSettings, type HappyWanSettings } from './happyWanConfig';
 import { isKlingV4VideoModel } from './klingV4Config';
 import { isKlingV45VideoModel } from './klingV45Config';
+import { isMuseVideo2Model } from './museVideo2Config';
 
 type PromptBarModelFlagKey =
   | 'isVideoMode' | 'usingFal' | 'isNanoBananaModel'
   | 'isFlux3ImageModel' | 'isUpscaleModel'
-  | 'isKlingVideoModel' | 'isKlingV4VideoModel' | 'isKlingV45VideoModel' | 'isKlingV3VideoModel' | 'isKlingO3VideoModel' | 'isKlingV3ControlVideoModel'
+  | 'isKlingVideoModel' | 'isKlingV4VideoModel' | 'isKlingV45VideoModel' | 'isMuseVideo2Model' | 'isKlingV3VideoModel' | 'isKlingO3VideoModel' | 'isKlingV3ControlVideoModel'
   | 'isWanAnimateVideoModel' | 'isLipsyncVideoModel' | 'isHeygenV3LipsyncVideoModel'
   | 'isGrokImagineVideoModel' | 'isVeo31VideoModel' | 'isWan27VideoModel'
   | 'isMiniMaxH3VideoModel' | 'isFlux3VideoModel' | 'isSeedance15VideoModel' | 'isSeedance2VideoModel'
@@ -63,6 +64,7 @@ export const derivePromptBarModelFlags = (
     isKlingVideoModel: isVideoMode && modelId === KLING_VIDEO_MODEL_ID,
     isKlingV4VideoModel: isVideoMode && isKlingV4VideoModel(modelId),
     isKlingV45VideoModel: isVideoMode && isKlingV45VideoModel(modelId),
+    isMuseVideo2Model: isVideoMode && isMuseVideo2Model(modelId),
     isKlingV3VideoModel: isVideoMode && modelId === KLING_V3_VIDEO_MODEL_ID,
     isKlingO3VideoModel: isVideoMode && isKlingO3VideoModelId(modelId),
     isKlingV3ControlVideoModel: isVideoMode && modelId === KLING_V3_CONTROL_VIDEO_MODEL_ID,
@@ -92,6 +94,7 @@ const PROMPT_BAR_VALUE_KEYS = [
   'falVideoDuration', 'klingVariant',
   'happyWan', 'klingV4Variant', 'klingV4Resolution', 'klingV4AspectRatio', 'klingV4Duration',
   'klingV45Resolution', 'klingV45AspectRatio', 'klingV45Duration',
+  'museVideo2Variant', 'museVideo2Resolution', 'museVideo2AspectRatio', 'museVideo2Duration',
   'klingV3Duration', 'klingV3GenerateAudio', 'klingV3CfgScale', 'klingV3MultiPromptEnabled', 'klingV3Shot1Duration', 'klingV3Shot2Duration',
   'klingO3Variant', 'klingO3Duration', 'klingO3GenerateAudio', 'klingO3KeepAudio',
   'klingV3ControlKeepSound', 'klingV3ControlOrientation',
@@ -169,6 +172,10 @@ const createFooterPromptBarHandlers = (
   onKlingV45ResolutionChange: fal.handleKlingV45ResolutionChange,
   onKlingV45AspectRatioChange: fal.handleKlingV45AspectRatioChange,
   onKlingV45DurationChange: fal.handleKlingV45DurationChange,
+  onMuseVideo2VariantChange: fal.handleMuseVideo2VariantChange,
+  onMuseVideo2ResolutionChange: fal.handleMuseVideo2ResolutionChange,
+  onMuseVideo2AspectRatioChange: fal.handleMuseVideo2AspectRatioChange,
+  onMuseVideo2DurationChange: fal.handleMuseVideo2DurationChange,
   onKlingV3DurationChange: fal.handleKlingV3DurationChange,
   onKlingV3GenerateAudioChange: fal.handleKlingV3GenerateAudioChange,
   onKlingV3CfgScaleChange: fal.handleKlingV3CfgScaleChange,

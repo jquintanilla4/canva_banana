@@ -58,6 +58,13 @@ import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, isKlingV4VideoModel, i
 import { resolveKlingV4RunSettings, serializeKlingV4GenerationOptions } from '../services/klingV4RunSettings';
 import { KLING_V45_DEFAULTS, isKlingV45VideoModel } from '../services/klingV45Config';
 import { resolveKlingV45RunSettings, serializeKlingV45GenerationOptions } from '../services/klingV45RunSettings';
+import {
+  MUSE_VIDEO_2_CONTINUE_VIDEO_MODEL_ID,
+  MUSE_VIDEO_2_DEFAULTS,
+  isMuseVideo2Model,
+  isMuseVideo2Variant,
+} from '../services/museVideo2Config';
+import { resolveMuseVideo2RunSettings, serializeMuseVideo2GenerationOptions } from '../services/museVideo2RunSettings';
 import { resolveGptImage25RunSettings, serializeGptImage25GenerationOptions } from '../services/gptImage25RunSettings';
 import { TOKENHUB_GPT_IMAGE_25_DEFAULTS, isTokenHubGptImage25Model } from '../services/tokenHubGptImage25Config';
 import { resolveTokenHubGptImage25RunSettingsFromOptions, serializeTokenHubGptImage25GenerationOptions } from '../services/tokenHubGptImage25RunSettings';
@@ -84,6 +91,10 @@ const VIDEO_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
   {
     matches: isKlingV45VideoModel,
     defaults: KLING_V45_DEFAULTS,
+  },
+  {
+    matches: isMuseVideo2Model,
+    defaults: MUSE_VIDEO_2_DEFAULTS,
   },
   {
     matches: isKlingV4VideoModel,
@@ -265,7 +276,9 @@ export const resolveGenerationTransferOptions = (
     : generation.provider === 'volcengine' && normalizedModelId !== SEEDREAM_55_VOLCENGINE_MODEL_ID
       ? generation.volcengineOptions
       : generation.falOptions) ?? {}; // Legacy generations may only contain provider and model metadata.
-  const inferredVariantOptions: GenerationTransferOptions = isKlingV4VideoModel(normalizedModelId)
+  const inferredVariantOptions: GenerationTransferOptions = isMuseVideo2Model(normalizedModelId)
+    ? { museVideo2Variant: generation.modelId === MUSE_VIDEO_2_CONTINUE_VIDEO_MODEL_ID ? 'continue' : 'generate' }
+    : isKlingV4VideoModel(normalizedModelId)
     ? { klingV4Variant: generation.modelId === KLING_V4_EDIT_VIDEO_MODEL_ID ? 'edit' : 'generate' }
     : normalizedModelId === KLING_O3_VIDEO_MODEL_ID
     ? { klingO3Variant: generation.modelId === KLING_O3_VIDEO_EDIT_MODEL_ID ? 'edit' : 'reference' }
@@ -314,6 +327,19 @@ export const resolveGenerationTransferOptions = (
     return {
       ...resolvedOptions,
       ...serializeKlingV45GenerationOptions(settings),
+    };
+  }
+  if (isMuseVideo2Model(normalizedModelId)) {
+    const settings = resolveMuseVideo2RunSettings({
+      modelId: isMuseVideo2Variant(resolvedOptions.museVideo2Variant) ? undefined : generation.modelId,
+      variant: resolvedOptions.museVideo2Variant,
+      resolution: resolvedOptions.museVideo2Resolution,
+      aspectRatio: resolvedOptions.museVideo2AspectRatio,
+      duration: resolvedOptions.museVideo2Duration,
+    });
+    return {
+      ...resolvedOptions,
+      ...serializeMuseVideo2GenerationOptions(settings),
     };
   }
   if (isKlingV4VideoModel(normalizedModelId)) {

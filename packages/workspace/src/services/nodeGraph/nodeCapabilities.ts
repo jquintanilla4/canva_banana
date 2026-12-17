@@ -11,6 +11,7 @@ export const getRecipeCapabilities = ({ modelId, options }: NodeRecipe, { prompt
     klingVariant: options.klingVariant,
     klingO3Variant: options.klingO3Variant,
     klingV4Variant: options.klingV4Variant,
+    museVideo2Variant: options.museVideo2Variant,
     veo31Variant: options.veo31Variant,
     wan27VideoVariant: options.wan27VideoVariant,
     miniMaxH3Variant: options.miniMaxH3Variant,

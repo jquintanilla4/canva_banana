@@ -17,7 +17,7 @@ export function getVideoFrameRoles({
 
   const profile = getVideoModelInputProfile(model.id, context.seedance2Variant, context);
   if (profile.maxImages === 0 || !profile.supportedMediaTypes.includes('image')) return [];
-  const { klingV4GenerateMode, happyWanAction, flux3FflfMode } = model.selection;
+  const { klingV4GenerateMode, museVideo2GenerateMode, happyWanAction, flux3FflfMode } = model.selection;
   if (happyWanAction === 'extend') return [];
   if (happyWanAction === 'edit') return ['reference'];
   if (flux3FflfMode) return ['start', 'end'];
@@ -25,7 +25,7 @@ export function getVideoFrameRoles({
   const imageRoles = [profile.defaultImageRole, profile.shiftImageRole, profile.altImageRole];
   const roles: VideoFrameRole[] = [];
   if (!hasFrameConflictingReferences) {
-    if (imageRoles.includes('primary') || klingV4GenerateMode) roles.push('start');
+    if (imageRoles.includes('primary') || klingV4GenerateMode || museVideo2GenerateMode) roles.push('start');
     if (model.supportsTailFrame) roles.push('end');
   }
   if (imageRoles.includes('reference')) roles.push('reference');

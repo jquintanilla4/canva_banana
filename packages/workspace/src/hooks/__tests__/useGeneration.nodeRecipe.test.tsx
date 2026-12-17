@@ -9,7 +9,7 @@ import { buildNodeRunInputs } from '../../services/nodeGraph/recipe';
 import type { GraphEdge, NodeInputPortId, NodeRecipe, ProducingNode } from '../../services/nodeGraph/types';
 import { graphOf, wire } from '../../services/nodeGraph/__tests__/fixtures';
 import { IMAGE_CASES, VIDEO_CASES } from '../../services/nodeGraph/__tests__/modelCases';
-import { FAL_IMAGE_MODEL_OPTIONS, FAL_VIDEO_MODEL_OPTIONS, FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, GPT_IMAGE_26_MODEL_ID, GROK_IMAGINE_VIDEO_MODEL_ID, NANO_BANANA_PRO_EDIT_MODEL_ID, SEEDREAM_55_MODEL_ID, WAN_VISION_ENHANCER_MODEL_ID } from '../../services/modelConfig';
+import { FAL_IMAGE_MODEL_OPTIONS, FAL_VIDEO_MODEL_OPTIONS, FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, GPT_IMAGE_26_MODEL_ID, GROK_IMAGINE_VIDEO_MODEL_ID, MUSE_VIDEO_2_MODEL_ID, NANO_BANANA_PRO_EDIT_MODEL_ID, SEEDREAM_55_MODEL_ID, WAN_VISION_ENHANCER_MODEL_ID } from '../../services/modelConfig';
 import { RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID } from '../../services/recraftConfig';
 import { SEEDREAM_55_VOLCENGINE_MODEL_ID } from '../../services/seedream55Config';
 import { buildPromptBarModelControls } from '../../services/promptBarConfig';
@@ -420,5 +420,48 @@ describe('a node run', () => {
     const { requests, errors } = await mountEditor(QUIET).send({ ...request, prompt: 'A red fox', primaryImageId: 'start', referenceImageIds: ['reference'] });
     expect(errors).not.toContainEqual({ key: 'generation.modelMismatch' });
     expect(requests.length).toBeGreaterThan(0);
+  });
+
+  it('merges selected image and audio references in live Muse Video 2 Continue runs and rejects extra selected videos', async () => {
+    const withRefs = mountEditor({
+      ...QUIET,
+      prompt: 'Continue @Video1 with @Image1 and @Audio1',
+      selectedIds: ['clip', 'reference', 'voice'],
+    });
+    act(() => {
+      withRefs.result.current.fal.handleModelModeChange('video');
+      withRefs.result.current.fal.handleFalModelChange(MUSE_VIDEO_2_MODEL_ID);
+      withRefs.result.current.fal.handleMuseVideo2VariantChange('continue');
+    });
+    outbound.length = 0;
+    await act(() => withRefs.result.current.generation.handleGenerate());
+    expect(toPlain(outbound.at(-1))).toMatchObject({
+      service: 'fal video',
+      args: [
+        'Continue @Video1 with @Image1 and @Audio1',
+        null,
+        {
+          modelId: MUSE_VIDEO_2_MODEL_ID,
+          museVideo2Variant: 'continue',
+          sourceVideoUrl: 'https://example.com/uploaded.mp4',
+          referenceImages: ['element reference'],
+          referenceAudios: ['file voice.mp3 5'],
+        },
+      ],
+    });
+
+    const withExtraVideo = mountEditor({
+      ...QUIET,
+      prompt: 'Continue @Video1',
+      selectedIds: ['clip', 'clip-reference'],
+    });
+    act(() => {
+      withExtraVideo.result.current.fal.handleModelModeChange('video');
+      withExtraVideo.result.current.fal.handleFalModelChange(MUSE_VIDEO_2_MODEL_ID);
+      withExtraVideo.result.current.fal.handleMuseVideo2VariantChange('continue');
+    });
+    outbound.length = 0;
+    await act(() => withExtraVideo.result.current.generation.handleGenerate());
+    expect(outbound).toEqual([]);
   });
 });

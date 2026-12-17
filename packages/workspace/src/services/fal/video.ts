@@ -19,6 +19,8 @@ import { isKlingV4VideoModel } from '../klingV4Config';
 import { generateKlingV4Video } from './klingV4';
 import { isKlingV45VideoModel } from '../klingV45Config';
 import { generateKlingV45Video } from './klingV45';
+import { isMuseVideo2Model } from '../museVideo2Config';
+import { generateMuseVideo2Video } from './museVideo2';
 import {
   SEEDANCE25_REFERENCE_AUDIO_LIMIT,
   SEEDANCE25_REFERENCE_AUDIO_MAX_BYTES,
@@ -174,6 +176,10 @@ export const generateImageToVideo = async (
 
   if (isKlingV45VideoModel(modelId)) {
     return generateKlingV45Video(prompt, image, options, subscribeForVideoUrl);
+  }
+
+  if (isMuseVideo2Model(modelId)) {
+    return generateMuseVideo2Video(prompt, image, options, subscribeForVideoUrl);
   }
 
   if (isKlingV4VideoModel(modelId)) {

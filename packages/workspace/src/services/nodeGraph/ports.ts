@@ -8,6 +8,7 @@ import {
 } from '../../utils/seedanceReferences';
 import type { GenerationTransferOptions } from '../../utils/generationTransferSettings';
 import { isKlingV4VideoModel } from '../klingV4Config';
+import { isMuseVideo2Model } from '../museVideo2Config';
 import {
   FAL_SEEDANCE_25_VIDEO_MODEL_ID,
   FLUX_3_VIDEO_MODEL_ID,
@@ -98,6 +99,15 @@ const getKlingV4Ports = (options: GenerationTransferOptions, profile: VideoModel
     ]
 );
 
+const getMuseVideo2Ports = (options: GenerationTransferOptions, profile: VideoModelInputProfile): NodePortSpec[] => (
+  options.museVideo2Variant === 'continue'
+    ? [singlePort('sourceVideo', 'video', true), ...mediaPort('references', { image: profile.maxImages, audio: profile.maxAudios })]
+    : [
+      singlePort('start', 'image'),
+      ...mediaPort('references', { image: profile.maxImages, video: profile.maxVideos, audio: profile.maxAudios }),
+    ]
+);
+
 const getProfilePorts = (
   modelId: string,
   options: GenerationTransferOptions,
@@ -128,7 +138,11 @@ const getVideoMediaPorts = ({ modelId, options }: NodeRecipe): NodePortSpec[] =>
   if (modelId === FLUX_3_VIDEO_MODEL_ID) return getFlux3VideoPorts(options);
   if (modelId === GROK_IMAGINE_VIDEO_MODEL_ID) return [singlePort('start', 'image'), singlePort('sourceVideo', 'video')];
   const profile = getVideoModelInputProfile(modelId, options.seedance2Variant ?? 'reference', options);
-  return isKlingV4VideoModel(modelId) ? getKlingV4Ports(options, profile) : getProfilePorts(modelId, options, profile);
+  return isKlingV4VideoModel(modelId)
+    ? getKlingV4Ports(options, profile)
+    : isMuseVideo2Model(modelId)
+      ? getMuseVideo2Ports(options, profile)
+      : getProfilePorts(modelId, options, profile);
 };
 
 const getNanoBanana3Ports = ({ options }: NodeRecipe, references: readonly NodePortSpec[]): NodePortSpec[] => {

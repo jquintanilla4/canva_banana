@@ -20,7 +20,7 @@ export type ModelNames = {
   scrub: (text: string, replacement?: string) => string;
 };
 
-export const PROVIDER_WORDS = ['Jimeng', 'Volcengine', 'TokenHub', 'Ark', 'Qianwen', 'BytePlus', 'ByteDance', 'Doubao', 'JM', 'VE', 'QW', 'FAL', 'Fal', 'Veo', 'Nano Banana', '即梦', '火山引擎', '千问'];
+export const PROVIDER_WORDS = ['Jimeng', 'Volcengine', 'TokenHub', 'Ark', 'Qianwen', 'BytePlus', 'ByteDance', 'Doubao', 'Meta', 'JM', 'VE', 'QW', 'FAL', 'Fal', 'Veo', 'Nano Banana', '即梦', '火山引擎', '千问'];
 const MODEL_REPLACEMENT = 'the model';
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

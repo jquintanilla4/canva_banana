@@ -4,6 +4,7 @@ import { resolveHappyWanSettings, HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VI
 import { IDEOGRAM_46_MODEL_ID } from '../../ideogram46Config';
 import { KLING_V4_VIDEO_MODEL_ID } from '../../klingV4Config';
 import { KLING_V45_VIDEO_MODEL_ID } from '../../klingV45Config';
+import { MUSE_VIDEO_2_MODEL_ID } from '../../museVideo2Config';
 import {
   CRYSTAL_UPSCALER_MODEL_ID, FAL_SEEDANCE_2_VIDEO_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, GPT_IMAGE_26_MODEL_ID, GROK_IMAGINE_VIDEO_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID, JIMENG_SEEDANCE_25_VIDEO_MODEL_ID, JIMENG_SEEDANCE_2_VIDEO_MODEL_ID, NANO_BANANA_PRO_EDIT_MODEL_ID,
@@ -242,6 +243,28 @@ describe('runs that stay blocked', () => {
     const endOnly = planOf(video(KLING_V45_VIDEO_MODEL_ID, {}, { prompt: '' }), [['a', 'end']]);
     expect(inputsOf(endOnly)).toMatchObject({ prompt: '', videoLastFrameImageId: 'a' });
     expect(reasonOf(planOf(video(KLING_V45_VIDEO_MODEL_ID, {}, { prompt: '  ' }), []))).toEqual({ code: 'prompt_required' });
+  });
+
+  it('validates Muse Video 2 generate conflicts, audio-only references, and continue source requirements', () => {
+    const audioOnly = planOf(video(MUSE_VIDEO_2_MODEL_ID, { museVideo2Variant: 'generate' }, { prompt: 'Sing with @Audio1' }), [['voice', 'references']]);
+    expect(inputsOf(audioOnly)).toMatchObject({ prompt: 'Sing with @Audio1', referenceAudioIds: ['voice'] });
+    expect(reasonOf(planOf(video(MUSE_VIDEO_2_MODEL_ID, { museVideo2Variant: 'generate' }, { prompt: 'Go' }), [['a', 'start'], ['b', 'references']]))).toEqual({
+      code: 'input_conflict',
+      ports: ['start', 'references'],
+    });
+    expect(reasonOf(planOf(video(MUSE_VIDEO_2_MODEL_ID, { museVideo2Variant: 'continue' }, { prompt: 'Continue' }), []))).toEqual({
+      code: 'input_required',
+      port: 'sourceVideo',
+    });
+    const continueWithRefs = planOf(
+      video(MUSE_VIDEO_2_MODEL_ID, { museVideo2Variant: 'continue' }, { prompt: 'Next scene @Image1 @Audio1' }),
+      [['clip', 'sourceVideo'], ['a', 'references'], ['voice', 'references']],
+    );
+    expect(inputsOf(continueWithRefs)).toMatchObject({
+      sourceVideoId: 'clip',
+      referenceImageIds: ['a'],
+      referenceAudioIds: ['voice'],
+    });
   });
 
   it('names nodes that cannot run', () => {

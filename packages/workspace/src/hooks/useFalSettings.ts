@@ -28,6 +28,14 @@ import { GROK_IMAGE_DEFAULTS, isGrokImageAspectRatio, isGrokImageResolution, isG
 import { resolveHappyWanSettings, type HappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, isKlingV4VideoModel as isKlingV4VideoModelId, isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from '../services/klingV4Config';
 import { KLING_V45_DEFAULTS, isKlingV45VideoModel as isKlingV45VideoModelId, isKlingV45Resolution, isKlingV45AspectRatio, isKlingV45Duration } from '../services/klingV45Config';
+import {
+  MUSE_VIDEO_2_DEFAULTS,
+  isMuseVideo2AspectRatio,
+  isMuseVideo2Duration,
+  isMuseVideo2Model as isMuseVideo2ModelId,
+  isMuseVideo2Resolution,
+  isMuseVideo2Variant,
+} from '../services/museVideo2Config';
 import type {
   KlingV4Variant,
   KlingV4Resolution,
@@ -36,6 +44,10 @@ import type {
   KlingV45Resolution,
   KlingV45AspectRatio,
   KlingV45Duration,
+  MuseVideo2Variant,
+  MuseVideo2Resolution,
+  MuseVideo2AspectRatio,
+  MuseVideo2Duration,
   NanoBananaThinkingLevel,
   ApiProviderId,
   Ideogram46Quality,
@@ -237,6 +249,7 @@ type FalDerivedState = {
   isVideoMode: boolean;
   isKlingV4VideoModel: boolean;
   isKlingV45VideoModel: boolean;
+  isMuseVideo2Model: boolean;
   isKlingVideoModel: boolean;
   isKlingV3VideoModel: boolean;
   isKlingO3VideoModel: boolean;
@@ -272,6 +285,10 @@ type FalHandlers = {
   handleKlingV45ResolutionChange: (value: string) => void;
   handleKlingV45AspectRatioChange: (value: string) => void;
   handleKlingV45DurationChange: (value: string) => void;
+  handleMuseVideo2VariantChange: (value: string) => void;
+  handleMuseVideo2ResolutionChange: (value: string) => void;
+  handleMuseVideo2AspectRatioChange: (value: string) => void;
+  handleMuseVideo2DurationChange: (value: string) => void;
   handleKlingVariantChange: (value: string) => void;
   handleKlingV3DurationChange: (value: string) => void;
   handleKlingV3GenerateAudioChange: (value: boolean) => void;
@@ -414,6 +431,14 @@ export type UseFalSettingsResult = FalDerivedState & FalHandlers & {
   setKlingV45Resolution: Dispatch<SetStateAction<KlingV45Resolution>>;
   setKlingV45AspectRatio: Dispatch<SetStateAction<KlingV45AspectRatio>>;
   setKlingV45Duration: Dispatch<SetStateAction<KlingV45Duration>>;
+  museVideo2Variant: MuseVideo2Variant;
+  museVideo2Resolution: MuseVideo2Resolution;
+  museVideo2AspectRatio: MuseVideo2AspectRatio;
+  museVideo2Duration: MuseVideo2Duration;
+  setMuseVideo2Variant: Dispatch<SetStateAction<MuseVideo2Variant>>;
+  setMuseVideo2Resolution: Dispatch<SetStateAction<MuseVideo2Resolution>>;
+  setMuseVideo2AspectRatio: Dispatch<SetStateAction<MuseVideo2AspectRatio>>;
+  setMuseVideo2Duration: Dispatch<SetStateAction<MuseVideo2Duration>>;
   klingVariant: KlingVariant;
   klingV3Duration: KlingV3DurationSelectionValue;
   klingV3GenerateAudio: boolean;
@@ -661,6 +686,10 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const [klingV45Resolution, setKlingV45Resolution] = useState<KlingV45Resolution>(KLING_V45_DEFAULTS.klingV45Resolution);
   const [klingV45AspectRatio, setKlingV45AspectRatio] = useState<KlingV45AspectRatio>(KLING_V45_DEFAULTS.klingV45AspectRatio);
   const [klingV45Duration, setKlingV45Duration] = useState<KlingV45Duration>(KLING_V45_DEFAULTS.klingV45Duration);
+  const [museVideo2Variant, setMuseVideo2Variant] = useState<MuseVideo2Variant>(MUSE_VIDEO_2_DEFAULTS.museVideo2Variant);
+  const [museVideo2Resolution, setMuseVideo2Resolution] = useState<MuseVideo2Resolution>(MUSE_VIDEO_2_DEFAULTS.museVideo2Resolution);
+  const [museVideo2AspectRatio, setMuseVideo2AspectRatio] = useState<MuseVideo2AspectRatio>(MUSE_VIDEO_2_DEFAULTS.museVideo2AspectRatio);
+  const [museVideo2Duration, setMuseVideo2Duration] = useState<MuseVideo2Duration>(MUSE_VIDEO_2_DEFAULTS.museVideo2Duration);
   const [klingV3Duration, setKlingV3Duration] = useState<KlingV3DurationSelectionValue>('5');
   const [klingV3GenerateAudio, setKlingV3GenerateAudio] = useState<boolean>(true);
   const [klingV3CfgScale, setKlingV3CfgScale] = useState<KlingV3CfgScaleSelectionValue>('0.5');
@@ -789,6 +818,7 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
   const isVideoMode = falModelMode === 'video';
   const isKlingV4VideoModel = isVideoMode && isKlingV4VideoModelId(falVideoModelId);
   const isKlingV45VideoModel = isVideoMode && isKlingV45VideoModelId(falVideoModelId);
+  const isMuseVideo2Model = isVideoMode && isMuseVideo2ModelId(falVideoModelId);
   const isKlingVideoModel = isVideoMode && falVideoModelId === KLING_VIDEO_MODEL_ID;
   const isKlingV3VideoModel = isVideoMode && falVideoModelId === KLING_V3_VIDEO_MODEL_ID;
   const isKlingO3VideoModel = isVideoMode && isKlingO3VideoModelId(falVideoModelId);
@@ -1048,6 +1078,22 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
 
   const handleKlingV45DurationChange = useCallback((value: string) => {
     if (isKlingV45Duration(value)) setKlingV45Duration(value);
+  }, []);
+
+  const handleMuseVideo2VariantChange = useCallback((value: string) => {
+    if (isMuseVideo2Variant(value)) setMuseVideo2Variant(value);
+  }, []);
+
+  const handleMuseVideo2ResolutionChange = useCallback((value: string) => {
+    if (isMuseVideo2Resolution(value)) setMuseVideo2Resolution(value);
+  }, []);
+
+  const handleMuseVideo2AspectRatioChange = useCallback((value: string) => {
+    if (isMuseVideo2AspectRatio(value)) setMuseVideo2AspectRatio(value);
+  }, []);
+
+  const handleMuseVideo2DurationChange = useCallback((value: string) => {
+    if (isMuseVideo2Duration(value)) setMuseVideo2Duration(value);
   }, []);
 
   const handleKlingV3DurationChange = useCallback((value: string) => {
@@ -1730,6 +1776,10 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
       klingV45Resolution: setKlingV45Resolution,
       klingV45AspectRatio: setKlingV45AspectRatio,
       klingV45Duration: setKlingV45Duration,
+      museVideo2Variant: setMuseVideo2Variant,
+      museVideo2Resolution: setMuseVideo2Resolution,
+      museVideo2AspectRatio: setMuseVideo2AspectRatio,
+      museVideo2Duration: setMuseVideo2Duration,
       klingV3Duration: setKlingV3Duration,
       klingV3GenerateAudio: setKlingV3GenerateAudio,
       klingV3CfgScale: setKlingV3CfgScale,
@@ -1843,6 +1893,19 @@ export function useFalSettings({ apiProvider }: UseFalSettingsArgs): UseFalSetti
     handleKlingV45AspectRatioChange,
     handleKlingV45DurationChange,
     isKlingV45VideoModel,
+    museVideo2Variant,
+    museVideo2Resolution,
+    museVideo2AspectRatio,
+    museVideo2Duration,
+    setMuseVideo2Variant,
+    setMuseVideo2Resolution,
+    setMuseVideo2AspectRatio,
+    setMuseVideo2Duration,
+    handleMuseVideo2VariantChange,
+    handleMuseVideo2ResolutionChange,
+    handleMuseVideo2AspectRatioChange,
+    handleMuseVideo2DurationChange,
+    isMuseVideo2Model,
     klingVariant,
     klingV3Duration,
     klingV3GenerateAudio,

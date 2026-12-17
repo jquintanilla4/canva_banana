@@ -210,6 +210,12 @@ export type KlingV45Duration =
   | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15'
   | '16' | '17' | '18' | '19' | '20' | '21' | '22' | '23' | '24' | '25' | '26' | '27' | '28' | '29' | '30'
   | '31' | '32' | '33' | '34' | '35' | '36' | '37' | '38' | '39' | '40' | '41' | '42' | '43' | '44' | '45';
+export type MuseVideo2Variant = 'generate' | 'continue';
+export type MuseVideo2Resolution = '720p';
+export type MuseVideo2AspectRatio = 'auto' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9';
+export type MuseVideo2Duration =
+  | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15'
+  | '16' | '17' | '18' | '19' | '20' | '21' | '22' | '23' | '24' | '25' | '26' | '27' | '28' | '29' | '30';
 export type Flux3Variant = 'smart' | 'first-last-frame' | 'keyframes' | 'extend';
 export type Flux3AspectRatio = 'auto' | '21:9' | '2:1' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16';
 export type Flux3Resolution = '720p' | '1080p';
@@ -302,6 +308,10 @@ export type GenerationFalOptions = Partial<{
   klingV45Resolution: KlingV45Resolution;
   klingV45AspectRatio: KlingV45AspectRatio;
   klingV45Duration: KlingV45Duration;
+  museVideo2Variant: MuseVideo2Variant;
+  museVideo2Resolution: MuseVideo2Resolution;
+  museVideo2AspectRatio: MuseVideo2AspectRatio;
+  museVideo2Duration: MuseVideo2Duration;
   negativePrompt: string;
   wanTargetResolution: '720p' | '1080p';
   wanCreativity: 0 | 1 | 2 | 3 | 4;

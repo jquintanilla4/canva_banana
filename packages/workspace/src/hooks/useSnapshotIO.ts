@@ -41,6 +41,8 @@ import { KLING_V4_DEFAULTS, isKlingV4Variant } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings } from '../services/klingV4RunSettings';
 import { KLING_V45_DEFAULTS } from '../services/klingV45Config';
 import { resolveKlingV45RunSettings } from '../services/klingV45RunSettings';
+import { MUSE_VIDEO_2_DEFAULTS, isMuseVideo2Variant } from '../services/museVideo2Config';
+import { resolveMuseVideo2RunSettings } from '../services/museVideo2RunSettings';
 import { persistAutosaveSnapshot } from '../services/autosavePersistence';
 import { enqueueSnapshotAutosave } from '../services/snapshotAutosaveQueue';
 import { getAutosaveApprovedFileHandle, isFileSystemFileHandle } from '../services/fileSystemHandlePermissions';
@@ -480,6 +482,10 @@ export function useSnapshotIO({
     klingV45Resolution = KLING_V45_DEFAULTS.klingV45Resolution,
     klingV45AspectRatio = KLING_V45_DEFAULTS.klingV45AspectRatio,
     klingV45Duration = KLING_V45_DEFAULTS.klingV45Duration,
+    museVideo2Variant = MUSE_VIDEO_2_DEFAULTS.museVideo2Variant,
+    museVideo2Resolution = MUSE_VIDEO_2_DEFAULTS.museVideo2Resolution,
+    museVideo2AspectRatio = MUSE_VIDEO_2_DEFAULTS.museVideo2AspectRatio,
+    museVideo2Duration = MUSE_VIDEO_2_DEFAULTS.museVideo2Duration,
     jimengMultiframeDuration,
     jimengMultiframeResolution,
     jimengSessionId,
@@ -558,6 +564,10 @@ export function useSnapshotIO({
     setKlingV45Resolution = () => undefined,
     setKlingV45AspectRatio = () => undefined,
     setKlingV45Duration = () => undefined,
+    setMuseVideo2Variant = () => undefined,
+    setMuseVideo2Resolution = () => undefined,
+    setMuseVideo2AspectRatio = () => undefined,
+    setMuseVideo2Duration = () => undefined,
     setJimengMultiframeDuration,
     setJimengMultiframeResolution,
     setJimengSessionId,
@@ -676,6 +686,10 @@ export function useSnapshotIO({
       klingV45Resolution,
       klingV45AspectRatio,
       klingV45Duration,
+      museVideo2Variant,
+      museVideo2Resolution,
+      museVideo2AspectRatio,
+      museVideo2Duration,
       jimengMultiframeDuration,
       jimengMultiframeResolution,
       jimengSessionId,
@@ -776,6 +790,10 @@ export function useSnapshotIO({
     klingV45Resolution,
     klingV45AspectRatio,
     klingV45Duration,
+    museVideo2Variant,
+    museVideo2Resolution,
+    museVideo2AspectRatio,
+    museVideo2Duration,
     jimengMultiframeDuration,
     jimengMultiframeResolution,
     jimengSessionId,
@@ -1336,6 +1354,17 @@ export function useSnapshotIO({
       setKlingV45Resolution(restoredKlingV45.resolution);
       setKlingV45AspectRatio(restoredKlingV45.aspectRatio);
       setKlingV45Duration(restoredKlingV45.duration);
+      const restoredMuseVideo2 = resolveMuseVideo2RunSettings({
+        modelId: isMuseVideo2Variant(meta?.museVideo2Variant) ? undefined : meta?.falModelId,
+        variant: meta?.museVideo2Variant,
+        resolution: meta?.museVideo2Resolution,
+        aspectRatio: meta?.museVideo2AspectRatio,
+        duration: meta?.museVideo2Duration,
+      });
+      setMuseVideo2Variant(restoredMuseVideo2.variant);
+      setMuseVideo2Resolution(restoredMuseVideo2.resolution);
+      setMuseVideo2AspectRatio(restoredMuseVideo2.aspectRatio);
+      setMuseVideo2Duration(restoredMuseVideo2.duration);
       if (meta) {
         const validAppMode: AppMode =
           meta.appMode === 'CANVAS'
@@ -1689,6 +1718,10 @@ export function useSnapshotIO({
     setKlingV45Resolution,
     setKlingV45AspectRatio,
     setKlingV45Duration,
+    setMuseVideo2Variant,
+    setMuseVideo2Resolution,
+    setMuseVideo2AspectRatio,
+    setMuseVideo2Duration,
     setJimengMultiframeDuration,
     setJimengMultiframeResolution,
     setJimengSessionId,

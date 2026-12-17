@@ -47,6 +47,7 @@ import type {
   Flux3Variant,
   GenerationProviderId,
   MiniMaxH3Variant,
+  MuseVideo2Variant,
   Seedance25Variant,
   Seedance2Variant,
   Seedance2VolcengineModel,
@@ -57,6 +58,7 @@ import { getHappyWanReferenceLimits, HAPPY_WAN_PLACEHOLDERS, isHappyWanVideoMode
 import type { NanoBanana3Mode } from './nanoBanana3Config';
 import { isKlingV4VideoModel } from './klingV4Config';
 import { isKlingV45VideoModel } from './klingV45Config';
+import { isMuseVideo2Model } from './museVideo2Config';
 import { Tool } from '../types';
 import { getModelReferenceCapabilities } from './modelReferenceCapabilities';
 import {
@@ -86,6 +88,7 @@ export type ModelUiCapabilityContext = {
   klingO3Variant?: KlingO3Variant;
   happyWanAction?: HappyWanSettings['action'];
   klingV4Variant?: 'generate' | 'edit';
+  museVideo2Variant?: MuseVideo2Variant;
   veo31Variant?: Veo31Variant;
   wan27VideoVariant?: Wan27VideoVariant;
   miniMaxH3Variant?: MiniMaxH3Variant;
@@ -106,6 +109,8 @@ export type ModelUiSelectionFlags = {
   klingV4GenerateMode: boolean;
   klingV4EditMode: boolean;
   klingV45Mode: boolean;
+  museVideo2GenerateMode: boolean;
+  museVideo2ContinueMode: boolean;
   seedance15FflfMode: boolean;
   klingV3ControlVideoInputMode: boolean;
   veo31ExtendMode: boolean;
@@ -147,6 +152,8 @@ const DEFAULT_SELECTION: ModelUiSelectionFlags = {
   klingV4GenerateMode: false,
   klingV4EditMode: false,
   klingV45Mode: false,
+  museVideo2GenerateMode: false,
+  museVideo2ContinueMode: false,
   seedance15FflfMode: false,
   klingV3ControlVideoInputMode: false,
   veo31ExtendMode: false,
@@ -173,7 +180,7 @@ type ModelUiCapabilityRule = {
   // Which model ids this rule covers: an explicit list or an existing modelConfig predicate.
   matches: readonly string[] | ((modelId: string) => boolean);
   base?: CapabilityPatch;
-  resolve?: (ctx: ModelUiCapabilityContext, modelId: string) => CapabilityPatch;
+  resolve?: (ctx: ModelUiCapabilityContext, modelId: string, t: Translate) => CapabilityPatch;
 };
 
 // Seedance reference-mode placeholder shared by every model that labels merged refs.
@@ -322,6 +329,27 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
         klingV4EditMode: ctx.klingV4Variant === 'edit',
       },
     }),
+  },
+  {
+    matches: isMuseVideo2Model,
+    base: { klingSuggestionsEnabled: true },
+    resolve: (ctx, _modelId, t) => {
+      const isContinueMode = ctx.museVideo2Variant === 'continue';
+      return {
+        supportsTailFrame: false,
+        promptPlaceholder: isContinueMode
+          ? { key: 'prompt.museVideo2Continue' }
+          : { key: 'prompt.museVideo2Generate' },
+        referenceLimitToast: () => ({
+          message: t('model.museVideo2.referenceLimitToast'),
+          durationMs: 4000,
+        }),
+        selection: {
+          museVideo2GenerateMode: !isContinueMode,
+          museVideo2ContinueMode: isContinueMode,
+        },
+      };
+    },
   },
   {
     matches: (modelId) => isKlingO3VideoModelId(modelId),
@@ -509,7 +537,7 @@ export const getModelUiCapabilities = (
 ): ModelUiCapabilities => {
   const rule = MODEL_UI_CAPABILITY_RULES.find(candidate => ruleMatches(candidate, modelId));
   const base = rule?.base ?? {};
-  const resolved = rule?.resolve?.(ctx, modelId) ?? {};
+  const resolved = rule?.resolve?.(ctx, modelId, t) ?? {};
   const selection: ModelUiSelectionFlags = {
     ...DEFAULT_SELECTION,
     ...base.selection,
@@ -520,6 +548,7 @@ export const getModelUiCapabilities = (
     || selection.miniMaxH3ReferenceMode
     || selection.happyWanAction !== undefined
     || selection.klingV4GenerateMode
+    || selection.museVideo2GenerateMode
     || selection.flux3KeyframesMode;
   const merged = {
     id: modelId,

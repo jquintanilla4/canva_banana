@@ -4,6 +4,7 @@ import { Tool, type CanvasImage, type Path } from '../../types';
 import { useCanvasReferenceLabels } from '../../hooks/useCanvasReferenceLabels';
 import { getModelUiCapabilities } from '../../services/modelCapabilities';
 import { KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
+import { MUSE_VIDEO_2_MODEL_ID } from '../../services/museVideo2Config';
 import { SEEDREAM_55_ENDPOINTS, SEEDREAM_55_MODEL_ID, SEEDREAM_55_VOLCENGINE_MODEL_ID } from '../../services/seedream55Config';
 import { createCanvasRenderCache, drawCanvas } from '../canvas/render/drawCanvas';
 
@@ -228,6 +229,35 @@ describe('drawCanvas frame role labels', () => {
       expect(labels).toContain('First frame');
       expect(labels).toContain('Last frame');
     }
+  });
+
+  it('labels merged selected references alongside the source video in Muse Video 2 Continue mode', () => {
+    const { selection } = getModelUiCapabilities(MUSE_VIDEO_2_MODEL_ID, { museVideo2Variant: 'continue' });
+    const { result } = renderHook(() => useCanvasReferenceLabels({
+      capabilitySelection: selection,
+      klingSuggestionsEnabled: true,
+      isKlingO3VideoModel: false,
+      prompt: 'Continue @Video1 with @Image1 and @Audio1',
+      effectiveSeedanceReferenceImageIds: ['ref-img'],
+      effectiveSeedanceReferenceVideoIds: [],
+      effectiveSeedanceReferenceAudioIds: ['ref-audio'],
+      referenceImageIds: [],
+      referenceVideoIds: [],
+      referenceAudioIds: [],
+      elementImageIds: [],
+      primaryImageId: 'clip',
+      primarySelectionMediaType: 'video',
+      sourceVideoId: 'clip',
+      videoLastFrameImageId: null,
+      flux3CanvasLabels: {},
+    }));
+    expect(result.current.canvasReferenceOrderLabels).toEqual({
+      'ref-img': '@Image1',
+      'ref-audio': '@Audio1',
+      clip: '@Video1',
+    });
+    expect(result.current.canvasReferenceImageIds).toEqual(['ref-img']);
+    expect(result.current.canvasReferenceAudioIds).toEqual(['ref-audio']);
   });
 
   it('does not label ordinary selected stills outside first-last-frame modes', () => {

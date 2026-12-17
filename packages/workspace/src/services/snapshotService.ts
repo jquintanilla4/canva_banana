@@ -31,6 +31,7 @@ import { isGrokImageAspectRatio, isGrokImageResolution, isGrokImageQuality, isGr
 import { getHappyWanProvider, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from './happyWanConfig';
 import { isKlingV4Variant, isKlingV4Resolution, isKlingV4AspectRatio, isKlingV4Duration } from './klingV4Config';
 import { isKlingV45Resolution, isKlingV45AspectRatio, isKlingV45Duration } from './klingV45Config';
+import { isMuseVideo2Variant, isMuseVideo2Resolution, isMuseVideo2AspectRatio, isMuseVideo2Duration } from './museVideo2Config';
 import type {
   ApiProviderId,
   AppMode,
@@ -435,6 +436,10 @@ export type SnapshotMetaState = {
   klingV45Resolution?: string;
   klingV45AspectRatio?: string;
   klingV45Duration?: string;
+  museVideo2Variant?: string;
+  museVideo2Resolution?: string;
+  museVideo2AspectRatio?: string;
+  museVideo2Duration?: string;
   klingV3Duration?: string;
   klingV3GenerateAudio?: boolean;
   klingV3CfgScale?: string;
@@ -1655,6 +1660,10 @@ export const restoreSnapshotFromFile = async (
         klingV45Resolution: isKlingV45Resolution(meta.klingV45Resolution) ? meta.klingV45Resolution : undefined,
         klingV45AspectRatio: isKlingV45AspectRatio(meta.klingV45AspectRatio) ? meta.klingV45AspectRatio : undefined,
         klingV45Duration: isKlingV45Duration(meta.klingV45Duration) ? meta.klingV45Duration : undefined,
+        museVideo2Variant: isMuseVideo2Variant(meta.museVideo2Variant) ? meta.museVideo2Variant : undefined,
+        museVideo2Resolution: isMuseVideo2Resolution(meta.museVideo2Resolution) ? meta.museVideo2Resolution : undefined,
+        museVideo2AspectRatio: isMuseVideo2AspectRatio(meta.museVideo2AspectRatio) ? meta.museVideo2AspectRatio : undefined,
+        museVideo2Duration: isMuseVideo2Duration(meta.museVideo2Duration) ? meta.museVideo2Duration : undefined,
         flux3KeyframeTimings: parseFlux3KeyframeTimings((meta as { flux3KeyframeTimings?: unknown }).flux3KeyframeTimings),
       }
     : meta;
@@ -1749,6 +1758,10 @@ export const normalizeSnapshotImageMetadata = (
       if (isKlingV45Resolution(typed.klingV45Resolution)) normalizedOptions.klingV45Resolution = typed.klingV45Resolution;
       if (isKlingV45AspectRatio(typed.klingV45AspectRatio)) normalizedOptions.klingV45AspectRatio = typed.klingV45AspectRatio;
       if (isKlingV45Duration(typed.klingV45Duration)) normalizedOptions.klingV45Duration = typed.klingV45Duration;
+      if (isMuseVideo2Variant(typed.museVideo2Variant)) normalizedOptions.museVideo2Variant = typed.museVideo2Variant;
+      if (isMuseVideo2Resolution(typed.museVideo2Resolution)) normalizedOptions.museVideo2Resolution = typed.museVideo2Resolution;
+      if (isMuseVideo2AspectRatio(typed.museVideo2AspectRatio)) normalizedOptions.museVideo2AspectRatio = typed.museVideo2AspectRatio;
+      if (isMuseVideo2Duration(typed.museVideo2Duration)) normalizedOptions.museVideo2Duration = typed.museVideo2Duration;
       if (isFalImageSizeSelectionValue((typed as { imageSizeSelection?: unknown }).imageSizeSelection)) {
         normalizedOptions.imageSizeSelection = typed.imageSizeSelection;
       }

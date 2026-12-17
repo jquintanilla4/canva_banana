@@ -30,8 +30,8 @@ export const getReferenceLabelRules = (
     labelReferences: suggestionsEnabled || selection.wan27ReferenceMode,
     includePrimaryImageAsReference: !selection.klingO3ReferenceMode && !selection.multimodalReferenceMode && !selection.wan27ReferenceMode,
     labelElements,
-    isEditMode: usesSourceVideo || selection.klingO3VideoInputMode || selection.klingV4EditMode,
-    sourceVideoLabel: usesSourceVideo || selection.klingV4EditMode ? '@Video1' : 'Video',
+    isEditMode: usesSourceVideo || selection.klingO3VideoInputMode || selection.klingV4EditMode || selection.museVideo2ContinueMode,
+    sourceVideoLabel: usesSourceVideo || selection.klingV4EditMode || selection.museVideo2ContinueMode ? '@Video1' : 'Video',
     videoReferenceOffset: usesSourceVideo ? 1 : 0,
     includeTailFrame: selection.flux3FflfMode || selection.klingV45Mode,
     useUnderscoreFrameLabels: selection.klingV45Mode,
@@ -57,6 +57,7 @@ export function useCanvasReferenceLabels({
   flux3CanvasLabels,
 }: UseCanvasReferenceLabelsArgs) {
   const isMultimodalReferenceMode = capabilitySelection.multimodalReferenceMode;
+  const usesMergedReferences = isMultimodalReferenceMode || capabilitySelection.museVideo2ContinueMode;
   const hasKlingV4ReferenceInputs = capabilitySelection.klingV4GenerateMode && (
     referenceImageIds.length > 0 || referenceVideoIds.length > 0
     || effectiveSeedanceReferenceImageIds.length > 1 || effectiveSeedanceReferenceVideoIds.length > 0
@@ -69,9 +70,9 @@ export function useCanvasReferenceLabels({
     ...getReferenceLabelRules(capabilitySelection, { suggestionsEnabled: klingSuggestionsEnabled, labelElements: isKlingO3VideoModel }),
     primaryImageId,
     primaryImageMediaType: primarySelectionMediaType,
-    referenceImageIds: isMultimodalReferenceMode ? effectiveSeedanceReferenceImageIds : referenceImageIds,
-    referenceVideoIds: isMultimodalReferenceMode ? effectiveSeedanceReferenceVideoIds : referenceVideoIds,
-    referenceAudioIds: isMultimodalReferenceMode ? effectiveSeedanceReferenceAudioIds : referenceAudioIds,
+    referenceImageIds: usesMergedReferences ? effectiveSeedanceReferenceImageIds : referenceImageIds,
+    referenceVideoIds: usesMergedReferences ? effectiveSeedanceReferenceVideoIds : referenceVideoIds,
+    referenceAudioIds: usesMergedReferences ? effectiveSeedanceReferenceAudioIds : referenceAudioIds,
     elementImageIds,
     sourceVideoId,
     tailImageId: videoLastFrameImageId,
@@ -85,14 +86,14 @@ export function useCanvasReferenceLabels({
   }), [flux3CanvasLabels, klingReferenceOrderLabels]);
   const canvasElementOrderLabels = useMemo(() => ({ ...(klingElementOrderLabels ?? {}) }), [klingElementOrderLabels]);
   const canvasReferenceImageIds = useMemo(() => (
-    Array.from(new Set(isMultimodalReferenceMode ? effectiveSeedanceReferenceImageIds : referenceImageIds))
-  ), [effectiveSeedanceReferenceImageIds, isMultimodalReferenceMode, referenceImageIds]);
+    Array.from(new Set(usesMergedReferences ? effectiveSeedanceReferenceImageIds : referenceImageIds))
+  ), [effectiveSeedanceReferenceImageIds, referenceImageIds, usesMergedReferences]);
   const canvasReferenceVideoIds = useMemo(() => (
-    Array.from(new Set(isMultimodalReferenceMode ? effectiveSeedanceReferenceVideoIds : referenceVideoIds))
-  ), [effectiveSeedanceReferenceVideoIds, isMultimodalReferenceMode, referenceVideoIds]);
+    Array.from(new Set(usesMergedReferences ? effectiveSeedanceReferenceVideoIds : referenceVideoIds))
+  ), [effectiveSeedanceReferenceVideoIds, referenceVideoIds, usesMergedReferences]);
   const canvasReferenceAudioIds = useMemo(() => (
-    Array.from(new Set(isMultimodalReferenceMode ? effectiveSeedanceReferenceAudioIds : referenceAudioIds))
-  ), [effectiveSeedanceReferenceAudioIds, isMultimodalReferenceMode, referenceAudioIds]);
+    Array.from(new Set(usesMergedReferences ? effectiveSeedanceReferenceAudioIds : referenceAudioIds))
+  ), [effectiveSeedanceReferenceAudioIds, referenceAudioIds, usesMergedReferences]);
 
   return {
     klingReferenceOrderLabels,

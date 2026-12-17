@@ -56,6 +56,7 @@ import { getSeedanceVideoPickerModelId, withSelectedSeedanceVideoPickerOption } 
 import { getModelUiCapabilities, type ModelUiCapabilityContext } from './services/modelCapabilities';
 import { getVideoFrameRoles } from './utils/videoFrameRoles';
 import { hasImageOrVideoPromptMentions } from './utils/seedancePromptMentions';
+import { hasMuseVideo2PromptMentions } from './services/museVideo2Config';
 import { PromptFrameInputs } from './components/app/PromptFrameInputs';
 import { getFlux3ImageLayoutWidthLimit } from './services/flux3ImageConfig';
 import {
@@ -385,10 +386,11 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       const toast = getModelUiCapabilities(fal.falModelId, {
         klingO3Variant: fal.klingO3Variant,
         klingV4Variant: fal.klingV4Variant,
+        museVideo2Variant: fal.museVideo2Variant,
         miniMaxH3Variant: fal.miniMaxH3Variant,
         seedance2Variant: fal.seedance2Variant,
         seedance25Variant: fal.seedance25Variant,
-      }).referenceLimitToast?.(maxReferenceImages);
+      }, t).referenceLimitToast?.(maxReferenceImages);
       if (toast) {
         setToastMessage(toast.message);
         setTimeout(() => setToastMessage(null), toast.durationMs);
@@ -399,7 +401,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     const referenceLimitLabel = usingFalProvider ? getFalModelLabel(fal.falModelId) : PROVIDER_LABELS.google; // Match label to active provider.
     setToastMessage(`${referenceLimitLabel} supports up to ${maxReferenceImages} reference images (${totalLimit} total including the primary).`);
     setTimeout(() => setToastMessage(null), 2000);
-  }, [apiProvider, fal.falModelId, fal.klingO3Variant, fal.klingV4Variant, fal.miniMaxH3Variant, fal.seedance2Variant, fal.seedance25Variant, setToastMessage]);
+  }, [apiProvider, fal.falModelId, fal.klingO3Variant, fal.klingV4Variant, fal.miniMaxH3Variant, fal.museVideo2Variant, fal.seedance2Variant, fal.seedance25Variant, setToastMessage, t]);
 
   // Tracks which images/notes are selected and enforces model-specific selection rules (reference limits, primary frames).
   const selection = useSelectionState({
@@ -468,6 +470,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     klingO3Variant: fal.klingO3Variant,
     happyWanAction: inferredHappyWanAction,
     klingV4Variant: fal.klingV4Variant,
+    museVideo2Variant: fal.museVideo2Variant,
     veo31Variant: fal.veo31Variant,
     wan27VideoVariant: fal.wan27VideoVariant,
     miniMaxH3Variant: fal.miniMaxH3Variant,
@@ -484,6 +487,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     fal.klingO3Variant,
     inferredHappyWanAction,
     fal.klingV4Variant,
+    fal.museVideo2Variant,
     fal.klingVariant,
     fal.miniMaxH3Variant,
     fal.nanoBanana3?.mode,
@@ -1277,19 +1281,24 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     referenceImageIds.length + referenceVideoIds.length + referenceAudioIds.length,
   );
   const isMultimodalReferenceMode = capabilitySelection.multimodalReferenceMode; // Modes that label the merged selected and tagged refs.
+  const usesMergedMuseContinueReferences = capabilitySelection.museVideo2ContinueMode;
   const {
     referenceImageIds: effectiveSeedanceReferenceImageIds,
     referenceVideoIds: effectiveSeedanceReferenceVideoIds,
     referenceAudioIds: effectiveSeedanceReferenceAudioIds,
   } = useMemo(() => buildEffectiveSeedanceReferenceIds({
-    enabled: isMultimodalReferenceMode,
+    enabled: isMultimodalReferenceMode || usesMergedMuseContinueReferences,
     images,
-    selectedImageIds: !happyWanAction || happyWanHasReferences ? selectedImageIds : [],
+    selectedImageIds: usesMergedMuseContinueReferences
+      ? selectedImageIds.filter(id => id !== sourceVideoId)
+      : !happyWanAction || happyWanHasReferences ? selectedImageIds : [],
     referenceImageIds,
-    referenceVideoIds: happyWanAction && sourceVideoId ? referenceVideoIds.filter(id => id !== sourceVideoId) : referenceVideoIds,
+    referenceVideoIds: (happyWanAction || usesMergedMuseContinueReferences) && sourceVideoId
+      ? referenceVideoIds.filter(id => id !== sourceVideoId)
+      : referenceVideoIds,
     referenceAudioIds,
     orderedReferenceIds: seedanceReferenceOrderIds,
-  }), [happyWanAction, happyWanHasReferences, sourceVideoId, images, isMultimodalReferenceMode, referenceAudioIds, referenceImageIds, referenceVideoIds, seedanceReferenceOrderIds, selectedImageIds]);
+  }), [happyWanAction, happyWanHasReferences, sourceVideoId, images, isMultimodalReferenceMode, referenceAudioIds, referenceImageIds, referenceVideoIds, seedanceReferenceOrderIds, selectedImageIds, usesMergedMuseContinueReferences]);
   const {
     runPlan: flux3RunPlan,
     keyframeError: flux3KeyframeError,
@@ -1343,6 +1352,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     hasFrameConflictingReferences: happyWanHasReferences || (capabilitySelection.klingV4GenerateMode && (
       referenceImageIds.length > 0 || referenceVideoIds.length > 0
       || effectiveSeedanceReferenceImageIds.length > 1 || hasImageOrVideoPromptMentions(prompt)
+    )) || (capabilitySelection.museVideo2GenerateMode && (
+      referenceImageIds.length > 0 || referenceVideoIds.length > 0 || referenceAudioIds.length > 0
+      || effectiveSeedanceReferenceImageIds.length > 1 || effectiveSeedanceReferenceVideoIds.length > 0
+      || effectiveSeedanceReferenceAudioIds.length > 0 || hasMuseVideo2PromptMentions(prompt)
     )),
   });
 
@@ -1371,6 +1384,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     isKlingO3EditMode: fal.isKlingO3EditMode,
     isKlingV4VideoModel: fal.isKlingV4VideoModel,
     isKlingV45VideoModel: fal.isKlingV45VideoModel,
+    isMuseVideo2Model: fal.isMuseVideo2Model,
     isMultimodalReferenceMode,
     isFlux3ImageModel: fal.isFlux3ImageModel,
     referenceOrderLabels: klingReferenceOrderLabels,
@@ -2199,7 +2213,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
             images={images}
             startId={videoFrameRoles.includes('start') ? activePrimaryImage?.id : undefined}
             endId={videoFrameRoles.includes('end') ? videoLastFrameImageId : null}
-            referenceIds={videoFrameRoles.includes('reference') ? (isMultimodalReferenceMode ? effectiveSeedanceReferenceImageIds : referenceImageIds)
+            referenceIds={videoFrameRoles.includes('reference') ? (isMultimodalReferenceMode || usesMergedMuseContinueReferences ? effectiveSeedanceReferenceImageIds : referenceImageIds)
               .filter(id => !videoFrameRoles.includes('start') || id !== activePrimaryImage?.id) : []}
             referenceLabels={klingReferenceOrderLabels}
             onRemove={removeVideoFrame}

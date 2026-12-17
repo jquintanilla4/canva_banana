@@ -5,6 +5,7 @@ import { hasAnnotationPaths } from '../fal/media';
 import { getHappyWanInputConflict, getHappyWanReferenceLimits, isHappyWanVideoModel } from '../happyWanConfig';
 import { isKlingV4VideoModel } from '../klingV4Config';
 import { isKlingV45VideoModel } from '../klingV45Config';
+import { hasMuseVideo2PromptMentions, isMuseVideo2Model } from '../museVideo2Config';
 import {
   GROK_IMAGINE_VIDEO_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
@@ -121,6 +122,7 @@ type PortPair = readonly [NodeInputPortId, NodeInputPortId];
 export const listConflictingPorts = ({ modelId, options }: Pick<NodeRecipe, 'modelId' | 'options'>): readonly PortPair[] => {
   if (modelId === GROK_IMAGINE_VIDEO_MODEL_ID) return [['start', 'sourceVideo']];
   if (isKlingV4VideoModel(modelId)) return options.klingV4Variant === 'edit' ? [] : [['start', 'references'], ['end', 'references']];
+  if (isMuseVideo2Model(modelId)) return options.museVideo2Variant === 'continue' ? [] : [['start', 'references']];
   if (!isHappyWanVideoModel(modelId)) return [];
   return [
     ['start', 'references'], ['end', 'references'], ['start', 'sourceVideo'], ['end', 'sourceVideo'],
@@ -162,6 +164,14 @@ const findKlingV4Failure = ({ options, prompt, wiredPorts }: RunRuleInput): Node
   return mentionsReferences && wiredPorts.has('start') ? conflict('prompt', 'start') : null;
 };
 
+const findMuseVideo2Failure = ({ options, prompt, wiredPorts }: RunRuleInput): NodeRunFailure | null => {
+  if (options.museVideo2Variant === 'continue') return null;
+  if (wiredPorts.has('references')) {
+    return wiredPorts.has('start') ? conflict('start', 'references') : null;
+  }
+  return hasMuseVideo2PromptMentions(prompt) && wiredPorts.has('start') ? conflict('prompt', 'start') : null;
+};
+
 const findGrokVideoFailure = ({ wiredPorts }: RunRuleInput): NodeRunFailure | null => {
   if (wiredPorts.has('start') && wiredPorts.has('sourceVideo')) return conflict('start', 'sourceVideo');
   return wiredPorts.has('start') || wiredPorts.has('sourceVideo') ? null : { code: 'input_required', port: 'start' };
@@ -186,7 +196,11 @@ const findVideoFailure = (input: RunRuleInput): NodeRunFailure | null => {
   const { recipe: { modelId }, wiredPorts } = input;
   if (isHappyWanVideoModel(modelId)) return findHappyWanFailure(input);
   if (modelId === GROK_IMAGINE_VIDEO_MODEL_ID) return findGrokVideoFailure(input);
-  const modelFailure = isKlingV4VideoModel(modelId) ? findKlingV4Failure(input) : findReferenceMediaFailure(input);
+  const modelFailure = isKlingV4VideoModel(modelId)
+    ? findKlingV4Failure(input)
+    : isMuseVideo2Model(modelId)
+      ? findMuseVideo2Failure(input)
+      : findReferenceMediaFailure(input);
   if (modelFailure) return modelFailure;
   if (isKlingV45VideoModel(modelId)) return null;
   return wiredPorts.has('end') && !wiredPorts.has('start') ? { code: 'input_required', port: 'start' } : null;
