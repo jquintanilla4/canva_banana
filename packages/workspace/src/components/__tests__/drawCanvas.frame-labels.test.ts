@@ -7,6 +7,7 @@ import { KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
 import { MUSE_VIDEO_2_MODEL_ID } from '../../services/museVideo2Config';
 import { SEEDREAM_55_ENDPOINTS, SEEDREAM_55_MODEL_ID, SEEDREAM_55_VOLCENGINE_MODEL_ID } from '../../services/seedream55Config';
 import { createCanvasRenderCache, drawCanvas } from '../canvas/render/drawCanvas';
+import { cancelMediaScrub, requestMediaScrub } from '../canvas/render/videoScrub';
 
 const buildContext = (): CanvasRenderingContext2D => ({
   clearRect: vi.fn(),
@@ -635,6 +636,26 @@ describe('drawCanvas culling and path cache', () => {
       audioPlaybackTimes: { 'audio-1': 8 },
     });
 
+    expect(vi.mocked(ctx.moveTo)).toHaveBeenCalledWith(-50 + 20, -20);
+  });
+
+  it('draws the active audio scrub target while paused until scrubbing settles', () => {
+    const ctx = buildContext();
+    const audioElement = document.createElement('audio');
+    Object.defineProperties(audioElement, {
+      duration: { value: 10, configurable: true },
+      readyState: { value: 4, configurable: true },
+    });
+    const image = buildAudioImage({ isPlaying: false, currentPlaybackTime: 2, audioElement });
+    requestMediaScrub(audioElement, 7, vi.fn());
+    try {
+      drawBase({ ctx, images: [image] });
+      expect(vi.mocked(ctx.moveTo)).toHaveBeenCalledWith(-50 + 70, -20);
+    } finally {
+      cancelMediaScrub(audioElement);
+    }
+    vi.mocked(ctx.moveTo).mockClear();
+    drawBase({ ctx, images: [image] });
     expect(vi.mocked(ctx.moveTo)).toHaveBeenCalledWith(-50 + 20, -20);
   });
 });

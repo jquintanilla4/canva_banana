@@ -1,10 +1,14 @@
 import { useCallback, useMemo } from 'react';
+import type { UiMessage } from '../localization/uiMessage';
 import type { ModelOptionMapper } from '../services/nodeGraph/nodePresentation';
 import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
 import type { StemSeparationSettings } from '../services/stemSeparationConfig';
 import type { CanvasImage } from '../types';
 import { setImagesFavorite } from '../utils/favorites';
 import type { CommitOverrides } from './useCanvasHistory';
+import type { StemSeparationProgress } from './useStemSeparation';
+
+export type SeparateStemsActionResult = { ok: true } | { ok: false; error: UiMessage };
 
 type CanvasItemHandlers = {
   onImageOrderChange: (id: string, direction: 'up' | 'down') => void;
@@ -24,7 +28,8 @@ type CanvasItemHandlers = {
   transcribingIds?: ReadonlySet<string>;
   onTranscribeItem?: (imageId: string) => void;
   separatingStemIds?: ReadonlySet<string>;
-  onSeparateStems?: (imageId: string, settings: StemSeparationSettings) => void;
+  stemProgressByItemId?: ReadonlyMap<string, StemSeparationProgress>;
+  onSeparateStems?: (imageId: string, settings: StemSeparationSettings) => void | Promise<SeparateStemsActionResult>;
   mapStemModels?: ModelOptionMapper;
 };
 
@@ -43,7 +48,7 @@ export function useCanvasItemActions({
   images, setLiveImages, commit,
   onImageOrderChange, onEditSvg, onStartCrop, onStartTransform, onImagePromptCopy, onMetadataToPromptBar, getMetadataTransferBlockReason,
   onImageDuplicate, onOpenInNodes, onRerunGeneration, onRenderSeedanceDraft, onClearUnconfirmedSeedanceRender, onRetryVolcengineLastFrame,
-  downloadingLastFrames, transcribingIds, onTranscribeItem, separatingStemIds, onSeparateStems, mapStemModels,
+  downloadingLastFrames, transcribingIds, onTranscribeItem, separatingStemIds, stemProgressByItemId, onSeparateStems, mapStemModels,
 }: CanvasItemActionsArgs): CanvasItemActions {
   const onSetFavorites = useCallback((imageIds: readonly string[], isFavorite: boolean) => {
     const updatedImages = setImagesFavorite(images, new Set(imageIds), isFavorite);
@@ -57,10 +62,10 @@ export function useCanvasItemActions({
   return useMemo(() => ({
     onImageOrderChange, onEditSvg, onStartCrop, onStartTransform, onImagePromptCopy, onMetadataToPromptBar, getMetadataTransferBlockReason,
     onImageDuplicate, onToggleFavorite, onSetFavorites, onOpenInNodes, onRerunGeneration, onRenderSeedanceDraft, onClearUnconfirmedSeedanceRender,
-    onRetryVolcengineLastFrame, downloadingLastFrames, transcribingIds, onTranscribeItem, separatingStemIds, onSeparateStems, mapStemModels,
+    onRetryVolcengineLastFrame, downloadingLastFrames, transcribingIds, onTranscribeItem, separatingStemIds, stemProgressByItemId, onSeparateStems, mapStemModels,
   }), [
     downloadingLastFrames, getMetadataTransferBlockReason, mapStemModels, onClearUnconfirmedSeedanceRender, onEditSvg, onImageDuplicate, onImageOrderChange,
     onImagePromptCopy, onMetadataToPromptBar, onOpenInNodes, onRenderSeedanceDraft, onRerunGeneration, onRetryVolcengineLastFrame,
-    onSeparateStems, onSetFavorites, onStartCrop, onStartTransform, onToggleFavorite, onTranscribeItem, separatingStemIds, transcribingIds,
+    onSeparateStems, onSetFavorites, onStartCrop, onStartTransform, onToggleFavorite, onTranscribeItem, separatingStemIds, stemProgressByItemId, transcribingIds,
   ]);
 }

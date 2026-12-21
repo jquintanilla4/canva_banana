@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '../../localization/LocaleProvider';
 import { CANVAS_INTERACTION_BOUNDARY_PROPS } from '../../utils/canvasInteractionBoundary';
 import { PauseIcon, PlayIcon } from '../Icons';
-import { getVideoScrubTime, requestVideoScrub } from './render/videoScrub';
+import { getMediaScrubTime, requestMediaScrub } from './render/videoScrub';
 
 interface CanvasVideoTransportProps {
   video: HTMLMediaElement;
@@ -15,12 +15,11 @@ interface CanvasVideoTransportProps {
   onDraw: () => void;
   onScrubbingChange: (scrubbing: boolean) => void;
   onSeek?: (seconds: number) => void;
+  onSeekSettled?: (seconds: number) => void;
 }
 
-const getScrubTime = (media: HTMLMediaElement): number | undefined => (media instanceof HTMLVideoElement ? getVideoScrubTime(media) : undefined);
-
 const readPosition = (video: HTMLMediaElement, savedDuration?: number) => ({
-  time: getScrubTime(video) ?? (Number.isFinite(video.currentTime) ? video.currentTime : 0),
+  time: getMediaScrubTime(video) ?? (Number.isFinite(video.currentTime) ? video.currentTime : 0),
   duration: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : savedDuration && Number.isFinite(savedDuration) && savedDuration > 0 ? savedDuration : 0,
   playing: !video.paused,
   failed: Boolean(video.error),
@@ -28,11 +27,13 @@ const readPosition = (video: HTMLMediaElement, savedDuration?: number) => ({
 
 const formatTime = (time: number) => `${Math.floor(time / 60)}:${Math.floor(time % 60).toString().padStart(2, '0')}`;
 
-export function CanvasVideoTransport({ video, savedDuration, isPlaying, visible, compact, isPreview = false, onTogglePlayback, onDraw, onScrubbingChange, onSeek }: CanvasVideoTransportProps) {
+export function CanvasVideoTransport({ video, savedDuration, isPlaying, visible, compact, isPreview = false, onTogglePlayback, onDraw, onScrubbingChange, onSeek, onSeekSettled }: CanvasVideoTransportProps) {
   const { t } = useLocale();
   const [position, setPosition] = useState(() => readPosition(video, savedDuration));
   const drawRef = useRef(onDraw);
   drawRef.current = onDraw;
+  const seekSettledRef = useRef(onSeekSettled);
+  seekSettledRef.current = onSeekSettled;
 
   useEffect(() => {
     let animation: number | null = null;
@@ -67,14 +68,18 @@ export function CanvasVideoTransport({ video, savedDuration, isPlaying, visible,
     const lastFrameTime = position.duration - Math.min(0.000001, position.duration / 2);
     const next = Math.max(0, Math.min(lastFrameTime, requested));
     if (onSeek) onSeek(next);
-    else if (video instanceof HTMLVideoElement) requestVideoScrub(video, next, () => {
+    else requestMediaScrub(video, next, () => {
       setPosition(readPosition(video, savedDuration));
       drawRef.current();
+    }, {
+      onSettled: seconds => seekSettledRef.current?.(seconds),
     });
     setPosition(readPosition(video, savedDuration));
+    if (video instanceof HTMLAudioElement) drawRef.current();
   };
   const playing = !isPreview && (position.playing || (video.readyState === 0 && isPlaying));
   const toggleLabel = t(isPreview ? 'nodes.preview.keepPlaying' : playing ? 'common.pause' : 'common.play');
+  const playheadLabel = t(video instanceof HTMLAudioElement ? 'canvas.clipPosition' : 'canvas.videoTimeline.playhead');
 
   return (
     <div
@@ -102,7 +107,7 @@ export function CanvasVideoTransport({ video, savedDuration, isPlaying, visible,
       {!compact && <output className="shrink-0 text-[11px] tabular-nums text-white/85">{formatTime(position.time)}</output>}
       <input
         type="range"
-        aria-label={t('canvas.videoTimeline.playhead')}
+        aria-label={playheadLabel}
         aria-valuetext={`${formatTime(position.time)} / ${formatTime(position.duration)}`}
         min={0}
         max={position.duration || 1}

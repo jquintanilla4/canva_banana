@@ -283,10 +283,17 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const handleTranscribeItem = useCallback((imageId: string) => {
     transcribeItem(imageId).catch((error: unknown) => setError(getFalApiErrorMessage(error)));
   }, [setError, transcribeItem]);
-  const { separateItemStems, separatingIds: separatingStemIds } = useStemSeparation({ getCanvasDocument, setState });
-  const handleSeparateStems = useCallback((imageId: string, settings: StemSeparationSettings) => {
-    separateItemStems(imageId, { settings }).catch((error: unknown) => setError(describeStemError(error)));
-  }, [separateItemStems, setError]);
+  const { falJobs, setFalJobs, dismissFalJob: handleDismissFalJob } = useFalQueueJobs();
+  const { separateItemStems, separatingIds: separatingStemIds, stemProgressByItemId } = useStemSeparation({ getCanvasDocument, setState, setFalJobs });
+  const handleSeparateStems = useCallback((imageId: string, settings: StemSeparationSettings) => (
+    separateItemStems(imageId, { settings })
+      .then(() => ({ ok: true as const }))
+      .catch((error: unknown) => {
+        const message = describeStemError(error);
+        setError(message);
+        return { ok: false as const, error: message };
+      })
+  ), [separateItemStems, setError]);
   const [isPresentationMode, setIsPresentationMode] = useState(false);
   const [isQueueCollapsed, setIsQueueCollapsed] = useState(false);
   const [showPresentationHint, setShowPresentationHint] = useState(false);
@@ -304,9 +311,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
 
   // State for currently selected API provider (e.g., 'google', 'fal')
   const [apiProvider, setApiProvider] = useState<ApiProvider>(DEFAULT_API_PROVIDER);
-
-  // FAL job queue state + auto-dismiss handling.
-  const { falJobs, setFalJobs, dismissFalJob: handleDismissFalJob } = useFalQueueJobs();
 
   // FAL model and option state/handlers (image/video mode, variants, sliders, etc.)
   const fal = useFalSettings({ apiProvider });
@@ -1192,6 +1196,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     transcribingIds,
     onTranscribeItem: handleTranscribeItem,
     separatingStemIds,
+    stemProgressByItemId,
     onSeparateStems: handleSeparateStems,
     mapStemModels: mapModelOptions,
   });

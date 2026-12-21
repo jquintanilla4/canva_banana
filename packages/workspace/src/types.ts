@@ -534,6 +534,7 @@ export interface FalQueueJob {
   status: FalJobStatus;
   phase?: FalJobPhase; // Current user-visible Fal phase.
   phaseMessage?: string; // Short phase detail for the queue row.
+  progress?: number;
   requestId?: string;
   logs: string[];
   phaseStartedAt?: number; // Timestamp when the current phase began.

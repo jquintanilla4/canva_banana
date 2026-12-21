@@ -2,6 +2,7 @@ import { useCallback, useRef, type RefObject } from 'react';
 import type { CanvasImage } from '../../../types';
 import { getClipElement, seekClip } from '../../../services/mediaPosition';
 import { playVideoFromUserGesture } from '../../../services/mediaService';
+import { cancelMediaScrub, getMediaScrubTime } from '../render/videoScrub';
 
 type UseMediaPlaybackArgs = {
   images: CanvasImage[];
@@ -44,19 +45,29 @@ export const useMediaPlayback = ({ images, onImagesChange, onCommit, onMediaPlay
     }) : Promise.resolve(true);
     if (!playing) media.pause();
     const isAudio = item.mediaType === 'audio';
-    if (isAudio) audioPlaybackTimesRef.current[mediaId] = media.currentTime;
+    const currentAudioTime = isAudio ? getMediaScrubTime(media) ?? media.currentTime : undefined;
+    if (isAudio && currentAudioTime !== undefined) audioPlaybackTimesRef.current[mediaId] = currentAudioTime;
     const updated = images.map(image => (
-      image.id === mediaId ? { ...image, isPlaying: playing, ...(isAudio ? { currentPlaybackTime: media.currentTime } : {}) } : image
+      image.id === mediaId ? { ...image, isPlaying: playing, ...(isAudio ? { currentPlaybackTime: currentAudioTime } : {}) } : image
     ));
     onImagesChange(updated);
     onCommit({ images: updated });
     return started;
   }, [audioPlaybackTimesRef, images, onCommit, onImagesChange, onMediaPlaybackRejected]);
 
+  const commitAudioSeek = useCallback((mediaId: string, seconds: number) => {
+    const item = images.find(image => image.id === mediaId);
+    if (!item || item.mediaType !== 'audio') return;
+    audioPlaybackTimesRef.current[mediaId] = seconds;
+    onMediaSeek?.(mediaId, seconds);
+    scheduleDraw();
+  }, [audioPlaybackTimesRef, images, onMediaSeek, scheduleDraw]);
+
   const seekMedia = useCallback(async (mediaId: string, seconds: number): Promise<number | null> => {
     const item = images.find(image => image.id === mediaId);
     const media = item && getClipElement(item);
     if (!item || !media) return null;
+    cancelMediaScrub(media);
     const attempt = nextAttempt(seekAttempts, mediaId);
     const atSeconds = await seekClip(media, seconds);
     if (seekAttempts.current[mediaId] === attempt && item.mediaType === 'audio') {
@@ -67,5 +78,5 @@ export const useMediaPlayback = ({ images, onImagesChange, onCommit, onMediaPlay
     return atSeconds;
   }, [audioPlaybackTimesRef, images, onMediaSeek, scheduleDraw]);
 
-  return { setMediaPlaying, seekMedia };
+  return { setMediaPlaying, seekMedia, commitAudioSeek };
 };

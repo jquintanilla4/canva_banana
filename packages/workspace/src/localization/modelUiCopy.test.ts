@@ -30,6 +30,7 @@ describe('model UI translations', () => {
     expect(localizeModelStatus('Failed to extract image data from Fal.ai FLUX 3.1 edit response.', t))
       .toBe('Fal.ai의 FLUX 3.1 편집 응답에서 이미지 데이터를 추출하지 못했습니다.');
     expect(localizeModelStatus('Provider diagnostic: job not found', t)).toBe('Provider diagnostic: job not found');
+    expect(localizeModelStatus('This video has no audio.', translator('ja'))).toBe('この動画には音声がありません。');
   });
 
   it('keeps the source resolutions alongside the localized model tooltip', () => {

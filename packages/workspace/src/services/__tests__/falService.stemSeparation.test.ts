@@ -248,4 +248,69 @@ describe('separateAudioStemsWithFal', () => {
     );
     expect(result.stems[0].file.type).toBe('audio/mpeg');
   });
+
+  it('emits phase and queue progress updates from video extraction through stem downloads', async () => {
+    vi.mocked(exportMediaClip).mockImplementationOnce(async ({ onProgress }) => {
+      onProgress?.(0.5);
+      onProgress?.(1);
+      return extractedWav;
+    });
+    vi.mocked(fal.subscribe).mockImplementationOnce(async (_modelId, config) => {
+      config?.onQueueUpdate?.({
+        status: 'IN_QUEUE',
+        request_id: 'req-progress',
+        logs: [{ message: 'Queued job' }],
+      } as never);
+      config?.onQueueUpdate?.({
+        status: 'IN_PROGRESS',
+        request_id: 'req-progress',
+        logs: [{ message: 'Running model' }],
+      } as never);
+      config?.onQueueUpdate?.({
+        status: 'COMPLETED',
+        request_id: 'req-progress',
+        logs: [{ message: 'Finished separation' }],
+      } as never);
+      return {
+        requestId: 'req-progress',
+        data: {
+          stems: [
+            { audio: { url: 'https://v3b.fal.media/s1.mp3', content_type: 'audio/mpeg' }, type: 'vocals' },
+            { audio: { url: 'https://v3b.fal.media/s2.mp3', content_type: 'audio/mpeg' }, type: 'bgm' },
+          ],
+        },
+      };
+    });
+
+    const phases: Array<{ phase: string; message?: string; progress?: number }> = [];
+    const queueUpdates: Array<{ status: string; requestId?: string }> = [];
+
+    await separateAudioStemsWithFal(videoFile, {
+      mediaType: 'video',
+      settings: createDefaultStemSettings(SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID),
+      onPhaseUpdate: update => phases.push({ phase: update.phase, message: update.message, progress: update.progress }),
+      onQueueUpdate: update => queueUpdates.push({ status: update.status, requestId: update.requestId }),
+    });
+
+    expect(phases.map(entry => entry.message)).toEqual(expect.arrayContaining([
+      'Extracting audio from video...',
+      'Uploading stem separation audio...',
+      'Submitting to Fal...',
+      'Waiting in Fal queue...',
+      'Separating audio stems...',
+      'Downloading stem 1 of 2...',
+      'Downloading stem 2 of 2...',
+    ]));
+    const numericProgress = phases.map(entry => entry.progress).filter((value): value is number => typeof value === 'number');
+    expect(numericProgress[0]).toBe(5);
+    expect(numericProgress.at(-1)).toBeGreaterThanOrEqual(80);
+    for (let index = 1; index < numericProgress.length; index += 1) {
+      expect(numericProgress[index]).toBeGreaterThanOrEqual(numericProgress[index - 1]);
+    }
+    expect(queueUpdates).toEqual([
+      { status: 'IN_QUEUE', requestId: 'req-progress' },
+      { status: 'IN_PROGRESS', requestId: 'req-progress' },
+      { status: 'IN_PROGRESS', requestId: 'req-progress' },
+    ]);
+  });
 });

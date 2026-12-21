@@ -124,4 +124,45 @@ describe('in-clip video transport', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     expect(parentClick).not.toHaveBeenCalled();
   });
+
+  it('scrubs audio clips responsively, coalesces drags, and reports the settled position', async () => {
+    const audio = document.createElement('audio');
+    Object.defineProperties(audio, {
+      duration: { value: 10, configurable: true },
+      readyState: { value: 4, configurable: true },
+      paused: { value: true, configurable: true },
+    });
+    const onDraw = vi.fn();
+    const onSeekSettled = vi.fn();
+    render(
+      <CanvasVideoTransport
+        video={audio}
+        savedDuration={10}
+        isPlaying={false}
+        visible
+        compact={false}
+        onDraw={onDraw}
+        onTogglePlayback={vi.fn()}
+        onScrubbingChange={vi.fn()}
+        onSeekSettled={onSeekSettled}
+      />,
+    );
+
+    const slider = screen.getByRole('slider', { name: 'Position in clip' });
+    await act(async () => { fireEvent.change(slider, { target: { value: '3.25' } }); });
+    expect(audio.currentTime).toBe(3.25);
+    expect(onDraw).toHaveBeenCalledTimes(1);
+    expect(onSeekSettled).not.toHaveBeenCalled();
+
+    fireEvent.change(slider, { target: { value: '6.5' } });
+    expect(slider.getAttribute('aria-valuetext')).toBe('0:06 / 0:10');
+    expect(audio.currentTime).toBe(3.25);
+
+    await act(async () => { fireEvent.seeked(audio); });
+    expect(audio.currentTime).toBe(6.5);
+    expect(onSeekSettled).not.toHaveBeenCalled();
+
+    await act(async () => { fireEvent.seeked(audio); });
+    expect(onSeekSettled).toHaveBeenCalledWith(6.5);
+  });
 });

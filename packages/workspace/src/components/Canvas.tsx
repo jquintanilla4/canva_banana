@@ -28,8 +28,7 @@ import { getClipElement } from '../services/mediaPosition';
 import { captureVideoFrame, placeFrameBeside } from '../services/videoFrame';
 import type { CanvasItemActions } from '../hooks/useCanvasItemActions';
 import { useMediaPlayback } from './canvas/hooks/useMediaPlayback';
-import { MediaTimeSlider } from './canvas/MediaTimeSlider';
-import { LayerUpIcon, LayerDownIcon, LayersIcon, CropIcon, CancelIcon, ConfirmIcon, CopyIcon, MetadataToPromptBarIcon, TransformIcon, RerunIcon, DuplicateIcon, NodeViewIcon, PlayIcon, PauseIcon, SnapshotIcon, StarIcon } from './Icons';
+import { LayerUpIcon, LayerDownIcon, LayersIcon, CropIcon, CancelIcon, ConfirmIcon, CopyIcon, MetadataToPromptBarIcon, TransformIcon, RerunIcon, DuplicateIcon, NodeViewIcon, PlayIcon, PauseIcon, SeparateStemsNodeIcon, SnapshotIcon, StarIcon } from './Icons';
 import {
   getDotGridGeometry,
   KEYBOARD_ZOOM_MULTIPLIER,
@@ -41,7 +40,7 @@ import { getImageBounds, getNotePinGeometry } from './canvas/geometry';
 import { getCanvasWheelZoomMultiplier } from './canvas/wheelZoom';
 import { isAudioImage, isVideoImage } from './canvas/mediaGuards';
 import { createCanvasRenderCache, drawCanvas, drawDotGridLayer } from './canvas/render/drawCanvas';
-import { cancelVideoScrub, getVideoScrubTime } from './canvas/render/videoScrub';
+import { cancelMediaScrub, getVideoScrubTime } from './canvas/render/videoScrub';
 import { createImageLodCache, disposeImageLodCache, prewarmImageLodCache, pruneImageLodCache, type ImageLodCache } from './canvas/render/imageLodCache';
 import { drainCanvasPerfStats, isCanvasPerfHudEnabled, recordCanvasDraw } from './canvas/render/perfHud';
 import { useCanvasInteractions } from './canvas/hooks/useCanvasInteractions';
@@ -257,7 +256,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   const {
     onImageOrderChange, onEditSvg, onStartCrop, onStartTransform, onImagePromptCopy, onMetadataToPromptBar, getMetadataTransferBlockReason,
     onImageDuplicate, onToggleFavorite, onOpenInNodes, onRerunGeneration, onRenderSeedanceDraft, onClearUnconfirmedSeedanceRender,
-    onRetryVolcengineLastFrame, downloadingLastFrames, transcribingIds, onTranscribeItem, separatingStemIds, onSeparateStems, mapStemModels,
+    onRetryVolcengineLastFrame, downloadingLastFrames, transcribingIds, onTranscribeItem, separatingStemIds, stemProgressByItemId, onSeparateStems, mapStemModels,
   } = itemActions;
   const { locale, t } = useLocale();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -419,11 +418,11 @@ export const Canvas: React.FC<CanvasProps> = ({
     }
   }, [publishView]);
 
-  const { setMediaPlaying, seekMedia } = useMediaPlayback({ images, onImagesChange, onCommit, onMediaPlaybackRejected, onMediaSeek, audioPlaybackTimesRef, scheduleDraw: scheduleFrame });
+  const { setMediaPlaying, seekMedia, commitAudioSeek } = useMediaPlayback({ images, onImagesChange, onCommit, onMediaPlaybackRejected, onMediaSeek, audioPlaybackTimesRef, scheduleDraw: scheduleFrame });
 
   const [audibleVideoId, setAudibleVideoId] = useState<string | null>(null);
   const [soundFocus, setSoundFocus] = useState<SoundFocus>(null);
-  const [scrubbingVideoId, setScrubbingVideoId] = useState<string | null>(null);
+  const [scrubbingMediaId, setScrubbingMediaId] = useState<string | null>(null);
 
   const setMediaPlayingWithSound = useCallback((mediaId: string, playing: boolean) => {
     setAudibleVideoId(playing ? mediaId : null);
@@ -478,7 +477,7 @@ export const Canvas: React.FC<CanvasProps> = ({
 
   const {
     currentTool,
-    hoveredVideoId,
+    hoveredMediaId,
     isPanning,
     isDragging,
     isMarqueeSelecting,
@@ -936,7 +935,9 @@ export const Canvas: React.FC<CanvasProps> = ({
     const currentImageIds = new Set(images.map(img => img.id)); // Track media that still exists on the canvas.
     previousMediaImagesRef.current.forEach(img => {
       if (!currentImageIds.has(img.id)) {
-        stopCanvasMediaPlayback(img); // Stop detached media even when removal bypasses delete.
+        const clip = getClipElement(img);
+        if (clip) cancelMediaScrub(clip);
+        stopCanvasMediaPlayback(img);
       }
     });
     previousMediaImagesRef.current = images.filter(img => img.mediaType === 'video' || img.mediaType === 'audio');
@@ -967,7 +968,11 @@ export const Canvas: React.FC<CanvasProps> = ({
       scheduleFrameRef.current();
     }
     return () => {
-      previousMediaImagesRef.current.forEach(stopCanvasMediaPlayback); // Stop playback when the canvas unmounts.
+      previousMediaImagesRef.current.forEach(img => {
+        const clip = getClipElement(img);
+        if (clip) cancelMediaScrub(clip);
+        stopCanvasMediaPlayback(img);
+      });
       if (imageLodCacheRef.current) {
         disposeImageLodCache(imageLodCacheRef.current);
       }
@@ -1017,8 +1022,9 @@ export const Canvas: React.FC<CanvasProps> = ({
 
   useCanvasPlaybackLoop({ images, scheduleDraw: scheduleFrame, isPlayingMediaVisible, audioPlaybackTimesRef, suspended: isTimelineOpen });
 
-  // Hover unmute touches only the previously and newly hovered elements — videos are
-  // muted at creation and by playback sync, so no full sweep is needed.
+  const hoveredMedia = hoveredMediaId ? images.find(image => image.id === hoveredMediaId) : undefined;
+  const hoveredVideoId = hoveredMedia && isVideoImage(hoveredMedia) ? hoveredMedia.id : null;
+
   const unmutedVideoIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (isTimelineOpen) {
@@ -1150,8 +1156,8 @@ export const Canvas: React.FC<CanvasProps> = ({
       const media = getClipElement(image);
       if (!media) return image;
       if (!media.paused || image.isPlaying) media.pause();
+      cancelMediaScrub(media);
       if (isVideoImage(image)) {
-        cancelVideoScrub(image.element);
         media.muted = true;
         media.volume = 0;
       }
@@ -1163,33 +1169,36 @@ export const Canvas: React.FC<CanvasProps> = ({
       onCommit({ images: pausedImages });
     }
     setAudibleVideoId(null);
-    setScrubbingVideoId(null);
+    setScrubbingMediaId(null);
     setTimelineSession({ documentVersion, selectionKey, sourceId, view: { kind: 'open' } });
   };
+  const isPlayableMedia = (image: CanvasImage): boolean => isVideoImage(image) || isAudioImage(image);
   const isMovingCanvas = isPanning || isDragging || isMarqueeSelecting;
-  const hoverTransportId = isMovingCanvas ? null : hoveredVideoId;
-  const scrubbedVideo = scrubbingVideoId ? images.find(image => image.id === scrubbingVideoId) : undefined;
-  const hoveredVideo = hoverTransportId ? images.find(image => image.id === hoverTransportId) : undefined;
-  const isCovered = (video: CanvasImage): boolean => {
-    const area = getImageBounds(video);
+  const hoverTransportId = isMovingCanvas ? null : hoveredMediaId;
+  const scrubbedMedia = scrubbingMediaId ? images.find(image => image.id === scrubbingMediaId) : undefined;
+  const hoveredTransportMedia = hoverTransportId ? images.find(image => image.id === hoverTransportId) : undefined;
+  const isCovered = (media: CanvasImage): boolean => {
+    const area = getImageBounds(media);
     const overlaps = (bounds: typeof area) => bounds.minX < area.maxX && bounds.maxX > area.minX && bounds.minY < area.maxY && bounds.maxY > area.minY;
-    return images.slice(images.findIndex(image => image.id === video.id) + 1).some(image => overlaps(getImageBounds(image)))
+    return images.slice(images.findIndex(image => image.id === media.id) + 1).some(image => overlaps(getImageBounds(image)))
       || notes.some(note => note.anchor && overlaps(getNotePinGeometry(note.anchor, scale).bounds));
   };
   const isSelecting = (activeTool: Tool): boolean => activeTool === Tool.SELECTION || activeTool === Tool.FREE_SELECTION;
-  const canHoldTransport = (video: CanvasImage): boolean => (
+  const canHoldTransport = (media: CanvasImage): boolean => (
     isSelecting(tool)
-    && video.width * scale >= 80 && video.height * scale >= 48 && !isCovered(video)
+    && media.width * scale >= 80
+    && media.height * scale >= (isAudioImage(media) ? 32 : 48)
+    && !isCovered(media)
   );
-  const transportVideos = timelineVideo || isMovingCanvas || !isSelecting(currentTool) ? [] : [...new Set([selectedImage, scrubbedVideo ?? hoveredVideo])]
-    .filter(image => image != null)
-    .filter(isVideoImage)
+  const transportItems = timelineVideo || isMovingCanvas || !isSelecting(currentTool) ? [] : [...new Set([selectedImage, scrubbedMedia ?? hoveredTransportMedia])]
+    .filter((image): image is CanvasImage => image != null)
+    .filter(isPlayableMedia)
     .filter(canHoldTransport);
-  const selectedVideoId = selectedImage && isVideoImage(selectedImage) ? selectedImage.id : null;
-  const [toolbarTransport, setToolbarTransport] = useState<{ videoId: string | null; isNeeded: boolean }>({ videoId: null, isNeeded: false });
-  if (!isMovingCanvas || toolbarTransport.videoId !== selectedVideoId) {
-    const isNeeded = selectedImage !== null && selectedVideoId !== null && !canHoldTransport(selectedImage);
-    if (toolbarTransport.videoId !== selectedVideoId || toolbarTransport.isNeeded !== isNeeded) setToolbarTransport({ videoId: selectedVideoId, isNeeded });
+  const selectedMediaId = selectedImage && isPlayableMedia(selectedImage) ? selectedImage.id : null;
+  const [toolbarTransport, setToolbarTransport] = useState<{ mediaId: string | null; isNeeded: boolean }>({ mediaId: null, isNeeded: false });
+  if (!isMovingCanvas || toolbarTransport.mediaId !== selectedMediaId) {
+    const isNeeded = selectedImage !== null && selectedMediaId !== null && !canHoldTransport(selectedImage);
+    if (toolbarTransport.mediaId !== selectedMediaId || toolbarTransport.isNeeded !== isNeeded) setToolbarTransport({ mediaId: selectedMediaId, isNeeded });
   }
   const selectedImageHasTopBadge = Boolean(selectedImage && (
     referenceImageOrderLabels?.[selectedImage.id]
@@ -1427,32 +1436,39 @@ export const Canvas: React.FC<CanvasProps> = ({
           )}
         </div>
       )}
-      {!isPresentationMode && !cropMode && !transformMode && transportVideos.map(transportVideo => (
-        <div
-          key={transportVideo.id}
-          className="pointer-events-none absolute z-[99] overflow-hidden"
-          style={{
-            left: (transportVideo.x + transportVideo.width / 2) * scale + pan.x,
-            top: (transportVideo.y + transportVideo.height / 2) * scale + pan.y,
-            width: transportVideo.width * scale,
-            height: transportVideo.height * scale,
-            transform: `translate(-50%, -50%) rotate(${transportVideo.rotation ?? 0}rad)`,
-          }}
-        >
-          <CanvasVideoTransport
-            video={transportVideo.element}
-            savedDuration={transportVideo.videoDuration}
-            isPlaying={Boolean(transportVideo.isPlaying)}
-            visible={transportVideo.id === hoverTransportId || transportVideo.id === scrubbingVideoId}
-            compact={transportVideo.width * scale < 144}
-            onTogglePlayback={() => toggleMediaPlayback(transportVideo.id)}
-            onDraw={scheduleFrame}
-            onScrubbingChange={scrubbing => setScrubbingVideoId(current => (
-              scrubbing ? transportVideo.id : current === transportVideo.id ? null : current
-            ))}
-          />
-        </div>
-      ))}
+      {!isPresentationMode && !cropMode && !transformMode && transportItems.map(transportItem => {
+        const clip = getClipElement(transportItem);
+        if (!clip) return null;
+        const isAudio = isAudioImage(transportItem);
+        return (
+          <div
+            key={transportItem.id}
+            className="pointer-events-none absolute z-[99] overflow-hidden"
+            style={{
+              left: (transportItem.x + transportItem.width / 2) * scale + pan.x,
+              top: (transportItem.y + transportItem.height / 2) * scale + pan.y,
+              width: transportItem.width * scale,
+              height: transportItem.height * scale,
+              borderRadius: isAudio ? 8 * scale : undefined,
+              transform: `translate(-50%, -50%) rotate(${transportItem.rotation ?? 0}rad)`,
+            }}
+          >
+            <CanvasVideoTransport
+              video={clip}
+              savedDuration={isAudio ? transportItem.audioDuration : transportItem.videoDuration}
+              isPlaying={Boolean(transportItem.isPlaying)}
+              visible={transportItem.id === hoverTransportId || transportItem.id === scrubbingMediaId}
+              compact={transportItem.width * scale < 144}
+              onTogglePlayback={() => toggleMediaPlayback(transportItem.id)}
+              onDraw={scheduleFrame}
+              onScrubbingChange={scrubbing => setScrubbingMediaId(current => (
+                scrubbing ? transportItem.id : current === transportItem.id ? null : current
+              ))}
+              onSeekSettled={isAudio ? seconds => commitAudioSeek(transportItem.id, seconds) : undefined}
+            />
+          </div>
+        );
+      })}
       {!isPresentationMode && selectedImage && !cropMode && !transformMode && (
         <div
           role="group"
@@ -1476,8 +1492,7 @@ export const Canvas: React.FC<CanvasProps> = ({
               </ActionButton>
             </>
           )}
-          {(selectedImageIsAudio || (selectedImageIsVideo && toolbarTransport.isNeeded && !timelineVideo)) && (
-            <>
+          {(selectedImageIsAudio || selectedImageIsVideo) && toolbarTransport.isNeeded && !timelineVideo && (
             <ActionButton
               onClick={() => toggleMediaPlayback(selectedImage.id)}
               disabled={false}
@@ -1485,8 +1500,6 @@ export const Canvas: React.FC<CanvasProps> = ({
             >
               {selectedMediaIsPlaying ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
             </ActionButton>
-            <MediaTimeSlider key={selectedImage.id} item={selectedImage} onSeek={seconds => seekMedia(selectedImage.id, seconds)} />
-            </>
           )}
           {soundItemIds && onTranscribeItem && (selectedImageIsVideo || selectedImageIsAudio) && (() => {
             const transcript = selectedImage.metadata?.transcript;
@@ -1521,15 +1534,26 @@ export const Canvas: React.FC<CanvasProps> = ({
             );
           })()}
           {onSeparateStems && (selectedImageIsVideo || selectedImageIsAudio) && (() => {
-            const isSeparating = separatingStemIds?.has(selectedImage.id) ?? false;
+            const stemProgress = stemProgressByItemId?.get(selectedImage.id);
+            const isSeparating = Boolean(stemProgress) || (separatingStemIds?.has(selectedImage.id) ?? false);
+            const tooltipLabel = isSeparating
+              ? stemProgress?.message
+                ? `${locale === 'en' ? stemProgress.message : localizeModelStatus(stemProgress.message, t)} (${Math.round(stemProgress.progress)}%)`
+                : t('canvas.separatingStems')
+              : t('canvas.separateStems');
             return (
               <ActionButton
                 onClick={() => setStemsOpenId(current => (current === selectedImage.id ? null : selectedImage.id))}
-                disabled={isSeparating}
-                title={t(isSeparating ? 'canvas.separatingStems' : 'canvas.separateStems')}
+                title={tooltipLabel}
                 ariaLabel={t('canvas.separateStems')}
               >
-                <span className="whitespace-nowrap text-xs">{t(isSeparating ? 'canvas.separatingStems' : 'canvas.separateStems')}</span>
+                {isSeparating ? (
+                  <span className="flex w-4 h-4 items-center justify-center" aria-hidden="true">
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                  </span>
+                ) : (
+                  <SeparateStemsNodeIcon className="w-4 h-4" aria-hidden="true" />
+                )}
               </ActionButton>
             );
           })()}
@@ -1700,7 +1724,9 @@ export const Canvas: React.FC<CanvasProps> = ({
           key={`${documentVersion}:${selectedImage.id}`}
           item={selectedImage}
           isRunning={separatingStemIds?.has(selectedImage.id) ?? false}
+          progress={stemProgressByItemId?.get(selectedImage.id)}
           mapModels={mapStemModels}
+          scrub={blindTestMapping ? text => blindModelNames(blindTestMapping).scrub(text) : undefined}
           onRun={settings => onSeparateStems(selectedImage.id, settings)}
           onClose={() => setStemsOpenId(null)}
         />

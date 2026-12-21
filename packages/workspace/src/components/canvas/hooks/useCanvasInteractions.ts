@@ -73,7 +73,7 @@ type UseCanvasInteractionsArgs = {
 
 type UseCanvasInteractionsResult = {
   currentTool: Tool;
-  hoveredVideoId: string | null;
+  hoveredMediaId: string | null;
   isDrawing: boolean;
   isPanning: boolean;
   isDragging: boolean;
@@ -161,7 +161,7 @@ export function useCanvasInteractions({
     initialAngle: number;
     imageRotation: number;
   } | null>(null);
-  const [hoveredVideoId, setHoveredVideoId] = useState<string | null>(null);
+  const [hoveredMediaId, setHoveredMediaId] = useState<string | null>(null);
 
   const setKeyboardTemporaryToolOverride = useCallback((nextTool: Tool | null) => {
     keyboardTemporaryToolRef.current = nextTool; // Keep blur and keyup cleanup in sync.
@@ -224,9 +224,11 @@ export function useCanvasInteractions({
     };
   };
 
-  const refreshHoveredVideo = (clientX: number, clientY: number): void => {
+  const isHoverableMedia = (image: CanvasImage | null): boolean => image?.mediaType === 'video' || image?.mediaType === 'audio';
+
+  const refreshHoveredMedia = (clientX: number, clientY: number): void => {
     const hoveredImage = getImageAtPoint(getTransformedPoint(clientX, clientY), images);
-    setHoveredVideoId(hoveredImage?.mediaType === 'video' ? hoveredImage.id : null);
+    setHoveredMediaId(isHoverableMedia(hoveredImage) && hoveredImage ? hoveredImage.id : null);
   };
 
   useEffect(() => {
@@ -567,10 +569,10 @@ export function useCanvasInteractions({
     // Every gesture below early-returns before the idle hover hit test, so re-validate the
     // hovered video here or hover-unmute survives a pan that drags it off screen. This is
     // a single-item check, not the full O(n) hit test the idle path runs.
-    if (hoveredVideoId !== null) {
-      const stillHovered = images.find(img => img.id === hoveredVideoId);
+    if (hoveredMediaId !== null) {
+      const stillHovered = images.find(img => img.id === hoveredMediaId);
       if (!stillHovered || !isPointInImage(hoverPoint, stillHovered)) {
-        setHoveredVideoId(null);
+        setHoveredMediaId(null);
       }
     }
 
@@ -821,12 +823,12 @@ export function useCanvasInteractions({
     if (!container) return;
 
     const hoveredImage = getImageAtPoint(hoverPoint, images);
-    if (hoveredImage?.mediaType === 'video') {
-      if (hoveredVideoId !== hoveredImage.id) {
-        setHoveredVideoId(hoveredImage.id);
+    if (isHoverableMedia(hoveredImage) && hoveredImage) {
+      if (hoveredMediaId !== hoveredImage.id) {
+        setHoveredMediaId(hoveredImage.id);
       }
-    } else if (hoveredVideoId !== null) {
-      setHoveredVideoId(null);
+    } else if (hoveredMediaId !== null) {
+      setHoveredMediaId(null);
     }
 
     let cursor: string | null = null;
@@ -865,7 +867,7 @@ export function useCanvasInteractions({
   const handleMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.type === 'mouseleave') {
       setBrushPreviewPosition(null);
-      setHoveredVideoId(null);
+      setHoveredMediaId(null);
     }
 
     if (cropMode && cropAction) {
@@ -947,7 +949,7 @@ export function useCanvasInteractions({
       if (isPanningRef.current) {
         isPanningRef.current = false;
         setIsPanning(false);
-        if (e.type !== 'mouseleave') refreshHoveredVideo(e.clientX, e.clientY); // Sync hover after middle-button navigation ends.
+        if (e.type !== 'mouseleave') refreshHoveredMedia(e.clientX, e.clientY);
       }
       if (isDragging) {
         onCommit();
@@ -971,7 +973,7 @@ export function useCanvasInteractions({
     setIsPanning(false);
     setIsDragging(false);
 
-    if (wasPanning && e.type !== 'mouseleave') refreshHoveredVideo(e.clientX, e.clientY); // Match video audio state to the release point.
+    if (wasPanning && e.type !== 'mouseleave') refreshHoveredMedia(e.clientX, e.clientY);
 
     setDragStartPoint(null);
     setDragStartImagePositions(null);
@@ -1039,7 +1041,7 @@ export function useCanvasInteractions({
 
   return {
     currentTool,
-    hoveredVideoId,
+    hoveredMediaId,
     isDrawing,
     isPanning,
     isDragging,

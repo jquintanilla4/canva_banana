@@ -10,6 +10,7 @@ type MediaClipExport = {
   end?: number;
   output: ClipOutput;
   signal: AbortSignal;
+  onProgress?: (progress: number) => void;
 };
 
 type ClipTarget = { format: OutputFormat } & Pick<ConversionOptions, 'video' | 'audio'>;
@@ -96,7 +97,7 @@ const getOutputSuffix = ({ output, start, end }: Pick<MediaClipExport, 'output' 
   output === 'audio' && start === undefined && end === undefined ? '-audio' : '-trimmed'
 );
 
-export async function exportMediaClip({ source, start, end, output: wanted, signal }: MediaClipExport): Promise<File> {
+export async function exportMediaClip({ source, start, end, output: wanted, signal, onProgress }: MediaClipExport): Promise<File> {
   signal.throwIfAborted();
   const range = { start: start ?? 0, end: end ?? Infinity };
   if (!Number.isFinite(range.start) || (end !== undefined && !Number.isFinite(end)) || range.start < 0 || range.start >= range.end) {
@@ -141,6 +142,11 @@ export async function exportMediaClip({ source, start, end, output: wanted, sign
           try {
             signal.throwIfAborted();
             if (!conversion.isValid || conversion.discardedTracks.some(({ reason }) => reason !== 'discarded_by_user')) continue;
+            if (onProgress) {
+              conversion.onProgress = progress => {
+                if (!signal.aborted) onProgress(progress);
+              };
+            }
             await conversion.execute();
             signal.throwIfAborted();
           } finally {

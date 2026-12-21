@@ -21,7 +21,10 @@ import { ensureFalClientConfigured } from './client';
 import { FalPhaseError } from './errors';
 import { logFalEvent, logFalResult } from './logging';
 import { uploadBlobToFal } from './media';
+import { emitFalPhase } from './phase';
+import { normalizeQueueLogs, resolveQueueRequestId } from './queue';
 import { fetchFalBlob, runFalDownloadStep } from './responses';
+import type { FalPhaseOptions, FalQueueUpdate } from './types';
 
 export type SeparatedStemFile = {
   file: File;
@@ -38,12 +41,12 @@ export type SeparateStemsFalResult = {
   stems: SeparatedStemFile[];
 };
 
-export type SeparateStemsFalOptions = {
+export type SeparateStemsFalOptions = FalPhaseOptions & {
   mediaType: Extract<CanvasMediaType, 'audio' | 'video'>;
   settings: StemSeparationSettings;
   prompt?: string;
   durationSeconds?: number;
-  abortSignal?: AbortSignal;
+  onQueueUpdate?: (update: FalQueueUpdate) => void;
 };
 
 type FalAudioFile = {
@@ -98,11 +101,12 @@ const prepareAudioFile = async (
   mediaType: Extract<CanvasMediaType, 'audio' | 'video'>,
   modelId: StemSeparationModelId,
   signal: AbortSignal,
+  onProgress?: (progress: number) => void,
 ): Promise<File> => {
   const realFile = await ensureRealSnapshotFile(file);
   signal.throwIfAborted();
   if (mediaType === 'audio' && isNativeFormatSupported(realFile, modelId)) return realFile;
-  return exportMediaClip({ source: realFile, output: 'audio', signal });
+  return exportMediaClip({ source: realFile, output: 'audio', signal, onProgress });
 };
 
 const buildRequestInput = (
@@ -209,12 +213,29 @@ export const separateAudioStemsWithFal = async (
   }
 
   ensureFalClientConfigured();
-  const preparedFile = await prepareAudioFile(file, mediaType, modelId, abortSignal);
+  const phaseOptions: FalPhaseOptions = {
+    abortSignal,
+    jobId: options.jobId,
+    modelLabel,
+    onPhaseUpdate: options.onPhaseUpdate,
+  };
+  const prepareMessage = mediaType === 'video' ? 'Extracting audio from video...' : 'Preparing audio...';
+  emitFalPhase(phaseOptions, modelId, { phase: 'uploading', message: prepareMessage, progress: 5 });
+  let lastExtractProgress = 5;
+  const preparedFile = await prepareAudioFile(file, mediaType, modelId, abortSignal, ratio => {
+    const nextProgress = Math.min(20, Math.max(5, Math.round(5 + ratio * 15)));
+    if (nextProgress !== lastExtractProgress) {
+      lastExtractProgress = nextProgress;
+      emitFalPhase(phaseOptions, modelId, { phase: 'uploading', message: prepareMessage, progress: nextProgress });
+    }
+  });
   abortSignal.throwIfAborted();
 
   const audioUrl = await uploadBlobToFal(preparedFile, {
     abortSignal,
+    jobId: options.jobId,
     label: 'stem separation audio',
+    onPhaseUpdate: update => emitFalPhase(phaseOptions, modelId, { ...update, progress: 25 }),
     ...(modelId === SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID ? {
       maxBytes: SEED_AUDIO_15_MAX_BYTES,
       maxBytesError: 'Seed Audio 1.5 supports audio files up to 90 MB.',
@@ -222,19 +243,53 @@ export const separateAudioStemsWithFal = async (
   });
 
   const input = buildRequestInput(audioUrl, settings, prompt);
+  let latestRequestId: string | undefined;
+  emitFalPhase(phaseOptions, modelId, { phase: 'submitting', message: 'Submitting to Fal...', progress: 38 });
   logFalEvent('outbound', modelId, 'Outbound request (fal.subscribe)', { input });
 
   let result: Awaited<ReturnType<typeof fal.subscribe>>;
   try {
     abortSignal.throwIfAborted();
-    result = await fal.subscribe(modelId, { abortSignal, input: input as never, logs: true });
+    result = await fal.subscribe(modelId, {
+      abortSignal,
+      input: input as never,
+      logs: true,
+      onQueueUpdate: update => {
+        if (abortSignal.aborted) return;
+        const queueUpdate = update as unknown as FalQueueUpdate;
+        const normalizedLogs = normalizeQueueLogs(queueUpdate.logs);
+        const resolvedRequestId = resolveQueueRequestId(queueUpdate, latestRequestId);
+        if (resolvedRequestId) latestRequestId = resolvedRequestId;
+        const isInProgress = queueUpdate.status === 'IN_PROGRESS' || queueUpdate.status === 'COMPLETED';
+        emitFalPhase(phaseOptions, modelId, {
+          phase: isInProgress ? 'processing' : 'queued',
+          message: isInProgress ? 'Separating audio stems...' : 'Waiting in Fal queue...',
+          progress: isInProgress ? 60 : 45,
+          requestId: resolvedRequestId,
+        });
+        logFalEvent('inbound', modelId, 'Queue update', {
+          status: queueUpdate.status,
+          position: queueUpdate.position,
+          eta: queueUpdate.eta,
+          requestId: resolvedRequestId,
+          logs: normalizedLogs.map(log => log?.message ?? ''),
+        });
+        options.onQueueUpdate?.({
+          ...queueUpdate,
+          status: queueUpdate.status === 'COMPLETED' ? 'IN_PROGRESS' : queueUpdate.status,
+          requestId: resolvedRequestId || '',
+          logs: normalizedLogs,
+        });
+      },
+    });
   } catch (error) {
     abortSignal.throwIfAborted();
     logFalEvent('error', modelId, 'Request failed', { error: error instanceof Error ? error.message : String(error) });
-    throw new FalPhaseError('submitting', error);
+    throw new FalPhaseError(latestRequestId ? 'processing' : 'submitting', error, latestRequestId);
   }
 
   abortSignal.throwIfAborted();
+  const resolvedRequestId = result?.requestId || latestRequestId;
   const data = (result?.data ?? {}) as SeedAudioResponse & SamAudioResponse;
   const parsedStems = modelId === SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID
     ? parseSeedAudioStems(data)
@@ -243,7 +298,7 @@ export const separateAudioStemsWithFal = async (
   logFalResult({
     endpointId: modelId,
     modelLabel,
-    requestId: result?.requestId,
+    requestId: resolvedRequestId,
     data: result?.data,
     files: parsedStems.map(stem => ({ kind: 'audio', url: stem.url })),
   });
@@ -253,12 +308,26 @@ export const separateAudioStemsWithFal = async (
   }
 
   const fallbackMime = FORMAT_MIME[settings.outputFormat];
+  emitFalPhase(phaseOptions, modelId, {
+    phase: 'downloading',
+    message: parsedStems.length === 1 ? 'Downloading audio stem...' : 'Downloading audio stems...',
+    progress: 75,
+    requestId: resolvedRequestId,
+  });
   let stems: SeparatedStemFile[];
   try {
-    stems = await runFalDownloadStep(result?.requestId, async () => {
+    stems = await runFalDownloadStep(resolvedRequestId, async () => {
       const downloaded: SeparatedStemFile[] = [];
-      for (const stem of parsedStems) {
+      for (const [index, stem] of parsedStems.entries()) {
         abortSignal.throwIfAborted();
+        emitFalPhase(phaseOptions, modelId, {
+          phase: 'downloading',
+          message: parsedStems.length === 1
+            ? 'Downloading audio stem...'
+            : `Downloading stem ${index + 1} of ${parsedStems.length}...`,
+          progress: Math.round(75 + (index / parsedStems.length) * 20),
+          requestId: resolvedRequestId,
+        });
         const blob = await fetchFalBlob(stem.url, abortSignal, {
           fallbackContentType: stem.contentType ?? fallbackMime,
           label: 'audio stem',
@@ -281,5 +350,5 @@ export const separateAudioStemsWithFal = async (
     throw error;
   }
 
-  return { modelId, modelLabel, requestId: result?.requestId, stems };
+  return { modelId, modelLabel, requestId: resolvedRequestId, stems };
 };

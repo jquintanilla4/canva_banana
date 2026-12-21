@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SeparateStemsActionResult } from '../../../hooks/useCanvasItemActions';
 import { LocaleProvider } from '../../../localization/LocaleProvider';
 import { applyBlindTestMode } from '../../../services/blindTestService';
 import { item } from '../../../services/nodeGraph/__tests__/fixtures';
@@ -23,8 +24,9 @@ describe('StemSeparationPopover', () => {
     vi.restoreAllMocks();
   });
 
-  it('switches models, enforces SAM Audio prompt requirement, and submits updated settings', () => {
-    const onRun = vi.fn();
+  it('switches models, enforces SAM Audio prompt requirement, and submits updated settings', async () => {
+    let resolveRun!: (result: SeparateStemsActionResult) => void;
+    const onRun = vi.fn(() => new Promise<SeparateStemsActionResult>(resolve => { resolveRun = resolve; }));
     const onClose = vi.fn();
 
     render(
@@ -61,6 +63,53 @@ describe('StemSeparationPopover', () => {
       prompt: 'lead vocals',
       predictSpans: true,
     }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('progressbar', { name: 'Separate stems' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Run in background' })).toBeTruthy();
+
+    await act(async () => {
+      resolveRun({ ok: true });
+    });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('displays live progress while running and shows inline errors when separation fails', async () => {
+    const onRun = vi.fn(async (): Promise<SeparateStemsActionResult> => ({ ok: false, error: 'Seed Audio 1.5 failed.' }));
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <LocaleProvider standalone={true} hasDesktopBridge={false}>
+        <StemSeparationPopover
+          item={audioItem(30)}
+          isRunning={true}
+          progress={{ jobId: 'job-1', phase: 'processing', message: 'Separating audio stems...', progress: 60 }}
+          onRun={onRun}
+          onClose={onClose}
+        />
+      </LocaleProvider>,
+    );
+
+    const progressBar = screen.getByRole('progressbar', { name: 'Separate stems' });
+    expect(progressBar.getAttribute('aria-valuenow')).toBe('60');
+    expect(screen.getByText('Separating audio stems...')).toBeTruthy();
+    expect(screen.getByText('60%')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run in background' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <LocaleProvider standalone={true} hasDesktopBridge={false}>
+        <StemSeparationPopover
+          item={audioItem(30)}
+          isRunning={false}
+          scrub={text => text.replace(/Seed Audio 1\.5/g, 'Swift Falcon')}
+          onRun={onRun}
+          onClose={onClose}
+        />
+      </LocaleProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Separate' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Swift Falcon failed.'));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -113,5 +162,25 @@ describe('StemSeparationPopover', () => {
 
     const options = Array.from(screen.getByLabelText<HTMLSelectElement>('Model').options).map(option => option.text);
     expect(options).toEqual(['Swift Falcon', 'Quiet Otter']);
+  });
+
+  it('closes immediately when onRun does not return a promise', () => {
+    const onRun = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <LocaleProvider standalone={true} hasDesktopBridge={false}>
+        <StemSeparationPopover
+          item={audioItem(20)}
+          isRunning={false}
+          onRun={onRun}
+          onClose={onClose}
+        />
+      </LocaleProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Separate' }));
+    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -4,8 +4,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { FalQueueJob } from '../types';
 import { isSuppressedFalLogMessage } from '../services/falConstants';
 import { getBlindTestModelLabel, getOpenSourceAliasLabel, type BlindTestMapping } from '../services/blindTestService';
+import { blindModelNames } from '../services/canvasAgent/modelNames';
 import { getFalModelLabel, isFalModelId } from '../services/modelConfig';
 import { getSeedream55ModelProvider } from '../services/seedream55Config';
+import { getStemSeparationModelLabel, isStemSeparationModelId } from '../services/stemSeparationConfig';
 import { getSeedance2VolcengineModelCapabilities } from '../services/volcengineModels';
 import { getJimengCanvasResumeId } from '../services/jimengCanvasRecovery';
 import { ChevronDownIcon, QueueIcon, RerunIcon } from './Icons';
@@ -192,8 +194,20 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
           {sortedJobs.map(job => {
             const isRetrying = retryingJobIds.has(job.id);
             const blindSeedream = blindTestEnabled && Boolean(getSeedream55ModelProvider(job.modelId));
-            const lastLog = blindSeedream ? undefined : [...job.logs].reverse().find(log => !isSuppressedFalLogMessage(log));
+            const isStemModel = isStemSeparationModelId(job.modelId);
+            const scrubBlind = blindTestEnabled && isStemModel
+              ? (text: string) => blindModelNames(blindTestMapping).scrub(text)
+              : undefined;
+            const rawLastLog = blindSeedream ? undefined : [...job.logs].reverse().find(log => !isSuppressedFalLogMessage(log));
+            const localizedLastLog = rawLastLog ? modelStatus(rawLastLog) : undefined;
+            const lastLog = localizedLastLog ? (scrubBlind ? scrubBlind(localizedLastLog) : localizedLastLog) : undefined;
             const phaseMessage = blindSeedream && (job.phase === 'submitting' || job.phase === 'queued') ? undefined : job.phaseMessage;
+            const localizedError = job.error ? modelStatus(job.error) : undefined;
+            const errorMessage = localizedError ? (scrubBlind ? scrubBlind(localizedError) : localizedError) : undefined;
+            const isActiveJob = job.status === 'IN_QUEUE' || job.status === 'IN_PROGRESS';
+            const clampedProgress = typeof job.progress === 'number'
+              ? Math.min(100, Math.max(0, Math.round(job.progress)))
+              : undefined;
             const displayModelLabel = (() => {
               if (job.provider !== 'fal' && !blindSeedream) {
                 return job.modelLabel;
@@ -201,10 +215,14 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
               if (!blindTestEnabled && !openSourceAliasEnabled) {
                 return job.modelLabel;
               }
-              if (!isFalModelId(job.modelId)) {
+              const baseLabel = isStemSeparationModelId(job.modelId)
+                ? getStemSeparationModelLabel(job.modelId)
+                : isFalModelId(job.modelId)
+                  ? getFalModelLabel(job.modelId)
+                  : undefined;
+              if (!baseLabel) {
                 return job.modelLabel;
               }
-              const baseLabel = getFalModelLabel(job.modelId);
               const suffix = job.modelLabel.startsWith(baseLabel) ? job.modelLabel.slice(baseLabel.length) : '';
               if (blindTestEnabled) {
                 return `${getBlindTestModelLabel(job.modelId, blindTestMapping)}${suffix}`;
@@ -237,19 +255,43 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
                     {t(job.phase ? phaseLabels[job.phase] : statusLabels[job.status])}
                   </span>
                 </div>
-                {phaseMessage && (
-                  <p className="text-[11px] text-gray-300 mt-2 leading-snug">
-                    {modelStatus(phaseMessage)}
-                  </p>
+                {(phaseMessage || (isActiveJob && clampedProgress !== undefined)) && (
+                  <div className="mt-2 flex items-center justify-between gap-2 text-[11px] leading-snug text-gray-300">
+                    <p className="min-w-0 truncate">
+                      {phaseMessage ? modelStatus(phaseMessage) : ''}
+                    </p>
+                    {isActiveJob && clampedProgress !== undefined && (
+                      <span className="shrink-0 tabular-nums text-gray-400">{clampedProgress}%</span>
+                    )}
+                  </div>
+                )}
+                {isActiveJob && (
+                  <div
+                    role="progressbar"
+                    aria-label={displayModelLabel}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={clampedProgress}
+                    className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-700/80"
+                  >
+                    {clampedProgress !== undefined ? (
+                      <div
+                        className="h-full rounded-full bg-blue-400 transition-[width] duration-300 ease-out animate-pulse"
+                        style={{ width: `${Math.max(4, clampedProgress)}%` }}
+                      />
+                    ) : (
+                      <div className="h-full w-2/5 rounded-full bg-blue-400/80 animate-pulse" />
+                    )}
+                  </div>
                 )}
                 {lastLog && (
                   <p className="text-[11px] text-gray-300 mt-2 leading-snug">
-                    {modelStatus(lastLog)}
+                    {lastLog}
                   </p>
                 )}
-                {job.error && !blindSeedream && (
+                {errorMessage && !blindSeedream && (
                   <p className="text-[11px] text-red-300 mt-2 leading-snug">
-                    {modelStatus(job.error)}
+                    {errorMessage}
                   </p>
                 )}
                 {job.status === 'COMPLETED' && job.outputUrl && (

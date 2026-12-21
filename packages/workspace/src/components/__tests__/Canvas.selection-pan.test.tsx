@@ -775,19 +775,20 @@ describe('Canvas selection temporary pan', () => {
     expect(videoElement.muted).toBe(true);
   });
 
-  it('keeps playback and seeking in the toolbar when the clip is too small for its transport', () => {
+  it('keeps Play fallback in the toolbar without a toolbar scrubber when the clip is too small for its transport', () => {
     const video = { ...buildVideo(), width: 24, height: 20, isPlaying: false, videoDuration: 10 };
     render(<Canvas {...buildCanvasProps({ images: [video], selectedImageIds: [video.id] })} />);
     expect(screen.queryByRole('slider', { name: 'Video playhead' })).toBeNull();
-    expect(screen.getByRole('slider', { name: 'Position in clip' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+    expect(screen.queryByRole('slider', { name: 'Position in clip' })).toBeNull();
+    expect(within(screen.getByRole('group')).getByRole('button', { name: 'Play' })).toBeTruthy();
   });
 
-  describe('the toolbar slider of a selected clip that has its own transport', () => {
+  describe('the toolbar play fallback of a selected clip that has its own transport', () => {
     const clip = { width: 320, height: 240, isPlaying: false, videoDuration: 10 };
     const start = { x: 100, y: 100 };
     const end = { x: 200, y: 180 };
-    const getToolbarSlider = () => screen.queryByRole('slider', { name: 'Position in clip' });
+    const getToolbarPlayButton = () => within(screen.getByRole('group')).queryByRole('button', { name: 'Play' });
+    const getToolbarSlider = () => within(screen.getByRole('group')).queryByRole('slider');
     const showClips = (clips: CanvasImage[]) => {
       const view = render(<Canvas {...buildCanvasProps({ images: clips, selectedImageIds: [clips[0].id], tool: Tool.SELECTION })} />);
       return view.container.querySelector('[data-canvas-root]') as HTMLElement;
@@ -799,13 +800,15 @@ describe('Canvas selection temporary pan', () => {
       ['a selection box is drawn', { x: 600, y: 500 }, { button: 0, metaKey: true }],
     ])('stays away while %s', (_name, from, init) => {
       const root = showClips([{ ...buildVideo(), ...clip }]);
+      expect(getToolbarPlayButton()).toBeNull();
       expect(getToolbarSlider()).toBeNull();
       fireEvent.mouseDown(root, { clientX: from.x, clientY: from.y, ...init });
       fireEvent.mouseMove(root, { clientX: end.x, clientY: end.y, ...init });
       expect(screen.queryByRole('slider', { name: 'Video playhead' })).toBeNull();
+      expect(getToolbarPlayButton()).toBeNull();
       expect(getToolbarSlider()).toBeNull();
       fireEvent.mouseUp(root, { clientX: end.x, clientY: end.y, ...init });
-      expect(getToolbarSlider()).toBeNull();
+      expect(getToolbarPlayButton()).toBeNull();
     });
 
     it('stays away while Space is held to pan', () => {
@@ -815,9 +818,9 @@ describe('Canvas selection temporary pan', () => {
       root.focus();
       fireEvent.keyDown(window, { code: 'Space', key: ' ' });
       expect(screen.queryByRole('slider', { name: 'Video playhead' })).toBeNull();
-      expect(getToolbarSlider()).toBeNull();
+      expect(getToolbarPlayButton()).toBeNull();
       fireEvent.keyUp(window, { code: 'Space', key: ' ' });
-      expect(getToolbarSlider()).toBeNull();
+      expect(getToolbarPlayButton()).toBeNull();
     });
 
     it('leaves the selected clip its own controls for the keyboard while the pointer is on another clip', () => {
@@ -828,7 +831,7 @@ describe('Canvas selection temporary pan', () => {
       expect(screen.getAllByRole('slider', { name: 'Video playhead' })).toHaveLength(2);
       expect(screen.getAllByRole('button', { name: 'Play' })).toHaveLength(2);
       expect(playhead.parentElement?.className).toContain('opacity-0');
-      expect(getToolbarSlider()).toBeNull();
+      expect(getToolbarPlayButton()).toBeNull();
       expect(document.activeElement).toBe(playhead);
       fireEvent.mouseMove(root, { clientX: 100, clientY: 100 });
       expect(screen.getAllByRole('slider', { name: 'Video playhead' })).toEqual([playhead]);
@@ -844,19 +847,81 @@ describe('Canvas selection temporary pan', () => {
       fireEvent.mouseDown(root, { clientX: start.x, clientY: start.y, button: 0 });
       fireEvent.mouseMove(root, { clientX: 550, clientY: 100, button: 0 });
       rerender(<Canvas {...getProps(460)} />);
-      expect(getToolbarSlider()).toBeNull();
+      expect(getToolbarPlayButton()).toBeNull();
       fireEvent.mouseUp(root, { clientX: 550, clientY: 100, button: 0 });
-      expect(getToolbarSlider()).toBeTruthy();
+      expect(getToolbarPlayButton()).toBeTruthy();
+      expect(getToolbarSlider()).toBeNull();
     });
 
     it('stays in place while a clip too small for a transport is dragged', () => {
       const root = showClips([{ ...buildVideo(), ...clip, width: 60, height: 40 }]);
-      expect(getToolbarSlider()).toBeTruthy();
+      expect(getToolbarPlayButton()).toBeTruthy();
+      expect(getToolbarSlider()).toBeNull();
       fireEvent.mouseDown(root, { clientX: 30, clientY: 30, button: 0 });
       fireEvent.mouseMove(root, { clientX: 90, clientY: 90, button: 0 });
-      expect(getToolbarSlider()).toBeTruthy();
+      expect(getToolbarPlayButton()).toBeTruthy();
       fireEvent.mouseUp(root, { clientX: 90, clientY: 90, button: 0 });
     });
+  });
+
+  it('uses the translucent in-clip transport over audio waveforms and omits the action-bar scrubber', async () => {
+    const audio = { ...buildAudio('audio-clip'), width: 400, height: 80, isPlaying: false, audioDuration: 5 };
+    const media = audio.audioElement as HTMLAudioElement;
+    Object.defineProperties(media, { duration: { value: 5, configurable: true }, readyState: { value: 4, configurable: true } });
+    const onMediaSeek = vi.fn();
+    const { container } = render(<Canvas {...buildCanvasProps({
+      images: [audio],
+      selectedImageIds: [audio.id],
+      onMediaSeek,
+    })} />);
+    const root = container.querySelector('[data-canvas-root]') as HTMLElement;
+    const actionBar = screen.getByRole('group');
+
+    expect(within(actionBar).queryByRole('slider')).toBeNull();
+    expect(within(actionBar).queryByRole('button', { name: 'Play' })).toBeNull();
+
+    const slider = screen.getByRole('slider', { name: 'Position in clip' });
+    expect(slider.parentElement?.className).toContain('opacity-0');
+    expect(slider.parentElement?.className).toContain('bg-black/55');
+
+    fireEvent.mouseMove(root, { clientX: 100, clientY: 40 });
+    expect(slider.parentElement?.className).toContain('opacity-100');
+
+    await act(async () => { fireEvent.change(slider, { target: { value: '2.5' } }); });
+    expect(media.currentTime).toBe(2.5);
+    await act(async () => { fireEvent.seeked(media); });
+    expect(onMediaSeek).toHaveBeenCalledWith(audio.id, 2.5);
+
+    fireEvent.mouseMove(root, { clientX: 500, clientY: 500 });
+    expect(slider.parentElement?.className).toContain('opacity-0');
+  });
+
+  it('falls back to a Play button only in the action bar when an audio clip is too small or covered', () => {
+    const tinyAudio = { ...buildAudio('tiny-audio'), width: 60, height: 24, isPlaying: false, audioDuration: 5 };
+    render(<Canvas {...buildCanvasProps({ images: [tinyAudio], selectedImageIds: [tinyAudio.id] })} />);
+    const actionBar = screen.getByRole('group');
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(within(actionBar).getByRole('button', { name: 'Play' })).toBeTruthy();
+  });
+
+  it('keeps an audible playing video unmuted when hovering an audio clip', async () => {
+    const viewApiRef: { current: CanvasEditApi | null } = { current: null };
+    const video = { ...buildVideo('playing-video'), x: 10, y: 10, width: 200, height: 120, isPlaying: false };
+    const audio = { ...buildAudio('hover-audio'), x: 300, y: 10, width: 400, height: 80, isPlaying: false };
+    const videoEl = video.element as HTMLVideoElement;
+    videoEl.muted = true;
+    videoEl.volume = 0;
+    const onImagesChange = vi.fn();
+    const props = buildCanvasProps({ images: [video, audio], onImagesChange, viewApiRef });
+    const { container, rerender } = render(<Canvas {...props} />);
+    await act(async () => { await viewApiRef.current?.setMediaPlaying(video.id, true); });
+    rerender(<Canvas {...props} images={[{ ...video, isPlaying: true }, audio]} />);
+    expect(videoEl.muted).toBe(false);
+
+    const root = container.querySelector('[data-canvas-root]') as HTMLElement;
+    fireEvent.mouseMove(root, { clientX: 350, clientY: 40 });
+    expect(screen.getByRole('slider', { name: 'Position in clip' }).parentElement?.className).toContain('opacity-100');
+    expect(videoEl.muted).toBe(false);
   });
 
   it.each([Tool.BRUSH, Tool.ERASE, Tool.NOTE])('does not overlay video transport while using %s', tool => {
@@ -888,7 +953,8 @@ describe('Canvas selection temporary pan', () => {
     const root = container.querySelector('[data-canvas-root]') as HTMLElement;
     fireEvent.mouseMove(root, { clientX: 20, clientY: 20 });
     expect(screen.queryByRole('slider', { name: 'Video playhead' })).toBeNull();
-    expect(screen.getByRole('slider', { name: 'Position in clip' })).toBeTruthy();
+    expect(within(screen.getByRole('group')).queryByRole('slider')).toBeNull();
+    expect(within(screen.getByRole('group')).getByRole('button', { name: 'Play' })).toBeTruthy();
     fireEvent.mouseDown(root, { clientX: 100, clientY: 240, button: 0 });
     fireEvent.mouseUp(root, { clientX: 100, clientY: 240, button: 0 });
     expect(props.onAnchorClick).toHaveBeenCalledWith(note.id);
@@ -1358,5 +1424,61 @@ describe('Canvas selection temporary pan', () => {
     expect(readActions()).toMatch(/\b(fal|ark|volcengine|byteplus)\b/i);
     rerender(<Canvas {...buildCanvasProps({ ...props, blindTestMapping: new Map([['volcengine/seedance-2', 'Codename 1']]) })} />);
     expect(readActions()).not.toMatch(/\b(fal|ark|volcengine|byteplus)\b/i);
+  });
+
+  it('renders separate stems as an icon-only toolbar button with a hover tooltip for video and audio', () => {
+    const video = buildVideo('video-stems');
+    const audio: CanvasImage = {
+      ...buildImage('audio-stems'),
+      mediaType: 'audio',
+      audioElement: document.createElement('audio'),
+      file: new File(['audio'], 'audio-stems.mp3', { type: 'audio/mpeg' }),
+    };
+    const onSeparateStems = vi.fn();
+    const { rerender } = render(<Canvas {...buildCanvasProps({
+      images: [video, audio],
+      selectedImageIds: [video.id],
+      itemActions: createItemActions({ onSeparateStems }),
+    })} />);
+
+    for (const item of [video, audio]) {
+      rerender(<Canvas {...buildCanvasProps({
+        images: [video, audio],
+        selectedImageIds: [item.id],
+        itemActions: createItemActions({ onSeparateStems }),
+      })} />);
+
+      const stemsButton = screen.getByRole('button', { name: 'Separate stems' });
+      const duplicateButton = screen.getByRole('button', { name: 'Duplicate Media' });
+      expect(stemsButton.textContent).toBe('');
+      expect(stemsButton.querySelector('svg')).not.toBeNull();
+      expect(stemsButton.className).toBe(duplicateButton.className);
+
+      const tooltipWrapper = stemsButton.parentElement as HTMLElement;
+      fireEvent.mouseEnter(tooltipWrapper);
+      expect(screen.getByRole('tooltip').textContent).toBe('Separate stems');
+      fireEvent.mouseLeave(tooltipWrapper);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    }
+
+    rerender(<Canvas {...buildCanvasProps({
+      images: [video, audio],
+      selectedImageIds: [audio.id],
+      itemActions: createItemActions({
+        onSeparateStems,
+        separatingStemIds: new Set([audio.id]),
+        stemProgressByItemId: new Map([[audio.id, { jobId: 'job-1', phase: 'processing', message: 'Separating audio stems...', progress: 60 }]]),
+      }),
+    })} />);
+
+    const busyButton = screen.getByRole('button', { name: 'Separate stems' });
+    expect((busyButton as HTMLButtonElement).disabled).toBe(false);
+    expect(busyButton.textContent).toBe('');
+    expect(busyButton.querySelector('.animate-spin')).not.toBeNull();
+    fireEvent.mouseEnter(busyButton.parentElement as HTMLElement);
+    expect(screen.getByRole('tooltip').textContent).toBe('Separating audio stems... (60%)');
+
+    fireEvent.click(busyButton);
+    expect(screen.getByRole('progressbar', { name: 'Separate stems' }).getAttribute('aria-valuenow')).toBe('60');
   });
 });

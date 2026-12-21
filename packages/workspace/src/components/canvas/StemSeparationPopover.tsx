@@ -1,6 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { SeparateStemsActionResult } from '../../hooks/useCanvasItemActions';
 import { getMediaDurationSeconds } from '../../hooks/useItemTranscription';
+import type { StemSeparationProgress } from '../../hooks/useStemSeparation';
 import { useLocale } from '../../localization/LocaleProvider';
+import { localizeModelStatus } from '../../localization/modelUiCopy';
+import { renderUiMessage } from '../../localization/uiMessage';
 import type { ModelOptionMapper } from '../../services/nodeGraph/nodePresentation';
 import {
   applyStemControl,
@@ -23,8 +27,10 @@ import { CancelIcon, ChevronDownIcon, SeparateStemsNodeIcon } from '../Icons';
 type StemSeparationPopoverProps = {
   item: CanvasImage;
   isRunning: boolean;
+  progress?: StemSeparationProgress;
   mapModels?: ModelOptionMapper;
-  onRun: (settings: StemSeparationSettings) => void;
+  scrub?: (text: string) => string;
+  onRun: (settings: StemSeparationSettings) => void | Promise<SeparateStemsActionResult>;
   onClose: () => void;
 };
 
@@ -35,12 +41,16 @@ const BUTTON_BASE_CLASS = 'inline-flex h-9 items-center justify-center gap-2 rou
 const SECONDARY_BUTTON_CLASS = `${BUTTON_BASE_CLASS} hover:bg-white/8`;
 const PRIMARY_BUTTON_CLASS = `${BUTTON_BASE_CLASS} bg-(--stem-accent) px-3.5 text-white hover:brightness-110`;
 
-export function StemSeparationPopover({ item, isRunning, mapModels = identityMap, onRun, onClose }: StemSeparationPopoverProps) {
-  const { t } = useLocale();
+export function StemSeparationPopover({ item, isRunning, progress, mapModels = identityMap, scrub, onRun, onClose }: StemSeparationPopoverProps) {
+  const { locale, t } = useLocale();
   const idPrefix = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backdropPressRef = useRef(false);
+  const isMountedRef = useRef(true);
   const [settings, setSettings] = useState<StemSeparationSettings>(() => createDefaultStemSettings());
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const active = isRunning || isSubmitting;
   const duration = getMediaDurationSeconds(item);
   const modelOptions = mapModels(STEM_SEPARATION_MODELS);
   const controls = listStemControls(settings);
@@ -54,6 +64,13 @@ export function StemSeparationPopover({ item, isRunning, mapModels = identityMap
     : requiresPrompt && !trimmedPrompt
       ? t('nodes.blocked.prompt_required')
       : undefined;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -127,10 +144,36 @@ export function StemSeparationPopover({ item, isRunning, mapModels = identityMap
   };
 
   const handleSubmit = () => {
-    if (isRunning || blockReason !== undefined) return;
-    onRun(settings);
+    if (active || blockReason !== undefined) return;
+    setRunError(null);
+    const pending = onRun(settings);
+    if (pending && typeof (pending as Promise<SeparateStemsActionResult>).then === 'function') {
+      setIsSubmitting(true);
+      void (pending as Promise<SeparateStemsActionResult>).then(result => {
+        if (!isMountedRef.current) return;
+        setIsSubmitting(false);
+        if (result.ok || !('error' in result)) {
+          onClose();
+          return;
+        }
+        const resolved = typeof result.error === 'string' && locale !== 'en'
+          ? localizeModelStatus(result.error, t)
+          : renderUiMessage(result.error, t);
+        setRunError(scrub ? scrub(resolved) : resolved);
+      }, () => {
+        if (!isMountedRef.current) return;
+        setIsSubmitting(false);
+        setRunError(t('nodes.stems.failed'));
+      });
+      return;
+    }
     onClose();
   };
+
+  const progressPercent = progress ? Math.min(100, Math.max(0, Math.round(progress.progress))) : 5;
+  const progressLabel = progress?.message
+    ? (locale === 'en' ? progress.message : localizeModelStatus(progress.message, t))
+    : t('canvas.separatingStems');
 
   const handlePromptKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -177,10 +220,11 @@ export function StemSeparationPopover({ item, isRunning, mapModels = identityMap
                 id={`${idPrefix}-model`}
                 aria-label={t('nodes.stems.model')}
                 value={settings.modelId}
-                disabled={isRunning}
+                disabled={active}
                 onChange={event => {
                   const next = event.target.value;
                   if (isStemSeparationModelId(next) && next !== settings.modelId) {
+                    setRunError(null);
                     setSettings(current => ({ ...current, modelId: next }));
                   }
                 }}
@@ -203,10 +247,13 @@ export function StemSeparationPopover({ item, isRunning, mapModels = identityMap
               value={settings.prompt}
               maxLength={SEED_AUDIO_15_MAX_PROMPT_CHARS}
               rows={3}
-              disabled={isRunning}
+              disabled={active}
               aria-label={t('nodes.stems.promptLabel')}
               placeholder={t(requiresPrompt ? 'nodes.stems.prompt.samAudio' : 'nodes.stems.prompt.seedAudio')}
-              onChange={event => setSettings(current => ({ ...current, prompt: event.target.value }))}
+              onChange={event => {
+                setRunError(null);
+                setSettings(current => ({ ...current, prompt: event.target.value }));
+              }}
               onKeyDown={handlePromptKeyDown}
               className="block w-full resize-none rounded-lg border border-white/10 bg-white/[0.025] px-2.5 py-2 text-[13px] leading-5 text-gray-100 placeholder-gray-500 outline-none transition hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-(--stem-accent) disabled:cursor-not-allowed disabled:opacity-40"
             />
@@ -227,7 +274,7 @@ export function StemSeparationPopover({ item, isRunning, mapModels = identityMap
                         id={controlId}
                         aria-label={label}
                         value={control.value}
-                        disabled={isRunning}
+                        disabled={active}
                         onChange={event => {
                           const value = event.target.value;
                           if (value !== control.value) updateControl(control.id, value);
@@ -265,7 +312,7 @@ export function StemSeparationPopover({ item, isRunning, mapModels = identityMap
                       role="switch"
                       aria-checked={isOn}
                       aria-label={label}
-                      disabled={isRunning}
+                      disabled={active}
                       onClick={() => updateControl(control.id, isOn ? 'off' : 'on')}
                       className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--stem-accent) disabled:cursor-not-allowed disabled:opacity-40 ${isOn ? 'bg-(--stem-accent)' : 'bg-white/15'}`}
                     >
@@ -280,17 +327,60 @@ export function StemSeparationPopover({ item, isRunning, mapModels = identityMap
             </div>
           )}
 
+          {active && (
+            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex min-w-0 items-center gap-2 text-gray-100">
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/25 border-t-(--stem-accent)"
+                  />
+                  <span className="truncate font-medium">{progressLabel}</span>
+                </div>
+                <span className="shrink-0 tabular-nums text-gray-400">{progressPercent}%</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label={t('nodes.kind.separateStems')}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progressPercent}
+                className="h-1.5 w-full overflow-hidden rounded-full bg-white/10"
+              >
+                <div
+                  className="h-full rounded-full bg-(--stem-accent) transition-[width] duration-300 ease-out animate-pulse"
+                  style={{ width: `${Math.max(4, progressPercent)}%` }}
+                />
+              </div>
+              <p className="text-[11px] leading-4 text-gray-400">
+                {t('nodes.stems.backgroundHint')}
+              </p>
+            </div>
+          )}
+
+          {runError && !active && (
+            <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-snug text-red-200">
+              {runError}
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-1.5 pt-1">
             <button type="button" className={SECONDARY_BUTTON_CLASS} onClick={onClose}>
-              {t('common.cancel')}
+              {t(active ? 'nodes.stems.runInBackground' : 'common.cancel')}
             </button>
             <button
               type="button"
               className={PRIMARY_BUTTON_CLASS}
-              disabled={isRunning || blockReason !== undefined}
+              disabled={active || blockReason !== undefined}
               onClick={handleSubmit}
             >
-              {t(isRunning ? 'canvas.separatingStems' : 'nodes.stems.run')}
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white"
+                />
+              )}
+              {t(active ? 'canvas.separatingStems' : 'nodes.stems.run')}
             </button>
           </div>
 

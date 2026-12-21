@@ -90,6 +90,7 @@ export interface FalQueueUpdate {
 export interface FalPhaseUpdate {
   phase: FalJobPhase; // Current phase in the Fal flow.
   message?: string; // Short detail suitable for queue rows.
+  progress?: number;
   requestId?: string; // Fal request id when available.
   durationMs?: number; // Completed phase duration in milliseconds.
 }

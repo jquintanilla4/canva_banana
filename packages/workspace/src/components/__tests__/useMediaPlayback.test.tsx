@@ -57,4 +57,14 @@ describe('useMediaPlayback', () => {
     expect(scheduleDraw).toHaveBeenCalled();
     expect(await result.current.seekMedia('ghost', 4)).toBeNull();
   });
+
+  it('commits a settled audio scrub position without re-seeking', () => {
+    const { audioPlaybackTimesRef, onMediaSeek, result, scheduleDraw } = setup();
+    result.current.commitAudioSeek('sound', 6.5);
+    expect(audioPlaybackTimesRef.current.sound).toBe(6.5);
+    expect(onMediaSeek).toHaveBeenCalledWith('sound', 6.5);
+    expect(scheduleDraw).toHaveBeenCalledOnce();
+    result.current.commitAudioSeek('ghost', 2);
+    expect(onMediaSeek).toHaveBeenCalledOnce();
+  });
 });

@@ -460,7 +460,7 @@ In nodes view the top toolbar is replaced by `components/app/NodeToolbar.tsx`, w
 | Add as node | In a node item's "..." menu. On the canvas: Open in nodes, then that menu. No canvas button, because the row is full. | `addToolFor` | Tool nodes ✓ |
 | Bring forward, send back | Not offered. Layer order is a canvas arrangement with no meaning in a graph. | none | not applicable |
 | Play and pause | Click a video or audio thumbnail to open the node's preview, which plays the item's own element | `toggleMediaPlayback`, `useMediaPlayback` | M7 ✓ |
-| Scrubbing | Slider in the preview | `MediaTimeSlider`, `handleMediaSeek` | M7 ✓ |
+| Scrubbing | Slider in the preview | `CanvasVideoTransport`, `handleMediaSeek` | M7 ✓ |
 | Video timeline: trim, download trim, start, end and reference frames | "Timeline" edit session on the canvas. Captured frames become media nodes, and "Use as start, end or reference" wires them to the node. A Trim node keeps the clip on the canvas. | `VideoTimeline`, `assignVideoFrame`, `getVideoFrameRoles`, `exportMediaClip` | M7 ✓, node in tool nodes ✓ |
 | Capture frame | Item action, and a Capture frame node | `captureTimelineFrame`, `captureVideoFrame` | M7 ✓, node in tool nodes ✓ |
 | Show transcript, transcribe | Item actions, with the same cost hint, and a Transcribe node whose text can be wired | `onTranscribeItem`, `TranscriptPopover`, `useItemTranscription` | M7 ✓, action and cost seen, not sent. Node in tool nodes ✓, tried with sample replies. |

@@ -1,4 +1,4 @@
-import { getVideoScrubFrame } from './videoScrub';
+import { getMediaScrubTime, getVideoScrubFrame } from './videoScrub';
 import { isVideoPlaybackUnavailable } from '../../../services/mediaService';
 import { formatDuration } from '../../../services/audioService';
 import { getBlindTestModelLabel, type BlindTestMapping } from '../../../services/blindTestService';
@@ -156,9 +156,11 @@ const fitSpanAroundKeep = (
 const getAudioPlaybackTime = (
   image: CanvasImage,
   audioPlaybackTimes?: Readonly<Record<string, number>>,
-): number | undefined => (
-  image.isPlaying ? audioPlaybackTimes?.[image.id] ?? image.currentPlaybackTime : image.currentPlaybackTime
-);
+): number | undefined => {
+  const scrubTime = image.audioElement ? getMediaScrubTime(image.audioElement) : undefined;
+  if (scrubTime !== undefined) return scrubTime;
+  return image.isPlaying ? audioPlaybackTimes?.[image.id] ?? image.currentPlaybackTime : image.currentPlaybackTime;
+};
 
 const getReusablePathCanvas = (cache: CanvasRenderCache, width: number, height: number): HTMLCanvasElement => {
   if (!cache.pathCanvas) {
@@ -680,10 +682,9 @@ export function drawCanvas({
       ctx.drawImage(drawSource, baseX, baseY, image.width, image.height);
     }
 
-    // Draw playhead for audio objects
     const audioPlaybackTime = image.mediaType === 'audio' ? getAudioPlaybackTime(image, audioPlaybackTimes) : undefined;
     if (image.mediaType === 'audio' && image.audioDuration && audioPlaybackTime !== undefined) {
-      const progress = audioPlaybackTime / image.audioDuration;
+      const progress = Math.max(0, Math.min(1, audioPlaybackTime / image.audioDuration));
       const playheadX = baseX + (image.width * progress);
 
       // Draw playhead line

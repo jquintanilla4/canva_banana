@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FalQueuePanel } from '../FalQueuePanel';
 import type { FalQueueJob } from '../../types';
 import { SEEDREAM_55_MODEL_ID, SEEDREAM_55_VOLCENGINE_MODEL_ID } from '../../services/seedream55Config';
+import { SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID } from '../../services/stemSeparationConfig';
 
 const buildJob = (overrides: Partial<FalQueueJob> = {}): FalQueueJob => ({
   id: 'job-1',
@@ -278,5 +279,53 @@ describe('FalQueuePanel', () => {
 
     expect(screen.getByText('Active Model')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Expand queue notifications' })).toBeNull();
+  });
+
+  it('renders a progress bar and percentage for active jobs with numeric progress', () => {
+    render(
+      <FalQueuePanel
+        jobs={[buildJob({
+          modelId: SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID,
+          modelLabel: 'Seed Audio 1.5',
+          status: 'IN_PROGRESS',
+          phase: 'processing',
+          phaseMessage: 'Separating audio stems...',
+          progress: 60,
+        })]}
+        onDismiss={vi.fn()}
+        onRetry={vi.fn()}
+        blindTestEnabled={false}
+        openSourceAliasEnabled={false}
+        blindTestMapping={new Map()}
+      />,
+    );
+
+    const bar = screen.getByRole('progressbar', { name: 'Seed Audio 1.5' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('60');
+    expect(screen.getByText('60%')).not.toBeNull();
+    expect(screen.getByText('Separating audio stems...')).not.toBeNull();
+  });
+
+  it('hides stem separation model names in the queue during a blind test', () => {
+    render(
+      <FalQueuePanel
+        jobs={[buildJob({
+          modelId: SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID,
+          modelLabel: 'Seed Audio 1.5',
+          status: 'FAILED',
+          phase: 'failed',
+          phaseMessage: 'Stem separation failed',
+          error: 'Seed Audio 1.5 supports audio files up to 90 MB.',
+        })]}
+        onDismiss={vi.fn()}
+        onRetry={vi.fn()}
+        blindTestEnabled={true}
+        openSourceAliasEnabled={false}
+        blindTestMapping={new Map([[SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID, 'Swift Falcon']])}
+      />,
+    );
+
+    expect(screen.getByText('Swift Falcon')).not.toBeNull();
+    expect(screen.queryByText(/Seed Audio/i)).toBeNull();
   });
 });
