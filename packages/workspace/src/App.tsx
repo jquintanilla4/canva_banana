@@ -1825,7 +1825,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const footerSubmitDisabledReason = nodeEdit.isDrawing ? t('nodes.edit.finishFirst') : footerBlockedReason;
   const blockedReasonToast = useBlockedReasonToast({
     reason: nodeEdit.isDrawing ? null : footerBlockedReason,
+    rawReason: nodeEdit.isDrawing ? null : rawFooterBlockedReason,
     reshowReason: footerSubmitDisabledReason,
+    attemptKey: `${selectedPromptBarModel}|${selectedImageIds.join(',')}`,
     isActive: !isPresentationMode && !isCanvasEditSession && workspaceView.layout.footerScope !== 'hidden',
   });
   const footerModelControls = blindFooterNames ? promptBarModelControls.map(control => scrubPromptBarControl(control, footerText, t)) : promptBarModelControls;

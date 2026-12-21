@@ -608,6 +608,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
     { value: 'video', label: t('common.video') },
   ];
   const isDraftMode = modelControls?.some(isDraftModePromptBarControl) === true;
+  const canNotifyBlockedSubmit = !isLoading && submitDisabled && Boolean(submitDisabledReason) && Boolean(onBlockedSubmit);
   const submitButtonAccentClassName = isDraftMode
     ? 'bg-yellow-400 hover:bg-yellow-300 text-gray-900'
     : cameraThemeActive ? 'bg-amber-500 hover:bg-amber-400 text-white' : 'bg-green-600 hover:bg-green-500 text-white';
@@ -828,29 +829,40 @@ export const PromptBar: React.FC<PromptBarProps> = ({
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {submitAccessory}
-            <Tooltip label={submitLabel ?? t('prompt.generate')} shortcut={KEYBOARD_SHORTCUT_LABELS.generate}>
-              <button
-                type="button"
-                aria-label={submitLabel ?? t('prompt.generate')}
-                aria-describedby={submitDisabledReason ? submitDisabledReasonId : undefined}
-                onClick={onSubmit}
-                disabled={isLoading || submitDisabled}
-                className={`shrink-0 font-semibold rounded-full transition-all duration-300 ease-out disabled:bg-gray-500 disabled:text-white disabled:cursor-not-allowed flex items-center justify-center ${isMiniMode ? 'h-[2.28rem] w-[2.28rem]' : 'h-[2.64rem] w-[2.64rem]'} ${submitButtonAccentClassName}`}
-              >
-                {isLoading ? (
-                  <span className="flex h-full w-full items-center justify-center leading-none [&>svg]:block">
-                    <svg className="animate-spin h-[1.1rem] w-[1.1rem]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                  </span>
-                ) : (
-                  <span className="flex h-full w-full items-center justify-center leading-none [&>svg]:block">
-                    <LayerUpIcon className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" />
-                  </span>
-                )}
-              </button>
-            </Tooltip>
+            <span
+              className={`inline-flex ${canNotifyBlockedSubmit ? 'cursor-not-allowed' : ''}`}
+              onClick={canNotifyBlockedSubmit ? onBlockedSubmit : undefined}
+              onKeyDown={canNotifyBlockedSubmit ? (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onBlockedSubmit?.();
+                }
+              } : undefined}
+            >
+              <Tooltip label={submitLabel ?? t('prompt.generate')} shortcut={KEYBOARD_SHORTCUT_LABELS.generate}>
+                <button
+                  type="button"
+                  aria-label={submitLabel ?? t('prompt.generate')}
+                  aria-describedby={submitDisabledReason ? submitDisabledReasonId : undefined}
+                  onClick={onSubmit}
+                  disabled={isLoading || submitDisabled}
+                  className={`shrink-0 font-semibold rounded-full transition-all duration-300 ease-out disabled:bg-gray-500 disabled:text-white flex items-center justify-center ${canNotifyBlockedSubmit ? 'pointer-events-none' : 'disabled:cursor-not-allowed'} ${isMiniMode ? 'h-[2.28rem] w-[2.28rem]' : 'h-[2.64rem] w-[2.64rem]'} ${submitButtonAccentClassName}`}
+                >
+                  {isLoading ? (
+                    <span className="flex h-full w-full items-center justify-center leading-none [&>svg]:block">
+                      <svg className="animate-spin h-[1.1rem] w-[1.1rem]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                      </svg>
+                    </span>
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center leading-none [&>svg]:block">
+                      <LayerUpIcon className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" />
+                    </span>
+                  )}
+                </button>
+              </Tooltip>
+            </span>
           </div>
         </div>
       </div>

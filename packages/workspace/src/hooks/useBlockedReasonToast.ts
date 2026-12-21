@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const DEFAULT_BLOCKED_REASON_TOAST_DURATION_MS = 4000;
+const DEFAULT_BLOCKED_REASON_REPEAT_THRESHOLD = 5;
 
 type UseBlockedReasonToastOptions = {
   reason: string | null;
+  rawReason?: string | null;
   reshowReason?: string | null;
+  attemptKey?: string;
   isActive: boolean;
+  repeatThreshold?: number;
   durationMs?: number;
 };
 
@@ -17,14 +21,20 @@ export type BlockedReasonToastResult = {
 
 export const useBlockedReasonToast = ({
   reason,
+  rawReason = reason,
   reshowReason = reason,
+  attemptKey = '',
   isActive,
+  repeatThreshold = DEFAULT_BLOCKED_REASON_REPEAT_THRESHOLD,
   durationMs = DEFAULT_BLOCKED_REASON_TOAST_DURATION_MS,
 }: UseBlockedReasonToastOptions): BlockedReasonToastResult => {
-  const effectiveReason = isActive ? reason : null;
+  const effectiveRawReason = isActive ? rawReason : null;
   const effectiveReshowReason = isActive ? reshowReason : null;
-  const [message, setMessage] = useState<string | null>(null);
-  const lastReasonRef = useRef<string | null>(null);
+  const reasonIdentity = effectiveRawReason ?? (effectiveReshowReason ? `reshow:${effectiveReshowReason}` : null);
+  const attemptToken = effectiveRawReason ? `${effectiveRawReason}\0${attemptKey}` : null;
+  const [shownReasonKey, setShownReasonKey] = useState<string | null>(null);
+  const lastAttemptTokenRef = useRef<string | null>(null);
+  const repeatTrackerRef = useRef<{ rawReason: string; count: number } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearTimer = useCallback(() => {
@@ -34,39 +44,60 @@ export const useBlockedReasonToast = ({
     }
   }, []);
 
-  const showMessage = useCallback((nextMessage: string) => {
+  const show = useCallback((identity: string) => {
     clearTimer();
-    setMessage(nextMessage);
+    setShownReasonKey(identity);
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      setMessage(current => (current === nextMessage ? null : current));
+      setShownReasonKey(current => (current === identity ? null : current));
     }, durationMs);
   }, [clearTimer, durationMs]);
 
   const dismiss = useCallback(() => {
     clearTimer();
-    setMessage(null);
+    setShownReasonKey(null);
   }, [clearTimer]);
 
   const reshow = useCallback(() => {
-    if (effectiveReshowReason) {
-      showMessage(effectiveReshowReason);
+    if (effectiveReshowReason && reasonIdentity) {
+      if (effectiveRawReason) {
+        repeatTrackerRef.current = { rawReason: effectiveRawReason, count: 0 };
+      }
+      show(reasonIdentity);
     }
-  }, [effectiveReshowReason, showMessage]);
+  }, [effectiveRawReason, effectiveReshowReason, reasonIdentity, show]);
 
   useEffect(() => {
-    if (!effectiveReason) {
-      lastReasonRef.current = null;
+    if (shownReasonKey !== null && shownReasonKey !== reasonIdentity) {
       dismiss();
+    }
+  }, [dismiss, reasonIdentity, shownReasonKey]);
+
+  useEffect(() => {
+    if (!rawReason) {
+      lastAttemptTokenRef.current = null;
       return;
     }
-    if (lastReasonRef.current !== effectiveReason) {
-      lastReasonRef.current = effectiveReason;
-      showMessage(effectiveReason);
+    if (!isActive || !reasonIdentity) {
+      return;
     }
-  }, [dismiss, effectiveReason, showMessage]);
+    if (lastAttemptTokenRef.current !== attemptToken) {
+      lastAttemptTokenRef.current = attemptToken;
+      const previousCount = repeatTrackerRef.current?.rawReason === rawReason
+        ? repeatTrackerRef.current.count
+        : 0;
+      const nextCount = previousCount + 1;
+      if (nextCount >= repeatThreshold) {
+        repeatTrackerRef.current = { rawReason, count: 0 };
+        show(reasonIdentity);
+      } else {
+        repeatTrackerRef.current = { rawReason, count: nextCount };
+      }
+    }
+  }, [attemptToken, isActive, rawReason, reasonIdentity, repeatThreshold, show]);
 
   useEffect(() => clearTimer, [clearTimer]);
 
-  return { message: effectiveReshowReason ? message : null, dismiss, reshow };
+  const isCurrentToastVisible = shownReasonKey !== null && shownReasonKey === reasonIdentity;
+  return { message: isCurrentToastVisible && effectiveReshowReason ? effectiveReshowReason : null, dismiss, reshow };
 };

@@ -1678,11 +1678,16 @@ describe('App footer, menus and panels', () => {
     expect(aspectRatio?.value).toBe('9:16');
   });
 
-  it('shows blocked prompt reasons in the top status banner toast and scrubs model names during blind test', () => {
+  it('waits to show blocked prompt reasons until submit or repeated triggers and scrubs model names during blind test', () => {
     const reason = 'Seedance 2 Smart uses a still image as the first frame. Clear the current video or audio selection to run text-to-video...';
     mockState.submitDisabledReason = reason;
 
     const { rerender } = render(<App />);
+    expect(mockState.lastBannerMessage).toBeNull();
+
+    act(() => {
+      (mockState.lastPromptBarProps?.onBlockedSubmit as (() => void) | undefined)?.();
+    });
     expect(mockState.lastBannerMessage).toBe(reason);
 
     const toggle = mockState.lastViewToolbarProps?.onToggleBlindTest as (event: { altKey: boolean }) => void;
