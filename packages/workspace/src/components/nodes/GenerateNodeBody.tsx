@@ -217,24 +217,25 @@ const RecipeEditor = ({ id, data, nodeId, recipe, tool }: RecipeEditorProps) => 
   );
 };
 
-type PlainToolBodyProps = { id: string; data: FlowNodeData; runLabel?: string; stopHint?: string };
+type PlainToolBodyProps = { id: string; data: FlowNodeData; runLabel?: string; stopHint?: string; viewOverride?: GraphView };
 
-export const PlainToolBody = ({ id, data, runLabel, stopHint }: PlainToolBodyProps) => {
+export const PlainToolBody = ({ id, data, runLabel, stopHint, viewOverride }: PlainToolBodyProps) => {
   const { t } = useLocale();
   const { cancelRun, run } = useNodeActions();
   const { view, images } = useNodeViewData();
+  const resolvedView = viewOverride ?? view;
   const isStoppable = stopHint !== undefined && isRunning(data);
   const reasonId = useId();
   const runBlock = useMemo(() => (
-    view ? findRunBlock(buildNodeRunInputs(view, data.view.id, images), { view, images }, data.view.id) : undefined
-  ), [data.view.id, images, view]);
+    resolvedView ? findRunBlock(buildNodeRunInputs(resolvedView, data.view.id, images), { view: resolvedView, images }, data.view.id) : undefined
+  ), [data.view.id, images, resolvedView]);
   const reason = runBlock && !isRunning(data) ? describeRunFailure(runBlock, t) : undefined;
-  const isInputWaiting = runBlock?.code === 'input_waiting' && view !== null && hasUpstreamRun(view, data.view.id);
+  const isInputWaiting = runBlock?.code === 'input_waiting' && resolvedView !== null && hasUpstreamRun(resolvedView, data.view.id);
   return (
     <>
       {data.view.kind !== 'transcribe' && <NodeResults id={id} data={data} />}
       <NodeFooter note={reason && !wasCutOff(data) ? <BlockedNote id={reasonId} reason={reason} short={isInputWaiting ? t('nodes.run.inputsWaiting') : undefined} /> : <><RunNote id={id} data={data} />{reason && <span id={reasonId} className="sr-only">{reason}</span>}</>}>
-        {view && <RunInputs id={id} data={data} view={view} />}
+        {resolvedView && <RunInputs id={id} data={data} view={resolvedView} />}
         {isStoppable
           ? <StopButton hint={stopHint} onStop={() => cancelRun(id)} />
           : (
@@ -243,7 +244,7 @@ export const PlainToolBody = ({ id, data, runLabel, stopHint }: PlainToolBodyPro
               reasonId={reason ? reasonId : undefined}
               isRunning={isRunning(data)}
               isStale={data.isStale}
-              disabled={isRunning(data) || isWaiting(data) || view === null || runBlock !== undefined}
+              disabled={isRunning(data) || isWaiting(data) || resolvedView === null || runBlock !== undefined}
               onRun={() => run(id)}
             />
           )}

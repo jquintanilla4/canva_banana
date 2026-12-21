@@ -9,13 +9,13 @@ import { getNodePorts } from '../../services/nodeGraph/ports';
 import { GOOGLE_LABEL, GOOGLE_PICKER_ID, type NodeModels } from '../../hooks/useNodeModels';
 import {
   AiTextNodeIcon, AutoDownloadNodeIcon, CaptureFrameNodeIcon, CropNodeIcon, ExtractAudioNodeIcon, GenerateImageNodeIcon, GenerateVideoNodeIcon, LayerizeNodeIcon,
-  PictureNodeIcon, RemoveBackgroundNodeIcon, ResizeNodeIcon, RotateNodeIcon, TextNodeIcon, TranscribeNodeIcon, TrimNodeIcon, UpscaleNodeIcon, WorkflowsIcon,
+  PictureNodeIcon, RemoveBackgroundNodeIcon, ResizeNodeIcon, RotateNodeIcon, SeparateStemsNodeIcon, TextNodeIcon, TranscribeNodeIcon, TrimNodeIcon, UpscaleNodeIcon, WorkflowsIcon,
 } from '../Icons';
 import { NodeMenuList, type NodeMenuItem } from './NodeMenu';
 import type { PopoverAnchor } from './NodePopover';
 
 export const getAddLabelKey = (choice: AddChoice): MessageKey => {
-  if (isToolChoice(choice) || isMediaToolChoice(choice) || choice === 'transcribe') return `nodes.kind.${choice}`;
+  if (isToolChoice(choice) || isMediaToolChoice(choice) || choice === 'transcribe' || choice === 'separateStems') return `nodes.kind.${choice}`;
   return `nodes.add.${choice === GOOGLE_PICKER_ID ? 'image' : choice}`;
 };
 
@@ -25,12 +25,13 @@ export const ADD_ICONS: Readonly<Record<AddChoice, typeof PictureNodeIcon>> = {
   image: GenerateImageNodeIcon, video: GenerateVideoNodeIcon, text: TextNodeIcon, aiText: AiTextNodeIcon, media: PictureNodeIcon, google: GenerateImageNodeIcon,
   autoDownload: AutoDownloadNodeIcon, upscale: UpscaleNodeIcon, removeBackground: RemoveBackgroundNodeIcon, layerize: LayerizeNodeIcon,
   crop: CropNodeIcon, resize: ResizeNodeIcon, rotate: RotateNodeIcon, captureFrame: CaptureFrameNodeIcon, trim: TrimNodeIcon, extractAudio: ExtractAudioNodeIcon,
-  transcribe: TranscribeNodeIcon,
+  separateStems: SeparateStemsNodeIcon, transcribe: TranscribeNodeIcon,
 };
 
 const getOutputs = (choice: AddChoice): readonly NodePortType[] => {
   if (choice === 'media') return ['image', 'video', 'audio'];
   if (choice === 'aiText' || choice === 'transcribe') return ['text'];
+  if (choice === 'separateStems') return ['audio'];
   if (choice === 'autoDownload') return [];
   if (isMediaToolChoice(choice)) {
     const type = getFixedOutputType(choice);
@@ -48,7 +49,7 @@ const fitsFilter = (choice: AddChoice, filter: AddFilter | undefined, models: No
 };
 
 const IMAGE_SECTION: readonly AddChoice[] = [...IMAGE_TOOLS, 'crop', 'resize', 'rotate'];
-const MEDIA_SECTION: readonly AddChoice[] = ['captureFrame', 'trim', 'extractAudio', 'transcribe'];
+const MEDIA_SECTION: readonly AddChoice[] = ['captureFrame', 'trim', 'extractAudio', 'separateStems', 'transcribe'];
 const TOOL_SECTIONS: readonly { headingKey?: MessageKey; choices: readonly AddChoice[] }[] = [
   { headingKey: 'nodes.add.section.imageTools', choices: IMAGE_SECTION },
   { headingKey: 'nodes.add.section.mediaTools', choices: MEDIA_SECTION },

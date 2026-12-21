@@ -24,7 +24,7 @@ const listMenu = (filter?: AddFilter): string[] => {
   return names;
 };
 
-const TOOLS = ['Crop', 'Resize', 'Rotate and flip', 'Capture frame', 'Trim', 'Audio from video', 'Transcribe'];
+const TOOLS = ['Crop', 'Resize', 'Rotate and flip', 'Capture frame', 'Trim', 'Audio from video', 'Separate stems', 'Transcribe'];
 const toolsFor = (filter: AddFilter) => listMenu(filter).filter(name => TOOLS.includes(name));
 
 describe('finding the tool nodes', () => {
@@ -46,20 +46,20 @@ describe('finding the tool nodes', () => {
     expect([...menu.querySelectorAll('p, button')].map(({ textContent }) => textContent)).toEqual([
       'Generate image', 'Generate video', 'Text', 'Write with AI', 'Add media',
       'Image tools', 'Upscale', 'Remove background', 'Split into layers', 'Crop', 'Resize', 'Rotate and flip',
-      'Video and audio tools', 'Capture frame', 'Trim', 'Audio from video', 'Transcribe',
+      'Video and audio tools', 'Capture frame', 'Trim', 'Audio from video', 'Separate stems', 'Transcribe',
       'Auto download', 'My workflows',
     ]);
     expect(screen.getByRole('menuitem', { name: 'Trim' }).getAttribute('aria-description')).toBe('Video and audio tools');
   });
 
   it.each<[NodePortType, string[]]>([
-    ['image', ['Crop', 'Resize', 'Rotate and flip']], ['video', ['Capture frame', 'Trim', 'Audio from video', 'Transcribe']], ['audio', ['Trim', 'Transcribe']], ['text', []],
+    ['image', ['Crop', 'Resize', 'Rotate and flip']], ['video', ['Capture frame', 'Trim', 'Audio from video', 'Separate stems', 'Transcribe']], ['audio', ['Trim', 'Separate stems', 'Transcribe']], ['text', ['Separate stems']],
   ])('offers for a wire from %s only what takes it', (gives, expected) => {
     expect(toolsFor({ gives })).toEqual(expected);
   });
 
   it.each<[NodePortType, string[]]>([
-    ['image', ['Crop', 'Resize', 'Rotate and flip', 'Capture frame']], ['video', ['Trim']], ['audio', ['Trim', 'Audio from video']], ['text', ['Transcribe']],
+    ['image', ['Crop', 'Resize', 'Rotate and flip', 'Capture frame']], ['video', ['Trim']], ['audio', ['Trim', 'Audio from video', 'Separate stems']], ['text', ['Transcribe']],
   ])('offers for an input that takes %s only what gives it', (takes, expected) => {
     expect(toolsFor({ takes: [takes] })).toEqual(expected);
   });
@@ -86,7 +86,7 @@ describe('finding the tool nodes', () => {
     );
 
     it.each<[CanvasMediaType, string[]]>([
-      ['image', ['Crop', 'Resize', 'Rotate and flip']], ['video', ['Capture frame', 'Trim', 'Audio from video', 'Transcribe']], ['audio', ['Trim', 'Transcribe']],
+      ['image', ['Crop', 'Resize', 'Rotate and flip']], ['video', ['Capture frame', 'Trim', 'Audio from video', 'Separate stems', 'Transcribe']], ['audio', ['Trim', 'Separate stems', 'Transcribe']],
     ])('offers the tools for %s under one heading, next to the actions that were there', async (mediaType, expected) => {
       const workspace = openNodeWorkspace({ images: [item('thing', { mediaType, addedAt: 1 })] });
       act(() => workspace.current().changeMode('nodes'));

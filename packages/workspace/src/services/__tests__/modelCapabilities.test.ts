@@ -167,6 +167,9 @@ describe('getModelUiCapabilities', () => {
     it('falls back to the guards placeholder for models without bespoke copy', () => {
       expect(getModelUiCapabilities(KLING_V3_VIDEO_MODEL_ID).promptPlaceholder).toBeNull();
       expect(getModelUiCapabilities(SEEDREAM_55_MODEL_ID).promptPlaceholder).toBeNull();
+      expect(getModelUiCapabilities(MINIMAX_H3_VIDEO_MODEL_ID, { miniMaxH3Variant: 'standard', hasPrimarySelection: true, hasActivePrimaryImage: false }).promptPlaceholder).toBeNull();
+      expect(getModelUiCapabilities(SEEDANCE_2_VIDEO_MODEL_ID, { seedance2Variant: 'smart', hasPrimarySelection: true, hasActivePrimaryImage: false }).promptPlaceholder).toBeNull();
+      expect(getModelUiCapabilities(FAL_SEEDANCE_25_VIDEO_MODEL_ID, { seedance25Variant: 'smart', hasPrimarySelection: true, hasActivePrimaryImage: false }).promptPlaceholder).toBeNull();
     });
   });
 

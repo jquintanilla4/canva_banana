@@ -38,6 +38,12 @@ export type CanvasImageSource = 'generated' | 'imported' | 'snapshot' | 'derived
 export type ApiProviderId = 'google' | 'fal';
 export type GenerationProviderId = ApiProviderId | 'volcengine' | 'jimeng' | 'tokenhub' | 'qianwen';
 
+export interface CanvasAudioStem {
+  label: string;
+  type?: string;
+  description?: string;
+}
+
 export interface CanvasImageMetadata {
   source: CanvasImageSource;
   prompt?: string;
@@ -49,6 +55,7 @@ export interface CanvasImageMetadata {
   volcengineLastFrameTaskId?: string;
   videoFrame?: { sourceVideoId: string; time: number };
   transcript?: CanvasTranscript;
+  audioStem?: CanvasAudioStem;
   revision?: string;
 }
 
@@ -437,7 +444,7 @@ export interface GenerationInputs {
 
 export interface GenerationPlacedPayload {
   mediaIds: string[];
-  mediaType: 'image' | 'video';
+  mediaType: CanvasMediaType;
   modelLabel?: string;
   modelId?: string;
 }

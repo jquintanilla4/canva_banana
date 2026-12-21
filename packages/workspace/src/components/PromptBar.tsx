@@ -132,6 +132,7 @@ interface PromptBarProps {
   promptAttachments?: React.ReactNode;
   onPromptChange: (prompt: string) => void;
   onSubmit: () => void;
+  onBlockedSubmit?: () => void;
   submitAccessory?: React.ReactNode;
   isLoading: boolean;
   inputDisabled: boolean;
@@ -181,6 +182,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
   promptAttachments,
   onPromptChange,
   onSubmit,
+  onBlockedSubmit,
   submitAccessory,
   isLoading,
   inputDisabled,
@@ -263,6 +265,8 @@ export const PromptBar: React.FC<PromptBarProps> = ({
       event.preventDefault();
       if (!isLoading && !inputDisabled && !submitDisabled) {
         onSubmit();
+      } else if (!isLoading && submitDisabled && submitDisabledReason) {
+        onBlockedSubmit?.();
       }
     }
   };
@@ -768,9 +772,9 @@ export const PromptBar: React.FC<PromptBarProps> = ({
             {promptTextarea}
             {promptAttachments}
             {submitDisabledReason && (
-              <p id={submitDisabledReasonId} className="px-[0.79rem] pb-1 text-xs text-amber-300">
+              <span id={submitDisabledReasonId} className="sr-only">
                 {locale === 'en' ? submitDisabledReason : localizeModelStatus(submitDisabledReason, t)}
-              </p>
+              </span>
             )}
             {klingSuggestionPortal}
             {!isMiniMode && (

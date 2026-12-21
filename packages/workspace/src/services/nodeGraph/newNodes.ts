@@ -1,12 +1,13 @@
 import type { CanvasMediaType } from '../../types';
 import { GOOGLE_PICKER_ID, type NodeModels } from '../../hooks/useNodeModels';
+import { createDefaultStemSettings } from '../stemSeparationConfig';
 import { createToolSettings, MEDIA_TOOLS } from './mediaTools';
 import { stableJson } from './recipeSignature';
 import { createAiTextNode } from './textDrafts';
 import { IMAGE_TOOLS } from './toolModels';
 import type { GraphNode, ImageToolKind, MediaToolKind } from './types';
 
-export type AddChoice = 'image' | 'video' | 'text' | 'aiText' | 'media' | 'autoDownload' | 'transcribe' | ImageToolKind | MediaToolKind | typeof GOOGLE_PICKER_ID;
+export type AddChoice = 'image' | 'video' | 'text' | 'aiText' | 'media' | 'autoDownload' | 'transcribe' | 'separateStems' | ImageToolKind | MediaToolKind | typeof GOOGLE_PICKER_ID;
 
 export const DUPLICATE_OFFSET = { x: 32, y: 32 };
 
@@ -18,11 +19,11 @@ export const isMediaToolChoice = (choice: AddChoice): choice is MediaToolKind =>
 
 const ITEM_TOOLS = {
   image: ['crop', 'resize', 'rotate'],
-  video: ['captureFrame', 'trim', 'extractAudio', 'transcribe'],
-  audio: ['trim', 'transcribe'],
-} as const satisfies Record<CanvasMediaType, readonly (MediaToolKind | 'transcribe')[]>;
+  video: ['captureFrame', 'trim', 'extractAudio', 'separateStems', 'transcribe'],
+  audio: ['trim', 'separateStems', 'transcribe'],
+} as const satisfies Record<CanvasMediaType, readonly (MediaToolKind | 'transcribe' | 'separateStems')[]>;
 
-export type ItemToolChoice = MediaToolKind | 'transcribe';
+export type ItemToolChoice = MediaToolKind | 'transcribe' | 'separateStems';
 
 export const listItemTools = (mediaType: CanvasMediaType): readonly ItemToolChoice[] => ITEM_TOOLS[mediaType];
 
@@ -37,6 +38,7 @@ export const createChosenNode = (choice: AddChoice, models: RecipeMaker, atSecon
   if (choice === 'aiText') return createAiTextNode(id);
   if (choice === 'media') return { id, kind: 'media', itemId: null };
   if (choice === 'autoDownload' || choice === 'transcribe') return { id, kind: choice };
+  if (choice === 'separateStems') return { id, kind: 'separateStems', settings: createDefaultStemSettings() };
   if (isMediaToolChoice(choice)) return createToolNode(id, choice, atSeconds);
   if (isToolChoice(choice)) return { id, kind: 'imageTool', tool: choice, recipe: models.createToolRecipe(choice) };
   return { id, kind: 'generate', recipe: models.createRecipe(choice) };

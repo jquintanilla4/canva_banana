@@ -19,6 +19,13 @@ import { cleanNodeName } from '../../nodeGraph/nodeNames';
 import { getNodePorts } from '../../nodeGraph/ports';
 import { createAiTextNode } from '../../nodeGraph/textDrafts';
 import { isCanvasAgentModelId } from '../../openRouterChatService';
+import {
+  createDefaultStemSettings,
+  isStemSeparationModelId,
+  SEED_AUDIO_15_MAX_PROMPT_CHARS,
+  STEM_SEPARATION_MODELS,
+  type StemSeparationModelId,
+} from '../../stemSeparationConfig';
 import { withPrompt } from '../../nodeGraph/recipeSettings';
 import { stableJson } from '../../nodeGraph/recipeSignature';
 import { withNodeRecipe, type GraphNode, type NodeInputPortId, type NodeRecipe, type ProducingNode } from '../../nodeGraph/types';
@@ -235,6 +242,20 @@ const getAddPosition = ({ view }: NodeGraphReading, sourceId: string | undefined
   return { x: Math.min(...boxes.map(({ x }) => x)), y: Math.max(...boxes.map(({ y, height }) => y + height)) + NODE_GAP };
 };
 
+const resolveStemModel = (models: NodeModels, agentModelId: string | undefined): { modelId?: StemSeparationModelId; applied: AgentNodeApplied[] } | AgentNodeProblem => {
+  if (agentModelId === undefined) return { applied: [] };
+  const resolved = models.names.resolveId(agentModelId);
+  if (isStemSeparationModelId(resolved)) return { modelId: resolved, applied: [{ field: 'modelId', value: agentModelId }] };
+  const byLabel = !models.names.hidden
+    ? STEM_SEPARATION_MODELS.find(option => option.label.toLowerCase() === agentModelId.trim().toLowerCase())?.value
+    : undefined;
+  if (byLabel) return { modelId: byLabel, applied: [{ field: 'modelId', value: agentModelId }] };
+  return problem('unknown_model', 'That model id is not offered for stem separation. Nothing was changed.', {
+    modelId: agentModelId,
+    allowed: STEM_SEPARATION_MODELS.map(option => models.names.exposeId(option.value)),
+  });
+};
+
 const createDraft = (models: NodeModels, id: string, edit: EditOf<'add'>): { draft: GraphNode; applied: AgentNodeApplied[] } | AgentNodeProblem => {
   if (edit.kind === 'text') return { draft: { id, kind: 'text', text: edit.text ?? edit.prompt ?? '' }, applied: [] };
   if (edit.kind === 'autoDownload') return { draft: { id, kind: 'autoDownload' }, applied: [] };
@@ -245,6 +266,16 @@ const createDraft = (models: NodeModels, id: string, edit: EditOf<'add'>): { dra
     return { draft: createAiTextNode(id, { ...model, ...(instruction === undefined ? {} : { instruction }) }), applied: listWritingChanges({ ...model, instruction }) };
   }
   if (edit.kind !== 'tool') return { draft: { id, kind: 'generate', recipe: models.createRecipe(edit.kind) }, applied: [] };
+  if (edit.tool === 'separateStems') {
+    const chosen = resolveStemModel(models, edit.modelId);
+    if ('ok' in chosen) return chosen;
+    const base = createDefaultStemSettings(chosen.modelId);
+    const prompt = edit.prompt === undefined ? base.prompt : edit.prompt.slice(0, SEED_AUDIO_15_MAX_PROMPT_CHARS);
+    return {
+      draft: { id, kind: 'separateStems', settings: { ...base, prompt } },
+      applied: [...chosen.applied, ...(edit.prompt === undefined ? [] : [{ field: 'prompt' as const }])],
+    };
+  }
   if (!isToolChoice(edit.tool)) return { draft: { ...createChosenNode(edit.tool, models), id }, applied: [] };
   const chosen = chooseToolRecipe(models, { id, kind: 'imageTool', tool: edit.tool, recipe: models.createToolRecipe(edit.tool) }, edit.modelId);
   return 'ok' in chosen ? chosen : { draft: { id, kind: 'imageTool', tool: edit.tool, recipe: chosen.recipe }, applied: chosen.applied };
@@ -252,11 +283,18 @@ const createDraft = (models: NodeModels, id: string, edit: EditOf<'add'>): { dra
 
 const withRecipe = (node: GraphNode, recipe: NodeRecipe): GraphNode => (node.kind === 'generate' || node.kind === 'imageTool' ? { ...node, recipe } : node);
 
-const isToolNode = (node: GraphNode | undefined): node is ToolNode => node?.kind === 'mediaTool' || node?.kind === 'transcribe';
+const isToolNode = (node: GraphNode | undefined): node is ToolNode => node?.kind === 'mediaTool' || node?.kind === 'transcribe' || node?.kind === 'separateStems';
 
-const toToolContent = (node: ToolNode) => (node.kind === 'mediaTool' ? { tool: node.settings } : { language: node.language ?? null });
+const toToolContent = (node: ToolNode) => (
+  node.kind === 'mediaTool'
+    ? { tool: node.settings }
+    : node.kind === 'separateStems'
+      ? { stems: node.settings }
+      : { language: node.language ?? null }
+);
 
 const TOOL_FIELDS = ['settings'] as const satisfies readonly (keyof AgentNodeChanges)[];
+const STEM_FIELDS = ['modelId', 'prompt', 'settings', 'pickedItemId'] as const satisfies readonly (keyof AgentNodeChanges)[];
 
 const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<PreparedNodeEdit> => {
   const { kind, from, alsoFrom = [], pinItemId, port, modelId, ...fields } = edit;
@@ -284,9 +322,11 @@ const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<Pr
   }
   const tool = isToolNode(draft) ? applyToolChanges(draft, changes.settings ?? [], getToolNodeInput(preview, id)) : undefined;
   const isText = draft.kind === 'text';
-  const unusedChanges = tool ? refuseOthers({ ...changes, modelId }, TOOL_FIELDS, 'not_used_by_tool') : planned ? refuseOthers(changes, RECIPE_FIELDS, 'use_prompt') : draft.kind === 'aiText'
-    ? refuseOthers(changes, ['instruction', 'prompt', 'modelId'], 'use_instruction')
-    : refuseOthers(changes, isText ? ['text', 'prompt'] : [], isText ? 'not_used_by_text_nodes' : 'not_used_by_tool');
+  const unusedChanges = tool
+    ? refuseOthers({ ...changes, modelId }, draft.kind === 'separateStems' ? STEM_FIELDS : TOOL_FIELDS, 'not_used_by_tool')
+    : planned ? refuseOthers(changes, RECIPE_FIELDS, 'use_prompt') : draft.kind === 'aiText'
+      ? refuseOthers(changes, ['instruction', 'prompt', 'modelId'], 'use_instruction')
+      : refuseOthers(changes, isText ? ['text', 'prompt'] : [], isText ? 'not_used_by_text_nodes' : 'not_used_by_tool');
   return {
     ok: true,
     commit: () => {
@@ -304,7 +344,10 @@ const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<Pr
         from: link.source, ...(others.length > 0 ? { others: others.map(({ source }) => source), port } : { port: wires[0]?.to.port }),
       });
       const links = link && others.length > 0 ? describeLinks({ connected, skipped }, [{ name: from ?? '', source: link.source }, ...others]) : {};
-      return { ok: true, nodeIds: [nodeId], applied: [...(tool?.applied ?? drawn?.applied ?? (isText ? [{ field: 'text' as const }] : created.applied)), ...listNameChange(name || undefined)], refused: [...(tool?.refused ?? drawn?.refused ?? []), ...unusedChanges, ...refusePin(found && 'source' in found ? found.node : undefined, pinItemId)], ...(wires[0] && others.length === 0 ? { port: wires[0].to.port } : {}), ...links };
+      const addedApplied = tool
+        ? [...created.applied, ...tool.applied]
+        : drawn?.applied ?? (isText ? [{ field: 'text' as const }] : created.applied);
+      return { ok: true, nodeIds: [nodeId], applied: [...addedApplied, ...listNameChange(name || undefined)], refused: [...(tool?.refused ?? drawn?.refused ?? []), ...unusedChanges, ...refusePin(found && 'source' in found ? found.node : undefined, pinItemId)], ...(wires[0] && others.length === 0 ? { port: wires[0].to.port } : {}), ...links };
     },
   };
 };
@@ -358,11 +401,37 @@ const prepareGenerateSet = async (
 };
 
 const prepareToolSet = (
-  { edits }: NodeEditTools, reading: NodeGraphReading, id: string, node: ToolNode, changes: AgentNodeChanges & { port?: NodeInputPortId },
+  { edits, models }: NodeEditTools, reading: NodeGraphReading, view: GraphNodeView, node: ToolNode, changes: AgentNodeChanges & { port?: NodeInputPortId },
 ): PreparedNodeEdit => {
-  const { node: changed, applied, refused } = applyToolChanges(node, changes.settings ?? [], getToolNodeInput(reading, id));
-  const { title } = changes;
+  const { id } = view;
+  const stemModel = node.kind === 'separateStems' ? resolveStemModel(models, changes.modelId) : { applied: [] as AgentNodeApplied[] };
+  if ('ok' in stemModel) return stemModel;
+  const stemStart: ToolNode = node.kind === 'separateStems'
+    ? {
+      ...node,
+      settings: {
+        ...node.settings,
+        ...('modelId' in stemModel && stemModel.modelId ? { modelId: stemModel.modelId } : {}),
+        ...(changes.prompt === undefined ? {} : { prompt: changes.prompt.slice(0, SEED_AUDIO_15_MAX_PROMPT_CHARS) }),
+      },
+    }
+    : node;
+  const { node: changed, applied, refused } = applyToolChanges(stemStart, changes.settings ?? [], getToolNodeInput(reading, id));
+  const { title, pickedItemId } = changes;
+  const resultIds = isProducingView(view) ? view.results.flatMap(({ itemIds }) => itemIds) : [];
+  const isResult = node.kind === 'separateStems' && pickedItemId !== undefined && resultIds.includes(pickedItemId);
   const isChanged = stableJson(changed) !== stableJson(node);
+  const stemApplied: AgentNodeApplied[] = node.kind === 'separateStems'
+    ? [
+      ...stemModel.applied,
+      ...(changes.prompt === undefined ? [] : [{ field: 'prompt' as const }]),
+      ...applied,
+      ...(isResult ? [{ field: 'pickedItemId' as const, value: pickedItemId }] : []),
+    ]
+    : applied;
+  const stemRefused: AgentNodeRefusal[] = node.kind === 'separateStems' && pickedItemId !== undefined && !isResult
+    ? [{ field: 'pickedItemId', value: pickedItemId, reason: 'not_a_result', allowed: resultIds.slice(0, MAX_LISTED_RESULTS) }]
+    : [];
   return {
     ok: true,
     commit: () => {
@@ -370,10 +439,22 @@ const prepareToolSet = (
       if (current.version !== reading.version) return projectChanged();
       const now = findNodeView(current, toFlowId(reading, id));
       if (!now || stableJson(now.node) !== stableJson(node)) return changedWhilePreparing();
-      if ((isChanged || title !== undefined) && !edits.update(now.id, { title, ...(isChanged ? toToolContent(changed) : {}) })) return unknownNode(toFlowId(reading, id));
+      const isPickChanged = isResult && isProducingView(now) && now.pickedItemId !== pickedItemId;
+      if ((isChanged || isPickChanged || title !== undefined) && !edits.update(now.id, {
+        title,
+        ...(isChanged ? toToolContent(changed) : {}),
+        ...(isPickChanged ? { pickedItemId } : {}),
+      })) return unknownNode(toFlowId(reading, id));
       return {
-        ok: true, nodeIds: [toFlowId(current, now.id)], applied: [...applied, ...listNameChange(title)],
-        refused: [...refused, ...refuseOthers(changes, TOOL_FIELDS, 'not_used_by_tool'), ...(changes.port ? [refusePort(changes.port)] : [])],
+        ok: true,
+        nodeIds: [toFlowId(current, now.id)],
+        applied: [...stemApplied, ...listNameChange(title)],
+        refused: [
+          ...refused,
+          ...stemRefused,
+          ...refuseOthers(changes, node.kind === 'separateStems' ? STEM_FIELDS : TOOL_FIELDS, 'not_used_by_tool'),
+          ...(changes.port ? [refusePort(changes.port)] : []),
+        ],
       };
     },
   };
@@ -413,7 +494,7 @@ const prepareSet = async (tools: NodeEditTools, { nodeId, ...changes }: EditOf<'
   const reading = tools.edits.read();
   const node = findNodeView(reading, nodeId);
   if (!node) return unknownNode(nodeId);
-  if (isToolNode(node.node)) return prepareToolSet(tools, reading, node.id, node.node, changes);
+  if (isToolNode(node.node)) return prepareToolSet(tools, reading, node, node.node, changes);
   if (isProducingView(node)) return prepareGenerateSet(tools, reading, node, changes);
   if (node.kind === 'aiText') return prepareWritingSet(tools, reading, node, changes);
   const { title } = changes;

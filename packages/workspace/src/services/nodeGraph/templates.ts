@@ -57,6 +57,7 @@ const cleanNode = (node: GraphNode, id: string): GraphNode => {
     case 'autoDownload': return { ...base, kind: 'autoDownload', ...(node.folder ? { folder: node.folder } : {}) };
     case 'imageTool': return { ...base, kind: 'imageTool', tool: node.tool, ...(node.recipe ? { recipe: cleanRecipe(node.recipe) } : {}) };
     case 'mediaTool': return { ...base, kind: 'mediaTool', settings: node.settings };
+    case 'separateStems': return { ...base, kind: 'separateStems', settings: node.settings };
     case 'transcribe': return { ...base, kind: 'transcribe', ...(node.language ? { language: node.language } : {}) };
     default: return { ...base, kind: 'generate', recipe: cleanRecipe(node.recipe) };
   }

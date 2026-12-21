@@ -708,6 +708,10 @@ export function drawCanvas({
     if (showItemChrome && soundItemIds?.has(image.id)) {
       drawCanvasBadge(ctx, translate(image.metadata?.transcript ? 'canvas.captionsBadge' : 'canvas.soundBadge'), baseX + 8 / scale, baseY + 8 / scale, scale, { fill: 'rgba(17, 24, 39, 0.85)', stroke: '#38bdf8', text: '#e0f2fe' });
     }
+    if (showItemChrome && image.mediaType === 'audio' && image.metadata?.audioStem?.label) {
+      const stemBadgeY = soundItemIds?.has(image.id) ? baseY + 34 / scale : baseY + 8 / scale;
+      drawCanvasBadge(ctx, image.metadata.audioStem.label, baseX + 8 / scale, stemBadgeY, scale, { fill: 'rgba(17, 24, 39, 0.88)', stroke: '#f59e0b', text: '#fef3c7' });
+    }
 
     const metadata = image.metadata;
     if (showItemTextOverlay && showMetadataOverlay && metadata && metadata.source !== 'imported') {

@@ -1,6 +1,6 @@
 import { englishMessage, renderUiMessage } from '../../../localization/uiMessage';
 import type { GenerationRunObserver } from '../../../hooks/useGeneration';
-import type { GenerationPlacedPayload } from '../../../types';
+import type { CanvasMediaType, GenerationPlacedPayload } from '../../../types';
 import { findUnknownIds } from '../canvasItems';
 import type { ApprovalSummary, ResultCard } from '../transcriptTypes';
 import type { AgentMode, AgentSettingsControl, CanvasAgentHost, CanvasAgentSnapshot } from '../types';
@@ -17,7 +17,7 @@ export const MAX_DETAILS = 20;
 export type WaitFor = 'placed' | 'queued';
 
 export type GenerationRunResult =
-  | { status: 'placed'; mediaIds: string[]; mediaType: 'image' | 'video'; modelLabel?: string; modelId?: string; jobId?: string }
+  | { status: 'placed'; mediaIds: string[]; mediaType: CanvasMediaType; modelLabel?: string; modelId?: string; jobId?: string }
   | { status: 'submitted'; jobId: string }
   | { status: 'running'; mediaIds: string[]; jobId?: string }
   | { status: 'failed'; message: string; mediaIds: string[]; jobId?: string; refusal?: AgentToolError }

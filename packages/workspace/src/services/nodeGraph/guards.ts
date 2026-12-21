@@ -2,6 +2,7 @@ import type { CanvasMediaType, Path, Point } from '../../types';
 import { Tool } from '../../types';
 import { normalizeCameraSettings } from '../../utils/cameraSettings';
 import { isFalModelMode, isGenerationProvider } from '../modelConfig';
+import { normalizeStemSeparationSettings } from '../stemSeparationConfig';
 import { TRANSCRIPT_LANGUAGE_PATTERN } from '../transcript';
 import { cleanGroups, MAX_GROUP_TITLE_CHARS } from './groups';
 import { normalizeToolSettings } from './mediaTools';
@@ -183,6 +184,13 @@ const normalizeNode = (value: unknown): GraphNode[] => {
       const settings = normalizeToolSettings(value.settings);
       return settings ? [{ ...step, kind: 'mediaTool', settings, ...(isId(value.pickedItemId) ? { pickedItemId: value.pickedItemId } : {}) }] : [];
     }
+    case 'separateStems':
+      return [{
+        ...step,
+        kind: 'separateStems',
+        settings: normalizeStemSeparationSettings(value.settings),
+        ...(isId(value.pickedItemId) ? { pickedItemId: value.pickedItemId } : {}),
+      }];
     case 'transcribe': {
       const { language } = value;
       return [{ ...step, kind: 'transcribe', ...(typeof language === 'string' && TRANSCRIPT_LANGUAGE_PATTERN.test(language) ? { language } : {}) }];

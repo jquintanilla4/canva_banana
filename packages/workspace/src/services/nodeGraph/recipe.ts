@@ -8,6 +8,13 @@ import { NANO_BANANA_PRO_EDIT_MODEL_ID, GROK_IMAGINE_VIDEO_MODEL_ID, normalizeFa
 import { isNanoBanana3Model, resolveNanoBanana3Settings } from '../nanoBanana3Config';
 import { DEFAULT_CANVAS_AGENT_MODEL_ID, isCanvasAgentModelId, type CanvasAgentModelId } from '../openRouterChatService';
 import { getSeedream55ModelProvider, isSeedream55LayerizeGeneration, SEEDREAM_55_JIMENG_CANVAS_MODEL_ID } from '../seedream55Config';
+import {
+  isStemPromptRequired,
+  SEED_AUDIO_15_MAX_DURATION_SECONDS,
+  SEED_AUDIO_15_MIN_DURATION_SECONDS,
+  SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID,
+  type StemSeparationSettings,
+} from '../stemSeparationConfig';
 import { buildCameraPromptPrefix } from '../../utils/cameraSettings';
 import { getClipDuration, type ClipItem } from '../mediaPosition';
 import { isBypassed } from './bypass';
@@ -29,9 +36,18 @@ export type { NodeRunFailure } from './runRules';
 
 export type ToolRun = { settings: MediaToolSettings; sourceId: string };
 
+export type StemSeparationRun = { sourceId: string; settings: StemSeparationSettings; prompt: string };
+
 export type Transcription = { itemId: string; language: string | null };
 
-type RunWork = { inputs: GenerationInputs; backgroundItemId: string; textRequest: TextRequest; toolRun: ToolRun; transcription: Transcription };
+type RunWork = {
+  inputs: GenerationInputs;
+  backgroundItemId: string;
+  textRequest: TextRequest;
+  toolRun: ToolRun;
+  stemSeparation: StemSeparationRun;
+  transcription: Transcription;
+};
 
 export type NodeRunWork = {
   [Kind in keyof RunWork]: Pick<RunWork, Kind> & Partial<Record<Exclude<keyof RunWork, Kind>, undefined>>
@@ -141,6 +157,7 @@ const getDeliveredText = (view: InputGraph, { from, missing }: GraphEdgeView, im
 
 const getOwnPrompt = ({ nodes }: InputGraph, nodeId: string): string => {
   const node = nodes.find(({ id }) => id === nodeId)?.node;
+  if (node?.kind === 'separateStems') return node.settings.prompt;
   return (node?.kind === 'generate' || node?.kind === 'imageTool' ? node.recipe?.prompt : undefined) ?? '';
 };
 
@@ -341,6 +358,58 @@ const buildTranscribePlan = (view: GraphView, { id, node }: TranscribeNodeView, 
   return { ok: true, transcription: { itemId, language }, inputItemIds: [itemId], signature: stableJson({ transcribe: { language } }) };
 };
 
+const signStemSeparationSettings = (settings: StemSeparationSettings, prompt: string): string => (
+  settings.modelId === SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID
+    ? stableJson({
+      separateStems: {
+        modelId: settings.modelId,
+        prompt,
+        outputFormat: settings.outputFormat,
+        sampleRate: settings.sampleRate,
+      },
+    })
+    : stableJson({
+      separateStems: {
+        modelId: settings.modelId,
+        prompt,
+        outputFormat: settings.outputFormat,
+        acceleration: settings.acceleration,
+        rerankingCandidates: settings.rerankingCandidates,
+        predictSpans: settings.predictSpans,
+      },
+    })
+);
+
+const buildStemSeparationPlan = (
+  view: GraphView,
+  nodeId: string,
+  settings: StemSeparationSettings,
+  images: readonly RunItem[],
+): NodeRunPlan => {
+  const { ids, emptyInput, promptText } = resolveNodeInputs(view, nodeId, images);
+  if (emptyInput) return { ok: false, reason: emptyInput, blockedPort: emptyInput.port };
+  const sourceId = getToolSourceId(ids);
+  const source = images.find(({ id }) => id === sourceId);
+  if (sourceId === undefined || !source) return { ok: false, reason: { code: 'input_required', port: 'media' }, blockedPort: 'media' };
+  const prompt = (promptText ?? settings.prompt).trim();
+  if (isStemPromptRequired(settings.modelId) && !prompt) return { ok: false, reason: { code: 'prompt_required' } };
+  if (settings.modelId === SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID) {
+    const duration = getClipDuration(source);
+    if (duration !== undefined && (duration < SEED_AUDIO_15_MIN_DURATION_SECONDS || duration > SEED_AUDIO_15_MAX_DURATION_SECONDS)) {
+      return {
+        ok: false,
+        reason: { code: 'stem_duration_range', min: SEED_AUDIO_15_MIN_DURATION_SECONDS, max: SEED_AUDIO_15_MAX_DURATION_SECONDS },
+      };
+    }
+  }
+  return {
+    ok: true,
+    stemSeparation: { sourceId, settings, prompt },
+    inputItemIds: [sourceId],
+    signature: signStemSeparationSettings(settings, prompt),
+  };
+};
+
 export const buildNodeRunInputs = (view: GraphView, nodeId: string, images: readonly RunItem[]): NodeRunPlan => {
   const node = view.nodes.find(candidate => candidate.id === nodeId);
   if (!node) return { ok: false, reason: { code: 'unknown_node' } };
@@ -349,6 +418,7 @@ export const buildNodeRunInputs = (view: GraphView, nodeId: string, images: read
   if (node.kind === 'transcribe') return buildTranscribePlan(view, node, images);
   if (!isProducingView(node)) return { ok: false, reason: { code: 'not_runnable' } };
   if (node.node.kind === 'mediaTool') return buildToolPlan({ view, nodeId, settings: node.node.settings, ports: node.ports }, images);
+  if (node.node.kind === 'separateStems') return buildStemSeparationPlan(view, nodeId, node.node.settings, images);
   const nodeFailure = findNodeFailure(node.node);
   if (nodeFailure) return { ok: false, reason: nodeFailure };
   const wired = resolveNodeInputs(view, nodeId, images);

@@ -97,6 +97,7 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useAudioRecordingToCanvas } from './hooks/useAudioRecordingToCanvas';
 import { useNotesPanel } from './hooks/useNotesPanel';
 import { buildGenerationGuardArgs, useGenerationGuards } from './hooks/useGenerationGuards';
+import { useBlockedReasonToast } from './hooks/useBlockedReasonToast';
 import { useImageResize } from './hooks/useImageResize';
 import { useDuplicateCanvasMedia } from './hooks/useDuplicateCanvasMedia';
 import { useKlingPromptMentions } from './hooks/useKlingPromptMentions';
@@ -113,6 +114,8 @@ import { useTrackpadMode } from './hooks/useTrackpadMode';
 import { useSoundCaptions } from './hooks/useSoundCaptions';
 import { useSoundItems } from './hooks/useSoundItems';
 import { useItemTranscription } from './hooks/useItemTranscription';
+import { describeStemError, useStemSeparation } from './hooks/useStemSeparation';
+import type { StemSeparationSettings } from './services/stemSeparationConfig';
 import { getFalApiErrorMessage } from './services/fal/errors';
 import { useCanvasStressHarness } from './hooks/useCanvasStressHarness';
 import { AppModals } from './components/app/AppModals';
@@ -280,6 +283,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const handleTranscribeItem = useCallback((imageId: string) => {
     transcribeItem(imageId).catch((error: unknown) => setError(getFalApiErrorMessage(error)));
   }, [setError, transcribeItem]);
+  const { separateItemStems, separatingIds: separatingStemIds } = useStemSeparation({ getCanvasDocument, setState });
+  const handleSeparateStems = useCallback((imageId: string, settings: StemSeparationSettings) => {
+    separateItemStems(imageId, { settings }).catch((error: unknown) => setError(describeStemError(error)));
+  }, [separateItemStems, setError]);
   const [isPresentationMode, setIsPresentationMode] = useState(false);
   const [isQueueCollapsed, setIsQueueCollapsed] = useState(false);
   const [showPresentationHint, setShowPresentationHint] = useState(false);
@@ -1184,6 +1191,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     downloadingLastFrames,
     transcribingIds,
     onTranscribeItem: handleTranscribeItem,
+    separatingStemIds,
+    onSeparateStems: handleSeparateStems,
+    mapStemModels: mapModelOptions,
   });
   const showItemOnCanvas = (itemId: string) => {
     setSelectedImageIds([itemId]);
@@ -1199,7 +1209,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const nodeWorkspace = useNodeWorkspace({
     view: workspaceView, getCanvasDocument, setState, replaceState, handleGenerate, retryFalJob: handleRetryFalJob, falJobs,
     editors: nodeEditors, runStore: nodeRunStore, projectName: activeSnapshotFileName, models: nodeModels, itemActions: canvasItemActions,
-    downloadItems: handleDownload, resizeItems: openResizeToast, removeBackground: itemId => { void handleBackgroundRemoval(itemId); }, addWithoutBackground, transcribeItem,
+    downloadItems: handleDownload, resizeItems: openResizeToast, removeBackground: itemId => { void handleBackgroundRemoval(itemId); }, addWithoutBackground, transcribeItem, separateItemStems,
     deleteItems: deleteCanvasItems, showItemOnCanvas, canvasViewApiRef, onFilesDrop: handleFilesDrop, refuseLink, copyText: copyPromptText, showMessage: showBriefToast,
     isItemBusy: isRemovingBackground || isResizing, showsDetails: showMetadataOverlay,
     images, nodeGraph, selectedImageIds, soundItemIds, notes: displayedNotes, createNote, openNote: focusNoteInPanel, panCanvasTo: handleJumpToAnchor,
@@ -1741,6 +1751,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     soundCaptions,
     setSoundCaptions,
     transcribeItem,
+    separateItemStems,
     submitPromptBar,
     deleteItems: deleteCanvasItems,
     ensureSelectionTool,
@@ -1803,7 +1814,15 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const blindFooterNames = blindTestEnabled ? blindModelNames(blindTestMapping) : null;
   const blindSelectedModelLabel = promptBarModelOptions.find(option => option.value === selectedPromptBarModel)?.label;
   const footerText = (text: string) => (blindFooterNames ? blindFooterNames.scrub(text, blindSelectedModelLabel) : text);
-  const footerSubmitDisabledReason = isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : submitDisabledReason;
+  const localizeFooterReason = (text: string) => (locale === 'en' ? text : localizeModelStatus(text, t));
+  const rawFooterBlockedReason = isJimengCanvasVideoCatalogPending ? JIMENG_CANVAS_VIDEO_CATALOG_PENDING : submitDisabledReason;
+  const footerBlockedReason = rawFooterBlockedReason ? footerText(localizeFooterReason(rawFooterBlockedReason)) : null;
+  const footerSubmitDisabledReason = nodeEdit.isDrawing ? t('nodes.edit.finishFirst') : footerBlockedReason;
+  const blockedReasonToast = useBlockedReasonToast({
+    reason: nodeEdit.isDrawing ? null : footerBlockedReason,
+    reshowReason: footerSubmitDisabledReason,
+    isActive: !isPresentationMode && !isCanvasEditSession && workspaceView.layout.footerScope !== 'hidden',
+  });
   const footerModelControls = blindFooterNames ? promptBarModelControls.map(control => scrubPromptBarControl(control, footerText, t)) : promptBarModelControls;
   const shouldShowNegativePrompt = modelCapabilities.showNegativePrompt;
   const isCameraPromptAccentActive = isCameraSettingsEnabled && hasCameraSettings(cameraSettings);
@@ -2094,11 +2113,13 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       {/* Error/status banners */}
       <StatusBanners
         error={error}
+        blockedReason={blockedReasonToast.message}
         toast={toastMessage}
         displayMessage={displayMessage}
         isLowered={isRailStacked}
         isBelowChip={nodeEdit.chip !== null}
         onDismissError={() => setError(null)}
+        onDismissBlockedReason={blockedReasonToast.dismiss}
         onDismissToast={() => setToastMessage(null)}
         onOpenNodes={workspaceView.openNodes}
       />
@@ -2220,11 +2241,12 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
           />
         ) : undefined}
         onSubmit={handlePromptSubmit}
+        onBlockedSubmit={blockedReasonToast.reshow}
         onLayerize={layerizeSourceId ? handleLayerize : undefined}
         disablePromptInput={disablePromptInput}
         submitLabel={happyWanAction ? t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) : undefined}
         submitDisabled={submitDisabled || isJimengCanvasVideoCatalogPending || nodeEdit.isDrawing}
-        submitDisabledReason={nodeEdit.isDrawing ? t('nodes.edit.finishFirst') : footerSubmitDisabledReason && footerText(footerSubmitDisabledReason)}
+        submitDisabledReason={footerSubmitDisabledReason}
         modelOptions={promptBarModelOptions}
         selectedModel={selectedPromptBarModel}
         onModelModeChange={handleModelModeChange}

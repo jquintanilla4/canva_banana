@@ -25,7 +25,17 @@ import type { NodeEditSession } from './useNodeEditSession';
 import type { useSelectionState } from './useSelectionState';
 import { clearDebugLogs, getDebugLogs } from '../services/debugLog';
 import { getMediaDurationSeconds, type TranscribeItemResult } from './useItemTranscription';
+import type { SeparateItemStems } from './useStemSeparation';
 import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../services/fal/transcribe';
+import {
+  describeStemSeparationCost,
+  describeStemSettingDetails,
+  getStemSeparationModelLabel,
+  isStemSeparationModelId,
+  STEM_SEPARATION_MODELS,
+  type StemSeparationModelId,
+  type StemSeparationSettings,
+} from '../services/stemSeparationConfig';
 import { formatDuration } from '../services/audioService';
 import { HAPPY_WAN_SUBMIT_LABELS, type HappyWanSettings } from '../services/happyWanConfig';
 import { cropCanvasImage, removeImageBackground, resizeCanvasImage } from '../services/imageOperations';
@@ -110,6 +120,7 @@ export type CanvasAgentHostInput = {
   soundCaptions: boolean;
   setSoundCaptions: (enabled: boolean) => void;
   transcribeItem: (id: string, options: { language: string | null }) => Promise<TranscribeItemResult>;
+  separateItemStems?: SeparateItemStems;
   submitPromptBar: (runObserver: GenerationRunObserver) => Promise<void>;
   deleteItems: (ids: readonly string[]) => void;
   ensureSelectionTool: () => void;
@@ -240,6 +251,26 @@ export const describeTranscription = (images: readonly CanvasImage[], id: string
     ...(duration === undefined ? [] : [{ key: t('agent.approval.clipLength'), value: formatDuration(duration) }]),
     { key: t('agent.approval.language'), value: language ?? t('agent.approval.languageAuto') },
   ];
+};
+
+export const describeStemSeparation = (
+  images: readonly CanvasImage[],
+  id: string,
+  settings: StemSeparationSettings,
+  names: ModelNames,
+  t: Translate,
+): { modelLabel: string; details: ApprovalDetail[] } => {
+  const item = images.find(candidate => candidate.id === id);
+  const duration = item ? getMediaDurationSeconds(item) : undefined;
+  const modelLabel = names.describe(settings.modelId, getStemSeparationModelLabel(settings.modelId)) ?? getStemSeparationModelLabel(settings.modelId);
+  return {
+    modelLabel,
+    details: [
+      ...describeStemSettingDetails(settings, t),
+      ...(duration === undefined ? [] : [{ key: t('agent.approval.clipLength'), value: formatDuration(duration) }]),
+      { key: t('agent.approval.price'), value: describeStemSeparationCost(settings, duration, t) },
+    ],
+  };
 };
 
 export const describeRunInputs = ({ runInputs, happyWanAction, t }: CanvasAgentHostInput): ApprovalDetail[] => [
@@ -643,6 +674,38 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     setSoundCaptionsEnabled: enabled => latest.current.setSoundCaptions(enabled),
     describeTranscription: (id, language) => describeTranscription(latest.current.getCanvasDocument().images, id, language, latest.current.t),
     transcribeItem: (id, options) => latest.current.transcribeItem(id, options),
+    listStemModels: () => {
+      const names = modelNamesOf(latest.current);
+      return STEM_SEPARATION_MODELS.map(option => {
+        const id = names.exposeId(option.value);
+        return { id, label: names.hidden ? id : option.label };
+      });
+    },
+    resolveStemModelId: (modelId: string): StemSeparationModelId | null => {
+      const names = modelNamesOf(latest.current);
+      const resolved = names.resolveId(modelId);
+      if (isStemSeparationModelId(resolved)) return resolved;
+      if (!names.hidden) {
+        const match = STEM_SEPARATION_MODELS.find(option => option.label.toLowerCase() === modelId.trim().toLowerCase());
+        if (match) return match.value;
+      }
+      return null;
+    },
+    describeStemSeparation: (id, settings) => describeStemSeparation(
+      latest.current.getCanvasDocument().images,
+      id,
+      settings,
+      modelNamesOf(latest.current),
+      latest.current.t,
+    ),
+    separateStems: (id, options) => {
+      if (!latest.current.separateItemStems) return Promise.reject(new Error('Stem separation is unavailable.'));
+      return latest.current.separateItemStems(id, options).catch(error => {
+        if (options.signal?.aborted) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(modelNamesOf(latest.current).scrub(message));
+      });
+    },
     waitForRender,
     };
   }, [canvasEdits, jobTracker, tokenOf]);

@@ -20,7 +20,7 @@ export type ModelNames = {
   scrub: (text: string, replacement?: string) => string;
 };
 
-export const PROVIDER_WORDS = ['Jimeng', 'Volcengine', 'TokenHub', 'Ark', 'Qianwen', 'BytePlus', 'ByteDance', 'Doubao', 'Meta', 'JM', 'VE', 'QW', 'FAL', 'Fal', 'Veo', 'Nano Banana', '即梦', '火山引擎', '千问'];
+export const PROVIDER_WORDS = ['Jimeng', 'Volcengine', 'TokenHub', 'Ark', 'Qianwen', 'BytePlus', 'ByteDance', 'Doubao', 'Meta', 'Seed Audio', 'SAM Audio', 'JM', 'VE', 'QW', 'FAL', 'Fal', 'Veo', 'Nano Banana', '即梦', '火山引擎', '千问'];
 const MODEL_REPLACEMENT = 'the model';
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -41,7 +41,7 @@ const fullNamePattern = (labels: readonly string[]) => {
   return names.length === 0 ? null : new RegExp(`(?<![A-Za-z0-9])(?:${names.map(escapeRegExp).join('|')})(?![A-Za-z0-9])`, 'gi');
 };
 
-const ENDPOINT_OWNERS = ['fal-ai', 'jimeng-cli'];
+const ENDPOINT_OWNERS = ['fal-ai', 'jimeng-cli', 'bytedance'];
 
 const endpointPattern = (modelIds: readonly string[]) => {
   const owners = [...new Set([...ENDPOINT_OWNERS, ...modelIds.filter(id => id.includes('/')).map(id => id.split('/')[0])])].map(escapeRegExp).join('|');

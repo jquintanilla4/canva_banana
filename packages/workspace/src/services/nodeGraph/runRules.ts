@@ -26,6 +26,7 @@ export type NodeRunFailure =
   | { code: 'unknown_node' | 'not_runnable' | 'prompt_required' | 'instruction_required' | 'loop' | 'bypassed' }
   | { code: 'text_too_long'; limit: number }
   | { code: 'tool_range' | 'already_transcribed' }
+  | { code: 'stem_duration_range'; min: number; max: number }
   | { code: 'tool_size'; limit: number }
   | { code: 'unsupported_tool'; tool: string }
   | { code: 'settings'; message: string }

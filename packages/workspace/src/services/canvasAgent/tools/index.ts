@@ -10,6 +10,7 @@ import { editTools } from './editTools';
 import { noteTools } from './noteTools';
 import { drawTools } from './drawTools';
 import { mediaTools } from './mediaTools';
+import { separateStemsTool } from './stemTools';
 import { cameraSettingsTool } from './cameraTools';
 import { canvasFilesTool } from './fileTools';
 import { tidyTools } from './tidyTools';
@@ -37,6 +38,7 @@ export const canvasAgentToolSpecs: readonly CanvasAgentToolSpec[] = [
   ...noteTools,
   ...drawTools,
   ...mediaTools,
+  separateStemsTool,
   cameraSettingsTool,
   canvasFilesTool,
   ...tidyTools,

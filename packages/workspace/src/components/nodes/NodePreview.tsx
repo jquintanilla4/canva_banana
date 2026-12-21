@@ -114,10 +114,16 @@ const ItemBadges = ({ item }: { item: CanvasImage }) => {
   const { itemStates: { notePins, soundItemIds } } = useNodeViewData();
   const pins = notePins[item.id] ?? NO_PINS;
   const hasSound = soundItemIds?.has(item.id) === true;
-  if (!item.isFavorite && !hasSound && pins.length === 0) return null;
+  const stemLabel = item.metadata?.audioStem?.label;
+  if (!item.isFavorite && !hasSound && !stemLabel && pins.length === 0) return null;
   return (
-    <div className="absolute left-[8px] top-[8px] flex items-center gap-[4px]" data-testid="node-item-badges">
+    <div className="absolute left-[8px] top-[8px] flex max-w-[calc(100%-84px)] items-center gap-[4px]" data-testid="node-item-badges">
       {item.isFavorite && <FavoriteBadge size="full" />}
+      {stemLabel && (
+        <span className="flex h-[20px] max-w-[140px] items-center truncate rounded-[6px] border border-amber-400/70 bg-gray-900/85 px-[6px] text-[11px] font-semibold leading-[14px] text-amber-100" title={item.metadata?.audioStem?.description ?? stemLabel}>
+          {stemLabel}
+        </span>
+      )}
       {hasSound && (
         <span className="flex h-[20px] items-center rounded-[6px] border border-sky-400/80 bg-gray-900/85 px-[6px] text-[11px] font-semibold leading-[14px] text-sky-100">
           {t(item.metadata?.transcript ? 'canvas.captionsBadge' : 'canvas.soundBadge')}

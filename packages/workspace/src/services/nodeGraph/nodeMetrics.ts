@@ -10,6 +10,7 @@ import { arrangeSettings, hasSectionTitle } from './settingRows';
 import { getPickedDraft } from './textDrafts';
 import { findUnfinishedWork } from './unfinishedWork';
 import { getToolInput, listToolNotes, UNKNOWN_INPUT } from './toolSettings';
+import { listStemControls, type StemSeparationSettings } from '../stemSeparationConfig';
 import type { ImageToolKind, MediaToolSettings, NodeGraphState, NodeInputPortId, NodeRecipe } from './types';
 
 export type NodeSize = { width: number; height: number };
@@ -73,7 +74,7 @@ const SOUND_PREVIEW_HEIGHT = 76;
 const MAX_KNOWN_SHAPES = 8;
 
 export const getNodeWidth = (view: GraphNodeView): number => {
-  if (view.kind === 'aiText' || view.kind === 'mediaTool' || view.kind === 'transcribe') return IMAGE_WIDTH;
+  if (view.kind === 'aiText' || view.kind === 'mediaTool' || view.kind === 'transcribe' || view.kind === 'separateStems') return IMAGE_WIDTH;
   if (view.kind !== 'generate') return NARROW_WIDTH;
   return getOutputType(view) === 'video' ? VIDEO_WIDTH : IMAGE_WIDTH;
 };
@@ -224,8 +225,24 @@ const findInputItem = ({ edges, nodesById, itemsById }: MeasureContext): CanvasI
   return edge && getPossibleItemIds(edge, nodesById.get(edge.from.nodeId)).flatMap(id => itemsById.get(id ?? '') ?? [])[0];
 };
 
+export const getStemPromptHeight = (text: string, hasWiredText: boolean): number => (
+  getTextHeight(text, hasWiredText ? ADDED_PROMPT_BOX : PROMPT_BOX)
+);
+
+export const getWiredStemTextHeight = (text: string): number => getTextHeight(text, WIRED_TEXT_BOX);
+
+const measureSeparateStems = (view: ProducingNodeView, settings: StemSeparationSettings, context: MeasureContext): number => {
+  const { wiredText } = readInputs(view, context);
+  const isPromptWired = context.edges.some(({ to, missing, active }) => to.port === 'prompt' && active && !missing);
+  const promptBox = isPromptWired
+    ? textSource + (wiredText ? getWiredStemTextHeight(wiredText) : 0) + getStemPromptHeight(settings.prompt, true)
+    : getStemPromptHeight(settings.prompt, false);
+  return row + promptBox + textMargin + listStemControls(settings).length * row + toolLine;
+};
+
 const measureProducingSettings = (view: ProducingNodeView, context: MeasureContext): number => {
   if (view.node.kind === 'mediaTool') return measureToolSettings(view.node.settings, findInputItem(context));
+  if (view.node.kind === 'separateStems') return measureSeparateStems(view, view.node.settings, context);
   return view.node.recipe ? measureRecipe(view, view.node.recipe, context) : 0;
 };
 

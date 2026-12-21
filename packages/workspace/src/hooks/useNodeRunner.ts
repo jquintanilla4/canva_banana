@@ -7,7 +7,7 @@ import type { FindNodeProblem } from '../services/nodeGraph/chainPlan';
 import { buildFlowIds, findNodeId } from '../services/nodeGraph/flowIds';
 import { materializeNode, recordRun, type CreateId } from '../services/nodeGraph/graphEdits';
 import { describeRunFailure } from '../services/nodeGraph/nodeMessages';
-import { buildNodeRunInputs, type NodeRunWork, type TextRequest, type ToolRun, type Transcription } from '../services/nodeGraph/recipe';
+import { buildNodeRunInputs, type NodeRunWork, type StemSeparationRun, type TextRequest, type ToolRun, type Transcription } from '../services/nodeGraph/recipe';
 import type { NodeOpenState } from '../services/nodeGraph/nodeMetrics';
 import type { NodeRunFailure } from '../services/nodeGraph/runRules';
 import { forgetUnfinishedRuns, listUnfinishedRuns, noteRunFinished, noteRunStarted } from '../services/nodeGraph/runJournal';
@@ -24,6 +24,7 @@ import type { AppState } from './useCanvasHistory';
 import type { GenerationRunObserver, HandleGenerateOptions } from './useGeneration';
 import type { MediaToolOutcome, RunTool } from './useMediaToolRuns';
 import type { NodeGraphEdits } from './useNodeGraphEdits';
+import type { SeparateItemStems } from './useStemSeparation';
 import type { TranscribeItem } from './useItemTranscription';
 import { useRepeatClickGuard } from './useRepeatClickGuard';
 
@@ -51,6 +52,7 @@ type NodeRunnerArgs = {
   addWithoutBackground: (itemId: string, observer: GenerationRunObserver) => Promise<void>;
   runTool: RunTool;
   transcribeItem: TranscribeItem;
+  separateItemStems: SeparateItemStems;
   retryFalJob: (jobId: string, observer?: GenerationRunObserver) => Promise<boolean>;
   falJobs: readonly FalQueueJob[];
   editors: NodeEditors;
@@ -259,6 +261,30 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       return outcome;
     };
 
+    const executeStemSeparation = async (run: ActiveRun, stemSeparation: StemSeparationRun, observer?: GenerationRunObserver): Promise<NodeRunOutcome> => {
+      const controller = new AbortController();
+      const runObserver = observe(run, observer);
+      startRun(run);
+      abortableRuns.current.set(run.nodeId, controller);
+      try {
+        await latest.current.separateItemStems(stemSeparation.sourceId, {
+          settings: stemSeparation.settings,
+          prompt: stemSeparation.prompt,
+          signal: controller.signal,
+          observer: runObserver,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) {
+          abortableRuns.current.delete(run.nodeId);
+          finishRun(run, { resultCount: run.itemIds.length });
+          return { status: 'cancelled' };
+        }
+        run.error ??= getFalApiErrorMessage(error) || { key: 'nodes.stems.failed' };
+      }
+      abortableRuns.current.delete(run.nodeId);
+      return finish(run);
+    };
+
     const executeTool = async ({ nodeId, runId, version, signature }: ActiveRun, toolRun: ToolRun): Promise<NodeRunOutcome> => {
       const { edits, runTool } = latest.current;
       const controller = new AbortController();
@@ -294,6 +320,7 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       const { inputItemIds } = plan;
       const ready = { status: 'ready', nodeId: flowId, version, inputItemIds, signature: signPlan(plan, images) } as const;
       if (plan.toolRun) return { ...ready, toolRun: plan.toolRun };
+      if (plan.stemSeparation) return { ...ready, stemSeparation: plan.stemSeparation };
       if (plan.transcription) return { ...ready, transcription: plan.transcription };
       if (plan.inputs) return { ...ready, inputs: plan.inputs };
       return plan.textRequest ? { ...ready, textRequest: plan.textRequest } : { ...ready, backgroundItemId: plan.backgroundItemId };
@@ -325,6 +352,7 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
         if (!acceptsRepeatClick(checked.toolRun ? `${nodeId}:${signature}` : nodeId) && chainId === undefined) return { status: 'already_running' };
         const run: ActiveRun = { nodeId, version, signature, runId: crypto.randomUUID(), itemIds: [], jobIds: [] };
         if (checked.toolRun) return executeTool(run, checked.toolRun);
+        if (checked.stemSeparation) return executeStemSeparation(run, checked.stemSeparation, observer);
         if (checked.transcription) return executeTranscription(run, checked.transcription);
         if (checked.textRequest) return executeText(run, checked.textRequest);
         const runObserver = observe(run, observer);

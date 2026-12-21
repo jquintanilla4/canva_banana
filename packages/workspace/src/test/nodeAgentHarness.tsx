@@ -7,6 +7,7 @@ import { useCanvasAgentHost, type CanvasAgentHostInput } from '../hooks/useCanva
 import { useCanvasHistory } from '../hooks/useCanvasHistory';
 import type { HandleGenerateOptions } from '../hooks/useGeneration';
 import { useItemTranscription } from '../hooks/useItemTranscription';
+import { useStemSeparation } from '../hooks/useStemSeparation';
 import { useNodeEditSession, type NodeEditSession } from '../hooks/useNodeEditSession';
 import { useNodeModels } from '../hooks/useNodeModels';
 import { useNodeWorkspace, type NodeWorkspace } from '../hooks/useNodeWorkspace';
@@ -68,8 +69,9 @@ export const openNodeAgent = ({ images = [], nodeGraph = EMPTY_NODE_GRAPH, blind
       imageModelId: GPT_IMAGE_26_MODEL_ID, videoModelId, seedance2VolcengineModel: 'standard', t,
     });
     const { transcribeItem } = useItemTranscription({ getCanvasDocument: history.getCanvasDocument, updateImagesMetadata: history.updateImagesMetadata, transcribe: handlers.transcribe });
+    const { separateItemStems } = useStemSeparation({ getCanvasDocument: history.getCanvasDocument, setState: history.setState, separateStems: handlers.separateStems });
     const workspace = useNodeWorkspace({
-      ...handlers, transcribeItem, handleGenerate, view, getCanvasDocument: history.getCanvasDocument, setState: history.setState, replaceState: history.replaceState,
+      ...handlers, transcribeItem, separateItemStems, handleGenerate, view, getCanvasDocument: history.getCanvasDocument, setState: history.setState, replaceState: history.replaceState,
       falJobs: NO_JOBS, editors, runStore, projectName: null, models, itemActions, isItemBusy: false, showsDetails: false, images: history.images, nodeGraph: history.nodeGraph, notes: history.notes, createNote: () => {}, openNote: () => {}, canvasViewApiRef, soundItemIds: null, selectedImageIds: NO_SELECTION,
       presentation: false, trackpadMode: false, locked: false, canvasZoom, viewPlace, settingsScratchRef, t, locale: 'en',
     });
@@ -90,7 +92,7 @@ export const openNodeAgent = ({ images = [], nodeGraph = EMPTY_NODE_GRAPH, blind
       falJobs: NO_JOBS, selectedModelId: 'model', modelControls: [], getModelOptions: () => [], onModeChange: () => {}, generationReady: true,
       submitPromptBar: async () => {}, deleteItems: () => {}, ensureSelectionTool: () => {}, batchCapabilities: { batches: false, pickCsv: false },
       runInputs: { promptPrefix: '', boundingBoxes: undefined, negativePrompt: '', secondShotPrompt: '', referenceOrder: [], edit: null },
-      blindTestMapping, t: translate, locale: 'en', workspace: workspace.agentWorkspace, nodeEditing: session,
+      blindTestMapping, t: translate, locale: 'en', workspace: workspace.agentWorkspace, nodeEditing: session, separateItemStems,
     } as unknown as CanvasAgentHostInput);
     Object.assign(held, { history, workspace, host, session });
     return <NodeSettingsScratch ref={settingsScratchRef} />;
@@ -116,7 +118,7 @@ export const openNodeAgent = ({ images = [], nodeGraph = EMPTY_NODE_GRAPH, blind
     return settled.value as T;
   };
   return {
-    ...rendered, run, state, handleGenerate, transcribe: handlers.transcribe, placeResults,
+    ...rendered, run, state, handleGenerate, transcribe: handlers.transcribe, separateStems: handlers.separateStems, placeResults,
     host: () => get('host'),
     history: () => get('history'),
     workspace: () => get('workspace'),

@@ -17,6 +17,13 @@ import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
 import type { AgentToolContext } from '../services/canvasAgent/tools/defineTool';
 import { createCsvAttachmentStore } from '../services/canvasAgent/csvAttachment';
 import type { VideoFrameRole } from '../utils/videoFrameRoles';
+import {
+  getStemSeparationModelLabel,
+  isStemSeparationModelId,
+  STEM_SEPARATION_MODELS,
+  type StemSeparationModelId,
+  type StemSeparationSettings,
+} from '../services/stemSeparationConfig';
 
 const FAKE_MIN_SCALE = 0.1;
 const FAKE_MAX_SCALE = 5;
@@ -109,6 +116,8 @@ export type FakeAgentHostState = Omit<CanvasAgentSnapshot, 'settings'> & {
   soundCaptions: boolean;
   transcribeCalls: Array<{ id: string; language: string | null }>;
   transcribeError: string | null;
+  stemSeparationCalls: Array<{ id: string; settings: StemSeparationSettings; prompt?: string }>;
+  stemSeparationError: string | null;
 };
 
 export const fakeCanvasItem = (id: string, extra: Partial<CanvasImage> & { prompt?: string } = {}): CanvasImage => {
@@ -268,6 +277,8 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     soundCaptions: false,
     transcribeCalls: [],
     transcribeError: null,
+    stemSeparationCalls: [],
+    stemSeparationError: null,
     settingsByModel: {
       'image-model-a': [aspectRatioControl()],
       'image-model-b': [aspectRatioControl()],
@@ -815,6 +826,32 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       const transcript: CanvasTranscript = { text: `Speech in ${id}`, language: language ?? 'en', segments: [{ start: 0, end: 1, text: `Speech in ${id}` }], modelId: 'fal-ai/wizper', createdAt: 1 };
       state.items = state.items.map(item => (item.id === id ? { ...item, metadata: { source: 'generated', ...item.metadata, transcript } } : item));
       return { transcript, charged: true, stored: true };
+    },
+    listStemModels: () => STEM_SEPARATION_MODELS.map(option => ({ id: option.value, label: option.label })),
+    resolveStemModelId: (modelId: string): StemSeparationModelId | null => {
+      if (isStemSeparationModelId(modelId)) return modelId;
+      return STEM_SEPARATION_MODELS.find(option => option.label.toLowerCase() === modelId.trim().toLowerCase())?.value ?? null;
+    },
+    describeStemSeparation: (id, settings) => ({
+      modelLabel: getStemSeparationModelLabel(settings.modelId),
+      details: [{ key: 'Format', value: settings.outputFormat.toUpperCase() }, { key: 'Item', value: id }],
+    }),
+    separateStems: async (id, { settings, prompt }) => {
+      state.stemSeparationCalls.push({ id, settings, prompt });
+      if (state.stemSeparationError) throw new Error(state.stemSeparationError);
+      const modelLabel = getStemSeparationModelLabel(settings.modelId);
+      const stems = [
+        { id: `${id}-stem-1`, label: 'Vocals', type: 'vocals', description: 'Lead vocals', durationSeconds: 10 },
+        { id: `${id}-stem-2`, label: 'BGM', type: 'bgm', description: 'Background music', durationSeconds: 10 },
+      ];
+      state.items = [
+        ...state.items,
+        ...stems.map(stem => fakeCanvasItem(stem.id, {
+          mediaType: 'audio',
+          metadata: { source: 'derived', modelLabel, audioStem: { label: stem.label, type: stem.type, description: stem.description } },
+        })),
+      ];
+      return { modelId: settings.modelId, modelLabel, stems };
     },
   };
   const finishJob = (jobId: string, mediaIds: string[]) => {

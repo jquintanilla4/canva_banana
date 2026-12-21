@@ -31,7 +31,9 @@ const ResultButton = ({ item, index, total, isPicked, className, kind, onPick }:
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const video = item.element instanceof HTMLVideoElement && !isVideoPlaybackUnavailable(item.element) ? item.element : undefined;
   const hover = useHoverPreview(button, video !== undefined);
-  const label = t(item.isFavorite ? 'nodes.results.showFavorite' : 'nodes.results.show', { index: index + 1, total });
+  const stemLabel = item.metadata?.audioStem?.label;
+  const baseLabel = t(item.isFavorite ? 'nodes.results.showFavorite' : 'nodes.results.show', { index: index + 1, total });
+  const label = stemLabel ? `${stemLabel} · ${baseLabel}` : baseLabel;
   return (
     <button
       ref={setButton}
@@ -45,6 +47,11 @@ const ResultButton = ({ item, index, total, isPicked, className, kind, onPick }:
       {url
         ? <img src={url} alt="" draggable={false} className="h-full w-full object-cover" />
         : <span className="flex h-full items-center justify-center text-gray-600"><NodeKindIcon kind={kind} className="size-[14px]" /></span>}
+      {stemLabel && (
+        <span className="pointer-events-none absolute inset-x-[2px] bottom-[2px] truncate rounded-[3px] bg-black/75 px-[4px] py-[1px] text-[10px] font-medium leading-[13px] text-amber-200">
+          {stemLabel}
+        </span>
+      )}
       {video && hover.isActive && <HoverVideo source={video} className="object-cover" onFailed={hover.stop} />}
       {item.isFavorite && <span className="pointer-events-none absolute left-[2px] top-[2px]"><FavoriteBadge size="small" /></span>}
     </button>

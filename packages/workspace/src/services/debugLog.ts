@@ -1,7 +1,7 @@
 export type DebugLogDirection = 'outbound' | 'inbound' | 'info' | 'error';
 
 export interface DebugLogMediaFile {
-  kind: 'image' | 'video';
+  kind: 'image' | 'video' | 'audio';
   url: string;
 }
 

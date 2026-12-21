@@ -38,6 +38,7 @@ describe('useGenerationGuards (seedance 2)', () => {
 
     expect(result.current.submitDisabled).toBe(true);
     expect(result.current.promptPlaceholderText).toContain('still image as the first frame');
+    expect(result.current.submitDisabledReason).toContain('still image as the first frame');
   });
 
   it('keeps text-to-video enabled in smart mode when nothing is selected', () => {

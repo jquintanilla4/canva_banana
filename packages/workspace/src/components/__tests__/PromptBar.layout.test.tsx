@@ -452,13 +452,21 @@ describe('PromptBar layout', () => {
     expect(document.activeElement).not.toBe(screen.getByRole('textbox', { name: 'Prompt input' })); // A stale token must never steal focus on a later model change.
   });
 
-  it('shows the reason a generation submit is disabled', () => {
+  it('keeps the disabled reason screen-reader-only without rendering yellow text and notifies on blocked shortcut submit', () => {
     const reason = 'Jimeng Multi-frame only accepts still images.';
-    renderPromptBar({ submitDisabled: true, submitDisabledReason: reason });
+    const onSubmit = vi.fn();
+    const onBlockedSubmit = vi.fn();
+    renderPromptBar({ submitDisabled: true, submitDisabledReason: reason, onSubmit, onBlockedSubmit });
 
     const message = screen.getByText(reason);
     const generateButton = screen.getByRole('button', { name: 'Generate' });
+    expect(message.className).toContain('sr-only');
+    expect(message.className).not.toContain('text-amber-300');
     expect(generateButton.getAttribute('aria-describedby')?.split(/\s+/)).toContain(message.id);
+
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Prompt input' }), { key: 'Enter', metaKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onBlockedSubmit).toHaveBeenCalledOnce();
   });
 
   it('turns the Generate button yellow while a draft control is active', () => {

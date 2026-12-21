@@ -6,6 +6,7 @@ import { IdeogramContextWindowOverlay } from './canvas/IdeogramContextWindowOver
 import { getBoundingBoxLayoutViewport } from './canvas/boundingBoxGeometry';
 import { CanvasActionButton as ActionButton } from './canvas/CanvasActionButton';
 import { TranscriptPopover } from './canvas/TranscriptPopover';
+import { StemSeparationPopover } from './canvas/StemSeparationPopover';
 import { getMediaDurationSeconds } from '../hooks/useItemTranscription';
 import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../services/fal/transcribe';
 import { isSvgImage } from '../services/svgMedia';
@@ -256,7 +257,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   const {
     onImageOrderChange, onEditSvg, onStartCrop, onStartTransform, onImagePromptCopy, onMetadataToPromptBar, getMetadataTransferBlockReason,
     onImageDuplicate, onToggleFavorite, onOpenInNodes, onRerunGeneration, onRenderSeedanceDraft, onClearUnconfirmedSeedanceRender,
-    onRetryVolcengineLastFrame, downloadingLastFrames, transcribingIds, onTranscribeItem,
+    onRetryVolcengineLastFrame, downloadingLastFrames, transcribingIds, onTranscribeItem, separatingStemIds, onSeparateStems, mapStemModels,
   } = itemActions;
   const { locale, t } = useLocale();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1217,6 +1218,7 @@ export const Canvas: React.FC<CanvasProps> = ({
 
   const [isCapturingFrame, setIsCapturingFrame] = useState(false);
   const [transcriptOpenId, setTranscriptOpenId] = useState<string | null>(null);
+  const [stemsOpenId, setStemsOpenId] = useState<string | null>(null);
   const captureInProgressRef = useRef(false);
   const captureScopeRef = useRef({ documentVersion, selectionKey, timelineSession });
   const frameAssignmentRef = useRef({ videoFrameRoles, onVideoFrameAssign, onFrameCapture });
@@ -1518,6 +1520,19 @@ export const Canvas: React.FC<CanvasProps> = ({
               </ActionButton>
             );
           })()}
+          {onSeparateStems && (selectedImageIsVideo || selectedImageIsAudio) && (() => {
+            const isSeparating = separatingStemIds?.has(selectedImage.id) ?? false;
+            return (
+              <ActionButton
+                onClick={() => setStemsOpenId(current => (current === selectedImage.id ? null : selectedImage.id))}
+                disabled={isSeparating}
+                title={t(isSeparating ? 'canvas.separatingStems' : 'canvas.separateStems')}
+                ariaLabel={t('canvas.separateStems')}
+              >
+                <span className="whitespace-nowrap text-xs">{t(isSeparating ? 'canvas.separatingStems' : 'canvas.separateStems')}</span>
+              </ActionButton>
+            );
+          })()}
           {selectedImageIsVideo && (
             <ActionButton
               onClick={() => void captureTimelineFrame(selectedImage.id)}
@@ -1678,6 +1693,16 @@ export const Canvas: React.FC<CanvasProps> = ({
           frameRoles={videoFrameRoles ?? []}
           onClose={() => setTimelineSession(null)}
           isCapturing={isCapturingFrame}
+        />
+      )}
+      {onSeparateStems && selectedImage && stemsOpenId === selectedImage.id && (selectedImageIsVideo || selectedImageIsAudio) && !isPresentationMode && !cropMode && !transformMode && (
+        <StemSeparationPopover
+          key={`${documentVersion}:${selectedImage.id}`}
+          item={selectedImage}
+          isRunning={separatingStemIds?.has(selectedImage.id) ?? false}
+          mapModels={mapStemModels}
+          onRun={settings => onSeparateStems(selectedImage.id, settings)}
+          onClose={() => setStemsOpenId(null)}
         />
       )}
     </>

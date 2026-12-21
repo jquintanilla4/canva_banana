@@ -19,6 +19,8 @@ import type { HappyWanSettings } from '../happyWanConfig';
 import type { FramePosition } from '../videoFrame';
 import type { VideoFrameRole } from '../../utils/videoFrameRoles';
 import type { LastFrameOutcome } from '../../hooks/useSeedanceDraftFinalization';
+import type { SeparateItemStems } from '../../hooks/useStemSeparation';
+import type { StemSeparationModelId, StemSeparationSettings } from '../stemSeparationConfig';
 
 export const AGENT_PANELS = ['notes', 'queue', 'backups', 'debug_log', 'manage_keys', 'app_icon', 'jimeng_setup', 'about'] as const;
 export type AgentPanel = typeof AGENT_PANELS[number];
@@ -116,7 +118,7 @@ import type { CanvasDownloadOutcome } from '../../hooks/useCanvasMediaActions';
 
 export type AgentMode = 'image' | 'video';
 export type AgentOutput = AgentMode | 'audio' | 'text';
-export type AgentToolKind = ImageToolKind | MediaToolKind | 'transcribe';
+export type AgentToolKind = ImageToolKind | MediaToolKind | 'transcribe' | 'separateStems';
 
 export type AgentSelectionRoles = {
   selectedIds: string[];
@@ -566,6 +568,10 @@ export type CanvasAgentHost = ReturnType<typeof import('./svgLayerActions').svgL
   setSoundCaptionsEnabled: (enabled: boolean) => void;
   describeTranscription: (id: string, language: string | null) => ApprovalDetail[];
   transcribeItem: (id: string, options: { language: string | null }) => Promise<{ transcript: CanvasTranscript; charged: boolean; stored: boolean }>;
+  listStemModels: () => Array<{ id: string; label: string }>;
+  resolveStemModelId: (modelId: string) => StemSeparationModelId | null;
+  describeStemSeparation: (id: string, settings: StemSeparationSettings, prompt?: string) => { modelLabel: string; details: ApprovalDetail[] };
+  separateStems: SeparateItemStems;
 };
 
 export type CanvasEdit =

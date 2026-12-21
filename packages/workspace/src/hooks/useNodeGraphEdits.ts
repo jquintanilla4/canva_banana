@@ -16,6 +16,7 @@ import {
 import { addDraft, applyAiTextChanges, type AiTextChanges } from '../services/nodeGraph/textDrafts';
 import { insertTemplate, type WorkflowTemplate } from '../services/nodeGraph/templates';
 import { withLanguage } from '../services/nodeGraph/transcribeSettings';
+import type { StemSeparationSettings } from '../services/stemSeparationConfig';
 import { isProducingNode, type AiTextNode, type GraphNode, type MediaToolSettings, type NodeGroupColor, type NodeGraphState, type NodeInputPortId, type NodeRecipe, type SaveFolder } from '../services/nodeGraph/types';
 import { rebaseNodeGraphDraft } from '../utils/nodeGraphDraftMerge';
 import type { CanvasImage, Point } from '../types';
@@ -33,7 +34,16 @@ export type NodeGraphReading = { version: number; images: CanvasImage[]; graph: 
 
 export type NodeLink = { from: ConnectionSource; others?: readonly ConnectionSource[]; port?: NodeInputPortId } | { to: ConnectionTarget };
 
-type NodeContentChanges = { recipe?: NodeRecipe; text?: string; pickedItemId?: string; aiText?: AiTextChanges; folder?: SaveFolder; tool?: MediaToolSettings; language?: string | null };
+type NodeContentChanges = {
+  recipe?: NodeRecipe;
+  text?: string;
+  pickedItemId?: string;
+  aiText?: AiTextChanges;
+  folder?: SaveFolder;
+  tool?: MediaToolSettings;
+  stems?: StemSeparationSettings;
+  language?: string | null;
+};
 type NodeChanges = NodeContentChanges & { title?: string };
 
 export type LinkedSources = { connected: ConnectedSource[]; skipped: SkippedSource[] };
@@ -50,6 +60,7 @@ export type NodeGraphEdits = {
   add: (node: GraphNode, position: Point, link?: NodeLink) => AddedNode;
   updateRecipe: (id: string, update: (recipe: NodeRecipe) => NodeRecipe) => void;
   updateTool: (id: string, update: (settings: MediaToolSettings) => MediaToolSettings) => void;
+  updateStems: (id: string, update: (settings: StemSeparationSettings) => StemSeparationSettings) => void;
   update: (id: string, changes: NodeChanges) => boolean;
   setText: (id: string, text: string) => void;
   addDraft: (id: string, draft: { text: string; signature: string; modelId: string }) => boolean;
@@ -223,12 +234,12 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
     const withRecipe = (reading: NodeGraphReading, id: string, recipe: NodeRecipe | undefined): NodeGraphReading => {
       const { graph, view, images } = reading;
       const node = view.nodes.find(candidate => candidate.id === resolveIn(view, id));
-      if (!recipe || !node || !isProducingView(node) || node.node.kind === 'mediaTool') return reading;
+      if (!recipe || !node || !isProducingView(node) || node.node.kind === 'mediaTool' || node.node.kind === 'separateStems') return reading;
       const edited = editNode(graph, view, node.id, { kind: node.node.kind, update: current => ({ ...current, recipe }) }, createId);
       return edited ? { ...reading, graph: edited.graph, view: deriveGraphView(images, edited.graph, getOpenState()) } : reading;
     };
 
-    const editContent = ({ graph, view }: NodeGraphReading, { id, node }: GraphNodeView, { recipe, text, pickedItemId, aiText, folder, tool, language }: NodeContentChanges) => {
+    const editContent = ({ graph, view }: NodeGraphReading, { id, node }: GraphNodeView, { recipe, text, pickedItemId, aiText, folder, tool, stems, language }: NodeContentChanges) => {
       if (!node) return null;
       if (node.kind === 'aiText') {
         if (!aiText) return null;
@@ -240,6 +251,17 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
       }
       if (node.kind === 'mediaTool') {
         return tool ? editNode(graph, view, id, { kind: 'mediaTool', update: current => ({ ...current, settings: tool }) }, createId) : null;
+      }
+      if (node.kind === 'separateStems') {
+        if (!stems && pickedItemId === undefined) return null;
+        return editNode(graph, view, id, {
+          kind: 'separateStems',
+          update: current => ({
+            ...current,
+            ...(stems ? { settings: stems } : {}),
+            ...(pickedItemId === undefined ? {} : { pickedItemId }),
+          }),
+        }, createId);
       }
       if (node.kind === 'transcribe') {
         return language === undefined ? null : editNode(graph, view, id, { kind: 'transcribe', update: current => withLanguage(current, language ?? undefined) }, createId);
@@ -283,7 +305,7 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
         const { graph, view } = read();
         const nodeId = resolveIn(view, id);
         const node = view.nodes.find(candidate => candidate.id === nodeId);
-        if (!nodeId || !node || !isProducingView(node) || node.node.kind === 'mediaTool' || !node.node.recipe) return;
+        if (!nodeId || !node || !isProducingView(node) || node.node.kind === 'mediaTool' || node.node.kind === 'separateStems' || !node.node.recipe) return;
         const recipe = update(node.node.recipe);
         if (recipe === node.node.recipe) return;
         const edited = editNode(graph, view, nodeId, { kind: node.node.kind, update: current => ({ ...current, recipe }) }, createId);
@@ -293,6 +315,17 @@ export function useNodeGraphEdits({ getCanvasDocument, setState, getOpenState = 
         const { graph, view } = read();
         const edited = editNode(graph, view, resolveIn(view, id) ?? id, {
           kind: 'mediaTool',
+          update: node => {
+            const settings = update(node.settings);
+            return settings === node.settings ? node : { ...node, settings };
+          },
+        }, createId);
+        if (edited && edited.graph !== graph) write(edited.graph);
+      },
+      updateStems: (id, update) => {
+        const { graph, view } = read();
+        const edited = editNode(graph, view, resolveIn(view, id) ?? id, {
+          kind: 'separateStems',
           update: node => {
             const settings = update(node.settings);
             return settings === node.settings ? node : { ...node, settings };

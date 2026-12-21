@@ -51,7 +51,7 @@ export const materializeNode = (
   if (findNode(graph, nodeId)) return { graph, nodeId, edgeIds: new Map() };
   const derived = view.nodes.find(node => node.id === nodeId);
   const groupKey = groupKeyOfNodeId(nodeId);
-  if (!derived || !groupKey || !isProducingView(derived) || derived.node.kind === 'mediaTool') return null;
+  if (!derived || !groupKey || !isProducingView(derived) || derived.node.kind === 'mediaTool' || derived.node.kind === 'separateStems') return null;
 
   const newId = createId();
   const createdAt = derived.results.reduce((oldest, run) => Math.min(oldest, run.at), Number.POSITIVE_INFINITY);

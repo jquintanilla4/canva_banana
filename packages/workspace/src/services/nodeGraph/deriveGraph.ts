@@ -41,7 +41,7 @@ export type RunnableNodeView = ProducingNodeView | AiTextNodeView | TranscribeNo
 export type GraphNodeView = MediaNodeView | TextNodeView | AutoDownloadNodeView | TranscribeNodeView | ProducingNodeView;
 
 export const isProducingView = (view: GraphNodeView): view is ProducingNodeView => (
-  view.kind === 'generate' || view.kind === 'imageTool' || view.kind === 'mediaTool'
+  view.kind === 'generate' || view.kind === 'imageTool' || view.kind === 'mediaTool' || view.kind === 'separateStems'
 );
 export const isRunnableView = (view: GraphNodeView): view is RunnableNodeView => (
   view.kind === 'aiText' || view.kind === 'transcribe' || isProducingView(view)
@@ -134,7 +134,11 @@ const buildProducingView = (origin: NodeOrigin, node: ProducingNode, runs: reado
     pickedItemId: hasPick ? node.pickedItemId : results[0]?.itemIds[0],
     ports: getNodePorts(node),
     retired: isRetiredRecipe(node.recipe),
-    ...(node.kind === 'mediaTool' ? { outputType: getFixedOutputType(node.settings.tool) } : {}),
+    ...(node.kind === 'mediaTool'
+      ? { outputType: getFixedOutputType(node.settings.tool) }
+      : node.kind === 'separateStems'
+        ? { outputType: 'audio' as const }
+        : {}),
   };
 };
 

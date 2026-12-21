@@ -43,6 +43,7 @@ export const describeRunFailure = (failure: NodeRunFailure, t: Translate): strin
     case 'visual_required': return t(`nodes.blocked.${failure.code}`, { port: describePort(failure.port, t) });
     case 'text_too_long':
     case 'tool_size': return t(`nodes.blocked.${failure.code}`, { limit: failure.limit });
+    case 'stem_duration_range': return t('nodes.blocked.stem_duration_range', { min: failure.min, max: failure.max });
     case 'input_conflict': return t('nodes.blocked.input_conflict', {
       first: describePort(failure.ports[0], t), second: describePort(failure.ports[1] ?? failure.ports[0], t),
     });

@@ -30,6 +30,7 @@ export type CanvasItemDescriptor = {
   durationSeconds?: number;
   lastFrameMissing?: true;
   transcriptPreview?: string;
+  stem?: { label: string; type?: string; description?: string };
   region: CanvasRegion;
   onScreen?: true;
   draft?: ReturnType<typeof describeDraft>;
@@ -140,6 +141,7 @@ export const describeCanvasItem = (
     ...(duration === undefined ? {} : { durationSeconds: Math.round(duration * 100) / 100 }),
     ...(isLastFrameMissing(item, layout.items ?? [item]) ? { lastFrameMissing: true as const } : {}),
     ...(transcript ? { transcriptPreview: transcript.slice(0, PROMPT_PREVIEW_CHARS) } : {}),
+    ...(item.metadata?.audioStem ? { stem: item.metadata.audioStem } : {}),
     region: regionOf(item, layout.bounds),
     ...(layout.visible && rectsOverlap(item, layout.visible) ? { onScreen: true as const } : {}),
     ...(draft ? { draft } : {}),

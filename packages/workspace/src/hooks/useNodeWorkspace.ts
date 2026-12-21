@@ -32,6 +32,7 @@ import type { GenerationRunObserver, HandleGenerateOptions } from './useGenerati
 import { useAutoDownloads } from './useAutoDownloads';
 import { useNodeAgent } from './useNodeAgent';
 import { useLeaveWarning } from './useLeaveWarning';
+import type { SeparateItemStems } from './useStemSeparation';
 import type { TranscribeItem } from './useItemTranscription';
 import { useMediaToolRuns } from './useMediaToolRuns';
 import { useNodeGraph, type NodeGraphModel } from './useNodeGraph';
@@ -69,6 +70,7 @@ type NodeWorkspaceArgs = {
   resizeItems: (itemIds: readonly string[]) => void;
   removeBackground: (itemId: string) => void;
   transcribeItem: TranscribeItem;
+  separateItemStems: SeparateItemStems;
   addWithoutBackground: (itemId: string, observer: GenerationRunObserver) => Promise<void>;
   deleteItems: (itemIds: readonly string[]) => void;
   showItemOnCanvas: (itemId: string) => void;
@@ -145,7 +147,7 @@ const applyNodeView = (api: NodeViewApi | null, request: AgentViewRequest, getNo
 
 export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
   const {
-    view, getCanvasDocument, setState, replaceState, handleGenerate, addWithoutBackground, transcribeItem, retryFalJob, falJobs, editors, runStore, projectName, models, itemActions, isItemBusy, showsDetails,
+    view, getCanvasDocument, setState, replaceState, handleGenerate, addWithoutBackground, transcribeItem, separateItemStems, retryFalJob, falJobs, editors, runStore, projectName, models, itemActions, isItemBusy, showsDetails,
     images, nodeGraph, selectedImageIds, notes, soundItemIds, presentation, trackpadMode, locked, onSplitUnavailable, canvasZoom, viewPlace, settingsScratchRef, openKeys, t, locale,
   } = args;
   const latest = useRef(args);
@@ -172,7 +174,7 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
   const showMessage = useCallback((message: UiMessage) => latest.current.showMessage(message), []);
   const runTool = useMediaToolRuns({ getCanvasDocument, setState, showMessage });
   const runner = useNodeRunner({
-    store: runStore, projectName, edits, replaceState, handleGenerate, addWithoutBackground, runTool, transcribeItem, retryFalJob, falJobs, editors, getOpenState, documentVersion, onMovedProject, onBusy, findProblem, t,
+    store: runStore, projectName, edits, replaceState, handleGenerate, addWithoutBackground, runTool, transcribeItem, separateItemStems, retryFalJob, falJobs, editors, getOpenState, documentVersion, onMovedProject, onBusy, findProblem, t,
     blockedReason,
   });
   const autoDownloads = useAutoDownloads({ edits, images, nodeGraph, documentVersion, showMessage });

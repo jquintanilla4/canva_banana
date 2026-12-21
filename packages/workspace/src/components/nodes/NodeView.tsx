@@ -66,11 +66,12 @@ import {
 } from './NodeViewContext';
 import { NodeWire } from './NodeWire';
 import { NodeConnectMenu, NodeDisconnectMenu } from './NodeWireMenus';
+import { SeparateStemsNode } from './SeparateStemsNode';
 import { TextNode } from './TextNode';
 import { TranscribeNode } from './TranscribeNode';
 
 const NODE_TYPES: NodeTypes = {
-  media: MediaNode, text: TextNode, aiText: AiTextNode, autoDownload: AutoDownloadNode, generate: GenerateNode, imageTool: GenerateNode, mediaTool: MediaToolNode, transcribe: TranscribeNode,
+  media: MediaNode, text: TextNode, aiText: AiTextNode, autoDownload: AutoDownloadNode, generate: GenerateNode, imageTool: GenerateNode, mediaTool: MediaToolNode, separateStems: SeparateStemsNode, transcribe: TranscribeNode,
 };
 const EDGE_TYPES: EdgeTypes = { wire: NodeWire };
 const MIDDLE_BUTTON_PAN = [1];

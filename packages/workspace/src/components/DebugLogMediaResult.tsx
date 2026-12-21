@@ -19,7 +19,7 @@ const DebugLogMediaFile = ({ file, index }: { file: PresentedDebugLogEntry['file
   };
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
-      <span className="text-gray-400">{t(file.kind === 'image' ? 'debug.imageFile' : 'debug.videoFile', { number: index + 1 })}</span>
+      <span className="text-gray-400">{t(file.kind === 'image' ? 'debug.imageFile' : file.kind === 'audio' ? 'debug.audioFile' : 'debug.videoFile', { number: index + 1 })}</span>
       <span className="min-w-0 flex-1 basis-48 truncate text-gray-300" title={file.url}>{file.url}</span>
       <a href={file.url} target="_blank" rel="noreferrer" className="text-blue-400 hover:text-blue-300 focus-visible:outline-2 focus-visible:outline-blue-400 rounded">
         {t('debug.openInBrowser')}

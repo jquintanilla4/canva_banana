@@ -464,6 +464,7 @@ In nodes view the top toolbar is replaced by `components/app/NodeToolbar.tsx`, w
 | Video timeline: trim, download trim, start, end and reference frames | "Timeline" edit session on the canvas. Captured frames become media nodes, and "Use as start, end or reference" wires them to the node. A Trim node keeps the clip on the canvas. | `VideoTimeline`, `assignVideoFrame`, `getVideoFrameRoles`, `exportMediaClip` | M7 ✓, node in tool nodes ✓ |
 | Capture frame | Item action, and a Capture frame node | `captureTimelineFrame`, `captureVideoFrame` | M7 ✓, node in tool nodes ✓ |
 | Show transcript, transcribe | Item actions, with the same cost hint, and a Transcribe node whose text can be wired | `onTranscribeItem`, `TranscriptPopover`, `useItemTranscription` | M7 ✓, action and cost seen, not sent. Node in tool nodes ✓, tried with sample replies. |
+| Separate stems | Canvas popover on audio and video items, and a Separate stems node (Seed Audio 1.5 and SAM Audio) that places labeled audio stem items and can be wired into downstream audio/media nodes | `useStemSeparation`, `StemSeparationPopover`, `SeparateStemsNode`, `separateAudioStemsWithFal` | Stem separation ✓ |
 | Edit SVG layers | Edit session | `useSvgLayerEditor` | M7 ✓ |
 | Transform | Edit session for layout. Rotate and flip node for pixels. | `handleStartTransform`, `rotateCanvasImage` | M7 ✓, node in tool nodes ✓ |
 | Crop | Edit session, and a Crop node | `handleStartCrop`, `cropCanvasImage` | M7 ✓, node in tool nodes ✓ |

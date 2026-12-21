@@ -3,6 +3,7 @@ import { getMediaDurationSeconds } from '../../hooks/useItemTranscription';
 import type { CanvasImage } from '../../types';
 import { formatDuration } from '../audioService';
 import { FAL_MODEL_OPTIONS } from '../modelConfig';
+import { getStemSeparationModelLabel, STEM_SEPARATION_MODELS } from '../stemSeparationConfig';
 import { isSvgImage } from '../svgMedia';
 import type { GraphNodeView } from './deriveGraph';
 import { getSavedModelId } from './recipe';
@@ -86,7 +87,10 @@ export const getNodeKindLabel = (view: GraphNodeView, item?: CanvasImage): Messa
 
 const getSavedModelLabel = ({ metadata }: CanvasImage): string | undefined => metadata?.generation?.modelLabel ?? metadata?.modelLabel;
 
-const findModelId = (label: string | undefined): string | undefined => FAL_MODEL_OPTIONS.find(option => option.label === label)?.value;
+const findModelId = (label: string | undefined): string | undefined => (
+  FAL_MODEL_OPTIONS.find(option => option.label === label)?.value
+  ?? STEM_SEPARATION_MODELS.find(option => option.label === label)?.value
+);
 
 export type NodeDetails = { modelName?: string; prompt: string };
 
@@ -97,12 +101,17 @@ export const getNodeDetails = (view: GraphNodeView, item: CanvasImage | undefine
   const label = item && getSavedModelLabel(item);
   const modelId = (generation && getSavedModelId(generation)) || findModelId(label);
   const modelName = label ? mapModels([{ value: modelId ?? label, label }])[0]?.label : getNodeModelName(view, [], mapModels);
-  const prompt = (item ? generation?.prompt ?? item.metadata?.prompt : recipe?.prompt)?.trim() ?? '';
+  const stemPrompt = view.kind === 'separateStems' && view.node.kind === 'separateStems' ? view.node.settings.prompt : undefined;
+  const prompt = (item ? generation?.prompt ?? item.metadata?.audioStem?.description ?? item.metadata?.prompt : recipe?.prompt ?? stemPrompt)?.trim() ?? '';
   return modelName || prompt ? { modelName, prompt } : undefined;
 };
 
 export const getNodeModelName = (view: GraphNodeView, results: readonly CanvasImage[], mapModels: ModelOptionMapper): string | undefined => {
   if (view.kind === 'mediaTool' || view.kind === 'transcribe') return undefined;
+  if (view.kind === 'separateStems' && view.node.kind === 'separateStems') {
+    const { modelId } = view.node.settings;
+    return mapModels([{ value: modelId, label: getStemSeparationModelLabel(modelId) }])[0]?.label;
+  }
   const savedLabel = results.map(getSavedModelLabel).find(label => label?.trim());
   const isProducing = view.kind === 'generate' || view.kind === 'imageTool';
   if (!isProducing && (!savedLabel || results.some(isVideoFrame))) return undefined;

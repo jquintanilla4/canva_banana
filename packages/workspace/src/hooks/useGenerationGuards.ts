@@ -716,6 +716,11 @@ export function useGenerationGuards({
       ?? (usingFal && isMuseVideo2ContinueMode && !hasSourceVideo ? t('prompt.museVideo2SourceRequired') : null)
       ?? (hasKlingV45UnsupportedSelection ? t('prompt.klingV45Still') : null)
       ?? (klingV45PromptTooLong ? t('generation.klingV45PromptLimit') : null)
+      ?? (hasSeedance2SmartUnsupportedSelection ? t('prompt.seedanceStill', { model: seedance2VolcengineLabel }) : null)
+      ?? (hasSeedance25SmartUnsupportedSelection ? t('prompt.seedance25Still') : null)
+      ?? (hasMiniMaxH3StandardUnsupportedSelection ? t('prompt.h3StillOnly') : null)
+      ?? (hasWan27SmartUnsupportedSelection ? t('prompt.wanStill') : null)
+      ?? (hasKlingV3UnsupportedSelection ? t('prompt.klingStill') : null)
       ?? (usingFal && isFlux3VideoModel ? flux3ValidationError : null)
       ?? jimengMultiframeDisabledReason;
 

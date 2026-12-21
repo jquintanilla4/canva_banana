@@ -1,4 +1,5 @@
 import type { CameraSettingsSelection } from '../../utils/cameraSettings';
+import type { StemSeparationSettings } from '../stemSeparationConfig';
 import type {
   CanvasMediaType, GenerationFalOptions, GenerationInputs, GenerationJimengOptions, GenerationProviderId, GenerationVolcengineOptions, Point,
 } from '../../types';
@@ -97,10 +98,17 @@ export type MediaToolNode = GraphNodeBase & {
   recipe?: undefined;
   adoptedGroupKey?: undefined;
 };
+export type SeparateStemsNode = GraphNodeBase & {
+  kind: 'separateStems';
+  settings: StemSeparationSettings;
+  pickedItemId?: string;
+  recipe?: undefined;
+  adoptedGroupKey?: undefined;
+};
 export type TranscribeNode = GraphNodeBase & { kind: 'transcribe'; language?: string };
 
 export type RecipeNode = GenerateNode | ImageToolNode;
-export type ProducingNode = RecipeNode | MediaToolNode;
+export type ProducingNode = RecipeNode | MediaToolNode | SeparateStemsNode;
 export type GraphNode = MediaSlotNode | TextNode | AiTextNode | AutoDownloadNode | TranscribeNode | ProducingNode;
 
 export type GraphEdge = {
@@ -129,9 +137,9 @@ export type NodeGraphState = {
 export const EMPTY_NODE_GRAPH: NodeGraphState = { version: 1, nodes: [], edges: [], positions: {}, runs: {} };
 
 export const withNodeRecipe = (node: ProducingNode, recipe: NodeRecipe): ProducingNode => (
-  node.kind === 'mediaTool' ? node : { ...node, recipe }
+  node.kind === 'mediaTool' || node.kind === 'separateStems' ? node : { ...node, recipe }
 );
 
 export const isProducingNode = (node: GraphNode): node is ProducingNode => (
-  node.kind === 'generate' || node.kind === 'imageTool' || node.kind === 'mediaTool'
+  node.kind === 'generate' || node.kind === 'imageTool' || node.kind === 'mediaTool' || node.kind === 'separateStems'
 );

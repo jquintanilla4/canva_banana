@@ -121,7 +121,7 @@ const describeNode = (data: Pick<FlowNodeData, 'view' | 'kindLabel' | 'modelName
 };
 
 export const getInputItem = ({ inputs }: Pick<FlowNodeData, 'inputs'>): CanvasImage | undefined => (
-  inputs.flatMap(({ wires }) => wires).find(({ isMissing, isUnused }) => !isMissing && !isUnused)?.item
+  inputs.flatMap(({ wires }) => wires).find(({ isMissing, isUnused, item }) => !isMissing && !isUnused && item !== undefined)?.item
 );
 
 const countResults = ({ view, items, inputs }: Pick<FlowNodeData, 'view' | 'items' | 'inputs'>): number => {

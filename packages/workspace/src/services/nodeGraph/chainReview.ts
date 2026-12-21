@@ -10,6 +10,8 @@ import { describeOutputSettings, listNodeControls } from './nodeSettings';
 import { getWritingModelId, type NodeRunWork } from './recipe';
 import type { StepCost } from './runCost';
 import type { NodeRunStates } from './runStore';
+import { getMediaDurationSeconds } from '../../hooks/useItemTranscription';
+import { describeStemSeparationCost, describeStemSettings } from '../stemSeparationConfig';
 import { describeToolSettings } from './toolSettings';
 import { describeLanguage, describeTranscribeCost } from './transcribeSettings';
 
@@ -58,8 +60,8 @@ const getModelName = (node: GraphNodeView, { reading, mapModels, getWritingModel
 
 const PENDING_TEXT = /pending:([\w-]+)/g;
 
-const findPendingTextSteps = ({ inputs, textRequest }: NodeRunWork, order: ReadonlyMap<string, number>): number[] => (
-  [...(textRequest ? textRequest.text ?? '' : inputs?.prompt ?? '').matchAll(PENDING_TEXT)].flatMap(([, nodeId]) => order.get(nodeId) ?? [])
+const findPendingTextSteps = ({ inputs, textRequest, stemSeparation }: NodeRunWork, order: ReadonlyMap<string, number>): number[] => (
+  [...(textRequest ? textRequest.text ?? '' : inputs?.prompt ?? stemSeparation?.prompt ?? '').matchAll(PENDING_TEXT)].flatMap(([, nodeId]) => order.get(nodeId) ?? [])
 );
 
 const nameTextSteps = (prompt: string, order: ReadonlyMap<string, number>, t: Translate): string => (
@@ -69,11 +71,18 @@ const nameTextSteps = (prompt: string, order: ReadonlyMap<string, number>, t: Tr
   })
 );
 
-const getPrompt = ({ inputs, textRequest }: NodeRunWork): string => textRequest?.instruction ?? inputs?.prompt ?? '';
+const getPrompt = ({ inputs, textRequest, stemSeparation }: NodeRunWork): string => textRequest?.instruction ?? inputs?.prompt ?? stemSeparation?.prompt ?? '';
 
 const describeStepSettings = ({ reading, tokenHubSeedanceEnabled, locale, scrub, t }: ChainReviewContext, { plan }: ChainStep, node: RunnableNodeView): string[] => {
   if (node.kind === 'aiText') return [];
   if (node.kind === 'transcribe') return [describeTranscribeCost(reading.images.find(({ id }) => id === plan.transcription?.itemId), t), describeLanguage(node.node, t)];
+  if (node.node.kind === 'separateStems') {
+    const input = reading.images.find(({ id }) => id === plan.stemSeparation?.sourceId);
+    return [
+      ...describeStemSettings(node.node.settings, t),
+      describeStemSeparationCost(node.node.settings, input && getMediaDurationSeconds(input), t),
+    ];
+  }
   if (node.node.kind !== 'mediaTool') return describeOutputSettings(listNodeControls(reading, node, tokenHubSeedanceEnabled), locale, t).map(scrub);
   const input = reading.images.find(({ id }) => id === plan.toolRun?.sourceId);
   return describeToolSettings(node.node.settings, t, input && { width: input.naturalWidth, height: input.naturalHeight });

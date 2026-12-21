@@ -130,7 +130,7 @@ describe('nodes in a blind test', () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     node.focus();
     fireEvent.keyDown(node, { key: 'a' });
-    expect(within(await screen.findByRole('menu', { name: 'Add node' })).getAllByRole('menuitem')).toHaveLength(18);
+    expect(within(await screen.findByRole('menu', { name: 'Add node' })).getAllByRole('menuitem')).toHaveLength(19);
     expect(readLeaks()).toEqual([]);
     expect(graph().nodes).toHaveLength(1);
   });

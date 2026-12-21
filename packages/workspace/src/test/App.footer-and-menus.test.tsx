@@ -277,6 +277,7 @@ const mockState = vi.hoisted(() => {
     lastToolbarProps: null as Record<string, unknown> | null,
     lastViewToolbarProps: null as Record<string, unknown> | null,
     lastBannerMessage: null as string | null,
+    submitDisabledReason: null as string | null,
     importSnapshotFromFile: vi.fn(async () => {}),
     saveSafetyBackup: vi.fn(async (_keepIds?: readonly string[]) => 'saved' as const),
     lastChatPanelProps: null as { agentHost: CanvasAgentHost; isSuppressed?: boolean } | null,
@@ -524,7 +525,9 @@ vi.mock('../hooks/useGenerationGuards', async (importOriginal) => ({
   // evaluation itself is stubbed.
   buildGenerationGuardArgs: (await importOriginal<typeof import('../hooks/useGenerationGuards')>()).buildGenerationGuardArgs,
   useGenerationGuards: ({ isFlux3VideoModel, flux3ValidationError }: { isFlux3VideoModel?: boolean; flux3ValidationError?: string | null }) => ({
-    submitDisabled: Boolean(isFlux3VideoModel && flux3ValidationError),
+    submitDisabled: Boolean((isFlux3VideoModel && flux3ValidationError) || mockState.submitDisabledReason),
+    submitDisabledReason: mockState.submitDisabledReason,
+    generationBlockedReason: mockState.submitDisabledReason,
     promptPlaceholderText: 'Describe your generation',
     disablePromptInput: false,
     shouldValidateFalOptions: false,
@@ -662,6 +665,7 @@ afterEach(() => {
   mockState.lastPromptBarProps = null;
   mockState.lastToolbarProps = null;
   mockState.lastBannerMessage = null;
+  mockState.submitDisabledReason = null;
   mockState.saveSafetyBackup.mockClear();
   mockState.importSnapshotFromFile.mockReset();
   mockState.importSnapshotFromFile.mockResolvedValue(undefined);
@@ -1672,6 +1676,23 @@ describe('App footer, menus and panels', () => {
     const aspectRatio = controls?.find(control => control.id === 'seedance25-aspect-ratio-select');
     expect(aspectRatio?.options?.map(option => option.value)).toContain('9:16');
     expect(aspectRatio?.value).toBe('9:16');
+  });
+
+  it('shows blocked prompt reasons in the top status banner toast and scrubs model names during blind test', () => {
+    const reason = 'Seedance 2 Smart uses a still image as the first frame. Clear the current video or audio selection to run text-to-video...';
+    mockState.submitDisabledReason = reason;
+
+    const { rerender } = render(<App />);
+    expect(mockState.lastBannerMessage).toBe(reason);
+
+    const toggle = mockState.lastViewToolbarProps?.onToggleBlindTest as (event: { altKey: boolean }) => void;
+    act(() => toggle({ altKey: false }));
+    expect(mockState.lastBannerMessage).not.toContain('Seedance');
+
+    mockState.lastBannerMessage = null;
+    mockState.submitDisabledReason = null;
+    rerender(<App />);
+    expect(mockState.lastBannerMessage).toBeNull();
   });
 
 });

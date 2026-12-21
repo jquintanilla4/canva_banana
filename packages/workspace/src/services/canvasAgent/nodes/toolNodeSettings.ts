@@ -2,10 +2,11 @@ import type { MessageKey } from '../../../../../localization/index.mjs';
 import { englishMessage } from '../../../localization/uiMessage';
 import { applyToolControl, listToolControls, type NumberToolControl, type ToolControl, type ToolInput, type ToolSettingsChange } from '../../nodeGraph/toolSettings';
 import { getLanguageControl, withLanguage } from '../../nodeGraph/transcribeSettings';
-import type { MediaToolNode, TranscribeNode } from '../../nodeGraph/types';
+import type { MediaToolNode, SeparateStemsNode, TranscribeNode } from '../../nodeGraph/types';
+import { applyStemControl, listStemControls } from '../../stemSeparationConfig';
 import type { AgentNodeApplied, AgentNodeRefusal, AgentSettingsControl } from '../types';
 
-export type ToolNode = MediaToolNode | TranscribeNode;
+export type ToolNode = MediaToolNode | SeparateStemsNode | TranscribeNode;
 type SettingChange = { control: string; value: string };
 type ToolNodeChange = { ok: true; node: ToolNode } | Extract<ToolSettingsChange, { ok: false }>;
 type ToolChangesOutcome = { node: ToolNode; applied: AgentNodeApplied[]; refused: AgentNodeRefusal[] };
@@ -17,9 +18,11 @@ const SWITCH_WORDS: Record<string, string> = { on: 'on', true: 'on', off: 'off',
 
 const toLabel = (labelKey: MessageKey | undefined, value: string): string => (labelKey ? englishMessage(labelKey) : value);
 
-const listControls = (node: ToolNode, input: ToolInput | undefined): ToolControl[] => (
-  node.kind === 'transcribe' ? [getLanguageControl(node)] : listToolControls(node.settings, input)
-);
+const listControls = (node: ToolNode, input: ToolInput | undefined): ToolControl[] => {
+  if (node.kind === 'transcribe') return [getLanguageControl(node)];
+  if (node.kind === 'separateStems') return listStemControls(node.settings);
+  return listToolControls(node.settings, input);
+};
 
 const describeAccepted = ({ unit, emptyLabelKey }: NumberToolControl): string => (
   `a number in ${UNIT_NAMES[unit]}${emptyLabelKey ? ', or empty' : ''}`
@@ -53,6 +56,10 @@ const applyChange = (node: ToolNode, { control: id, value }: SettingChange, inpu
   if (node.kind === 'transcribe') {
     const allowed = listOptions(control).map(option => option.value);
     return allowed.includes(wanted) ? { ok: true, node: withLanguage(node, wanted) } : { ok: false, reason: 'invalid_value', allowed };
+  }
+  if (node.kind === 'separateStems') {
+    const changed = applyStemControl(node.settings, id, wanted);
+    return changed.ok === false ? changed : { ok: true, node: { ...node, settings: changed.settings } };
   }
   const changed = applyToolControl(node.settings, id, wanted, input);
   return changed.ok === false ? changed : { ok: true, node: { ...node, settings: changed.settings } };

@@ -188,6 +188,7 @@ export const getNodePorts = (node: GraphNode): NodePortSpec[] => {
     case 'generate': return getRecipePorts(node.recipe);
     case 'imageTool': return getImageToolPorts(node);
     case 'mediaTool': return [getMediaToolPort(node.settings.tool)];
+    case 'separateStems': return [MEDIA_PORT, PROMPT_PORT];
     case 'transcribe': return [MEDIA_PORT];
     case 'aiText': return [singlePort('text', 'text'), ...mediaPort('pictures', { image: AI_TEXT_PICTURE_LIMIT })];
     case 'autoDownload': return mediaPort('files', {

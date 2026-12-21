@@ -27,6 +27,8 @@ import type { NodeRecipe } from '../services/nodeGraph/types';
 import type { Point } from '../types';
 import { buildCameraSelectionSummary } from '../utils/cameraSettings';
 import type { AutoDownloads } from './useAutoDownloads';
+import { describeStemSeparationCost, describeStemSettingDetails } from '../services/stemSeparationConfig';
+import { getMediaDurationSeconds } from './useItemTranscription';
 import { describeTranscription } from './useCanvasAgentHost';
 import { toChainRequest, type NodeChains } from './useNodeChains';
 import type { NodeGraphEdits } from './useNodeGraphEdits';
@@ -115,6 +117,28 @@ export function useNodeAgent(args: NodeAgentArgs): AgentNodes {
         return {
           ok: true, nodeId: checked.nodeId, modelLabel: t(getNodeKindLabel(node)), mode: 'text', prompt: '', inputIds: checked.inputItemIds,
           details: [...describeName(node, t), ...describeLastRun(checked.nodeId), ...describeTranscription(reading.images, itemId, language, t)], signature: checked.signature, resultIds: [],
+        };
+      }
+      if (checked.stemSeparation && isProducingView(node)) {
+        const { sourceId, settings, prompt } = checked.stemSeparation;
+        const source = reading.images.find(item => item.id === sourceId);
+        const duration = source && getMediaDurationSeconds(source);
+        const settingDetails = describeStemSettingDetails(settings, t);
+        return {
+          ok: true,
+          nodeId: checked.nodeId,
+          modelLabel: describeNodeModel(node, reading.images, models)?.label ?? t(getNodeKindLabel(node)),
+          mode: 'audio',
+          prompt,
+          inputIds: checked.inputItemIds,
+          details: [
+            ...describeName(node, t),
+            ...describeLastRun(checked.nodeId),
+            ...settingDetails,
+            { key: t('agent.approval.price'), value: describeStemSeparationCost(settings, duration, t) },
+          ],
+          signature: checked.signature,
+          resultIds: node.results.flatMap(({ itemIds }) => itemIds),
         };
       }
       const problem = isProducingView(node) ? findNodeProblem(reading, node, models) : undefined;

@@ -14,7 +14,7 @@ export type ConnectionSource = GraphEdge['from'];
 export type ConnectionTarget = Pick<GraphEdge['to'], 'nodeId' | 'port'>;
 
 export const getViewPorts = (view: GraphNodeView): readonly NodePortSpec[] => {
-  if (view.kind === 'generate' || view.kind === 'imageTool' || view.kind === 'mediaTool') return view.ports;
+  if (view.kind === 'generate' || view.kind === 'imageTool' || view.kind === 'mediaTool' || view.kind === 'separateStems') return view.ports;
   return view.kind === 'media' ? [] : getNodePorts(view.node);
 };
 
@@ -22,7 +22,7 @@ export const getOutputType = (view: GraphNodeView): NodePortType | undefined => 
   if (view.kind === 'media') return view.mediaType;
   if (view.kind === 'autoDownload') return undefined;
   if (view.kind === 'generate' && view.node.kind === 'generate') return view.node.recipe.modelMode;
-  if (view.kind === 'mediaTool') return view.outputType;
+  if (view.kind === 'mediaTool' || view.kind === 'separateStems') return view.outputType;
   return view.kind === 'imageTool' ? 'image' : 'text';
 };
 

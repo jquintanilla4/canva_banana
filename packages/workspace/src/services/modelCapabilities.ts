@@ -420,9 +420,11 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
         supportsTailFrame: ctx.miniMaxH3Variant === 'standard',
         promptPlaceholder: isReferenceMode
           ? referencePlaceholder('MiniMax H3', SEEDANCE_REFERENCE_IMAGE_LIMIT, SEEDANCE_REFERENCE_VIDEO_LIMIT, SEEDANCE_REFERENCE_AUDIO_LIMIT)
-          : ctx.hasActivePrimaryImage
-            ? { key: 'prompt.h3StandardMotion' }
-            : { key: 'prompt.h3StandardVideo' },
+          : ctx.hasPrimarySelection && !ctx.hasActivePrimaryImage
+            ? null
+            : ctx.hasActivePrimaryImage
+              ? { key: 'prompt.h3StandardMotion' }
+              : { key: 'prompt.h3StandardVideo' },
         referenceLimitToast: () => (isReferenceMode
           ? { message: `MiniMax H3 Reference supports up to ${SEEDANCE_REFERENCE_IMAGE_LIMIT} image references.`, durationMs: 4000 }
           : { message: 'MiniMax H3 Standard does not use references. Tagged references were cleared.', durationMs: 4000 }), // Standard runs drop them at submit, so say so up front.
@@ -474,7 +476,9 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
         supportsTailFrame: ctx.seedance25Variant === 'smart',
         promptPlaceholder: isReferenceMode
           ? referencePlaceholder('Seedance 2.5', SEEDANCE25_REFERENCE_IMAGE_LIMIT, SEEDANCE25_REFERENCE_VIDEO_LIMIT, SEEDANCE25_REFERENCE_AUDIO_LIMIT)
-          : { key: 'prompt.seedance25Smart' },
+          : ctx.hasPrimarySelection && !ctx.hasActivePrimaryImage
+            ? null
+            : { key: 'prompt.seedance25Smart' },
         referenceLimitToast: () => (isReferenceMode
           ? { message: `Seedance 2.5 Reference supports up to ${SEEDANCE25_REFERENCE_IMAGE_LIMIT} image references.`, durationMs: 4000 }
           : { message: 'Seedance 2.5 Smart doesn\'t use references — tagged references were removed. Switch to Reference mode to use them.', durationMs: 4000 }), // Smart runs drop them at submit, so say so up front.
@@ -488,7 +492,9 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
       supportsTailFrame: ctx.seedance2Variant === 'smart',
       promptPlaceholder: ctx.seedance2Variant === 'reference'
         ? referencePlaceholder('Seedance 2 (JM CLI)', SEEDANCE_REFERENCE_IMAGE_LIMIT, SEEDANCE_REFERENCE_VIDEO_LIMIT, SEEDANCE_REFERENCE_AUDIO_LIMIT)
-        : { key: 'prompt.seedanceJimengSmart' },
+        : ctx.hasPrimarySelection && !ctx.hasActivePrimaryImage
+          ? null
+          : { key: 'prompt.seedanceJimengSmart' },
       selection: { seedance2ReferenceMode: ctx.seedance2Variant === 'reference' },
     }),
   },
@@ -512,7 +518,9 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
               }
             : ctx.seedance2Variant === 'reference'
               ? referencePlaceholder(modelLabel, limits.images, limits.videos, limits.audios)
-              : { key: 'prompt.seedanceSmart' },
+              : ctx.hasPrimarySelection && !ctx.hasActivePrimaryImage
+                ? null
+                : { key: 'prompt.seedanceSmart' },
         referenceLimitToast: modelId === FAL_SEEDANCE_2_VIDEO_MODEL_ID && ctx.seedance2Variant === 'smart'
           ? () => ({ message: 'Seedance 2 Smart doesn\'t use references — tagged references were removed. Switch to Reference mode to use them.', durationMs: 4000 }) // FAL Smart runs drop them at submit, so say so up front.
           : null,

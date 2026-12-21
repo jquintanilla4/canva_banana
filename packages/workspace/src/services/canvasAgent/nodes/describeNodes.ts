@@ -19,6 +19,8 @@ import { buildNodeRunInputs, getTranscribedText, getWritingModelId, resolveNodeI
 import { getControlError, getSourceDimensions } from '../../nodeGraph/recipeSettings';
 import { getToolOutputSize } from '../../nodeGraph/toolGeometry';
 import { formatClipTime, getToolInput, listToolNotes } from '../../nodeGraph/toolSettings';
+import { getMediaDurationSeconds } from '../../../hooks/useItemTranscription';
+import { describeStemSeparationCost, getStemSeparationModelLabel } from '../../stemSeparationConfig';
 import { describeTranscribeCost } from '../../nodeGraph/transcribeSettings';
 import { isNodeStale } from '../../nodeGraph/runSignature';
 import type { NodeRunState, NodeRunStates } from '../../nodeGraph/runStore';
@@ -64,6 +66,12 @@ export const getNodeName = (node: GraphNodeView, images: readonly CanvasImage[],
 };
 
 export const describeNodeModel = (node: ProducingNodeView, images: readonly CanvasImage[], models: NodeModels): { id: string; label: string } | undefined => {
+  if (node.node.kind === 'separateStems') {
+    const { modelId } = node.node.settings;
+    const id = models.names.exposeId(modelId);
+    if (models.names.hidden) return { id, label: id };
+    return { id, label: getStemSeparationModelLabel(modelId) };
+  }
   const { recipe } = node.node;
   if (!recipe) return undefined;
   const pickerId = models.getSelectedId(recipe);
@@ -136,10 +144,11 @@ const describeProducing = ({ reading, models, runs }: NodeDescriptionContext, no
   const mismatch = describeMismatch(reading, node);
   const { toFlowId } = buildFlowIds(reading.view);
   const promptEdge = listNodeInputs(reading, node.id).find(edge => edge.active && !edge.missing && edge.to.port === 'prompt');
-  const prompt = resolveNodeInputs(reading.view, node.id, reading.images).promptText ?? recipe?.prompt ?? '';
+  const ownPrompt = node.node.kind === 'separateStems' ? node.node.settings.prompt : recipe?.prompt ?? '';
+  const prompt = resolveNodeInputs(reading.view, node.id, reading.images).promptText ?? ownPrompt;
   return {
-    ...(node.node.kind === 'imageTool' ? { tool: node.node.tool } : {}),
-    makes: recipe?.modelMode ?? 'image',
+    ...(node.node.kind === 'imageTool' ? { tool: node.node.tool } : node.node.kind === 'separateStems' ? { tool: 'separateStems' as const } : {}),
+    makes: getNodeOutput(node),
     model: describeNodeModel(node, reading.images, models),
     ...(node.node.kind === 'mediaTool' ? describeTool(reading, node) : { promptPreview: prompt.slice(0, PREVIEW_CHARS) }),
     ...(promptEdge ? { promptFrom: toFlowId(promptEdge.from.nodeId) } : {}),
@@ -274,6 +283,10 @@ export const describePorts = (reading: NodeGraphReading, node: GraphNodeView): A
 const describeToolNotes = (reading: NodeGraphReading, node: GraphNodeView): string[] => {
   const item = findToolSource(reading, node.id);
   if (node.kind === 'transcribe') return item?.metadata?.transcript ? [] : [`Paid: ${describeTranscribeCost(item, englishMessage)}.`];
+  if (node.node?.kind === 'separateStems') {
+    const duration = item && getMediaDurationSeconds(item);
+    return [`Paid: ${describeStemSeparationCost(node.node.settings, duration, englishMessage)}.`];
+  }
   if (node.node?.kind !== 'mediaTool') return [];
   const time = formatClipTime(getToolInput(item)?.duration ?? 0);
   return listToolNotes(node.node.settings, item).map(note => englishMessage(`nodes.tool.note.${note}`, { time }));
@@ -295,11 +308,14 @@ export const describeNode = (context: NodeDescriptionContext, id: string): Agent
   const fields = recipe && controlsContext ? getExtraPromptFields(recipe, buildStoredControlsInput(controlsContext)) : undefined;
   const notes = describeToolNotes(reading, node);
   const transcript = getTranscript(reading, node);
+  const stemPrompt = node.node?.kind === 'separateStems'
+    ? resolveNodeInputs(reading.view, node.id, reading.images).promptText ?? node.node.settings.prompt
+    : undefined;
   return {
     ...summary,
     displayName: [summary.title, getNodeName(node, reading.images, models, t)].filter(Boolean).join(' · '),
-    ...(recipe && controlsContext ? { prompt: controlsContext.prompt } : {}),
-    ...(recipe && summary.promptFrom ? { ownPrompt: recipe.prompt } : {}),
+    ...(recipe && controlsContext ? { prompt: controlsContext.prompt } : stemPrompt !== undefined ? { prompt: stemPrompt } : {}),
+    ...(recipe && summary.promptFrom ? { ownPrompt: recipe.prompt } : node.node?.kind === 'separateStems' && summary.promptFrom ? { ownPrompt: node.node.settings.prompt } : {}),
     ...(node.node?.kind === 'text' ? { text: node.node.text } : {}),
     ...(node.kind === 'aiText' ? describeDrafts(node) : {}),
     ...(transcript === undefined ? {} : { text: transcript }),
@@ -308,7 +324,9 @@ export const describeNode = (context: NodeDescriptionContext, id: string): Agent
     ...(isProducingView(node) ? { resultIds: node.results.flatMap(({ itemIds }) => itemIds) } : {}),
     ports: describePorts(reading, node),
     ...(notes.length > 0 ? { notes } : {}),
-    settings: node.node?.kind === 'mediaTool' || node.node?.kind === 'transcribe' ? describeToolControls(node.node, getToolNodeInput(reading, node.id)) : controlsContext ? exposeSettingsControls(models.names, describeSettingsControls(buildNodeModelControls(controlsContext))) : [],
+    settings: node.node?.kind === 'mediaTool' || node.node?.kind === 'transcribe' || node.node?.kind === 'separateStems'
+      ? describeToolControls(node.node, getToolNodeInput(reading, node.id))
+      : controlsContext ? exposeSettingsControls(models.names, describeSettingsControls(buildNodeModelControls(controlsContext))) : [],
     outputs: reading.view.edges.filter(edge => edge.from.nodeId === node.id).map(({ from, to }) => ({
       to: toFlowId(to.nodeId), port: to.port, ...(from.itemId !== undefined && node.kind !== 'media' ? { itemId: from.itemId } : {}),
     })),

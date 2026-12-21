@@ -32,7 +32,7 @@ export const signNodeRun = (
 };
 
 export const signPlan = (plan: ReadyPlan, images: readonly RunItem[]): string => (
-  signNodeRun(plan.signature, images, plan.inputItemIds, plan.toolRun || plan.transcription ? describeFile : describePlacedFile)
+  signNodeRun(plan.signature, images, plan.inputItemIds, plan.toolRun || plan.transcription || plan.stemSeparation ? describeFile : describePlacedFile)
 );
 
 export const signTextInputs = ({ instruction, text, imageIds }: TextRequest, images: readonly RunItem[]): string => (

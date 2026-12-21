@@ -1,5 +1,7 @@
 import { useCallback, useMemo } from 'react';
+import type { ModelOptionMapper } from '../services/nodeGraph/nodePresentation';
 import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
+import type { StemSeparationSettings } from '../services/stemSeparationConfig';
 import type { CanvasImage } from '../types';
 import { setImagesFavorite } from '../utils/favorites';
 import type { CommitOverrides } from './useCanvasHistory';
@@ -21,6 +23,9 @@ type CanvasItemHandlers = {
   downloadingLastFrames?: ReadonlySet<string>;
   transcribingIds?: ReadonlySet<string>;
   onTranscribeItem?: (imageId: string) => void;
+  separatingStemIds?: ReadonlySet<string>;
+  onSeparateStems?: (imageId: string, settings: StemSeparationSettings) => void;
+  mapStemModels?: ModelOptionMapper;
 };
 
 export type CanvasItemActions = CanvasItemHandlers & {
@@ -38,7 +43,7 @@ export function useCanvasItemActions({
   images, setLiveImages, commit,
   onImageOrderChange, onEditSvg, onStartCrop, onStartTransform, onImagePromptCopy, onMetadataToPromptBar, getMetadataTransferBlockReason,
   onImageDuplicate, onOpenInNodes, onRerunGeneration, onRenderSeedanceDraft, onClearUnconfirmedSeedanceRender, onRetryVolcengineLastFrame,
-  downloadingLastFrames, transcribingIds, onTranscribeItem,
+  downloadingLastFrames, transcribingIds, onTranscribeItem, separatingStemIds, onSeparateStems, mapStemModels,
 }: CanvasItemActionsArgs): CanvasItemActions {
   const onSetFavorites = useCallback((imageIds: readonly string[], isFavorite: boolean) => {
     const updatedImages = setImagesFavorite(images, new Set(imageIds), isFavorite);
@@ -52,10 +57,10 @@ export function useCanvasItemActions({
   return useMemo(() => ({
     onImageOrderChange, onEditSvg, onStartCrop, onStartTransform, onImagePromptCopy, onMetadataToPromptBar, getMetadataTransferBlockReason,
     onImageDuplicate, onToggleFavorite, onSetFavorites, onOpenInNodes, onRerunGeneration, onRenderSeedanceDraft, onClearUnconfirmedSeedanceRender,
-    onRetryVolcengineLastFrame, downloadingLastFrames, transcribingIds, onTranscribeItem,
+    onRetryVolcengineLastFrame, downloadingLastFrames, transcribingIds, onTranscribeItem, separatingStemIds, onSeparateStems, mapStemModels,
   }), [
-    downloadingLastFrames, getMetadataTransferBlockReason, onClearUnconfirmedSeedanceRender, onEditSvg, onImageDuplicate, onImageOrderChange,
+    downloadingLastFrames, getMetadataTransferBlockReason, mapStemModels, onClearUnconfirmedSeedanceRender, onEditSvg, onImageDuplicate, onImageOrderChange,
     onImagePromptCopy, onMetadataToPromptBar, onOpenInNodes, onRenderSeedanceDraft, onRerunGeneration, onRetryVolcengineLastFrame,
-    onSetFavorites, onStartCrop, onStartTransform, onToggleFavorite, onTranscribeItem, transcribingIds,
+    onSeparateStems, onSetFavorites, onStartCrop, onStartTransform, onToggleFavorite, onTranscribeItem, separatingStemIds, transcribingIds,
   ]);
 }

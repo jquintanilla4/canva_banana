@@ -2405,6 +2405,20 @@ export const normalizeSnapshotImageMetadata = (
     : undefined;
   const generation = normalizeGenerationInputs((rawMetadata as { generation?: unknown }).generation);
   const transcript = normalizeTranscript((rawMetadata as { transcript?: unknown }).transcript);
+  const rawAudioStem = (rawMetadata as { audioStem?: unknown }).audioStem;
+  const audioStem = rawAudioStem && typeof rawAudioStem === 'object'
+    && typeof (rawAudioStem as { label?: unknown }).label === 'string'
+    && (rawAudioStem as { label: string }).label.trim().length > 0
+    ? {
+      label: (rawAudioStem as { label: string }).label.trim(),
+      ...(typeof (rawAudioStem as { type?: unknown }).type === 'string' && (rawAudioStem as { type: string }).type.trim().length > 0
+        ? { type: (rawAudioStem as { type: string }).type.trim() }
+        : {}),
+      ...(typeof (rawAudioStem as { description?: unknown }).description === 'string' && (rawAudioStem as { description: string }).description.trim().length > 0
+        ? { description: (rawAudioStem as { description: string }).description.trim() }
+        : {}),
+    }
+    : undefined;
   const videoFrame = rawMetadata.videoFrame;
 
   const metadata: CanvasImage['metadata'] = {
@@ -2423,6 +2437,7 @@ export const normalizeSnapshotImageMetadata = (
       ? { volcengineLastFrameTaskId: rawMetadata.volcengineLastFrameTaskId }
       : {}),
     ...(transcript ? { transcript } : {}),
+    ...(audioStem ? { audioStem } : {}),
     ...(typeof rawMetadata.revision === 'string' && rawMetadata.revision.length > 0 ? { revision: rawMetadata.revision } : {}),
   };
 

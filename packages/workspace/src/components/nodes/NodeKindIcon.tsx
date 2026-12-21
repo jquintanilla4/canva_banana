@@ -1,7 +1,7 @@
 import type { MessageKey } from '../../../../localization/index.mjs';
 import {
   AiTextNodeIcon, AudioNodeIcon, AutoDownloadNodeIcon, CaptureFrameNodeIcon, CropNodeIcon, EmptySlotNodeIcon, ExtractAudioNodeIcon, GenerateImageNodeIcon,
-  GenerateVideoNodeIcon, LayerizeNodeIcon, PictureNodeIcon, RemoveBackgroundNodeIcon, ResizeNodeIcon, RotateNodeIcon, SvgNodeIcon, TextNodeIcon, TranscribeNodeIcon,
+  GenerateVideoNodeIcon, LayerizeNodeIcon, PictureNodeIcon, RemoveBackgroundNodeIcon, ResizeNodeIcon, RotateNodeIcon, SeparateStemsNodeIcon, SvgNodeIcon, TextNodeIcon, TranscribeNodeIcon,
   TrimNodeIcon, UpscaleNodeIcon, VideoNodeIcon,
 } from '../Icons';
 
@@ -26,6 +26,7 @@ const KIND_ICONS: Partial<Record<MessageKey, typeof PictureNodeIcon>> = {
   'nodes.kind.captureFrame': CaptureFrameNodeIcon,
   'nodes.kind.trim': TrimNodeIcon,
   'nodes.kind.extractAudio': ExtractAudioNodeIcon,
+  'nodes.kind.separateStems': SeparateStemsNodeIcon,
   'nodes.kind.transcribe': TranscribeNodeIcon,
 };
 

@@ -3,11 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UiMessage } from '../../../localization/uiMessage';
 import { StatusBanners } from '../StatusBanners';
 
-const renderBanners = (toast: UiMessage | null, error: string | null = null) => {
-  const actions = { onDismissError: vi.fn(), onDismissToast: vi.fn(), onOpenNodes: vi.fn() };
+const renderBanners = (toast: UiMessage | null, error: string | null = null, blockedReason: string | null = null) => {
+  const actions = { onDismissError: vi.fn(), onDismissBlockedReason: vi.fn(), onDismissToast: vi.fn(), onOpenNodes: vi.fn() };
   render(
     <StatusBanners
       error={error}
+      blockedReason={blockedReason}
       toast={toast}
       displayMessage={message => (typeof message === 'string' ? message : message.key)}
       isLowered={false}
@@ -40,5 +41,17 @@ describe('StatusBanners', () => {
     expect(screen.getByText('Something failed.')).toBeTruthy();
     expect(screen.getByText('Snapshot saved.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Open nodes' })).toBeNull();
+  });
+
+  it('shows and dismisses a blocked-reason toast without duplicating an identical error', () => {
+    const reason = 'Kling 4.5 Preview supports still images for start and end frames. Clear video or audio selections.';
+    const actions = renderBanners(null, null, reason);
+    expect(screen.getByText(reason)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(actions.onDismissBlockedReason).toHaveBeenCalledOnce();
+
+    cleanup();
+    renderBanners(null, reason, reason);
+    expect(screen.getAllByText(reason)).toHaveLength(1);
   });
 });

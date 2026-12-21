@@ -24,6 +24,7 @@ type AppFooterProps = {
   promptAttachments?: PromptBarProps['promptAttachments'];
   onPromptChange: (value: string) => void;
   onSubmit: () => void;
+  onBlockedSubmit?: () => void;
   onLayerize?: () => void;
   disablePromptInput: boolean;
   submitDisabled: boolean;
@@ -62,6 +63,7 @@ export function AppFooter({
   promptAttachments,
   onPromptChange,
   onSubmit,
+  onBlockedSubmit,
   onLayerize,
   disablePromptInput,
   submitDisabled,
@@ -106,6 +108,7 @@ export function AppFooter({
         promptAttachments={promptAttachments}
         onPromptChange={onPromptChange}
         onSubmit={onSubmit}
+        onBlockedSubmit={onBlockedSubmit}
         submitAccessory={onLayerize ? (
           <Tooltip label={t('prompt.layerize')}>
             <button
