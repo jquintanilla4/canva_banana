@@ -1,4 +1,4 @@
-import { Type } from 'typebox';
+import { arr, obj, str } from '@earendil-works/pi-schema';
 import { AgentToolError, defineTool } from './defineTool';
 import { LOAD_TOOLS_NAME, TOOL_GROUP_NAMES } from './toolGroups';
 
@@ -8,8 +8,8 @@ export const createLoadToolsSpec = (load: (groups: readonly string[]) => LoadToo
   name: LOAD_TOOLS_NAME,
   toolClass: 'free',
   description: `Load groups of extra tools so you can call them; they stay loaded for the rest of this chat. Call it before using a tool that is not in your list. Groups: ${TOOL_GROUP_NAMES.join(', ')}.`,
-  parameters: Type.Object({
-    groups: Type.Array(Type.String({ maxLength: 40 }), { minItems: 1, maxItems: TOOL_GROUP_NAMES.length, description: 'Group names to load.' }),
+  parameters: obj({
+    groups: arr(str({ maxLength: 40 }), { minItems: 1, maxItems: TOOL_GROUP_NAMES.length, description: 'Group names to load.' }),
   }),
   run: ({ groups }) => {
     const unknown = groups.filter(group => !TOOL_GROUP_NAMES.includes(group));

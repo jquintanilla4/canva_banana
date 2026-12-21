@@ -1,4 +1,4 @@
-import { Type } from '@earendil-works/pi-ai';
+import { arr, obj, str } from '@earendil-works/pi-schema';
 import { findUnknownIds } from '../canvasItems';
 import { AgentToolError, defineTool } from './defineTool';
 
@@ -8,8 +8,8 @@ export const selectItemsTool = defineTool({
   name: 'select_items',
   toolClass: 'free',
   description: 'Replace the canvas selection with these item ids, in order. The first id becomes the primary item that image edits and video first frames use, and the rest become references when the active model accepts them. Pass an empty list to clear the selection.',
-  parameters: Type.Object({
-    ids: Type.Array(Type.String({ maxLength: 128 }), { maxItems: MAX_SELECT_IDS }),
+  parameters: obj({
+    ids: arr(str({ maxLength: 128 }), { maxItems: MAX_SELECT_IDS }),
   }),
   run: async ({ ids }, { host }) => {
     const unique = [...new Set(ids)];

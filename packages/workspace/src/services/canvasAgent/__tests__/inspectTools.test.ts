@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
-import { fauxAssistantMessage, Type } from '@earendil-works/pi-ai';
+import { fauxAssistantMessage } from '@earendil-works/pi-ai';
+import { obj } from '@earendil-works/pi-schema';
 import type { CanvasImage } from '../../../types';
 import type { CanvasAgentSnapshot } from '../types';
 import { createFakeAgentHost, createToolContext, fakeCanvasItem, type FakeAgentHostState } from '../../../test/fakeAgentHost';
@@ -104,7 +105,7 @@ describe('toAgentTool', () => {
     name: 'failing',
     toolClass: 'free',
     description: 'fails',
-    parameters: Type.Object({}),
+    parameters: obj({}),
     run: () => { throw new AgentToolError('unknown_ids', 'No such item.', { unknownIds: ['x'] }); },
   });
 

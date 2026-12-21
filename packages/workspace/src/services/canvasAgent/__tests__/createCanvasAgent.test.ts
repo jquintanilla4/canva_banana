@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import { fauxAssistantMessage, fauxToolCall, Type, type TranscriptContext } from '@earendil-works/pi-ai';
+import { fauxAssistantMessage, fauxToolCall, type TranscriptContext } from '@earendil-works/pi-ai';
+import { obj } from '@earendil-works/pi-schema';
 import { createCanvasAgent } from '../createCanvasAgent';
 import { getCanvasAgentModel } from '../agentModel';
 import { DEFAULT_CANVAS_AGENT_MODEL_ID } from '../../openRouterChatService';
@@ -12,7 +13,7 @@ const fakeTool = (name: string): AgentTool => ({
   name,
   label: name,
   description: `Fake ${name}`,
-  parameters: Type.Object({}),
+  parameters: obj({}),
   execute: async () => {
     executed.push(name);
     return { content: [{ type: 'text', text: `${name} ok` }], details: {} };

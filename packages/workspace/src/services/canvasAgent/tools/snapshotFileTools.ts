@@ -1,4 +1,5 @@
-import { Type } from 'typebox';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { bool, obj, opt } from '@earendil-works/pi-schema';
 import type { CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
 
@@ -85,9 +86,9 @@ export const snapshotFileTool = defineTool({
   name: 'snapshot_file',
   toolClass: 'free',
   description: `Save and back up the canvas file. "status" shows the open file name, whether saves reach that file, and whether autosave is on. "save" saves the canvas now to its file and to Backups. "export" saves the canvas as a new .bcsnap file: the desktop app shows a save dialog to the user, the browser downloads the file. "set_autosave" turns autosave on or off. "list_backups" lists the ${MAX_BACKUPS_LISTED} newest backups, newest first; safetyCopy marks a copy saved automatically before the canvas was replaced, and originalCopy an older project file as it was before its first save in this version. ${AUTOSAVE_NOTE}`,
-  parameters: Type.Object({
-    action: Type.Union([Type.Literal('status'), Type.Literal('save'), Type.Literal('export'), Type.Literal('set_autosave'), Type.Literal('list_backups')]),
-    enabled: Type.Optional(Type.Boolean()),
+  parameters: obj({
+    action: StringEnum(['status', 'save', 'export', 'set_autosave', 'list_backups'] as const),
+    enabled: opt(bool()),
   }),
   run: async ({ action, enabled }, { host }) => {
     const handlers: Record<FileAction, () => unknown> = {

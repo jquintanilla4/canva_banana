@@ -1,4 +1,5 @@
-import { Type } from '@earendil-works/pi-ai';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { arr, int, obj, opt, str } from '@earendil-works/pi-schema';
 import { planArrangement } from '../arrangeLayout';
 import { findUnknownIds } from '../canvasItems';
 import { AgentToolError, defineTool } from './defineTool';
@@ -13,10 +14,10 @@ export const arrangeItemsTool = defineTool({
   name: 'arrange_items',
   toolClass: 'free',
   description: 'Arrange items on the canvas into tidy rows. by "recency" puts the newest first, "prompt" groups items with the same prompt, and "source" groups each item with the image it came from (edits, variations, and videos made from it). Works on ids, else the current selection when two or more items are selected, else every item. The user can undo the whole arrangement in one step.',
-  parameters: Type.Object({
-    by: Type.Union([Type.Literal('recency'), Type.Literal('prompt'), Type.Literal('source')]),
-    ids: Type.Optional(Type.Array(Type.String({ maxLength: 128 }), { maxItems: MAX_ARRANGE_IDS })),
-    columns: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
+  parameters: obj({
+    by: StringEnum(['recency', 'prompt', 'source'] as const),
+    ids: opt(arr(str({ maxLength: 128 }), { maxItems: MAX_ARRANGE_IDS })),
+    columns: opt(int({ minimum: 1, maximum: 8 })),
   }),
   run: async ({ by, ids, columns }, { host }) => {
     const snapshot = host.getSnapshot();
@@ -59,7 +60,7 @@ export const undoLastChangeTool = defineTool({
   name: 'undo_last_change',
   toolClass: 'free',
   description: 'Undo the last canvas change the assistant made, such as an arrangement, deletion, move, resize or layer change. Only works while nothing else has changed the canvas since.',
-  parameters: Type.Object({}),
+  parameters: obj({}),
   run: async (_args, { host }) => {
     const editId = host.getLastEditId();
     if (!editId) throw new AgentToolError('nothing_to_undo', 'The assistant has not changed the canvas in this session.');
@@ -79,7 +80,7 @@ export const redoLastChangeTool = defineTool({
   name: 'redo_last_change',
   toolClass: 'free',
   description: 'Redo the change that undo_last_change just reverted. It never redoes anything the user undid, and it refuses if anything changed the canvas since the undo.',
-  parameters: Type.Object({}),
+  parameters: obj({}),
   run: async (_args, { host }) => {
     const drawingChange = describeDrawingChange(host);
     const outcome = host.redoEdit();

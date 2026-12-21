@@ -1,4 +1,5 @@
-import { Type } from '@earendil-works/pi-ai';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { int, obj, opt, str, union } from '@earendil-works/pi-schema';
 import { buildFluxBatchUpload, pickAgentCsv, previewFluxBatchCsv } from '../../fluxBatchCsv';
 import {
   FLUX3_IMAGE_ASPECT_RATIO_OPTIONS, FLUX3_IMAGE_RESOLUTION_OPTIONS, isFlux3ImageAspectRatio, isFlux3ImageResolution,
@@ -15,7 +16,7 @@ const PREVIEW_CELL_CHARS = 200;
 const MAX_PREVIEW_ROWS = 3;
 const BATCH_PAGE = 50;
 const BATCH_MODEL_LABEL = 'FLUX 3.1';
-const idParameter = Type.String({ maxLength: 128 });
+const idParameter = str({ maxLength: 128 });
 
 const requireBatches = (host: CanvasAgentHost) => {
   if (!host.getBatchCapabilities().batches) {
@@ -41,13 +42,13 @@ const resolveColumn = (attached: AttachedCsv, column: string | number) => {
   return { index, ...found, name: clampColumnName(found.name) };
 };
 
-const columnParameter = Type.Union([Type.Integer({ minimum: 0, maximum: 500 }), Type.String({ minLength: 1, maxLength: 200 })]);
+const columnParameter = union([int({ minimum: 0, maximum: 500 }), str({ minLength: 1, maxLength: 200 })]);
 
 export const openCsvFileTool = defineTool({
   name: 'open_csv_file',
   toolClass: 'free',
   description: 'Ask the user to pick a CSV file in the desktop app and attach it to this chat. Returns its columns and how many rows have text in each.',
-  parameters: Type.Object({}),
+  parameters: obj({}),
   run: async (_args, { host, csv, signal }) => {
     if (!host.getBatchCapabilities().pickCsv) throw new AgentToolError('unavailable', 'Picking files works only in the desktop app. Ask the user to attach a CSV to the chat instead.');
     const file = await pickAgentCsv();
@@ -68,7 +69,7 @@ export const inspectCsvTool = defineTool({
   name: 'inspect_csv',
   toolClass: 'read',
   description: 'Describe the CSV attached to this chat: file name, row count, and each column with how many rows have text.',
-  parameters: Type.Object({}),
+  parameters: obj({}),
   run: (_args, context) => ({ result: describeCsv(requireCsv(context)) }),
 });
 
@@ -76,9 +77,9 @@ export const previewCsvRowsTool = defineTool({
   name: 'preview_csv_rows',
   toolClass: 'read',
   description: 'Read up to three cells from one column of the attached CSV, to check what the prompts look like. Pass the column name or index.',
-  parameters: Type.Object({
+  parameters: obj({
     column: columnParameter,
-    count: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_PREVIEW_ROWS })),
+    count: opt(int({ minimum: 1, maximum: MAX_PREVIEW_ROWS })),
   }),
   run: ({ column, count = MAX_PREVIEW_ROWS }, context) => {
     const found = resolveColumn(requireCsv(context), column);
@@ -96,10 +97,10 @@ export const startCsvBatchTool = defineTool({
   name: 'start_csv_batch',
   toolClass: 'paid',
   description: 'Generate one FLUX 3.1 image for every row of a CSV column, using each cell as the prompt. Runs in the background on the desktop app and survives restarts. The user approves the cost first.',
-  parameters: Type.Object({
+  parameters: obj({
     column: columnParameter,
-    aspectRatio: Type.Optional(Type.String({ enum: FLUX3_IMAGE_ASPECT_RATIO_OPTIONS.map(option => option.value) })),
-    resolution: Type.Optional(Type.String({ enum: FLUX3_IMAGE_RESOLUTION_OPTIONS.map(option => option.value) })),
+    aspectRatio: opt(StringEnum(FLUX3_IMAGE_ASPECT_RATIO_OPTIONS.map(option => option.value))),
+    resolution: opt(StringEnum(FLUX3_IMAGE_RESOLUTION_OPTIONS.map(option => option.value))),
   }),
   run: async ({ column, aspectRatio, resolution }, context) => {
     const { host, signal, requestApproval } = context;
@@ -140,7 +141,7 @@ export const listCsvBatchesTool = defineTool({
   name: 'list_csv_batches',
   toolClass: 'read',
   description: 'List recent CSV batches with their row counts by status.',
-  parameters: Type.Object({}),
+  parameters: obj({}),
   run: async (_args, { host }) => {
     requireBatches(host);
     const batches = await listFluxBatches({ limit: 10 });
@@ -152,9 +153,9 @@ export const inspectCsvBatchTool = defineTool({
   name: 'inspect_csv_batch',
   toolClass: 'read',
   description: 'Show a CSV batch: counts by status and a page of rows with their row ids, CSV row numbers, and status.',
-  parameters: Type.Object({
+  parameters: obj({
     batchId: idParameter,
-    offset: Type.Optional(Type.Integer({ minimum: 0 })),
+    offset: opt(int({ minimum: 0 })),
   }),
   run: async ({ batchId, offset = 0 }, { host }) => {
     requireBatches(host);
@@ -177,7 +178,7 @@ export const cancelCsvBatchTool = defineTool({
   name: 'cancel_csv_batch',
   toolClass: 'destructive',
   description: 'Stop a CSV batch. Rows already generated stay available. The user always confirms first.',
-  parameters: Type.Object({ batchId: idParameter }),
+  parameters: obj({ batchId: idParameter }),
   run: async ({ batchId }, { host, signal, requestApproval }) => {
     requireBatches(host);
     const batch = await getFluxBatch(batchId, { limit: 1 });
@@ -200,7 +201,7 @@ export const retryCsvRowTool = defineTool({
   name: 'retry_csv_row',
   toolClass: 'paid',
   description: 'Run one failed or needs-review CSV batch row again. A needs-review row may already have been charged once, so the card warns the user. The user approves the cost first.',
-  parameters: Type.Object({ batchId: idParameter, rowId: idParameter }),
+  parameters: obj({ batchId: idParameter, rowId: idParameter }),
   run: async ({ batchId, rowId }, { host, signal, requestApproval }) => {
     requireBatches(host);
     const row = await getFluxBatchRow(batchId, rowId);
@@ -233,7 +234,7 @@ export const showCsvResultTool = defineTool({
   name: 'show_csv_result',
   toolClass: 'free',
   description: 'Show a finished CSV batch row in the chat with buttons to add it to the canvas or download it.',
-  parameters: Type.Object({ batchId: idParameter, rowId: idParameter }),
+  parameters: obj({ batchId: idParameter, rowId: idParameter }),
   run: async ({ batchId, rowId }, { host }) => {
     requireBatches(host);
     const row = await getFluxBatchRow(batchId, rowId);

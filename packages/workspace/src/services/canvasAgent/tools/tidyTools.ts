@@ -1,4 +1,4 @@
-import { Type } from '@earendil-works/pi-ai';
+import { arr, obj, opt, str } from '@earendil-works/pi-schema';
 import { findUnknownIds } from '../canvasItems';
 import { AgentToolError, defineTool } from './defineTool';
 
@@ -8,8 +8,8 @@ export const deleteItemsTool = defineTool({
   name: 'delete_items',
   toolClass: 'destructive',
   description: 'Delete items from the canvas. The user always confirms first, even with auto-approve on. The deletion can be undone in one step.',
-  parameters: Type.Object({
-    ids: Type.Array(Type.String({ maxLength: 128 }), { minItems: 1, maxItems: MAX_DELETE_IDS }),
+  parameters: obj({
+    ids: arr(str({ maxLength: 128 }), { minItems: 1, maxItems: MAX_DELETE_IDS }),
   }),
   run: async ({ ids }, { host, signal, requestApproval }) => {
     const unique = [...new Set(ids)];
@@ -35,8 +35,8 @@ export const clearFailedJobsTool = defineTool({
   name: 'clear_failed_jobs',
   toolClass: 'destructive',
   description: 'Dismiss failed jobs from the queue list, which also drops their retry inputs. Pass jobIds to dismiss only those; otherwise every failed job is dismissed. The user always confirms first. This cannot be undone, but it never touches the canvas.',
-  parameters: Type.Object({
-    jobIds: Type.Optional(Type.Array(Type.String({ maxLength: 128 }), { maxItems: 100 })),
+  parameters: obj({
+    jobIds: opt(arr(str({ maxLength: 128 }), { maxItems: 100 })),
   }),
   run: async ({ jobIds }, { host, signal, requestApproval }) => {
     const failed = host.getSnapshot().jobs.filter(job => job.status === 'FAILED').map(job => job.id);

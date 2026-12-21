@@ -1,4 +1,5 @@
-import { Type } from 'typebox';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { obj, opt, str } from '@earendil-works/pi-schema';
 import type { ApprovalSummary } from '../transcriptTypes';
 import type { AgentBackupSummary, AgentReplaceRequest, AgentSafetyCopyOutcome, CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
@@ -74,9 +75,9 @@ export const replaceCanvasTool = defineTool({
   name: 'replace_canvas',
   toolClass: 'destructive',
   description: 'Replace the whole canvas with a saved backup ("restore_backup" with backupId from snapshot_file list_backups) or with a .bcsnap file the user picks ("open_file"), or close the open canvas file ("close"), which leaves an empty canvas with no file and does not quit the app. The app asks the user first, unless the canvas is empty. While a node runs it always asks: media it makes lands in the canvas that is then open, and text it is writing and steps that have not started are dropped. Before replacing, the current canvas is saved to Backups as a safety copy, unless it is empty or unchanged since it was opened or last copied; if that copy cannot be saved, nothing is replaced. Undo cannot bring the current canvas back, and undo history starts fresh.',
-  parameters: Type.Object({
-    action: Type.Union([Type.Literal('restore_backup'), Type.Literal('open_file'), Type.Literal('close')]),
-    backupId: Type.Optional(Type.String({ maxLength: 128 })),
+  parameters: obj({
+    action: StringEnum(['restore_backup', 'open_file', 'close'] as const),
+    backupId: opt(str({ maxLength: 128 })),
   }),
   run: async ({ action, backupId }, { host, signal, requestApproval }) => {
     assertCanvasIdle(host);

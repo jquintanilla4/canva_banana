@@ -1,9 +1,9 @@
-import { Type } from 'typebox';
+import { StringEnum } from '@earendil-works/pi-ai';
 import type { ResultCard } from '../transcriptTypes';
 import type { AgentNodeProblem, CanvasAgentHost } from '../types';
 import { AgentToolError } from './defineTool';
 
-export const literals = <T extends string>(values: readonly T[], description?: string) => Type.Unsafe<T>(Type.String({ enum: [...values], ...(description ? { description } : {}) }));
+export const literals = <T extends string>(values: readonly T[], description?: string) => StringEnum(values, description ? { description } : undefined);
 
 const seenProjects = new WeakMap<CanvasAgentHost, number>();
 

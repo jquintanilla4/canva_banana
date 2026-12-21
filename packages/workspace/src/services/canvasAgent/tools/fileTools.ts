@@ -1,4 +1,5 @@
-import { Type } from 'typebox';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { arr, obj, opt, str } from '@earendil-works/pi-schema';
 import type { CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
 import { assertKnownIds } from './paidRun';
@@ -60,10 +61,10 @@ export const canvasFilesTool = defineTool({
   name: 'canvas_files',
   toolClass: 'free',
   description: 'Move files between the canvas and the computer. download saves the original files of ids (or the selection) to the computer; several items arrive as one ZIP, and SVGs ask the user for a format. open_upload_picker opens the file picker so the user can add files; picked files appear on the canvas as new items. Browsers only open the picker right after the user clicks, so it may report needs_user_click: then ask the user to press Upload in the toolbar. choose_save_folder opens the folder picker for the autoDownload node nodeId, where only the user can choose; save_now saves what is wired into that node again, which is only needed when the user asks, since new results save by themselves.',
-  parameters: Type.Object({
-    action: Type.Union([Type.Literal('download'), Type.Literal('open_upload_picker'), Type.Literal('choose_save_folder'), Type.Literal('save_now')]),
-    nodeId: Type.Optional(Type.String({ maxLength: 128 })),
-    ids: Type.Optional(Type.Array(Type.String({ maxLength: 128 }), { minItems: 1, maxItems: MAX_DOWNLOAD_IDS })),
+  parameters: obj({
+    action: StringEnum(['download', 'open_upload_picker', 'choose_save_folder', 'save_now'] as const),
+    nodeId: opt(str({ maxLength: 128 })),
+    ids: opt(arr(str({ maxLength: 128 }), { minItems: 1, maxItems: MAX_DOWNLOAD_IDS })),
   }),
   run: async ({ action, ids, nodeId }, { host }) => {
     if (action === 'download') return download(host, ids);

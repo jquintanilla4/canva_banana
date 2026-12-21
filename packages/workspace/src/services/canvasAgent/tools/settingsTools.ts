@@ -1,4 +1,5 @@
-import { Type } from '@earendil-works/pi-ai';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { arr, obj, opt, str } from '@earendil-works/pi-schema';
 import type { AgentMode, AgentOption, AgentSettingsControl, CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
 import { collectGenerationInputIds } from '../runInputsDigest';
@@ -134,16 +135,16 @@ export const applySettingChanges = async (host: SettingsHost, settings: readonly
   return { applied, unsupported };
 };
 
-export const settingChangesParameter = Type.Optional(Type.Array(Type.Object({
-  control: Type.String({ maxLength: 120 }),
-  value: Type.String({ maxLength: 2000 }),
+export const settingChangesParameter = opt(arr(obj({
+  control: str({ maxLength: 120 }),
+  value: str({ maxLength: 2000 }),
 }), { maxItems: MAX_SETTING_CHANGES }));
 
 export const getGenerationSettingsTool = defineTool({
   name: 'get_generation_settings',
   toolClass: 'read',
   description: 'Read the prompt bar generation settings for the active model: mode, model, and each control with its id, value, and allowed options, or accepts for free values.',
-  parameters: Type.Object({}),
+  parameters: obj({}),
   run: (_params, { host }) => ({ result: describeSettings(host) }),
 });
 
@@ -173,11 +174,11 @@ export const setGenerationSettingsTool = defineTool({
   name: 'set_generation_settings',
   toolClass: 'free',
   description: 'Change the prompt bar generation settings. Switch mode, switch the model to an id from list_models, and set controls by the ids from get_generation_settings. fromItemId first loads the saved settings, inputs and prompt of an item, like the reuse-settings button. Then mode and model apply, then each setting in order.',
-  parameters: Type.Object({
-    mode: Type.Optional(Type.Union([Type.Literal('image'), Type.Literal('video')])),
-    modelId: Type.Optional(Type.String({ maxLength: 160 })),
+  parameters: obj({
+    mode: opt(StringEnum(['image', 'video'] as const)),
+    modelId: opt(str({ maxLength: 160 })),
     settings: settingChangesParameter,
-    fromItemId: Type.Optional(Type.String({ maxLength: 128 })),
+    fromItemId: opt(str({ maxLength: 128 })),
   }),
   run: async ({ mode, modelId, settings = [], fromItemId }, { host }) => {
     if (host.getSnapshot().provider !== 'fal') {

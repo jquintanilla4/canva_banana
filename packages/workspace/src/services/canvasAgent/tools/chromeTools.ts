@@ -1,4 +1,5 @@
-import { Type } from 'typebox';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { bool, int, obj, opt, str } from '@earendil-works/pi-schema';
 import type { EditStart } from '../../../hooks/useNodeEditSession';
 import { getPurposeDrawing, listItemPurposes, type NodeEditPurpose } from '../../nodeGraph/editTargets';
 import type { AgentDrawingChange, AgentNodeEditRequest, AgentPanel, AgentWorkspaceChange, CanvasAgentHost } from '../types';
@@ -226,24 +227,24 @@ export const appChromeTool = defineTool({
   name: 'app_chrome',
   toolClass: 'free',
   description: 'Control the app around the canvas the way the user would. "status" shows which panels are open, the open view, presentation mode, the language and the drawing tool. "open_panel"/"close_panel" open or close a panel (notes, queue, backups, debug_log, manage_keys, app_icon, jimeng_setup, about); windows like backups and manage_keys cover the chat until the user closes them, and you never see or set API keys. "set_presentation" turns presentation mode on or off; the chat is hidden while it is on. "set_language" changes the app language. "set_view_mode" switches between the canvas, the split view and the node view with viewMode, and focusItemId opens the node that made an item and dims everything that did not lead to it (an empty focusItemId clears that); highlighted in the result lists every node that stays bright, sources first. "set_node_view" changes the node view: showSettings true opens every node with its settings and false folds them all (for one node use edit_nodes fold or unfold). "set_map" sets the small overview map in the bottom right corner, in the canvas and the node view: map open or off. Use off when the user asks to minimize, hide or close it; the map button at the bottom right opens it again. "set_drawing" sets up the drawing tool for the user: appMode (CANVAS or ANNOTATE), tool (BRUSH and ERASE switch to ANNOTATE by themselves), brushSize and eraserSize (1-100), brushColor (#rrggbb). To draw strokes yourself, use draw_strokes. "start_node_edit" opens an editing tool for a node beside it, as its buttons do: nodeId with nodeTool mask (draw mask), regions or contextWindow on its source image, or freeSelect, crop, transform, svg or timeline on an item of the node (itemId); drawAgain clears the old drawing first. The user then draws. "finish_node_edit" is the Done button.',
-  parameters: Type.Object({
-    action: Type.Union([Type.Literal('status'), Type.Literal('open_panel'), Type.Literal('close_panel'), Type.Literal('set_presentation'), Type.Literal('set_language'), Type.Literal('set_drawing'), Type.Literal('set_view_mode'), Type.Literal('set_node_view'), Type.Literal('set_map'), Type.Literal('start_node_edit'), Type.Literal('finish_node_edit')]),
-    panel: Type.Optional(Type.Union([Type.Literal('notes'), Type.Literal('queue'), Type.Literal('backups'), Type.Literal('debug_log'), Type.Literal('manage_keys'), Type.Literal('app_icon'), Type.Literal('jimeng_setup'), Type.Literal('about')])),
-    enabled: Type.Optional(Type.Boolean()),
-    language: Type.Optional(Type.String({ maxLength: 16 })),
-    viewMode: Type.Optional(Type.Union([Type.Literal('canvas'), Type.Literal('split'), Type.Literal('nodes')])),
-    focusItemId: Type.Optional(Type.String({ maxLength: 128 })),
-    showSettings: Type.Optional(Type.Boolean()),
-    map: Type.Optional(Type.Union([Type.Literal('open'), Type.Literal('off')])),
-    nodeId: Type.Optional(Type.String({ maxLength: 200 })),
-    nodeTool: Type.Optional(Type.Unsafe<NodeEditPurpose>(Type.Union(NODE_EDIT_TOOLS.map(tool => Type.Literal(tool))))),
-    itemId: Type.Optional(Type.String({ maxLength: 200 })),
-    drawAgain: Type.Optional(Type.Boolean()),
-    appMode: Type.Optional(Type.Union([Type.Literal('CANVAS'), Type.Literal('ANNOTATE')])),
-    tool: Type.Optional(Type.Union([Type.Literal('SELECTION'), Type.Literal('FREE_SELECTION'), Type.Literal('PAN'), Type.Literal('NOTE'), Type.Literal('BOUNDING_BOXES'), Type.Literal('BRUSH'), Type.Literal('ERASE')])),
-    brushSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
-    eraserSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
-    brushColor: Type.Optional(Type.String({ maxLength: 7 })),
+  parameters: obj({
+    action: StringEnum(CHROME_ACTIONS),
+    panel: opt(StringEnum(['notes', 'queue', 'backups', 'debug_log', 'manage_keys', 'app_icon', 'jimeng_setup', 'about'] as const)),
+    enabled: opt(bool()),
+    language: opt(str({ maxLength: 16 })),
+    viewMode: opt(StringEnum(['canvas', 'split', 'nodes'] as const)),
+    focusItemId: opt(str({ maxLength: 128 })),
+    showSettings: opt(bool()),
+    map: opt(StringEnum(['open', 'off'] as const)),
+    nodeId: opt(str({ maxLength: 200 })),
+    nodeTool: opt(StringEnum(NODE_EDIT_TOOLS)),
+    itemId: opt(str({ maxLength: 200 })),
+    drawAgain: opt(bool()),
+    appMode: opt(StringEnum(['CANVAS', 'ANNOTATE'] as const)),
+    tool: opt(StringEnum(['SELECTION', 'FREE_SELECTION', 'PAN', 'NOTE', 'BOUNDING_BOXES', 'BRUSH', 'ERASE'] as const)),
+    brushSize: opt(int({ minimum: 1, maximum: 100 })),
+    eraserSize: opt(int({ minimum: 1, maximum: 100 })),
+    brushColor: opt(str({ maxLength: 7 })),
   }),
   run: async ({ action, panel, enabled, language, appMode, tool, brushSize, eraserSize, brushColor, viewMode, focusItemId, showSettings, map, nodeId, nodeTool, itemId, drawAgain }, { host }) => {
     const handlers: Record<ChromeAction, () => unknown> = {

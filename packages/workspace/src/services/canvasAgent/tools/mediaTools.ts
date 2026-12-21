@@ -1,4 +1,5 @@
-import { Type } from 'typebox';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { num, obj, opt, str } from '@earendil-works/pi-schema';
 import type { CanvasImage } from '../../../types';
 import type { FramePosition } from '../../videoFrame';
 import type { VideoFrameAction, VideoFrameRole } from '../../../utils/videoFrameRoles';
@@ -129,15 +130,15 @@ export const videoFrameTool = defineTool({
   name: 'video_frame',
   toolClass: 'free',
   description: 'Get a picture from a video, remove an assigned frame input, or download a trimmed copy. "capture" reads frame "first", "last" or "current" (what the canvas shows now), or atSeconds for a time. destination defaults to "canvas"; use "start", "end" or "reference" to add the picture and assign it to the active video model, or "download" to save the picture without adding it. It does not move or stop the video. "remove" clears itemId from role ("start", "end" or "reference") in the prompt bar without deleting the picture or changing other roles. "trim" downloads a copy between startSeconds and endSeconds without changing the original. "retry_last_frame" fetches the model\'s own last frame again for a video that list_items marks lastFrameMissing. Free.',
-  parameters: Type.Object({
-    action: Type.Union([Type.Literal('capture'), Type.Literal('remove'), Type.Literal('retry_last_frame'), Type.Literal('trim')]),
-    itemId: Type.String({ maxLength: 128 }),
-    frame: Type.Optional(Type.Union([Type.Literal('first'), Type.Literal('last'), Type.Literal('current')])),
-    atSeconds: Type.Optional(Type.Number({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
-    destination: Type.Optional(Type.Union([Type.Literal('canvas'), Type.Literal('start'), Type.Literal('end'), Type.Literal('reference'), Type.Literal('download')])),
-    role: Type.Optional(Type.Union([Type.Literal('start'), Type.Literal('end'), Type.Literal('reference')])),
-    startSeconds: Type.Optional(Type.Number({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
-    endSeconds: Type.Optional(Type.Number({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
+  parameters: obj({
+    action: StringEnum(['capture', 'remove', 'retry_last_frame', 'trim'] as const),
+    itemId: str({ maxLength: 128 }),
+    frame: opt(StringEnum(['first', 'last', 'current'] as const)),
+    atSeconds: opt(num({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
+    destination: opt(StringEnum(['canvas', 'start', 'end', 'reference', 'download'] as const)),
+    role: opt(StringEnum(['start', 'end', 'reference'] as const)),
+    startSeconds: opt(num({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
+    endSeconds: opt(num({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
   }),
   run: async ({ action, itemId, frame, atSeconds, destination, role, startSeconds, endSeconds }, { host, signal }) => {
     if (action === 'remove') return removeFrameInput(host, itemId, role);
@@ -181,10 +182,10 @@ export const mediaPlaybackTool = defineTool({
   name: 'media_playback',
   toolClass: 'free',
   description: 'Play, pause or move through a video or audio item on the canvas or in a node, for the user to watch or hear. "play" starts, from atSeconds when given; "pause" stops, and shows the moment at atSeconds when given; "seek" jumps to atSeconds without starting or stopping; "status" reads the position. Clips loop. In the node view the user can also point at a video to preview it without sound, which changes nothing and is not in status. You cannot hear sound; get_transcript reads speech. To look at or save one moment of a video, use video_frame instead. Free.',
-  parameters: Type.Object({
-    action: Type.Union([Type.Literal('status'), Type.Literal('play'), Type.Literal('pause'), Type.Literal('seek')]),
-    itemId: Type.String({ maxLength: 128 }),
-    atSeconds: Type.Optional(Type.Number({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
+  parameters: obj({
+    action: StringEnum(['status', 'play', 'pause', 'seek'] as const),
+    itemId: str({ maxLength: 128 }),
+    atSeconds: opt(num({ minimum: 0, maximum: MAX_CLIP_SECONDS })),
   }),
   run: async ({ action, itemId, atSeconds }, { host }) => {
     requirePlayback(host, itemId);

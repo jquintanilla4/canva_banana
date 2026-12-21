@@ -1,4 +1,5 @@
-import { Type } from 'typebox';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { arr, int, num, obj, opt, str } from '@earendil-works/pi-schema';
 import type { CanvasImage } from '../../../types';
 import { setImagesFavorite } from '../../../utils/favorites';
 import {
@@ -62,14 +63,14 @@ export const transformItemsTool = defineTool({
   name: 'transform_items',
   toolClass: 'free',
   description: `Move, resize or rotate items. x and y are the top-left corner in canvas units, as list_items reports. Give only width or only height to keep the aspect ratio; a resized item without x and y keeps its centre. Sizes run from ${MIN_ITEM_SIZE} to ${MAX_ITEM_SIZE}. rotationDegrees is absolute and clockwise. This changes how big an item is drawn, not its pixels. One undo reverts the whole call.`,
-  parameters: Type.Object({
-    changes: Type.Array(Type.Object({
-      id: Type.String({ maxLength: 128 }),
-      x: Type.Optional(Type.Number()),
-      y: Type.Optional(Type.Number()),
-      width: Type.Optional(Type.Number({ minimum: MIN_ITEM_SIZE, maximum: MAX_ITEM_SIZE })),
-      height: Type.Optional(Type.Number({ minimum: MIN_ITEM_SIZE, maximum: MAX_ITEM_SIZE })),
-      rotationDegrees: Type.Optional(Type.Number({ minimum: -360, maximum: 360 })),
+  parameters: obj({
+    changes: arr(obj({
+      id: str({ maxLength: 128 }),
+      x: opt(num()),
+      y: opt(num()),
+      width: opt(num({ minimum: MIN_ITEM_SIZE, maximum: MAX_ITEM_SIZE })),
+      height: opt(num({ minimum: MIN_ITEM_SIZE, maximum: MAX_ITEM_SIZE })),
+      rotationDegrees: opt(num({ minimum: -360, maximum: 360 })),
     }), { minItems: 1, maxItems: MAX_TRANSFORMS }),
   }),
   run: async ({ changes: requests }, { host }) => {
@@ -238,18 +239,18 @@ export const editItemsTool = defineTool({
   name: 'edit_items',
   toolClass: 'free',
   description: `Change items. duplicate places a copy of each item below it. reorder moves items in the drawing order: layer "front" or "back" puts them above or below everything, "forward" or "backward" moves them one step; this changes the "order" list_items reports, not when items were added. crop cuts each image to crop, given as fractions of the item from its top-left (0 to 1); GIFs keep the original and get a cropped still copy. resize_pixels changes the pixel size of the image file (up to ${MAX_PIXEL_SIZE}) and draws it at that size; give one side to keep the aspect ratio. Crop and resize work on images only, at most ${MAX_FILE_EDIT_IDS} at a time. add_favorite and remove_favorite set or clear the star on items. One undo reverts the whole call.`,
-  parameters: Type.Object({
-    action: Type.Union([Type.Literal('duplicate'), Type.Literal('reorder'), Type.Literal('crop'), Type.Literal('resize_pixels'), Type.Literal('add_favorite'), Type.Literal('remove_favorite')]),
-    ids: Type.Array(Type.String({ maxLength: 128 }), { minItems: 1, maxItems: MAX_EDIT_IDS }),
-    layer: Type.Optional(Type.Union([Type.Literal('front'), Type.Literal('back'), Type.Literal('forward'), Type.Literal('backward')])),
-    crop: Type.Optional(Type.Object({
-      left: Type.Number({ minimum: 0, maximum: 1 }),
-      top: Type.Number({ minimum: 0, maximum: 1 }),
-      width: Type.Number({ minimum: 0.01, maximum: 1 }),
-      height: Type.Number({ minimum: 0.01, maximum: 1 }),
+  parameters: obj({
+    action: StringEnum(['duplicate', 'reorder', 'crop', 'resize_pixels', 'add_favorite', 'remove_favorite'] as const),
+    ids: arr(str({ maxLength: 128 }), { minItems: 1, maxItems: MAX_EDIT_IDS }),
+    layer: opt(StringEnum(['front', 'back', 'forward', 'backward'] as const)),
+    crop: opt(obj({
+      left: num({ minimum: 0, maximum: 1 }),
+      top: num({ minimum: 0, maximum: 1 }),
+      width: num({ minimum: 0.01, maximum: 1 }),
+      height: num({ minimum: 0.01, maximum: 1 }),
     })),
-    pixelWidth: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_PIXEL_SIZE })),
-    pixelHeight: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_PIXEL_SIZE })),
+    pixelWidth: opt(int({ minimum: 1, maximum: MAX_PIXEL_SIZE })),
+    pixelHeight: opt(int({ minimum: 1, maximum: MAX_PIXEL_SIZE })),
   }),
   run: async ({ action, ids, layer, crop, pixelWidth, pixelHeight }, { host }) => {
     assertKnownIds(host, ids);

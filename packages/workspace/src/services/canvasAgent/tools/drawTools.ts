@@ -1,5 +1,5 @@
-import type { ImageContent } from '@earendil-works/pi-ai';
-import { Type } from 'typebox';
+import { StringEnum, type ImageContent } from '@earendil-works/pi-ai';
+import { arr, bool, num, obj, opt, str } from '@earendil-works/pi-schema';
 import { Tool, type CanvasImage, type FluxImageBoundingBox, type Path } from '../../../types';
 import { FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX_IMAGE_BOX_DESCRIPTION_MAX_LENGTH, FLUX_IMAGE_MAX_BOUNDING_BOXES, isFluxImageBoxLabel } from '../../flux3ImageConfig';
 import { buildStrokePath, eraserTouches, usesArea, type FractionArea, type StrokeRequest } from '../strokeShapes';
@@ -14,11 +14,11 @@ const MAX_STROKE_POINTS = 200;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const AREA_TOLERANCE = 0.0001;
 
-const areaSchema = Type.Object({
-  left: Type.Number({ minimum: 0, maximum: 1 }),
-  top: Type.Number({ minimum: 0, maximum: 1 }),
-  width: Type.Number({ minimum: 0.005, maximum: 1 }),
-  height: Type.Number({ minimum: 0.005, maximum: 1 }),
+const areaSchema = obj({
+  left: num({ minimum: 0, maximum: 1 }),
+  top: num({ minimum: 0, maximum: 1 }),
+  width: num({ minimum: 0.005, maximum: 1 }),
+  height: num({ minimum: 0.005, maximum: 1 }),
 });
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
@@ -77,7 +77,7 @@ export const viewGridTool = defineTool({
   name: 'view_grid',
   toolClass: 'read',
   description: 'Look at one picture with a numbered grid over it, to read positions for draw_strokes. The grid is only for you; it is not added to the picture. Call this before draw_strokes.',
-  parameters: Type.Object({ itemId: Type.String({ maxLength: 128 }) }),
+  parameters: obj({ itemId: str({ maxLength: 128 }) }),
   run: ({ itemId }, { host }) => {
     requirePicture(host, itemId);
     const { images } = gridPicture(host, itemId);
@@ -104,15 +104,15 @@ export const drawStrokesTool = defineTool({
   name: 'draw_strokes',
   toolClass: 'free',
   description: 'Draw brush strokes on a picture to mark what an image edit should change, the way the user does with the brush in Annotate mode. Positions are fractions of the picture from its top-left corner: 0 is the left or top edge, 1 the right or bottom edge. Call view_grid first to read the exact spot. The result shows the picture with the strokes and the grid, so check that each stroke is where it should be. shape "ellipse" and "rectangle" outline an area; "arrow" follows points from tail to tip; "freehand" follows points, and one point makes a dot. thickness is a fraction of the shorter side (0.01 when left out) and color is a hex colour (the user\'s brush colour when left out). erase: true rubs out strokes, never the picture: everything inside a rectangle or ellipse, or along the points. To correct a stroke you just drew, call undo_last_change and draw it again instead of erasing. New strokes join the ones already there. One undo reverts the whole call.',
-  parameters: Type.Object({
-    itemId: Type.String({ maxLength: 128 }),
-    strokes: Type.Array(Type.Object({
-      shape: Type.Union([Type.Literal('freehand'), Type.Literal('arrow'), Type.Literal('rectangle'), Type.Literal('ellipse')]),
-      points: Type.Optional(Type.Array(Type.Array(Type.Number({ minimum: 0, maximum: 1 }), { minItems: 2, maxItems: 2 }), { minItems: 1, maxItems: MAX_STROKE_POINTS })),
-      area: Type.Optional(areaSchema),
-      color: Type.Optional(Type.String({ maxLength: 7 })),
-      thickness: Type.Optional(Type.Number({ minimum: 0.001, maximum: 0.5 })),
-      erase: Type.Optional(Type.Boolean()),
+  parameters: obj({
+    itemId: str({ maxLength: 128 }),
+    strokes: arr(obj({
+      shape: StringEnum(['freehand', 'arrow', 'rectangle', 'ellipse'] as const),
+      points: opt(arr(arr(num({ minimum: 0, maximum: 1 }), { minItems: 2, maxItems: 2 }), { minItems: 1, maxItems: MAX_STROKE_POINTS })),
+      area: opt(areaSchema),
+      color: opt(str({ maxLength: 7 })),
+      thickness: opt(num({ minimum: 0.001, maximum: 0.5 })),
+      erase: opt(bool()),
     }), { minItems: 1, maxItems: MAX_STROKES }),
   }),
   run: async ({ itemId, strokes }, { host }) => {
@@ -261,15 +261,15 @@ export const boundingBoxesTool = defineTool({
   name: 'bounding_boxes',
   toolClass: 'free',
   description: `Place named boxes that say what to draw where in the next image, for image models that use them; list_models says which. "list" shows the boxes. "save" adds boxes or changes the ones whose label already exists: each has a label, a description of what appears there, and an area as fractions of the image (left and top 0 to 1 from its top-left corner, plus width and height); to change a box, give only what changes. "rename" changes one label to newLabel, in the prompt too. "delete" removes the boxes in labels, or all of them without labels. Choose such a model and the aspect ratio first, because the areas follow the image shape. Mention a box in the prompt as @label. At most ${FLUX_IMAGE_MAX_BOUNDING_BOXES} boxes. One undo reverts the whole call.`,
-  parameters: Type.Object({
-    action: Type.Union([Type.Literal('list'), Type.Literal('save'), Type.Literal('rename'), Type.Literal('delete')]),
-    boxes: Type.Optional(Type.Array(Type.Object({
-      label: Type.String({ maxLength: 65 }),
-      description: Type.Optional(Type.String({ maxLength: 1000 })),
-      area: Type.Optional(areaSchema),
+  parameters: obj({
+    action: StringEnum(['list', 'save', 'rename', 'delete'] as const),
+    boxes: opt(arr(obj({
+      label: str({ maxLength: 65 }),
+      description: opt(str({ maxLength: 1000 })),
+      area: opt(areaSchema),
     }), { maxItems: FLUX_IMAGE_MAX_BOUNDING_BOXES })),
-    labels: Type.Optional(Type.Array(Type.String({ maxLength: 65 }), { maxItems: FLUX_IMAGE_MAX_BOUNDING_BOXES })),
-    newLabel: Type.Optional(Type.String({ maxLength: 65 })),
+    labels: opt(arr(str({ maxLength: 65 }), { maxItems: FLUX_IMAGE_MAX_BOUNDING_BOXES })),
+    newLabel: opt(str({ maxLength: 65 })),
   }),
   run: async ({ action, boxes, labels, newLabel }, { host }) => {
     if (action === 'save') return saveBoxes(host, boxes);

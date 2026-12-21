@@ -1,4 +1,5 @@
-import { Type } from 'typebox';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { arr, bool, nullable, obj, opt } from '@earendil-works/pi-schema';
 import {
   CAMERA_BODIES,
   EMPTY_CAMERA_SELECTION,
@@ -9,8 +10,6 @@ import {
 } from '../../../utils/cameraSettings';
 import type { CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
-
-const literals = <T extends string>(values: readonly T[]) => Type.Unsafe<T>(Type.Union(values.map(value => Type.Literal(value))));
 
 const describeOptions = () => ({
   cameras: CAMERA_BODIES.map(({ id, label, description }) => ({ id, label, description })),
@@ -24,18 +23,18 @@ const describeCamera = (host: CanvasAgentHost) => {
 };
 
 export const cameraFields = {
-  cameraId: Type.Optional(Type.Union([literals(CAMERA_BODIES.map(option => option.id)), Type.Null()])),
-  lensId: Type.Optional(Type.Union([literals(LENS_FAMILIES.map(option => option.id)), Type.Null()])),
-  focalLengthIds: Type.Optional(Type.Array(literals(FOCAL_LENGTHS.map(option => option.id)), { maxItems: FOCAL_LENGTHS.length })),
+  cameraId: opt(nullable(StringEnum(CAMERA_BODIES.map(option => option.id)))),
+  lensId: opt(nullable(StringEnum(LENS_FAMILIES.map(option => option.id)))),
+  focalLengthIds: opt(arr(StringEnum(FOCAL_LENGTHS.map(option => option.id)), { maxItems: FOCAL_LENGTHS.length })),
 };
 
 export const cameraSettingsTool = defineTool({
   name: 'camera_settings',
   toolClass: 'free',
   description: 'Read or change the camera settings, which add a camera, lens and focal length description to the front of the prompt on models that support them. Without arguments it reads the current settings and the options. Given fields replace the current ones; clear empties everything first. null removes the camera or lens.',
-  parameters: Type.Object({
+  parameters: obj({
     ...cameraFields,
-    clear: Type.Optional(Type.Boolean()),
+    clear: opt(bool()),
   }),
   run: async ({ cameraId, lensId, focalLengthIds, clear }, { host }) => {
     const reading = cameraId === undefined && lensId === undefined && focalLengthIds === undefined && !clear;

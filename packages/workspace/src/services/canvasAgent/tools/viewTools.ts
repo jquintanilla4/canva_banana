@@ -1,4 +1,5 @@
-import { Type } from 'typebox';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { arr, bool, num, obj, opt, str, type Optional, type Schema } from '@earendil-works/pi-schema';
 import type { CanvasRect } from '../../../types';
 import { getNodeLod } from '../../nodeGraph/nodeViewport';
 import { describeCanvasItems } from '../canvasItems';
@@ -55,7 +56,7 @@ const describeNodeView = (host: CanvasAgentHost) => {
   };
 };
 
-const targetSchema = Type.Optional(Type.Union([Type.Literal('canvas'), Type.Literal('nodes')], {
+const targetSchema = opt(StringEnum(['canvas', 'nodes'] as const, {
   description: 'Which view to use. Left out, the view the user is working in.',
 }));
 
@@ -63,7 +64,7 @@ export const getViewTool = defineTool({
   name: 'get_view',
   toolClass: 'read',
   description: 'Read the current zoom, the canvas area on screen, which items are visible, and the view options. In the node view, read the zoom and the nodes on screen with the items they show.',
-  parameters: Type.Object({ target: targetSchema }),
+  parameters: obj({ target: targetSchema }),
   run: ({ target }, { host }) => {
     const view = (target ?? host.getWorkspaceView().activePane) === 'nodes' ? describeNodeView(host) : describeView(host);
     return { result: { ...view, options: host.getViewOptions() } };
@@ -108,10 +109,10 @@ export const setViewTool = defineTool({
   name: 'set_view',
   toolClass: 'free',
   description: 'Move the user\'s view: focus on items (by ids, or the selection when ids are left out; in the node view ids can also be node ids, for a node that shows no item yet), fit everything, zoom in or out one step, or set a zoom percentage. Works on the canvas or the node view. Free. It never changes the selection or the canvas. The position and zoom of the node view are stored in the project each time it is saved and come back when it opens; moving the view alone does not save the project.',
-  parameters: Type.Object({
-    action: Type.Union([Type.Literal('focus_items'), Type.Literal('fit_all'), Type.Literal('zoom_in'), Type.Literal('zoom_out'), Type.Literal('set_zoom')]),
-    ids: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: MAX_FOCUS_IDS })),
-    zoomPercent: Type.Optional(Type.Number({ minimum: 1, maximum: 1000, description: 'Zoom percentage from 10 to 1000 on the canvas, 1 to 200 in the node view.' })),
+  parameters: obj({
+    action: StringEnum(VIEW_ACTIONS),
+    ids: opt(arr(str({ maxLength: 200 }), { maxItems: MAX_FOCUS_IDS })),
+    zoomPercent: opt(num({ minimum: 1, maximum: 1000, description: 'Zoom percentage from 10 to 1000 on the canvas, 1 to 200 in the node view.' })),
     target: targetSchema,
   }),
   run: async ({ action, ids, zoomPercent, target }, { host }) => {
@@ -127,13 +128,13 @@ export const setViewTool = defineTool({
   },
 });
 
-const optionSchema = Object.fromEntries(AGENT_VIEW_OPTIONS.map(option => [option, Type.Optional(Type.Boolean())])) as Record<AgentViewOption, ReturnType<typeof Type.Optional<ReturnType<typeof Type.Boolean>>>>;
+const optionSchema = Object.fromEntries(AGENT_VIEW_OPTIONS.map(option => [option, opt(bool())])) as Record<AgentViewOption, Optional<Schema<boolean>>>;
 
 export const setViewOptionsTool = defineTool({
   name: 'set_view_options',
   toolClass: 'free',
   description: 'Turn view options on or off: metadataOverlay (the prompt and model over items, on the canvas and in the node view), fileNames (the open file name), trackpadMode (trackpad-style zoom and pan), zoomBadge (the zoom percentage badge). Sound Captions has its own tool in the captions group.',
-  parameters: Type.Object(optionSchema),
+  parameters: obj(optionSchema),
   run: async (params, { host }) => {
     const changes = AGENT_VIEW_OPTIONS.flatMap(option => (typeof params[option] === 'boolean' ? [[option, params[option] as boolean] as const] : []));
     if (changes.length === 0) throw new AgentToolError('no_change_requested', 'Pass at least one option to change.', { options: AGENT_VIEW_OPTIONS });

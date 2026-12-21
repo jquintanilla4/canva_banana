@@ -1,29 +1,31 @@
-import { Type } from 'typebox';
+import { StringEnum } from '@earendil-works/pi-ai';
+import { arr, bool, int, num, obj, opt, str, unsafe, type Static } from '@earendil-works/pi-schema';
 import { AgentToolError, defineTool } from './defineTool';
 import { assertCanvasIdle, commitPrepared } from './editTools';
 import { assertKnownIds } from './paidRun';
 
-const itemId = Type.String({ maxLength: 128 });
-const color = Type.String({ pattern: '^#[0-9a-fA-F]{6}$' });
+const itemId = str({ maxLength: 128 });
+const color = str({ pattern: '^#[0-9a-fA-F]{6}$' });
+const svgLayerEditSchema = obj({
+  id: int({ minimum: 1 }),
+  text: opt(str()),
+  fill: opt(color),
+  stroke: opt(color),
+  visible: opt(bool()),
+  opacity: opt(num({ minimum: 0, maximum: 1 })),
+  dx: opt(num()),
+  dy: opt(num()),
+  order: opt(StringEnum(['forward', 'backward'] as const)),
+});
 
 export const editSvgLayersTool = defineTool({
   name: 'edit_svg_layers',
   toolClass: 'destructive',
   description: 'Edit SVG layers locally in place after approval. Use revision and numeric layer IDs from list_items with svgLayersOf set to the canvas item id. Set text on a text leaf, fill or stroke on a shape or text (#RRGGBB), opacity (0–1), visibility, relative dx/dy in parent SVG units, or order within siblings. One undo restores the SVG. No paid generation.',
-  parameters: Type.Object({
+  parameters: obj({
     id: itemId,
-    revision: Type.Integer({ minimum: 1 }),
-    edits: Type.Array(Type.Object({
-      id: Type.Integer({ minimum: 1 }),
-      text: Type.Optional(Type.String()),
-      fill: Type.Optional(color),
-      stroke: Type.Optional(color),
-      visible: Type.Optional(Type.Boolean()),
-      opacity: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
-      dx: Type.Optional(Type.Number()),
-      dy: Type.Optional(Type.Number()),
-      order: Type.Optional(Type.Union([Type.Literal('forward'), Type.Literal('backward')])),
-    }, { additionalProperties: false, minProperties: 2 }), { minItems: 1, maxItems: 100 }),
+    revision: int({ minimum: 1 }),
+    edits: arr(unsafe<Static<typeof svgLayerEditSchema>>({ ...svgLayerEditSchema, minProperties: 2 }), { minItems: 1, maxItems: 100 }),
   }),
   run: async ({ id, revision, edits }, { host, requestApproval, signal }) => {
     assertKnownIds(host, [id]);

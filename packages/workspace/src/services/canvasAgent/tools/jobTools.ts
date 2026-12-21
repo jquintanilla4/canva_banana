@@ -1,4 +1,4 @@
-import { Type } from '@earendil-works/pi-ai';
+import { arr, int, obj, opt, str } from '@earendil-works/pi-schema';
 import type { FalQueueJob } from '../../../types';
 import type { CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
@@ -46,9 +46,9 @@ export const waitForJobsTool = defineTool({
   name: 'wait_for_jobs',
   toolClass: 'read',
   description: 'Wait until the given generation jobs finish, or until the timeout passes. Returns each job with its status and the media ids it placed on the canvas.',
-  parameters: Type.Object({
-    jobIds: Type.Array(Type.String({ maxLength: 128 }), { minItems: 1, maxItems: MAX_WAIT_JOBS }),
-    timeoutSeconds: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_WAIT_SECONDS })),
+  parameters: obj({
+    jobIds: arr(str({ maxLength: 128 }), { minItems: 1, maxItems: MAX_WAIT_JOBS }),
+    timeoutSeconds: opt(int({ minimum: 1, maximum: MAX_WAIT_SECONDS })),
   }),
   run: async ({ jobIds, timeoutSeconds = DEFAULT_WAIT_SECONDS }, { host, signal }) => {
     const deadline = Date.now() + timeoutSeconds * 1000;
@@ -65,8 +65,8 @@ export const retryJobTool = defineTool({
   name: 'retry_job',
   toolClass: 'paid',
   description: 'Run a failed generation job again with its original inputs. The user approves the cost first.',
-  parameters: Type.Object({
-    jobId: Type.String({ maxLength: 128 }),
+  parameters: obj({
+    jobId: str({ maxLength: 128 }),
   }),
   run: ({ jobId }, context) => runPaidTool(async () => {
     const { host } = context;

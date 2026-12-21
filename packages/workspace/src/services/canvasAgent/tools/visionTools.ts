@@ -1,4 +1,4 @@
-import { Type } from '@earendil-works/pi-ai';
+import { arr, obj, str } from '@earendil-works/pi-schema';
 import type { ImageContent } from '@earendil-works/pi-ai';
 import { describeCanvasItem } from '../canvasItems';
 import { AgentToolError, defineTool } from './defineTool';
@@ -9,8 +9,8 @@ export const viewItemsTool = defineTool({
   name: 'view_items',
   toolClass: 'read',
   description: `Look at up to ${MAX_VIEW_ITEMS} canvas items. Returns their details and a small picture of each, in the same order. Videos show their current frame, and a video that has not loaded returns details only. Only the most recent pictures stay visible to you, so call this again to look at earlier items.`,
-  parameters: Type.Object({
-    ids: Type.Array(Type.String({ maxLength: 128 }), { minItems: 1, maxItems: MAX_VIEW_ITEMS }),
+  parameters: obj({
+    ids: arr(str({ maxLength: 128 }), { minItems: 1, maxItems: MAX_VIEW_ITEMS }),
   }),
   run: ({ ids }, { host }) => {
     const unique = [...new Set(ids)].slice(0, MAX_VIEW_ITEMS);

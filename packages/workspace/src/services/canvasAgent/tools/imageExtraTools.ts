@@ -1,5 +1,5 @@
 import { editSvgLayersTool } from './svgLayerTools';
-import { Type } from 'typebox';
+import { obj, opt, str } from '@earendil-works/pi-schema';
 import type { CanvasImage } from '../../../types';
 import type { CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
@@ -26,10 +26,10 @@ export const layerizeImageTool = defineTool({
   name: 'layerize_image',
   toolClass: 'paid',
   description: 'Split an image into separate layers placed on the canvas, as the prompt bar\'s Layerize button does. It uses a model that can layerize: the active one if it can, otherwise the first that can, or modelId. An optional prompt guides the split. This costs money and asks the user first.',
-  parameters: Type.Object({
-    sourceId: Type.String({ maxLength: 128 }),
-    prompt: Type.Optional(Type.String({ maxLength: MAX_PROMPT_CHARS })),
-    modelId: Type.Optional(Type.String({ maxLength: 200 })),
+  parameters: obj({
+    sourceId: str({ maxLength: 128 }),
+    prompt: opt(str({ maxLength: MAX_PROMPT_CHARS })),
+    modelId: opt(str({ maxLength: 200 })),
   }),
   run: ({ sourceId, prompt, modelId }, context) => runPaidTool(async () => {
     const { host } = context;
@@ -69,7 +69,7 @@ export const removeBackgroundTool = defineTool({
   name: 'remove_background',
   toolClass: 'paid',
   description: 'Remove the background of an image, as the item\'s background removal button does. SVG and GIF images get a new copy beside them; other images change in place. One undo reverts it. This costs money and asks the user first.',
-  parameters: Type.Object({ id: Type.String({ maxLength: 128 }) }),
+  parameters: obj({ id: str({ maxLength: 128 }) }),
   run: async ({ id }, context) => {
     const { host } = context;
     assertKnownIds(host, [id]);
