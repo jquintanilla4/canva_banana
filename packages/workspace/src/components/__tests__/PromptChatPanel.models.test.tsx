@@ -15,9 +15,9 @@ const modelService = vi.hoisted(() => ({ fetchCanvasAgentModels: vi.fn() }));
 vi.mock('../../services/canvasAgent/agentModels', () => modelService);
 
 const MODEL_LIST = {
-  defaultModelId: 'deepseek/deepseek-v4.1-flash',
+  defaultModelId: 'deepseek/deepseek-v4.1-flash-1214',
   models: [
-    { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: DeepSeek V4.1 Flash', recommended: true, inputPrice: 0.05, outputPrice: 0.48, contextLength: 1048576 },
+    { id: 'deepseek/deepseek-v4.1-flash-1214', name: 'DeepSeek: DeepSeek V4.1 Flash 1214', recommended: true, inputPrice: 0.05, outputPrice: 0.48, contextLength: 1048576 },
     { id: 'anthropic/claude-haiku-5.5', name: 'Anthropic: Claude Haiku 5.5', recommended: false, inputPrice: 0.1, outputPrice: 0.5, contextLength: 1000000 },
     { id: 'vendor/free-vision', name: 'Vendor: Free Vision', recommended: false, inputPrice: 0, outputPrice: 0, contextLength: 32000 },
   ],
@@ -42,13 +42,13 @@ describe('PromptChatPanel model picker', () => {
     cleanup();
   });
 
-  it('defaults to DeepSeek V4.1 Flash and sends with a model found by search', async () => {
+  it('defaults to DeepSeek V4.1 Flash 1214 and sends with a model found by search', async () => {
     modelService.fetchCanvasAgentModels.mockResolvedValue(MODEL_LIST);
     agentScript.queue(reply('first'), reply('second'));
     renderPanel();
 
     const picker = await screen.findByRole('button', { name: 'Assistant model' });
-    await waitFor(() => expect(picker.textContent).toBe('DeepSeek V4.1 Flash'));
+    await waitFor(() => expect(picker.textContent).toBe('DeepSeek V4.1 Flash 1214'));
     sendMessage('Hello');
     expect(await screen.findByText('first')).toBeTruthy();
 
@@ -69,7 +69,7 @@ describe('PromptChatPanel model picker', () => {
     expect(picker.textContent).toBe('Claude Haiku 5.5');
     sendMessage('Again');
     expect(await screen.findByText('second')).toBeTruthy();
-    expect(agentScript.modelIds).toEqual(['deepseek/deepseek-v4.1-flash', 'anthropic/claude-haiku-5.5']);
+    expect(agentScript.modelIds).toEqual(['deepseek/deepseek-v4.1-flash-1214', 'anthropic/claude-haiku-5.5']);
   });
 
   it('moves a chat off a model that is no longer offered', async () => {
@@ -84,17 +84,17 @@ describe('PromptChatPanel model picker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
     fireEvent.click(await screen.findByText('Old chat'));
     const picker = screen.getByRole('button', { name: 'Assistant model' });
-    await waitFor(() => expect(picker.textContent).toBe('DeepSeek V4.1 Flash'));
+    await waitFor(() => expect(picker.textContent).toBe('DeepSeek V4.1 Flash 1214'));
     sendMessage('Continue');
     expect(await screen.findByText('ok')).toBeTruthy();
-    expect(agentScript.modelIds).toEqual(['deepseek/deepseek-v4.1-flash']);
+    expect(agentScript.modelIds).toEqual(['deepseek/deepseek-v4.1-flash-1214']);
   });
 
   it('ignores Enter while an input method is composing and returns focus on Escape', async () => {
     modelService.fetchCanvasAgentModels.mockResolvedValue(MODEL_LIST);
     renderPanel();
     const picker = await screen.findByRole('button', { name: 'Assistant model' });
-    await waitFor(() => expect(picker.textContent).toBe('DeepSeek V4.1 Flash'));
+    await waitFor(() => expect(picker.textContent).toBe('DeepSeek V4.1 Flash 1214'));
 
     fireEvent.click(picker);
     const search = screen.getByRole('combobox', { name: 'Search models' });
@@ -102,7 +102,7 @@ describe('PromptChatPanel model picker', () => {
     fireEvent.change(search, { target: { value: 'haiku' } });
     fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
     expect(screen.getByRole('dialog', { name: 'Assistant model' })).toBeTruthy();
-    expect(picker.textContent).toBe('DeepSeek V4.1 Flash');
+    expect(picker.textContent).toBe('DeepSeek V4.1 Flash 1214');
 
     fireEvent.keyDown(search, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -117,7 +117,7 @@ describe('PromptChatPanel model picker', () => {
       .mockResolvedValueOnce({ ...MODEL_LIST, models: [...MODEL_LIST.models, { id: 'vendor/new-model', name: 'Vendor: New Model', recommended: false, inputPrice: 1, outputPrice: 2, contextLength: 1000 }] });
     renderPanel();
     const picker = await screen.findByRole('button', { name: 'Assistant model' });
-    await waitFor(() => expect(picker.textContent).toBe('DeepSeek V4.1 Flash'));
+    await waitFor(() => expect(picker.textContent).toBe('DeepSeek V4.1 Flash 1214'));
 
     fireEvent.click(picker);
     expect(screen.getAllByRole('option')).toHaveLength(3);

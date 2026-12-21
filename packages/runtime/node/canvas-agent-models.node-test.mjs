@@ -98,9 +98,20 @@ test('maps OpenRouter reasoning efforts so mandatory reasoning is never turned o
   const plain = toGenericPiModel(entry('a/plain'));
   assert.equal(plain.reasoning, false);
   assert.equal(plain.thinkingLevelMap, undefined);
+  assert.equal(plain.compat.requiresReasoningContentOnAssistantMessages, undefined);
+  assert.equal(optional.compat.requiresReasoningContentOnAssistantMessages, undefined);
+
+  const deepseek = toGenericPiModel(entry(DEFAULT_CANVAS_AGENT_MODEL_ID, {
+    supported_parameters: ['tools', 'reasoning'],
+    reasoning: { mandatory: false, supported_efforts: ['max', 'high', 'low', 'none'] },
+  }));
+  assert.equal(deepseek.compat.requiresReasoningContentOnAssistantMessages, true);
+
+  const deepseekPlain = toGenericPiModel(entry('deepseek/deepseek-chat-plain'));
+  assert.equal(deepseekPlain.compat.requiresReasoningContentOnAssistantMessages, undefined);
 });
 
-test('prefers DeepSeek V4.1 Flash as the default and falls back to the first model', async () => {
+test('prefers DeepSeek V4.1 Flash 1214 as the default and falls back to the first model', async () => {
   const withDefault = createCanvasAgentModelCatalog(scriptedFetch([[entry('z/last'), entry(DEFAULT_CANVAS_AGENT_MODEL_ID)]]));
   assert.equal((await withDefault.list('k')).defaultModelId, DEFAULT_CANVAS_AGENT_MODEL_ID);
   const without = createCanvasAgentModelCatalog(scriptedFetch([[entry('z/last'), entry('b/first', { name: 'Alpha' })]]));
@@ -115,7 +126,7 @@ test('lists recommended models first in their recommended order, then the rest b
     entry('google/gemini-4-hydrogen', { name: 'Google: Gemini 4 Hydrogen' }),
     entry('a/alpha', { name: 'Alpha' }),
     entry('tencent/hy4-flash', { name: 'Tencent: Hy4 Flash' }),
-    entry(DEFAULT_CANVAS_AGENT_MODEL_ID, { name: 'DeepSeek: DeepSeek V4.1 Flash' }),
+    entry(DEFAULT_CANVAS_AGENT_MODEL_ID, { name: 'DeepSeek: DeepSeek V4.1 Flash 1214' }),
   ]]));
   const { models } = await catalog.list('k');
   assert.deepEqual(models.map(model => [model.id, model.recommended]), [

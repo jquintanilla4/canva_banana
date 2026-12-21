@@ -4,7 +4,7 @@ import { DEFAULT_CANVAS_AGENT_MODEL_ID } from '../services/openRouterChatService
 const USAGE = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 
 const WRITING_MODELS = [
-  { id: DEFAULT_CANVAS_AGENT_MODEL_ID, name: 'DeepSeek: DeepSeek V4.1 Flash', recommended: true, inputPrice: 0.1, outputPrice: 0.2 },
+  { id: DEFAULT_CANVAS_AGENT_MODEL_ID, name: 'DeepSeek: DeepSeek V4.1 Flash 1214', recommended: true, inputPrice: 0.1, outputPrice: 0.2 },
   { id: 'vendor/second', name: 'Vendor: Second Writer', recommended: false, inputPrice: 1, outputPrice: 2 },
 ];
 

@@ -533,7 +533,7 @@ test('desktop-origin assistant model list requires the launch token and lists on
       calls.push({ url: String(url), authorization: options.headers.authorization });
       return new Response(JSON.stringify({
         data: [
-          openRouterModel('deepseek/deepseek-v4.1-flash'),
+          openRouterModel('deepseek/deepseek-v4.1-flash-1214'),
           openRouterModel('vendor/text-only', { architecture: { input_modalities: ['text'], output_modalities: ['text'] } }),
           openRouterModel('vendor/no-tools', { supported_parameters: ['max_tokens'] }),
           openRouterModel('vendor/vision:batch', { endpoints: ['/api/v1/batches'] }),
@@ -553,10 +553,10 @@ test('desktop-origin assistant model list requires the launch token and lists on
 
     assert.equal(rejectedResponse.status, 403);
     assert.equal(acceptedResponse.status, 200);
-    assert.equal(body.defaultModelId, 'deepseek/deepseek-v4.1-flash');
-    assert.deepEqual(body.models.map(model => model.id), ['deepseek/deepseek-v4.1-flash', 'vendor/another-vision']);
+    assert.equal(body.defaultModelId, 'deepseek/deepseek-v4.1-flash-1214');
+    assert.deepEqual(body.models.map(model => model.id), ['deepseek/deepseek-v4.1-flash-1214', 'vendor/another-vision']);
     assert.deepEqual(body.models[0], {
-      id: 'deepseek/deepseek-v4.1-flash', recommended: true, name: 'Test: deepseek/deepseek-v4.1-flash', inputPrice: 0.05, outputPrice: 0.48, contextLength: 1048576,
+      id: 'deepseek/deepseek-v4.1-flash-1214', recommended: true, name: 'Test: deepseek/deepseek-v4.1-flash-1214', inputPrice: 0.05, outputPrice: 0.48, contextLength: 1048576,
     });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/models/user');

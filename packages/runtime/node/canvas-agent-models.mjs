@@ -1,5 +1,5 @@
 export const CANVAS_AGENT_MODELS_PATH = '/api/canvas-agent/models';
-export const DEFAULT_CANVAS_AGENT_MODEL_ID = 'deepseek/deepseek-v4.1-flash';
+export const DEFAULT_CANVAS_AGENT_MODEL_ID = 'deepseek/deepseek-v4.1-flash-1214';
 export const RECOMMENDED_CANVAS_AGENT_MODEL_IDS = Object.freeze([
   DEFAULT_CANVAS_AGENT_MODEL_ID,
   'z-ai/glm-5.3-flash',
@@ -74,6 +74,8 @@ export const toThinkingLevelMap = (entry) => {
 
 const supportsReasoning = (entry) => stringList(entry.supported_parameters).includes('reasoning') || reasoningInfo(entry).mandatory === true;
 
+const requiresReasoningContent = (entry) => supportsReasoning(entry) && /^~?deepseek\//.test(entry.id);
+
 export const toGenericPiModel = (entry) => ({
   type: 'chat',
   id: entry.id,
@@ -92,7 +94,13 @@ export const toGenericPiModel = (entry) => ({
   },
   contextWindow: Number(entry.top_provider?.context_length || entry.context_length) || FALLBACK_CONTEXT_WINDOW,
   maxTokens: Number(entry.top_provider?.max_completion_tokens) || FALLBACK_MAX_TOKENS,
-  compat: { supportsDeveloperRole: false, thinkingFormat: 'openrouter', supportsStrictMode: true, sendSessionAffinityHeaders: true },
+  compat: {
+    supportsDeveloperRole: false,
+    thinkingFormat: 'openrouter',
+    supportsStrictMode: true,
+    sendSessionAffinityHeaders: true,
+    ...(requiresReasoningContent(entry) ? { requiresReasoningContentOnAssistantMessages: true } : {}),
+  },
 });
 
 const fetchUserModels = async (fetchImpl, apiKey) => {

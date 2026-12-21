@@ -1,7 +1,7 @@
 export const OPENROUTER_MAX_CHAT_MESSAGES = 40;
 export const OPENROUTER_MAX_MESSAGE_CHARS = 12000;
 
-export const DEFAULT_CANVAS_AGENT_MODEL_ID = 'deepseek/deepseek-v4.1-flash';
+export const DEFAULT_CANVAS_AGENT_MODEL_ID = 'deepseek/deepseek-v4.1-flash-1214';
 const MAX_MODEL_ID_CHARS = 160;
 const MODEL_ID_PATTERN = /^~?[a-z0-9][\w.-]*\/[\w.:-]+$/i;
 
