@@ -24,12 +24,12 @@
     "make:win": "node scripts/package-win-app.mjs make"
   },
   "devDependencies": {
-    "@electron-forge/cli": "^8.0.1",
-    "@electron-forge/maker-squirrel": "^8.0.1",
-    "@electron-forge/maker-zip": "^8.0.1",
-    "@electron-forge/plugin-auto-unpack-natives": "^8.0.1",
+    "@electron-forge/cli": "^8.1.2",
+    "@electron-forge/maker-squirrel": "^8.1.2",
+    "@electron-forge/maker-zip": "^8.1.2",
+    "@electron-forge/plugin-auto-unpack-natives": "^8.1.2",
     "@electron/notarize": "^3.1.2",
     "@electron/packager": "^20.3.1",
-    "electron": "^45.7.0"
+    "electron": "^45.8.2"
   }
 }
