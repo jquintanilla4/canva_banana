@@ -111,7 +111,11 @@ Different features use different AI providers. You only need credentials for the
 | TokenHub Seedance 2.0 and 2.5 | `TOKENHUB_API_KEY`. Uploaded frames and references also use `VOLCENGINE_ACCESS_KEY`, `VOLCENGINE_SECRET_KEY`, and your TOS bucket. |
 | Jimeng video and Seedream image models | Complete the Jimeng Canvas setup shown inside the app. Available models depend on your account catalog. |
 
-In the desktop app, open Settings and enter the credentials there. For browser development, create a file named `.env.local` in the project folder and add each credential on its own line:
+On desktop, open **Manage Keys**. Choose **Add key** to name a key. Open the active key menu to switch, edit, remove or add another key for that service. Existing credentials appear as **Default** until you rename them. Choose **Apply Settings** to use your changes across the app. Removing a key here leaves it valid with the provider.
+
+**Volcengine (Ark)** keeps the Ark API key and upload credentials together under one name. Switching entries switches all three fields. Under **Advanced**, you can set the TOS bucket and region, TokenHub base URL and Jimeng Canvas CLI path. These settings apply across keys.
+
+Development builds keep the active credentials and additional named keys in the local `.env.local` file in plain text. Keep this file private. For browser development, create it in the project folder and add each credential on its own line.
 
 ```text
 GEMINI_API_KEY=your_key_here

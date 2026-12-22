@@ -11,8 +11,8 @@ from dotenv import dotenv_values, load_dotenv
 _TOKENHUB_DEFAULT_BASE_URL = "https://tokenhub.ctclouds.com/v1"
 _DEFAULT_TOS_BUCKET = "seedance-assets"
 _DEFAULT_TOS_REGION = "cn-beijing"
-_TOKENHUB_DEV_KEYS = ("TOKENHUB_API_KEY", "TOKENHUB_BASE_URL", "VOLCENGINE_ACCESS_KEY", "VOLCENGINE_SECRET_KEY", "TOS_BUCKET_NAME", "TOS_REGION")
-_tokenhub_shell_settings = {key: os.environ[key] for key in _TOKENHUB_DEV_KEYS if key in os.environ}
+_PROVIDER_DEV_KEYS = ("ARK_API_KEY", "TOKENHUB_API_KEY", "TOKENHUB_BASE_URL", "VOLCENGINE_ACCESS_KEY", "VOLCENGINE_SECRET_KEY", "TOS_BUCKET_NAME", "TOS_REGION")
+_provider_shell_settings = {key: os.environ[key] for key in _PROVIDER_DEV_KEYS if key in os.environ}
 
 
 def _read_int(name: str, default: int) -> int:
@@ -89,7 +89,8 @@ def get_settings() -> Settings:
     )
 
 
-def get_tokenhub_settings(settings: Settings) -> Settings:
+def get_provider_settings() -> Settings:
+    settings = get_settings()
     env_dir = os.environ.get("CANVA_BANANA_ENV_DIR", "").strip()
     if not env_dir or os.environ.get("CANVA_BANANA_DEV_TOKENHUB_ENV") != "1":
         return settings
@@ -97,10 +98,11 @@ def get_tokenhub_settings(settings: Settings) -> Settings:
     values = {
         **dotenv_values(root / ".env", interpolate=False),
         **dotenv_values(root / ".env.local", interpolate=False),
-        **_tokenhub_shell_settings,
+        **_provider_shell_settings,
     }
     return replace(
         settings,
+        ark_api_key=(values.get("ARK_API_KEY") or "").strip(),
         tokenhub_api_key=(values.get("TOKENHUB_API_KEY") or "").strip(),
         tokenhub_base_url=(values.get("TOKENHUB_BASE_URL") or "").strip() or _TOKENHUB_DEFAULT_BASE_URL,
         volcengine_access_key=(values.get("VOLCENGINE_ACCESS_KEY") or "").strip(),

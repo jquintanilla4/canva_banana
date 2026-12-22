@@ -10,7 +10,7 @@ from volcenginesdkarkruntime import Ark
 from volcenginesdkarkruntime._exceptions import ArkAPIError, ArkAPIStatusError
 from volcenginesdkarkruntime.types.content_generation.content_generation_task_id import ContentGenerationTaskID
 
-from uvpython_service.config import Settings, get_settings, get_tokenhub_settings
+from uvpython_service.config import Settings, get_provider_settings as get_settings
 from uvpython_service.media import media_to_data_url, upload_video_to_tos, upload_media_to_tos
 from uvpython_service.models import (
     MediaInput,
@@ -418,9 +418,8 @@ def _execute_job(job_id: str, payload: SeedanceJobPayload, settings: Settings | 
 
 def create_job(payload: SeedanceJobPayload) -> JobState:
     _validate_payload(payload)  # Reject invalid jobs before the worker starts and before temp files linger.
-    settings = None
+    settings = get_settings()
     if is_tokenhub(payload.model_id):
-        settings = get_tokenhub_settings(get_settings())
         validate_configuration(settings, has_media=bool(payload.iter_media_inputs()))
     job_id = str(uuid4())  # Local queue id shown in the frontend list.
     created_at = _now_ms()
@@ -507,7 +506,7 @@ def resume_tokenhub_job(job_id: str) -> JobState | None:
     if job.status != "FAILED" or job.remote_failure or not job.remote_task_id:
         return job
 
-    settings = get_tokenhub_settings(get_settings())
+    settings = get_settings()
     client = TokenHubClient(settings)
     resumed = job_store.update(
         job_id,

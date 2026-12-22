@@ -72,8 +72,24 @@ export type DesktopSecretStorageStatus = {
   storeReadFailed?: boolean;
 };
 
+export type DesktopKeyService = Extract<DesktopSettingsKey, `${string}_API_KEY`>;
+export type DesktopKeyProfile = {
+  id: string;
+  name: string;
+  fields: DesktopSettingsKey[];
+  suffix: string;
+};
+
+export type DesktopKeyGroup = {
+  activeId: string;
+  entries: DesktopKeyProfile[];
+  fields: DesktopSettingsKey[];
+  mode?: 'shell' | 'locked' | 'unreadable' | 'session';
+};
+
 export type DesktopSettingsStatus = {
   configPath: string;
+  profiles: Partial<Record<DesktopKeyService, DesktopKeyGroup>>;
   fields: Record<DesktopSettingsKey, DesktopSettingsFieldStatus>;
   missingKeys: DesktopSettingsKey[];
   isPackaged: boolean;
@@ -83,7 +99,19 @@ export type DesktopSettingsStatus = {
 
 type DesktopSettingsChange = DesktopSettingsStatus & { notApplied?: true };
 
-export type DesktopSettingsPayload = Partial<Record<DesktopSettingsKey, string>>;
+export type DesktopSettingValues = Partial<Record<DesktopSettingsKey, string>>;
+export type DesktopAdvancedKey = Exclude<DesktopSettingsKey, `${string}_KEY`>;
+export type DesktopSettingsPayload = Pick<DesktopSettingValues, DesktopAdvancedKey> & {
+  keyChanges?: {
+    service: DesktopKeyService;
+    activeId: string;
+    entries: { id: string; name: string; values?: DesktopSettingValues; clearFields?: DesktopSettingsKey[] }[];
+    removed: string[];
+    temporary?: true;
+    reset?: true;
+  }[];
+  clearFields?: DesktopSettingsKey[];
+};
 
 export type DesktopFileMenuCommand =
   | 'importSnapshot'
@@ -239,7 +267,6 @@ declare global {
       chatGPT?: ChatGPTBridge;
       getSettingsStatus?: () => Promise<DesktopSettingsStatus>;
       saveSettings?: (payload: DesktopSettingsPayload) => Promise<DesktopSettingsChange>;
-      clearSettings?: (keys: DesktopSettingsKey[]) => Promise<DesktopSettingsChange>;
       restartServices?: () => Promise<DesktopSettingsChange>;
       onOpenManageKeys?: (callback: () => void) => () => void;
       locale?: {

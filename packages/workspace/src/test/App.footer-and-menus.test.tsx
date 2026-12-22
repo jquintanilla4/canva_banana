@@ -33,6 +33,7 @@ const desktopSettingsKeys: DesktopSettingsKey[] = [
 
 const buildDesktopSettingsStatus = (presentKeys: DesktopSettingsKey[] = desktopSettingsKeys): DesktopSettingsStatus => ({
   configPath: '/Users/qa/Library/Application Support/The Institute/.env.local',
+  profiles: { FAL_API_KEY: { activeId: '', entries: [], fields: ['FAL_API_KEY'] } },
   fields: Object.fromEntries(desktopSettingsKeys.map(key => [key, {
     present: presentKeys.includes(key),
     required: key !== 'JIMENG_CANVAS_CLI_PATH' && key !== 'OPENROUTER_API_KEY' && key !== 'DEEPSEEK_API_KEY',
@@ -945,6 +946,7 @@ describe('App footer, menus and panels', () => {
     expect(await screen.findByRole('dialog', { name: /manage keys/i })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Open canvas assistant' })).toBeNull();
     await waitFor(() => expect(getSettingsStatus).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
     expect(screen.getByLabelText('Jimeng Canvas CLI Path', { selector: 'input' })).toBeTruthy();
   });
 
@@ -1044,6 +1046,7 @@ describe('App footer, menus and panels', () => {
     render(<App />);
 
     expect(await screen.findByRole('dialog', { name: /manage keys/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add FAL key' }));
     expect(screen.getByLabelText('FAL API Key', { selector: 'input' })).toBeTruthy();
     expect(screen.queryByLabelText('Jimeng Canvas CLI Path', { selector: 'input' })).toBeNull();
   });

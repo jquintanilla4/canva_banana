@@ -175,7 +175,7 @@ export const updateDesktopSettingLines = (content, updates) => {
   return remaining + separator + serializeDesktopEnvContent([], updates);
 };
 
-export const extractPlaintextSecrets = (content) => {
+export const extractPlaintextSecrets = (content, { includeEmpty = false } = {}) => {
   const secrets = {};
   const seenKeys = new Set();
   const preservedLines = [];
@@ -186,7 +186,7 @@ export const extractPlaintextSecrets = (content) => {
       continue;
     }
     const value = entry.value.trim();
-    if (value && !seenKeys.has(entry.key)) {
+    if ((value || includeEmpty) && !seenKeys.has(entry.key)) {
       secrets[entry.key] = value;
     }
     seenKeys.add(entry.key);

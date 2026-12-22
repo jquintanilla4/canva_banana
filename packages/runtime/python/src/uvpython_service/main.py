@@ -21,7 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as StarletteUploadFile
 from volcenginesdkarkruntime._exceptions import ArkAPIStatusError
 
-from uvpython_service.config import get_settings, get_tokenhub_settings
+from uvpython_service.config import get_provider_settings as get_settings
 from uvpython_service.jimeng_canvas_cli import CanvasCliError, check_canvas_login, get_canvas_catalog, get_canvas_setup_status, install_canvas_cli, start_canvas_login
 from uvpython_service.jimeng_canvas_jobs import CanvasJobError, CanvasJobRequest, approve_canvas_job, cancel_canvas_job, get_canvas_asset, get_canvas_job, prepare_canvas_job, resume_canvas_preparation
 from uvpython_service.jimeng_legacy_cli import LegacyCliLocation, list_legacy_cli_installations, remove_legacy_cli
@@ -651,7 +651,7 @@ async def submit_seedance_job(
     staged_media: list[MediaInput] = []
     try:
         if is_tokenhub(model_id):
-            validate_configuration(get_tokenhub_settings(get_settings()), has_media=bool(primary_image or last_frame_image or reference_images or reference_videos or reference_audios))
+            validate_configuration(get_settings(), has_media=bool(primary_image or last_frame_image or reference_images or reference_videos or reference_audios))
             if variant not in {"smart", "reference", "edit", "extend"}:
                 raise ValueError("Unsupported TokenHub generation mode")
             if ratio not in {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"}:
