@@ -3,6 +3,7 @@ import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { createConversationId, type ChatConversation } from '../services/chatHistoryService';
 import { DEFAULT_CANVAS_AGENT_MODEL_ID, type CanvasAgentModelId } from '../services/openRouterChatService';
+import { readAssistantModel } from '../services/canvasAgent/assistantPreference';
 import { getCanvasAgentModel } from '../services/canvasAgent/agentModel';
 import { applyAgentEvent, interruptRunningTools, type AgentEventState } from '../services/canvasAgent/agentEvents';
 import { createCsvAttachmentStore } from '../services/canvasAgent/csvAttachment';
@@ -19,6 +20,7 @@ import type { ApprovalEntry, ApprovalSummary, ChatTranscriptEntry } from '../ser
 import type { CanvasAgentHost } from '../services/canvasAgent/types';
 import { toAgentTool, type CanvasAgentToolSpec } from '../services/canvasAgent/tools/defineTool';
 import { groupsFromEntries, partitionTools } from '../services/canvasAgent/tools/toolGroups';
+import { useChatGPT } from './useChatGPT';
 import type { ChatHistory } from './useChatHistory';
 
 const MAX_CACHED_RUNTIMES = 8;
@@ -77,7 +79,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [entries, setEntries] = useState<ChatTranscriptEntry[]>([]);
   const [streamingText, setStreamingText] = useState('');
-  const [model, setModel] = useState<CanvasAgentModelId>(DEFAULT_MODEL);
+  const [model, setModel] = useState<CanvasAgentModelId>(() => readAssistantModel());
   const [autoApprove, setAutoApproveState] = useState(false);
   const [runningConversationId, setRunningConversationId] = useState<string | null>(null);
   const activeIdRef = useRef<string | null>(null);
@@ -169,6 +171,12 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     run.approvals.expireAll();
   }, []);
 
+  const { active: accountId, pending, run: updateAccount } = useChatGPT(false);
+  useLayoutEffect(() => {
+    const model = runRef.current?.runtime.agent.state.model;
+    if (model && 'accountId' in model && (model.accountId !== accountId || pending === 'login' || pending === 'logout')) stop();
+  }, [accountId, pending, stop]);
+
   const send = useCallback(async (text: string) => {
     const content = text.trim();
     if (!content || startingRef.current) return false;
@@ -197,7 +205,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       setActiveConversationId(conversationId);
     }
     const runtime = getRuntime(conversationId, entriesRef.current);
-    runtime.agent.state.model = getCanvasAgentModel(modelRef.current);
+    runtime.agent.state.model = getCanvasAgentModel(modelRef.current, accountId);
     runtime.resetToolBudget();
     let state: AgentEventState = {
       entries: [...entriesRef.current, { kind: 'user', id: createConversationId(), text: content }],
@@ -247,9 +255,10 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       runRef.current = null;
       setRunningConversationId(null);
       finishRun();
+      if (final?.errorMessage === 'chatgpt:revoked') void updateAccount('status');
     }
     return true;
-  }, [getRuntime, persist, showEntries]);
+  }, [accountId, getRuntime, persist, showEntries, updateAccount]);
 
   const decideApproval = useCallback((requestId: string, decision: 'approved' | 'denied') => (
     runRef.current?.approvals.decide(requestId, decision) ?? false

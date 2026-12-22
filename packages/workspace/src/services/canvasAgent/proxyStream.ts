@@ -8,6 +8,7 @@ import {
   type Usage,
 } from '@earendil-works/pi-ai';
 import type { ProxyAssistantMessageEvent, StreamFn } from '@earendil-works/pi-agent-core';
+import { getDesktopBridge } from '../runtimeConfig';
 
 export const CANVAS_AGENT_STREAM_PATH = '/api/canvas-agent/stream';
 export const PROVIDER_UNREACHABLE = 'provider_unreachable';
@@ -151,6 +152,28 @@ export const createCanvasAgentStreamFn = ({ getBaseUrl, getHeaders, fetchImpl }:
   };
   void (async () => {
     try {
+      const onEvent = (event: ProxyAssistantMessageEvent) => {
+        const reduced = reduceProxyEvent(event, partial);
+        if (reduced) stream.push(reduced);
+        return event.type === 'done' || event.type === 'error';
+      };
+      if (model.provider === 'openai') {
+        const bridge = getDesktopBridge()?.chatGPT;
+        if (!bridge || !('accountId' in model) || typeof model.accountId !== 'string') return fail('error', 'chatgpt:reconnect');
+        const requestId = crypto.randomUUID();
+        const stop = () => { void bridge.stop(requestId).catch(() => {}); };
+        if (options?.signal?.aborted) return fail('aborted', 'aborted');
+        options?.signal?.addEventListener('abort', stop, { once: true });
+        try {
+          const status = await bridge.stream({ requestId, accountId: model.accountId, modelId: model.id, context: { messages: context.messages } }, event => onEvent(event as ProxyAssistantMessageEvent));
+          if (status !== 'done') fail(status === 'aborted' ? 'aborted' : 'error', `chatgpt:${status}`);
+        } catch {
+          fail('error', 'chatgpt:failed');
+        } finally {
+          options?.signal?.removeEventListener('abort', stop);
+        }
+        return;
+      }
       const response = await fetchImpl(`${getBaseUrl()}${CANVAS_AGENT_STREAM_PATH}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getHeaders() },
@@ -161,11 +184,7 @@ export const createCanvasAgentStreamFn = ({ getBaseUrl, getHeaders, fetchImpl }:
         fail('error', await readErrorDetail(response));
         return;
       }
-      const finished = await readEvents(response.body, event => {
-        const reduced = reduceProxyEvent(event, partial);
-        if (reduced) stream.push(reduced);
-        return event.type === 'done' || event.type === 'error';
-      });
+      const finished = await readEvents(response.body, onEvent);
       if (!finished) fail(options?.signal?.aborted ? 'aborted' : 'error', 'The assistant connection closed early.');
     } catch (error) {
       fail(options?.signal?.aborted ? 'aborted' : 'error', error instanceof Error ? error.message : String(error));

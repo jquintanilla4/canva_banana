@@ -3,6 +3,7 @@ import { renderUiMessage, type UiMessage } from '../localization/uiMessage';
 import { useLocale } from '../localization/LocaleProvider';
 import { getDesktopBridge } from '../services/runtimeConfig';
 import React, { useEffect, useMemo, useState } from 'react';
+import { ChatGPTAccount } from './chat/ChatGPTAccount';
 import { CancelIcon, ConfirmIcon, DeleteIcon, RerunIcon } from './Icons';
 import type { DesktopSettingsKey, DesktopSettingsPayload, DesktopSettingsStatus } from '../services/runtimeConfig';
 import { OVERLAY_LAYER_CLASS_NAMES } from '../utils/overlayLayers';
@@ -254,6 +255,7 @@ export const DesktopSettingsModal: React.FC<DesktopSettingsModalProps> = ({
             </p>
           ))}
 
+          <ChatGPTAccount settings />
           <div className="grid gap-3 sm:grid-cols-2">
             {PRIMARY_SETTING_FIELDS.map(renderField)}
           </div>

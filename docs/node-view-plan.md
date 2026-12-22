@@ -522,7 +522,7 @@ Each of these stays an item action, an edit session or a canvas control.
 | Sound captions | Captions badge on audio and video thumbnails | `useSoundItems` | M7 ✓ |
 | CSV batch results | Placed items appear as derived nodes with no extra work | `useFluxBatchCanvasPlacement` | M4 ✓ |
 | Notes pane | See [Notes](#notes) | | M4 ✓, M7 ✓ |
-| Assistant pane | See [Assistant](#assistant) | | M4 onward ✓ |
+| Assistant pane | See [Assistant](#assistant) | The same assistant provider and model picker works in every view and either split pane. Desktop users can sign in with ChatGPT in the pane or Manage Keys. Only the user handles authentication. The separate AI text node continues to use OpenRouter. | M4 onward ✓ |
 
 ### Deferred rows
 

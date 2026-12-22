@@ -102,7 +102,7 @@ Different features use different AI providers. You only need credentials for the
 | --- | --- |
 | Google Gemini image features | `GEMINI_API_KEY` |
 | Fal.ai image and video models | `FAL_API_KEY` |
-| Optional prompt chat | `OPENROUTER_API_KEY` |
+| Canvas assistant | `OPENROUTER_API_KEY` or ChatGPT sign-in on desktop |
 | TokenHub GPT Image 2.5 and NanoBanana 2.1 generation and edits | `TOKENHUB_API_KEY` |
 | HeyGen prompt timing assistance | `MOONSHOT_API_KEY` |
 | Direct Volcengine Seedance 2 | `ARK_API_KEY`, `VOLCENGINE_ACCESS_KEY`, and `VOLCENGINE_SECRET_KEY` |
@@ -117,6 +117,10 @@ FAL_API_KEY=your_key_here
 OPENROUTER_API_KEY=your_key_here
 TOKENHUB_API_KEY=your_key_here
 ```
+
+On desktop, open the canvas assistant, select **ChatGPT**, and choose **Continue with ChatGPT**. Complete sign-in in your browser and allow plan usage. The app registers as **The Institute**, its desktop name. Choose a model from your account, or switch back to **OpenRouter** in the same chat. The selected provider receives the conversation context when you send your next message.
+
+**Manage Keys** lets you connect, switch, or sign out of a ChatGPT account. The desktop app encrypts credentials locally using the operating system’s secure storage. **Manage usage** opens ChatGPT usage settings. ChatGPT plan usage applies to assistant requests. Image and video providers still need their own credentials, and the AI text node and web assistant still use OpenRouter.
 
 Only add the keys you need. Do not share this file or commit it to Git. Fal.ai, Moonshot, OpenRouter, and TokenHub credentials are handled by the local secure backend instead of being placed in browser-side JavaScript.
 

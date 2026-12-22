@@ -86,4 +86,34 @@ describe('createCanvasAgentStreamFn', () => {
   it('describes any OpenRouter model id, leaving the API choice to the backend', () => {
     expect(getCanvasAgentModel('deepseek/deepseek-v4.1-flash')).toMatchObject({ id: 'deepseek/deepseek-v4.1-flash', provider: 'openrouter', input: ['text', 'image'] });
   });
+
+  it('streams ChatGPT locally and never sends its conversation through the OpenRouter proxy', async () => {
+    const fetchImpl = vi.fn();
+    const model = getCanvasAgentModel('chatgpt:sample', 'account-a');
+    const stream = createStream(fetchImpl);
+    const previous = window.canvaBananaDesktop;
+    try {
+      window.canvaBananaDesktop = { chatGPT: {
+        account: vi.fn(), usage: vi.fn(), stop: vi.fn(), models: vi.fn(),
+        stream: async (request, send) => {
+          expect(request.accountId).toBe('account-a');
+          expect(request.modelId).toBe('sample');
+          send({ type: 'start' });
+          send({ type: 'text_start', contentIndex: 0 });
+          send({ type: 'text_delta', contentIndex: 0, delta: 'hello' });
+          send({ type: 'text_end', contentIndex: 0 });
+          send({ type: 'done', reason: 'stop', usage });
+          return 'done';
+        },
+      } };
+      const message = await stream(model, context).result();
+      expect(message.content).toEqual([{ type: 'text', text: 'hello' }]);
+      expect(message.provider).toBe('openai');
+      delete window.canvaBananaDesktop;
+      expect((await stream(model, context).result()).errorMessage).toBe('chatgpt:reconnect');
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      window.canvaBananaDesktop = previous;
+    }
+  });
 });

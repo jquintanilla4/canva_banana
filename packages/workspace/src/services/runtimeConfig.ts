@@ -213,11 +213,29 @@ export type DesktopChatHistoryClearedPayload = {
   revision?: number;
 };
 
+export type ChatGPTAction = 'status' | 'login' | 'logout' | 'cancel' | 'reset';
+export type ChatGPTIssue = 'failed' | 'denied' | 'limit' | 'restricted' | 'incomplete' | 'revoked' | 'reconnect' | 'noModels' | 'localOnly' | 'storage' | 'unreadable';
+export type ChatGPTStatus = {
+  accounts: { id: string; label: string }[];
+  active: string | null;
+  warning?: ChatGPTIssue;
+  firstLogin?: boolean;
+};
+
+export interface ChatGPTBridge {
+  account(action: ChatGPTAction, id?: string): Promise<ChatGPTStatus | { error: ChatGPTIssue } & Partial<ChatGPTStatus>>;
+  usage(): void;
+  models(): Promise<{ models: { id: string; name: string }[] } | { error: ChatGPTIssue }>;
+  stream(request: { requestId: string; accountId: string; modelId: string; context: unknown }, onEvent: (event: unknown) => void): Promise<'done' | 'aborted' | ChatGPTIssue>;
+  stop(id: string): Promise<void>;
+}
+
 declare global {
   interface Window {
     canvaBananaDesktop?: {
       getRuntimeConfig?: () => Partial<RuntimeConfig>;
       getServiceStatus?: () => Promise<DesktopServiceStatus>;
+      chatGPT?: ChatGPTBridge;
       getSettingsStatus?: () => Promise<DesktopSettingsStatus>;
       saveSettings?: (payload: DesktopSettingsPayload) => Promise<DesktopSettingsChange>;
       clearSettings?: (keys: DesktopSettingsKey[]) => Promise<DesktopSettingsChange>;

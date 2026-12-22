@@ -70,6 +70,24 @@ describe('preload desktop bridge', () => {
     expect(exposedApi.getRuntimeConfig().isDesktop).toBe(true);
   });
 
+  it.each(['done', 'incomplete'])('waits for the last ChatGPT events when the invocation returns %s first', async status => {
+    const ipcRenderer = { sendSync: vi.fn(), invoke: vi.fn().mockResolvedValue(status), on: vi.fn(), removeListener: vi.fn() };
+    const contextBridge = { exposeInMainWorld: (_name, api) => { exposedApi = api; } };
+    loadPreloadWithElectron({ contextBridge, ipcRenderer });
+    const onEvent = vi.fn();
+    const result = exposedApi.chatGPT.stream({ requestId: 'run' }, onEvent);
+    const [channel, deliver] = ipcRenderer.on.mock.calls[0];
+    await ipcRenderer.invoke.mock.results[0].value;
+    deliver(null, 'other', { type: 'done' });
+    deliver(null, 'run', { type: 'text_delta', delta: 'hello' });
+    expect(ipcRenderer.removeListener).not.toHaveBeenCalled();
+    deliver(null, 'run', { type: status });
+    expect(await result).toBe(status);
+    expect(onEvent).toHaveBeenCalledWith({ type: 'text_delta', delta: 'hello' });
+    expect(onEvent).toHaveBeenCalledTimes(status === 'done' ? 2 : 1);
+    expect(ipcRenderer.removeListener).toHaveBeenCalledWith(channel, deliver);
+  });
+
   it('exposes onOpenManageKeys and removes the IPC listener on cleanup', () => {
     const ipcRenderer = {
       sendSync: vi.fn(),

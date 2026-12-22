@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../localization/LocaleProvider';
 import { HistoryIcon, PlusIcon, RobotIcon } from './Icons';
+import { ChatGPTAccount, ChatGPTWelcome } from './chat/ChatGPTAccount';
+import { ASSISTANT_PROVIDERS, useAssistantProvider } from '../hooks/useAssistantProvider';
 import { OPENROUTER_MAX_MESSAGE_CHARS } from '../services/openRouterChatService';
 import { ModelPicker } from './chat/ModelPicker';
-import { useCanvasAgentModels } from '../hooks/useCanvasAgentModels';
 import type { ChatConversation } from '../services/chatHistoryService';
 import type { CanvasAgentHost } from '../services/canvasAgent/types';
 import { canvasAgentToolSpecs } from '../services/canvasAgent/tools';
@@ -78,7 +79,17 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
   const messages = useMemo<CanvasAgentSessionMessages>(() => ({
     stopped: t('agent.status.stopped'),
     unreachable: t('agent.error.unreachable'),
-    failed: detail => t('agent.error.response', { detail }),
+    failed: detail => {
+      if (detail === 'chatgpt:limit') return t('chatGPT.limit');
+      if (detail === 'chatgpt:restricted') return t('chatGPT.restricted');
+      if (detail === 'chatgpt:incomplete') return t('chatGPT.incomplete');
+      if (detail === 'chatgpt:revoked') return t('chatGPT.revoked');
+      if (detail === 'chatgpt:storage') return t('chatGPT.storage');
+      if (detail === 'chatgpt:reconnect') return t('chatGPT.reconnect');
+      if (detail === 'chatgpt:noModels') return t('chatGPT.noModels');
+      if (detail.startsWith('chatgpt:')) return t('chatGPT.failed');
+      return t('agent.error.response', { detail });
+    },
   }), [t]);
   const session = useCanvasAgentSession({
     host: agentHost,
@@ -88,13 +99,8 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
     messages,
     blindTestKey,
   });
-  const models = useCanvasAgentModels(isOpen);
-  const availableDefault = models.list?.defaultModelId ?? null;
-  const modelUnavailable = models.status === 'ready' && !models.list.models.some(candidate => candidate.id === session.model);
-  const { setModel, isActiveRunning } = session;
-  useEffect(() => {
-    if (modelUnavailable && availableDefault && !isActiveRunning) setModel(availableDefault);
-  }, [availableDefault, isActiveRunning, modelUnavailable, setModel]);
+  const assistant = useAssistantProvider(isOpen, session);
+  const { account, models, modelIssue } = assistant;
   useLayoutEffect(() => { resetSessionRef.current = session.resetAll; });
   const batchCapabilities = agentHost.getBatchCapabilities();
   const csvEnabled = batchCapabilities.batches;
@@ -131,7 +137,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
 
   const handleSubmit = () => {
     const content = draft.trim();
-    if (!content || session.isActiveRunning) return;
+    if (!content || !assistant.canSend) return;
     if (content.length > OPENROUTER_MAX_MESSAGE_CHARS) {
       setError(t('chat.messageTooLong', { count: OPENROUTER_MAX_MESSAGE_CHARS.toLocaleString() }));
       return;
@@ -156,11 +162,13 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
   };
 
   const announcer = <ChatAnnouncer key="announcer" conversationId={session.activeConversationId} entries={session.entries} isActiveRunning={session.isActiveRunning} />;
-  if (isSuppressed) return <>{announcer}</>;
+  const welcome = account.firstLogin && <ChatGPTWelcome onDismiss={account.dismiss} />;
+  if (isSuppressed) return <>{announcer}{welcome}</>;
 
   const toggleLeft = isOpen
     ? `min(calc(var(--prompt-chat-panel-left-inset) + var(--prompt-chat-panel-width) + 0.75rem), calc(100vw - ${SIDE_PANEL_TOGGLE_SIZE_REM}rem - ${SIDE_PANEL_TOGGLE_VIEWPORT_GAP}))`
     : '1rem';
+  const picker = <ModelPicker key={assistant.provider} model={assistant.model} onChange={assistant.selectModel} disabled={session.isActiveRunning} models={models} />;
   const isEmpty = session.entries.length === 0 && !session.streamingText;
 
   return (
@@ -178,6 +186,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
         {session.isRunning && !isOpen && <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-2 w-2 animate-pulse rounded-full bg-cyan-300" />}
       </button>
       {announcer}
+      {welcome}
       <aside
         ref={panelRef}
         aria-label={t('chat.heading')}
@@ -211,8 +220,40 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
                 {t('chat.newChat')}
               </button>
               <AutoApproveSwitch checked={session.autoApprove} onChange={session.setAutoApprove} />
-              <ModelPicker model={session.model} onChange={session.setModel} disabled={session.isActiveRunning} models={models} />
+              {!assistant.showProviders && picker}
             </header>
+            {!isHistoryOpen && assistant.showProviders && (
+              <>
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-3 py-2">
+                  <div role="group" aria-label={t('chatGPT.provider')} className="inline-flex rounded-md bg-black/40 p-0.5">
+                    {ASSISTANT_PROVIDERS.map(provider => {
+                      const selected = provider === assistant.provider;
+                      return (
+                        <button key={provider} type="button" disabled={!assistant.canSelectProvider(provider)}
+                          aria-pressed={selected} onClick={() => assistant.selectProvider(provider)}
+                          className={`rounded px-2 py-1 text-xs font-semibold disabled:opacity-50 ${selected ? 'bg-cyan-300/15 text-cyan-100' : 'text-gray-400 hover:text-white'}`}>
+                          {t(`chatGPT.${provider}`)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {assistant.showModels && picker}
+                </div>
+                {assistant.provider === 'chatgpt' && (
+                  <>
+                    <ChatGPTAccount disabled={session.isActiveRunning} />
+                    {!account.bridge && <p role="alert" className="px-3 py-2 text-xs text-amber-200">{t('chatGPT.desktop')}</p>}
+                    {modelIssue && (
+                      <div role="alert" className="px-3 py-2 text-xs text-amber-200">
+                        {t(`chatGPT.${modelIssue}`)}
+                        <button type="button" className="ml-2 text-cyan-200 underline" onClick={models.retry}>{t('agent.model.retry')}</button>
+                      </div>
+                    )}
+                    {account.active && models.status === 'loading' && <p role="status" className="px-3 py-1 text-xs text-gray-300">{t('agent.model.loading')}</p>}
+                  </>
+                )}
+              </>
+            )}
 
             {isHistoryOpen ? (
               <ChatHistoryList
@@ -236,6 +277,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
                 <footer className="shrink-0 border-t border-white/10 p-3">
                   {error && <p className="mb-2 rounded-md border border-red-300/25 bg-red-400/10 px-3 py-2 text-xs text-red-100">{error}</p>}
                   <ChatComposer
+                    disabled={!assistant.canSend}
                     accessory={csvEnabled ? <CsvAttachButton csv={csv} disabled={session.isActiveRunning} /> : undefined}
                     onDropFiles={csvEnabled ? csv.attachFiles : undefined}
                     draft={draft}

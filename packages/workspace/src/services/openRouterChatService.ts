@@ -11,6 +11,8 @@ export const isCanvasAgentModelId = (value: unknown): value is CanvasAgentModelI
   && value.length <= MAX_MODEL_ID_CHARS
   && MODEL_ID_PATTERN.test(value);
 
+export const isChatGPTModel = (value: unknown): value is `chatgpt:${string}` => typeof value === 'string' && /^chatgpt:[\w.-]{1,150}$/.test(value);
+
 export type OpenRouterChatMessage = {
   role: 'user' | 'assistant';
   content: string;

@@ -24,6 +24,7 @@ import {
   updateDesktopSettingLines,
   writeDesktopSettingsFileAtomic,
 } from './settings-env.mjs';
+import { createChatGPTStorage, registerChatGPT } from './chatgpt-bridge.mjs';
 import { SecretStorageUnavailableError, createSecretCipher } from './secret-cipher.mjs';
 import {
   createSecretStorageState,
@@ -1629,10 +1630,12 @@ const createMainWindow = async () => {
 
   createdWindow.webContents.on('will-prevent-unload', leaveGuard.handleUnload);
   createdWindow.webContents.on('render-process-gone', () => {
+    closeChatGPT();
     leaveGuard.reset();
     void releaseRendererSnapshotResources(rendererOwnerId); // A crash destroys the document that owns open snapshot resources.
   });
   createdWindow.webContents.on('did-navigate', () => {
+    closeChatGPT();
     leaveGuard.reset();
     void releaseRendererSnapshotResources(rendererOwnerId); // A reload replaces the document and its resource closer list.
   });
@@ -1642,6 +1645,7 @@ const createMainWindow = async () => {
     leaveGuard.reset();
     void releaseRendererSnapshotResources(rendererOwnerId); // A reopened window must not inherit resources from the old one.
     if (mainWindow === createdWindow) {
+      closeChatGPT();
       mainWindow = null; // Avoid clearing a newer window if an older one closes late.
     }
   });
@@ -2094,6 +2098,16 @@ ipcMain.handle('canva-banana:auto-download-begin-write', async (event, payload) 
   const { writeId } = await mediaArchiveWriteController.begin({ targetPath: join(path, fileName), owner, claimTarget: claimFreeFile });
   return { status, writeId };
 });
+
+const closeChatGPT = registerChatGPT({
+  ipcMain, shell, getWindow: () => mainWindow, getModuleUrl: getSecureBackendModuleUrl,
+  getOptions: () => ({
+    appName: localization.appInfo.name,
+    storage: createChatGPTStorage(join(app.getPath('userData'), 'chatgpt.enc'), secretCipher),
+    returnText: () => t('chatGPT.callback'),
+  }),
+});
+app.on('will-quit', closeChatGPT);
 
 ipcMain.handle('canva-banana:get-settings-status', () => buildSettingsStatus());
 

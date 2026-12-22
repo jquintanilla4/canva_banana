@@ -1,6 +1,8 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
+import { ChatGPTAccount } from '../chat/ChatGPTAccount';
 import { PromptChatPanel } from '../PromptChatPanel';
 import { agentScript, reply } from '../../test/scriptedAgentStream';
 import { createFakeAgentHost } from '../../test/fakeAgentHost';
@@ -40,6 +42,7 @@ describe('PromptChatPanel model picker', () => {
 
   afterEach(() => {
     cleanup();
+    delete window.canvaBananaDesktop;
   });
 
   it('defaults to DeepSeek V4.1 Flash 1214 and sends with a model found by search', async () => {
@@ -141,5 +144,122 @@ describe('PromptChatPanel model picker', () => {
     fireEvent.click(picker);
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Search models' })).toBeTruthy());
     expect(modelService.fetchCanvasAgentModels).toHaveBeenCalledTimes(2);
+  });
+
+  it('remembers each provider’s selected model when switching back and forth', async () => {
+    modelService.fetchCanvasAgentModels.mockResolvedValue(MODEL_LIST);
+    const account = vi.fn(async (action: string) => action === 'login'
+      ? { active: 'acct', accounts: [{ id: 'acct', label: 'Example' }] }
+      : { active: null, accounts: [] });
+    const models = vi.fn(async () => ({ models: [
+      { id: 'chatgpt:example', name: 'Example GPT' },
+      { id: 'chatgpt:small', name: 'Example Mini' },
+    ] }));
+    window.canvaBananaDesktop = { chatGPT: { account, models, usage: vi.fn(), stream: vi.fn(), stop: vi.fn() } };
+    agentScript.queue(reply('From ChatGPT'), reply('From OpenRouter'));
+    renderPanel();
+    const select = () => screen.getByRole('button', { name: 'Assistant model' });
+    await waitFor(() => expect(select().textContent).toContain('DeepSeek V4'));
+    fireEvent.click(select());
+    fireEvent.click(screen.getByText('Anthropic: Claude Haiku 5.5'));
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }));
+    fireEvent.click(await screen.findByText('Continue with ChatGPT'));
+    await waitFor(() => expect(select().textContent).toBe('Example GPT'));
+    expect(account).toHaveBeenCalledWith('login', undefined);
+    expect(screen.getByText('Manage usage')).toBeTruthy();
+    fireEvent.click(select());
+    fireEvent.click(screen.getByText('Example Mini'));
+    sendMessage('Hello');
+    expect(await screen.findByText('From ChatGPT')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'OpenRouter' }));
+    expect(select().textContent).toBe('Claude Haiku 5.5');
+    sendMessage('Hi');
+    expect(await screen.findByText('From OpenRouter')).toBeTruthy();
+    expect(agentScript.modelIds).toEqual(['small', 'anthropic/claude-haiku-5.5']);
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }));
+    await waitFor(() => expect(select().textContent).toBe('Example Mini'));
+  });
+
+  it('expires pending approvals as soon as account switching starts in settings', async () => {
+    modelService.fetchCanvasAgentModels.mockResolvedValue(MODEL_LIST);
+    const account = vi.fn(async (action: string) => action === 'login'
+      ? new Promise<never>(() => {})
+      : { active: 'acct', accounts: [{ id: 'acct', label: 'Example' }] });
+    const models = vi.fn(async () => ({ models: [{ id: 'chatgpt:example', name: 'Example GPT' }] }));
+    window.canvaBananaDesktop = { chatGPT: { account, models, usage: vi.fn(), stream: vi.fn(), stop: vi.fn() } };
+    const continuation = vi.fn(async () => reply('Unexpected continuation'));
+    agentScript.queue(
+      fauxAssistantMessage([fauxToolCall('generate_image', { prompt: 'a kite' })], { stopReason: 'toolUse' }),
+      async (_, signal) => signal?.aborted ? reply('') : continuation(),
+    );
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }));
+    await screen.findByText('Example GPT');
+    sendMessage('Make a kite');
+    await screen.findByRole('button', { name: 'Approve' });
+    render(<ChatGPTAccount settings />);
+    fireEvent.click(screen.getByText('Switch account'));
+    fireEvent.click(screen.getByText('Continue with ChatGPT'));
+    expect(await screen.findByText('Stopped.')).toBeTruthy();
+    expect(screen.getByText('Expired')).toBeTruthy();
+    expect(continuation).not.toHaveBeenCalled();
+  });
+
+  it.each(['models', 'stream'])('returns to sign-in when the session is revoked during %s', async phase => {
+    modelService.fetchCanvasAgentModels.mockResolvedValue(MODEL_LIST);
+    const accounts = [{ id: 'acct', label: 'Example' }];
+    const account = vi.fn().mockResolvedValueOnce({ active: 'acct', accounts }).mockResolvedValue({ active: null, accounts });
+    const models = vi.fn().mockResolvedValue(phase === 'models'
+      ? { error: 'revoked' }
+      : { models: [{ id: 'chatgpt:example', name: 'Example GPT' }] });
+    window.canvaBananaDesktop = { chatGPT: { account, models, usage: vi.fn(), stream: vi.fn(), stop: vi.fn() } };
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }));
+    if (phase === 'stream') {
+      await screen.findByText('Example GPT');
+      agentScript.queue(fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'chatgpt:revoked' }));
+      sendMessage('Hello');
+      expect(await screen.findByText(/ChatGPT session has ended/)).toBeTruthy();
+    }
+    expect(await screen.findByText('Continue with ChatGPT')).toBeTruthy();
+    expect(screen.queryByText('Manage usage')).toBeNull();
+    expect(models).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates account status even if the user switches providers during refresh', async () => {
+    modelService.fetchCanvasAgentModels.mockResolvedValue(MODEL_LIST);
+    const accounts = [{ id: 'acct', label: 'Example' }];
+    const account = vi.fn().mockResolvedValueOnce({ active: 'acct', accounts }).mockResolvedValue({ active: null, accounts });
+    let revoke!: () => void;
+    const models = vi.fn(() => new Promise<{ error: 'revoked' }>(resolve => {
+      revoke = () => resolve({ error: 'revoked' });
+    }));
+    window.canvaBananaDesktop = { chatGPT: { account, models, usage: vi.fn(), stream: vi.fn(), stop: vi.fn() } };
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }));
+    await waitFor(() => expect(models).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'OpenRouter' }));
+    revoke();
+    await waitFor(() => expect(account).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }));
+    expect(await screen.findByText('Continue with ChatGPT')).toBeTruthy();
+    expect(models).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps ChatGPT selected and refuses to send through OpenRouter on failed login', async () => {
+    modelService.fetchCanvasAgentModels.mockResolvedValue(MODEL_LIST);
+    const account = vi.fn(async (action: string) => action === 'login'
+      ? { error: 'denied' as const }
+      : { active: null, accounts: [] });
+    window.canvaBananaDesktop = { chatGPT: { account, models: vi.fn(), usage: vi.fn(), stream: vi.fn(), stop: vi.fn() } };
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }));
+    fireEvent.click(await screen.findByText('Continue with ChatGPT'));
+    expect((await screen.findByRole('alert')).textContent).toContain('plan access');
+    const input = screen.getByLabelText('Message to the canvas assistant');
+    fireEvent.change(input, { target: { value: 'hello' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(agentScript.modelIds).toEqual([]);
+    expect(screen.getByRole('button', { name: 'ChatGPT' }).getAttribute('aria-pressed')).toBe('true');
   });
 });

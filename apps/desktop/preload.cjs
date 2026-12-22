@@ -235,6 +235,31 @@ const runtimeConfig = {
 contextBridge.exposeInMainWorld('canvaBananaDesktop', {
   getRuntimeConfig: () => ipcRenderer.sendSync('canva-banana:get-runtime-config') || runtimeConfig, // Keep reloads on fresh main config.
   getServiceStatus: () => ipcRenderer.invoke('canva-banana:get-service-status'), // Let diagnostics read backend startup state.
+  chatGPT: {
+    account: (action, id) => {
+      if (action !== 'status' && !globalThis.navigator?.userActivation?.isActive) return Promise.resolve({ error: 'failed' });
+      return ipcRenderer.invoke('canva-banana:chatgpt-account', action, id);
+    },
+    usage: () => globalThis.navigator?.userActivation?.isActive && ipcRenderer.invoke('canva-banana:chatgpt-usage'),
+    models: () => ipcRenderer.invoke('canva-banana:chatgpt-models'),
+    stop: id => ipcRenderer.invoke('canva-banana:chatgpt-stop', id),
+    stream: async (request, onEvent) => {
+      const delivered = Promise.withResolvers();
+      const unsubscribe = subscribeToMainChannel('canva-banana:chatgpt-event', (id, event) => {
+        if (request.requestId !== id) return;
+        if (event.type === 'incomplete') return delivered.resolve();
+        onEvent(event);
+        if (event.type === 'done') delivered.resolve();
+      });
+      try {
+        const status = await ipcRenderer.invoke('canva-banana:chatgpt-stream', request);
+        if (status === 'done' || status === 'incomplete') await delivered.promise;
+        return status;
+      } finally {
+        unsubscribe();
+      }
+    },
+  },
   getSettingsStatus: () => ipcRenderer.invoke('canva-banana:get-settings-status'), // Expose presence-only saved settings.
   saveSettings: payload => ipcRenderer.invoke('canva-banana:save-settings', payload), // Main process owns secret writes.
   clearSettings: keys => ipcRenderer.invoke('canva-banana:clear-settings', keys), // Remove selected managed keys.

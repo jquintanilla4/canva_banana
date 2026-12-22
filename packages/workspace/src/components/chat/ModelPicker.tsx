@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { isChatGPTModel } from '../../services/openRouterChatService';
 import { useLocale } from '../../localization/LocaleProvider';
 import { ChevronDownIcon, ConfirmIcon } from '../Icons';
 import type { CanvasAgentModelSummary } from '../../services/canvasAgent/agentModels';
@@ -119,7 +120,7 @@ export const ModelChoices: React.FC<ModelChoicesProps> = ({ model, models, onCho
           placeholder={t('agent.model.search')}
           className="w-full rounded-md border border-white/10 bg-black/40 px-2.5 py-1.5 text-sm text-white outline-none placeholder:text-gray-500 focus:border-cyan-300/60"
         />
-        <p className="mt-1.5 px-0.5 text-[11px] text-gray-500">{t('agent.model.priceHeader')}</p>
+        {!isChatGPTModel(model) && <p className="mt-1.5 px-0.5 text-[11px] text-gray-500">{t('agent.model.priceHeader')}</p>}
       </div>
       {visible.length === 0 ? (
         <p className="px-3 py-4 text-xs text-gray-400">{t('agent.model.noMatches')}</p>
@@ -147,7 +148,7 @@ export const ModelChoices: React.FC<ModelChoicesProps> = ({ model, models, onCho
                     {candidate.recommended && (
                       <span className="shrink-0 rounded-full bg-cyan-400/10 px-1.5 text-[10px] font-medium leading-4 text-cyan-200">{t('agent.model.recommended')}</span>
                     )}
-                    <span className="truncate">{candidate.id}</span>
+                    <span className="truncate">{candidate.id.replace(/^chatgpt:/, '')}</span>
                   </span>
                 </span>
                 <span className="shrink-0 tabular-nums text-[11px] text-gray-400">{formatPrice(candidate)}</span>
@@ -203,7 +204,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ model, onChange, disab
         aria-haspopup="dialog"
         aria-expanded={open}
         title={current?.name ?? model}
-        className="inline-flex min-w-0 max-w-[11rem] items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-gray-300 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex min-w-0 max-w-[min(11rem,100%)] items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-gray-300 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60"
       >
         <span className="truncate">{current ? shortModelName(current.name) : model}</span>
         <ChevronDownIcon className="h-2.5 w-2.5 shrink-0 text-gray-500" aria-hidden="true" />
@@ -212,7 +213,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ model, onChange, disab
         <div
           role="dialog"
           aria-label={t('chat.model')}
-          className="absolute right-0 top-full z-30 mt-1 flex max-h-[min(28rem,70vh)] w-[min(21rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-lg border border-white/10 bg-[#0b0f19] shadow-2xl"
+          className="absolute right-0 top-full z-30 mt-1 flex max-h-[min(28rem,70vh)] w-[min(21rem,calc(100vw-6.5rem))] flex-col overflow-hidden rounded-lg border border-white/10 bg-[#0b0f19] shadow-2xl"
         >
           <ModelChoices model={model} models={models} onChoose={choose} onCancel={() => close(true)} />
         </div>
