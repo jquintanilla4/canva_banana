@@ -9,8 +9,8 @@ import { getSecretStorageNotices } from '../utils/secretStorageNotices';
 import { ChatGPTAccount } from './chat/ChatGPTAccount';
 import { AdvancedSettings } from './desktopSettings/AdvancedSettings';
 import { KeyEditor, cancelClass, primaryClass } from './desktopSettings/KeyEditor';
-import { ServiceKeys } from './desktopSettings/ServiceKeys';
-import { savedGroup, settingsPayload, type KeyAction, type KeyDrafts } from './desktopSettings/keyProfiles';
+import { ServiceKeys, ServiceMark } from './desktopSettings/ServiceKeys';
+import { defaultKeyName, savedGroup, serviceName, settingsPayload, type KeyAction, type KeyDrafts } from './desktopSettings/keyProfiles';
 
 type DesktopSettingsModalProps = {
   isOpen: boolean;
@@ -36,6 +36,8 @@ const SettingsDialog = ({ onClose, initialStatus, onStatusChange, mode }: Deskto
   const [clears, setClears] = useState<DesktopSettingsKey[]>([]);
   const [isApplying, setIsApplying] = useState(false);
   const [message, setMessage] = useState<Notice>();
+  const editorGroup = editor && (drafts[editor.service] ?? savedGroup(initialStatus, editor.service));
+  const keyForm = editor?.kind === 'add' || editor?.kind === 'edit';
   const payload = settingsPayload(drafts, values, clears);
   const pending = Object.keys(payload).length > 0;
   const advancedMissing = initialStatus?.missingKeys.filter(key => !initialStatus.fields[key]?.secret && !values[key]?.trim()).length ?? 0;
@@ -83,9 +85,20 @@ const SettingsDialog = ({ onClose, initialStatus, onStatusChange, mode }: Deskto
   return (
     <div className={`fixed inset-0 ${OVERLAY_LAYER_CLASS_NAMES.blockingModal} flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm sm:p-6`}>
       <div role="dialog" aria-modal="true" aria-labelledby="desktop-settings-title"
-        className="flex max-h-full w-full max-w-[732px] flex-col overflow-hidden rounded-[20px] border border-white/10 bg-gray-950 text-gray-100 shadow-2xl">
-        <header className="flex items-center justify-between gap-4 px-4 pb-2 pt-5 sm:px-[26px]">
-          <h2 id="desktop-settings-title" className="text-[23px] font-semibold tracking-tight">{t('menu.manageKeys')}</h2>
+        className={`flex max-h-full w-full flex-col overflow-hidden border border-white/10 bg-gray-950 text-gray-100 shadow-2xl ${keyForm ? 'max-w-[460px] rounded-2xl' : 'max-w-[732px] rounded-[20px]'}`}>
+        <header className={`flex items-center justify-between gap-4 ${keyForm ? 'px-[20px] pt-5' : 'px-4 pb-2 pt-5 sm:px-[26px]'}`}>
+          {keyForm && editorGroup ? (
+            <h2 id="desktop-settings-title" className="flex min-w-0 items-center gap-3 text-[18px] font-semibold tracking-tight">
+              <ServiceMark service={editor.service} />
+              <span className="break-words">
+                {editor.kind === 'edit'
+                  ? t('settings.editKey', { name: editor.entry.name || defaultKeyName(editorGroup, t) })
+                  : t('settings.addServiceKey', { service: serviceName(editor.service, t) })}
+              </span>
+            </h2>
+          ) : (
+            <h2 id="desktop-settings-title" className="text-[23px] font-semibold tracking-tight">{t('menu.manageKeys')}</h2>
+          )}
           <button type="button" aria-label={t('settings.closeKeys')} disabled={isApplying} onClick={onClose}
             className="rounded-full bg-white/5 p-1.5 text-gray-400 hover:bg-white/10 hover:text-white"><LuX size={17} /></button>
         </header>
@@ -115,8 +128,8 @@ const SettingsDialog = ({ onClose, initialStatus, onStatusChange, mode }: Deskto
           {getSecretStorageNotices(initialStatus, t).map(notice => (
             <p key={notice} role="status" className="mx-5 mt-3 rounded-lg bg-amber-300/10 px-3 py-2 text-xs text-amber-100">{notice}</p>
           ))}
-          {editor ? (
-            <KeyEditor action={editor} group={drafts[editor.service] ?? savedGroup(initialStatus, editor.service)}
+          {editor && editorGroup ? (
+            <KeyEditor action={editor} group={editorGroup}
               onCancel={() => setEditor(undefined)}
               onChange={group => {
                 setDrafts({ ...drafts, [editor.service]: group });

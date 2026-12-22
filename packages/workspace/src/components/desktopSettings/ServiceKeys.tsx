@@ -20,6 +20,10 @@ const marks = {
   ARK_API_KEY: <LuLayers className="text-blue-400" />,
 };
 
+export const ServiceMark = ({ service }: { service: DesktopKeyService }) => (
+  <span aria-hidden className="shrink-0 text-[20px]">{marks[service]}</span>
+);
+
 const row = 'grid grid-cols-[46%_54%] items-center sm:grid-cols-[34%_20%_46%]';
 const add = 'flex items-center gap-1.5 rounded-md py-2 text-[13px] font-medium text-cyan-200 hover:text-white';
 const tool = 'shrink-0 rounded-md p-1.5 text-gray-400 hover:bg-white/10 hover:text-white';
@@ -70,7 +74,7 @@ const ServiceRow = ({ service, status, drafts, onChange, onEdit }: ServiceProps 
   return (
     <div className={`${row} min-h-[52px] border-t border-white/10 py-2`}>
       <div className="flex items-center gap-3 pr-2 text-[14px] font-medium">
-        <span aria-hidden className="shrink-0 text-[20px]">{marks[service]}</span>
+        <ServiceMark service={service} />
         <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
           <span>{label}</span>
           {session || issue || missing ? (

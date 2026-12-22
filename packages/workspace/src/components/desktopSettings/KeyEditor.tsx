@@ -63,16 +63,13 @@ export const KeyEditor = ({ action, group, onCancel, onChange }: KeyEditorProps)
   const filled = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()).map(([key, value]) => [key, value.trim()]));
   const valid = name.trim() && !duplicate && (previous?.fields.some(field => !cleared.includes(field)) || Object.keys(filled).length);
   return (
-    <form className="mx-auto max-w-lg space-y-4 px-6 py-7 text-sm" onSubmit={event => {
+    <form className="space-y-4 px-[20px] pb-[20px] pt-5 text-sm" onSubmit={event => {
       event.preventDefault();
       const savedName = previous?.name === '' && name === displayName ? '' : name.trim();
       if (valid) onChange(updateKey(group, savedName, filled, cleared, previous));
     }}>
-      <h3 className="break-words text-lg font-semibold">
-        {previous ? t('settings.editKey', { name: displayName }) : t('settings.addServiceKey', { service })}
-      </h3>
       <label className="block space-y-2">
-        <span className="block">{t('settings.keyName')}</span>
+        <span className="block font-medium">{t('settings.keyName')}</span>
         <input className={inputClass} maxLength={64} autoComplete="off" value={name} onChange={event => setName(event.target.value)} />
       </label>
       {duplicate && <p role="alert" className="text-xs text-amber-200">{t('settings.duplicateName')}</p>}
