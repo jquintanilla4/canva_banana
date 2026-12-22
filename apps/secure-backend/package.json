@@ -2,6 +2,7 @@
   "name": "@canva-banana/secure-backend",
   "private": true,
   "version": "0.3.3",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "node src/server.mjs",

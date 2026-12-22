@@ -4,6 +4,8 @@ _Canva Banana is still in active development, so you may run into bugs._
 
 Canva Banana is a creative workspace for making and editing images, videos, and audio with AI. Everything lives on one large canvas, so you can keep your source material, experiments, notes, and finished results together.
 
+[License](#license) · [Contributing](CONTRIBUTING.md) · [AI training opt-out](AI_POLICY.md)
+
 ## What You Can Do
 
 - **Create with different AI models:** Generate images and videos, edit existing media, upscale images, animate pictures, and create lip-synced video.
@@ -322,3 +324,11 @@ The editor now lives in `packages/workspace`, and shared Node/Python provider se
 Build private artifacts with `npm run pack:workspace` and `npm run pack:runtime`; nothing is published. Run `npm run smoke:workspace` to install/typecheck/build the tarballs outside this monorepo, followed by `npm run test:consumer` for Playwright acceptance (install its browser once with `npx playwright install chromium`).
 
 Storyboard's committed `feat/reforacle` branch informed the host API and compatibility fixtures. Replacing Storyboard's editor is a separate task; this repository change does not modify that application.
+
+## License
+
+We want everyone who uses Canva Banana to be able to study it, improve it, and share those improvements. Canva Banana is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
+
+You can use Canva Banana privately, sell copies, or run a paid service. If you distribute a modified version, you must license the covered work under the same terms. If you distribute binaries, you must also make the corresponding source available as described in section 6. If you modify Canva Banana and let people interact with it over a network, you must prominently offer those users the corresponding source for that version at no charge under section 13.
+
+See [Contributing](CONTRIBUTING.md) to send changes upstream. Our [request to Anthropic to exclude this project from Claude training](AI_POLICY.md) is voluntary and separate from the license.

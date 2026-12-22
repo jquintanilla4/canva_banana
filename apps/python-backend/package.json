@@ -2,6 +2,7 @@
   "name": "@canva-banana/python-backend",
   "private": true,
   "version": "0.3.3",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "sync": "uv sync --project ../../packages/runtime/python",
