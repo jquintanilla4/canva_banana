@@ -174,6 +174,14 @@ The owner may have the app open from this checkout while you work.
 
 ---
 
+## Desktop packages
+
+- Keep finished builds in `out/<version>/<platform>-<arch>/`, following the 0.3.4 layout. Preserve earlier versions.
+- Put the Mac app, `The Institute-<version>-arm64.dmg`, and `The Institute-darwin-arm64-<version>.zip` in `mac-arm64/`. Put the Windows installer and portable ZIP in `windows-x64/`.
+- Keep QA files in `out/qa/` and leave intermediate build files in the temporary build directory.
+
+---
+
 ## Review Tips
 - Check that TypeScript agents remain slim, modular, and leverage the existing utility surface before adding new abstractions.
 - Request tests when control paths rely on the documented conventions above.
