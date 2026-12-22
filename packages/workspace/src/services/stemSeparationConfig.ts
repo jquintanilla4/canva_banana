@@ -2,27 +2,21 @@ import type { MessageKey, Translate } from '../../../localization/index.mjs';
 import { isRecord } from '../utils/isRecord';
 import { formatDuration } from './audioService';
 import type { ToolControl, ToolSettingsChange } from './nodeGraph/toolSettings';
+import {
+  SAM_AUDIO_ACCELERATIONS,
+  SAM_AUDIO_SEPARATE_MODEL_ID,
+  SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID,
+  SEED_AUDIO_SAMPLE_RATES,
+  STEM_OUTPUT_FORMATS,
+  STEM_SEPARATION_MODELS,
+  type SamAudioAcceleration,
+  type SeedAudioSampleRate,
+  type StemOutputFormat,
+  type StemSeparationModelId,
+  type StemSeparationSettings,
+} from './stemSeparationSettings';
 
-export const SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID = 'bytedance/seed-audio-1.5/stem-separation';
-export const SAM_AUDIO_SEPARATE_MODEL_ID = 'fal-ai/sam-audio/separate';
-
-export type StemSeparationModelId =
-  | typeof SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID
-  | typeof SAM_AUDIO_SEPARATE_MODEL_ID;
-
-export const STEM_SEPARATION_MODELS = [
-  { value: SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID, label: 'Seed Audio 1.5' },
-  { value: SAM_AUDIO_SEPARATE_MODEL_ID, label: 'SAM Audio' },
-] as const;
-
-export const STEM_OUTPUT_FORMATS = ['mp3', 'wav'] as const;
-export type StemOutputFormat = typeof STEM_OUTPUT_FORMATS[number];
-
-export const SEED_AUDIO_SAMPLE_RATES = ['auto', '8000', '16000', '24000', '32000', '44100', '48000'] as const;
-export type SeedAudioSampleRate = typeof SEED_AUDIO_SAMPLE_RATES[number];
-
-export const SAM_AUDIO_ACCELERATIONS = ['fast', 'balanced', 'quality'] as const;
-export type SamAudioAcceleration = typeof SAM_AUDIO_ACCELERATIONS[number];
+export * from './stemSeparationSettings';
 
 export const SAM_AUDIO_CANDIDATE_RANGE = { min: 1, max: 7 } as const;
 
@@ -33,16 +27,6 @@ export const SEED_AUDIO_15_MAX_PROMPT_CHARS = 10_000;
 export const SEED_AUDIO_15_PRICE_PER_STEM_MINUTE_USD = 0.05;
 export const SAM_AUDIO_BASE_PRICE_PER_30S_USD = 0.05;
 export const SAM_AUDIO_EXTRA_CANDIDATE_PRICE_PER_30S_USD = 0.025;
-
-export type StemSeparationSettings = {
-  modelId: StemSeparationModelId;
-  prompt: string;
-  outputFormat: StemOutputFormat;
-  sampleRate: SeedAudioSampleRate;
-  acceleration: SamAudioAcceleration;
-  rerankingCandidates: number;
-  predictSpans: boolean;
-};
 
 export const DEFAULT_STEM_SEPARATION_SETTINGS: StemSeparationSettings = {
   modelId: SEED_AUDIO_15_STEM_SEPARATION_MODEL_ID,

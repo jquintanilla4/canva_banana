@@ -1,5 +1,5 @@
 import type { CameraSettingsSelection } from '../../utils/cameraSettings';
-import type { StemSeparationSettings } from '../stemSeparationConfig';
+import type { StemSeparationSettings } from '../stemSeparationSettings';
 import type {
   CanvasMediaType, GenerationFalOptions, GenerationInputs, GenerationJimengOptions, GenerationProviderId, GenerationVolcengineOptions, Point,
 } from '../../types';
