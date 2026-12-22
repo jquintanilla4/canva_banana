@@ -47,6 +47,7 @@ import { buildPythonBackendEnv } from './python-backend-env.mjs';
 import {
   assertKnownAppIconId,
   buildAppIconState,
+  fitMacDockIcon,
   getAppIconPreferencePath,
   getRuntimeAppIconOptions,
   readSelectedAppIconId,
@@ -958,7 +959,7 @@ const applyDockIconImage = (image) => {
   if (!image) {
     return false; // The platform does not support runtime Dock icon changes.
   }
-  app.dock.setIcon(image);
+  app.dock.setIcon(fitMacDockIcon(image));
   return true;
 };
 

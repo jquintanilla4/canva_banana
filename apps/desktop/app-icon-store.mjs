@@ -6,6 +6,15 @@ import { replaceFile } from './replace-file.mjs';
 
 export const APP_ICON_RESOURCE_DIR_NAME = 'app-icons';
 export const DEFAULT_APP_ICON_ID = 'monalisa-bionic';
+const MAC_DOCK_OPTICAL_SCALE = 1.02;
+
+export const fitMacDockIcon = image => {
+  const { width, height } = image.getSize();
+  const inset = Math.round((width - width / MAC_DOCK_OPTICAL_SCALE) / 2);
+  if (width !== height || inset === 0) return image;
+  const size = width - 2 * inset;
+  return image.crop({ x: inset, y: inset, width: size, height: size });
+};
 
 export const APP_ICON_OPTIONS = Object.freeze([
   Object.freeze({
