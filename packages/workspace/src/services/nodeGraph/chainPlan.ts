@@ -89,7 +89,7 @@ const withPendingResults = (reading: NodeRunReading, pendingIds: ReadonlySet<str
 const getPlanFor = (reading: NodeRunReading, nodeId: string, pendingIds: ReadonlySet<string>) => {
   const pending = withPendingResults(reading, pendingIds);
   const plan = buildNodeRunInputs(pending.view, nodeId, pending.images);
-  return plan.ok ? { plan, signature: signPlan(plan, pending.images) } : { plan };
+  return plan.ok ? { plan, signature: signPlan(plan, pending.images, reading.chatGPTAccountId) } : { plan };
 };
 
 export const signChainStep = (reading: NodeRunReading, nodeId: string, chainNodeIds: ReadonlySet<string>): string | null => (
@@ -156,7 +156,9 @@ export type FindNodeProblem = (reading: NodeRunReading, node: ProducingNodeView)
 
 const findNoProblem: FindNodeProblem = () => undefined;
 
-export const planChain = (reading: NodeRunReading, scope: ChainScope, findProblem: FindNodeProblem = findNoProblem): ChainPlan => {
+export const planChain = (
+  reading: NodeRunReading, scope: ChainScope, findProblem: FindNodeProblem = findNoProblem, findWritingProblem?: (modelId: string) => string | undefined,
+): ChainPlan => {
   const { view } = reading;
   const allowed = new Map(getScopeNodes(view, scope).map(node => [node.id, node]));
   const sources = mapSources(view, allowed);
@@ -186,9 +188,10 @@ export const planChain = (reading: NodeRunReading, scope: ChainScope, findProble
       if (!hasResult && plan.ok === false) blocked.push({ nodeId, reason: plan.reason });
       return;
     }
-    const problem = isProducingView(node) ? findProblem(withPendingResults(reading, runIds), node) : undefined;
+    const problem = plan.textRequest ? findWritingProblem?.(plan.textRequest.modelId)
+      : isProducingView(node) ? findProblem(withPendingResults(reading, runIds), node) : undefined;
     if (problem !== undefined) {
-      if (!hasResult) blocked.push({ nodeId, reason: { code: 'settings', message: problem } });
+      if (plan.textRequest || !hasResult) blocked.push({ nodeId, reason: { code: 'settings', message: problem } });
       return;
     }
     runIds.add(nodeId);

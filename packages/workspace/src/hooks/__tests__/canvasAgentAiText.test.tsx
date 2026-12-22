@@ -1,11 +1,15 @@
-import { act, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { listModelsTool } from '../../services/canvasAgent/tools/inspectTools';
+import { resetCanvasAgentModels } from '../useCanvasAgentModels';
 import { editNodesTool, nodeGraphTool, runNodeTool } from '../../services/canvasAgent/tools/nodeTools';
 import type { ApprovalSummary } from '../../services/canvasAgent/transcriptTypes';
 import { DEFAULT_CANVAS_AGENT_MODEL_ID } from '../../services/openRouterChatService';
 import { generateNode, graphOf, item, wire } from '../../services/nodeGraph/__tests__/fixtures';
 import { createAiTextNode } from '../../services/nodeGraph/textDrafts';
 import type { AiTextNode } from '../../services/nodeGraph/types';
+import { ChatGPTAccount } from '../../components/chat/ChatGPTAccount';
+import { installChatGPTWriter } from '../../test/chatGPTWriter';
 import { openNodeAgent } from '../../test/nodeAgentHarness';
 import { createTextStreams } from '../../test/textStream';
 
@@ -15,10 +19,13 @@ const chain = graphOf({ nodes: [writer, generateNode('still')], edges: [wire('w'
 let server: ReturnType<typeof createTextStreams>;
 
 beforeEach(() => {
+  resetCanvasAgentModels();
   server = createTextStreams();
   vi.stubGlobal('fetch', server.fetchImpl);
 });
 afterEach(() => {
+  cleanup();
+  delete window.canvaBananaDesktop;
   vi.unstubAllGlobals();
 });
 
@@ -53,6 +60,182 @@ describe('the assistant and Write with AI', () => {
     expect(refused.result).toMatchObject({ refused: [expect.objectContaining({ field: 'draft' })] });
     const read = await app.run(() => nodeGraphTool.run({ action: 'get', nodeId: 'writer' }, context));
     expect(read.result).toMatchObject({ instruction: 'Make it calm', text: 'one' });
+  });
+
+  it('discovers names and exact IDs per provider and uses the same catalog for an edit', async () => {
+    const bridge = installChatGPTWriter();
+    const app = openNodeAgent({});
+    const { context } = app.tools();
+    const direct = await app.run(() => listModelsTool.run({ mode: 'deepseek' }, context));
+    expect(direct.result).toMatchObject({ models: [{ id: 'deepseek:deepseek-flash', label: 'DeepSeek V4.1 Flash' }] });
+    const routed = await app.run(() => listModelsTool.run({ mode: 'openrouter', query: 'second' }, context));
+    expect(routed.result).toMatchObject({ models: [{ id: 'vendor/second' }] });
+    expect(bridge.account).not.toHaveBeenCalled();
+    expect(bridge.models).not.toHaveBeenCalled();
+    const chat = await app.run(() => listModelsTool.run({ mode: 'chatgpt', query: 'Mini' }, context));
+    expect(chat.result).toEqual({ mode: 'chatgpt', models: [{ id: 'chatgpt:small', label: 'Example Mini' }] });
+    await app.run(() => editNodesTool.run({ action: 'add', kind: 'aiText', modelId: 'chatgpt:small' }, context));
+    expect(readWriter(app).llmModelId).toBe('chatgpt:small');
+    expect(bridge.models).toHaveBeenCalledOnce();
+    expect(bridge.stream).not.toHaveBeenCalled();
+  });
+
+  it.each(['set', 'list'])('stops a %s immediately while leaving shared model discovery available', async action => {
+    const bridge = installChatGPTWriter();
+    const controller = new AbortController();
+    let finish: () => void;
+    bridge.models.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ models: [{ id: 'chatgpt:example', name: 'Example GPT' }] });
+    }));
+    const app = openNodeAgent({ nodeGraph: graphOf({ nodes: [writer] }) });
+    const context = { ...app.tools().context, signal: controller.signal };
+    const pending = app.run(() => action === 'list'
+      ? listModelsTool.run({ mode: 'chatgpt' }, context)
+      : editNodesTool.run({ action: 'set', nodeId: 'writer', modelId: 'chatgpt', instruction: 'New' }, context));
+    await waitFor(() => expect(bridge.models).toHaveBeenCalledOnce());
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    const next = app.run(() => listModelsTool.run({ mode: 'chatgpt' }, app.tools().context));
+    finish();
+    expect((await next).result).toMatchObject({ models: [{ id: 'chatgpt:example' }] });
+    expect(bridge.models).toHaveBeenCalledOnce();
+    expect(readWriter(app)).toEqual(writer);
+  });
+
+  it('checks an explicit OpenRouter ID even before anyone opens the model picker', async () => {
+    const app = openNodeAgent({});
+    const { context } = app.tools();
+    await expect(app.run(() => editNodesTool.run({ action: 'add', kind: 'aiText', modelId: 'fal-ai/nano-banana-pro' }, context))).rejects.toThrow(/not available/);
+    expect(app.state().nodeGraph.nodes).toHaveLength(0);
+    expect(server.streams).toHaveLength(0);
+  });
+
+  it('keeps newer user edits made while the assistant looks up a model', async () => {
+    const bridge = installChatGPTWriter();
+    const app = openNodeAgent({ nodeGraph: graphOf({ nodes: [writer] }) });
+    bridge.models.mockImplementationOnce(async () => {
+      act(() => app.workspace().nodeViewProps.edits.update('writer', { aiText: { instruction: 'My newer edit' } }));
+      return { models: [{ id: 'chatgpt:example', name: 'Example GPT' }] };
+    });
+    const { context } = app.tools();
+    await expect(app.run(() => editNodesTool.run({ action: 'set', nodeId: 'writer', modelId: 'chatgpt', instruction: 'Older edit' }, context))).rejects.toMatchObject({ code: 'node_changed' });
+    expect(readWriter(app).instruction).toBe('My newer edit');
+  });
+
+  it('refreshes a stale ChatGPT catalog on demand without repeating the account lookup', async () => {
+    const bridge = installChatGPTWriter();
+    const app = openNodeAgent({});
+    const { context } = app.tools();
+    const list = () => app.run(() => listModelsTool.run({ mode: 'chatgpt' }, context));
+    await list();
+    bridge.models.mockResolvedValueOnce({ models: [{ id: 'chatgpt:new', name: 'New GPT' }] });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_001);
+    try {
+      expect((await list()).result).toMatchObject({ models: [{ id: 'chatgpt:new' }] });
+      await list();
+      expect(bridge.models).toHaveBeenCalledTimes(2);
+      expect(bridge.account).toHaveBeenCalledOnce();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('reports a stale signed-out ChatGPT writer as blocked in Run All and keeps its draft', async () => {
+    installChatGPTWriter(null);
+    const node = { ...writer, llmModelId: 'chatgpt:example', drafts: ['Previous text'], draftInfo: [{ signature: 'old' }] };
+    const app = openNodeAgent({ nodeGraph: graphOf({ nodes: [node] }) });
+    await waitFor(() => expect(app.host().summarizeNode('writer')).toMatchObject({ blockedReason: expect.stringMatching(/Sign in to ChatGPT/) }));
+    await expect(app.run(() => runNodeTool.run({ all: true }, app.tools().context))).rejects.toMatchObject({
+      code: 'not_ready', extra: { notRun: [{ nodeId: 'writer', reason: expect.stringMatching(/Sign in to ChatGPT/) }] },
+    });
+    expect(readWriter(app).drafts).toEqual(['Previous text']);
+  });
+
+  it('loads the first ChatGPT writer on demand without a mounted assistant panel', async () => {
+    const bridge = installChatGPTWriter();
+    const app = openNodeAgent({});
+    const { context } = app.tools();
+    expect(bridge.account).not.toHaveBeenCalled();
+    await app.run(() => editNodesTool.run({ action: 'add', kind: 'aiText', instruction: 'Rain', modelId: 'chatgpt' }, context));
+    expect(readWriter(app).llmModelId).toBe('chatgpt:example');
+    expect(bridge.models).toHaveBeenCalledOnce();
+  });
+
+  it.each(['signed out', 'web', 'missing'])('reports the same ChatGPT blocker before and during a run when %s', async state => {
+    if (state !== 'web') installChatGPTWriter(state === 'signed out' ? null : 'account-one');
+    const app = openNodeAgent({ nodeGraph: graphOf({ nodes: [{ ...writer, llmModelId: 'chatgpt:retired' }] }) });
+    const { context } = app.tools();
+    const reason = state === 'web' ? /desktop app/ : state === 'missing' ? /not available/ : /Sign in to ChatGPT/;
+    await waitFor(() => expect(app.host().summarizeNode('writer')).toMatchObject({ state: 'blocked', blockedReason: expect.stringMatching(reason) }));
+    const read = await app.run(() => nodeGraphTool.run({ action: 'get', nodeId: 'writer' }, context));
+    expect(read.result).toMatchObject({ state: 'blocked', blockedReason: expect.stringMatching(reason) });
+    await expect(app.run(() => runNodeTool.run({ nodeId: 'writer' }, context))).rejects.toThrow(reason);
+    expect(server.streams).toHaveLength(0);
+  });
+
+  it('blocks unsupported direct models in saved nodes without silently routing them to OpenRouter', async () => {
+    const modelId = 'deepseek:deepseek-v4-pro';
+    const app = openNodeAgent({ nodeGraph: graphOf({ nodes: [{ ...writer, llmModelId: modelId }] }) });
+    expect(app.host().summarizeNode('writer')).toMatchObject({ state: 'blocked', model: { id: modelId, label: 'deepseek-v4-pro (DeepSeek API)' } });
+    expect(app.workspace().nodeViewProps.chains.prepare({ kind: 'all' })).toMatchObject({ status: 'ready', review: { steps: [] } });
+    await expect(app.run(() => runNodeTool.run({ nodeId: 'writer' }, app.tools().context))).rejects.toThrow(/not available/);
+    expect(server.streams).toHaveLength(0);
+  });
+
+  it.each(['single', 'chain'])('uses the signed-in catalog and invalidates %s approvals if the ChatGPT account changes', async scope => {
+    const bridge = installChatGPTWriter();
+    const app = openNodeAgent({});
+    render(<ChatGPTAccount settings />);
+    await screen.findByText('Switch account');
+    const { context } = app.tools(async summary => {
+      expect(summary.toolClass).toBe('paid');
+      expect(scope === 'single' ? summary.modelLabel : summary.steps?.[0].modelLabel).toBe('Example Mini (ChatGPT)');
+      fireEvent.click(screen.getByText('Switch account'));
+      fireEvent.click(screen.getByText('Continue with ChatGPT'));
+      await waitFor(() => expect(bridge.models).toHaveBeenCalledTimes(2));
+      return 'approved';
+    });
+    await app.run(() => editNodesTool.run({ action: 'add', kind: 'aiText', instruction: 'Rain', modelId: 'chatgpt' }, context));
+    const nodeId = readWriter(app).id;
+    expect(readWriter(app).llmModelId).toBe('chatgpt:example');
+    await app.run(() => editNodesTool.run({ action: 'set', nodeId, modelId: 'chatgpt:small' }, context));
+    await expect(app.run(() => runNodeTool.run(scope === 'single' ? { nodeId } : { all: true }, context))).rejects.toMatchObject({ code: 'inputs_changed' });
+    expect(bridge.stream).not.toHaveBeenCalled();
+    expect(server.streams).toHaveLength(0);
+  });
+
+  it('refuses to select ChatGPT without a desktop login', async () => {
+    const app = openNodeAgent({ nodeGraph: graphOf({ nodes: [writer] }) });
+    const { context } = app.tools();
+    await expect(app.run(() => editNodesTool.run({ action: 'set', nodeId: 'writer', modelId: 'chatgpt' }, context))).rejects.toThrow(/desktop app/);
+    expect(readWriter(app).llmModelId).toBe(DEFAULT_CANVAS_AGENT_MODEL_ID);
+  });
+
+  it('adds a direct DeepSeek writer and names the provider in paid approvals and node details', async () => {
+    const app = openNodeAgent({});
+    const modelId = 'deepseek:deepseek-flash';
+    const asked: ApprovalSummary[] = [];
+    const { context } = app.tools(async summary => { asked.push(summary); return 'approved'; });
+    await app.run(() => editNodesTool.run({ action: 'add', kind: 'aiText', instruction: 'Write about rain', modelId }, context));
+    const nodeId = readWriter(app).id;
+    const read = await app.run(() => nodeGraphTool.run({ action: 'get', nodeId }, context));
+    expect(read.result).toMatchObject({ model: { id: modelId, label: 'DeepSeek V4.1 Flash (DeepSeek API)' } });
+    await Promise.all([app.run(() => runNodeTool.run({ nodeId }, context)), answerWith('Rain falls')]);
+    expect(asked).toMatchObject([{ toolClass: 'paid', modelLabel: 'DeepSeek V4.1 Flash (DeepSeek API)' }]);
+    expect(server.streams[0].body.modelId).toBe(modelId);
+    await app.run(() => editNodesTool.run({ action: 'set', nodeId, modelId: DEFAULT_CANVAS_AGENT_MODEL_ID }, context));
+    expect(readWriter(app).llmModelId).toBe(DEFAULT_CANVAS_AGENT_MODEL_ID);
+  });
+
+  it('invalidates an approval if a writer switches to direct billing while waiting', async () => {
+    const app = openNodeAgent({ nodeGraph: graphOf({ nodes: [writer] }) });
+    const { context } = app.tools(async summary => {
+      expect(summary.modelLabel).toContain('OpenRouter');
+      act(() => app.workspace().nodeViewProps.edits.update('writer', { aiText: { llmModelId: 'deepseek:deepseek-flash' } }));
+      return 'approved';
+    });
+    await expect(app.run(() => runNodeTool.run({ nodeId: 'writer' }, context))).rejects.toMatchObject({ code: 'inputs_changed' });
+    expect(server.streams).toHaveLength(0);
   });
 
   it('refuses an image model as the writing model', async () => {

@@ -30,6 +30,7 @@ const PRIMARY_SETTING_FIELDS: SettingField[] = [
   { key: 'QIANWEN_API_KEY', label: { key: 'settings.qianwenApiKey' }, secret: true, placeholder: 'sk-...' },
   { key: 'MOONSHOT_API_KEY', label: { key: 'settings.apiKey', values: { provider: 'Moonshot' } }, secret: true, placeholder: 'sk-...' },
   { key: 'OPENROUTER_API_KEY', label: { key: 'settings.apiKey', values: { provider: 'OpenRouter' } }, secret: true, placeholder: 'sk-or-...' },
+  { key: 'DEEPSEEK_API_KEY', label: { key: 'settings.apiKey', values: { provider: 'DeepSeek' } }, secret: true, placeholder: 'sk-...' },
   { key: 'TOKENHUB_API_KEY', label: { key: 'settings.apiKey', values: { provider: 'TokenHub' } }, secret: true, placeholder: 'sk-...' },
   { key: 'ARK_API_KEY', label: { key: 'settings.apiKey', values: { provider: 'Ark' } }, secret: true, placeholder: 'ark-key...' },
   { key: 'VOLCENGINE_ACCESS_KEY', label: { key: 'settings.volcAccessKey' }, secret: true, placeholder: 'AK...' },

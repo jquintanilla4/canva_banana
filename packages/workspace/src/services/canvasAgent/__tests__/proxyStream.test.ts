@@ -87,6 +87,18 @@ describe('createCanvasAgentStreamFn', () => {
     expect(getCanvasAgentModel('deepseek/deepseek-v4.1-flash')).toMatchObject({ id: 'deepseek/deepseek-v4.1-flash', provider: 'openrouter', input: ['text', 'image'] });
   });
 
+  it('keeps the direct DeepSeek route in the proxy request and Pi identity in the transcript', async () => {
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(JSON.parse(String(init.body))).toEqual({ modelId: 'deepseek:deepseek-flash', context });
+      return sse([{ type: 'done', reason: 'stop', usage }]);
+    });
+    const model = getCanvasAgentModel('deepseek:deepseek-flash');
+    const message = await createStream(fetchImpl)(model, context).result();
+    expect(message).toMatchObject({ provider: 'deepseek', model: 'deepseek-flash', stopReason: 'stop' });
+    const missing = createStream(async () => new Response(JSON.stringify({ code: 'missing_key' }), { status: 503 }));
+    expect((await missing(model, context).result()).errorMessage).toBe('deepseek:missing_key');
+  });
+
   it('streams ChatGPT locally and never sends its conversation through the OpenRouter proxy', async () => {
     const fetchImpl = vi.fn();
     const model = getCanvasAgentModel('chatgpt:sample', 'account-a');

@@ -13,6 +13,8 @@ import type { NodeRunFailure } from '../services/nodeGraph/runRules';
 import { forgetUnfinishedRuns, listUnfinishedRuns, noteRunFinished, noteRunStarted } from '../services/nodeGraph/runJournal';
 import { getFalApiErrorMessage } from '../services/fal/errors';
 import { getDesktopBridge } from '../services/runtimeConfig';
+import { useChatGPT } from './useChatGPT';
+import type { NodeModels } from './useNodeModels';
 import { signPlan, signTextInputs } from '../services/nodeGraph/runSignature';
 import type { ToolResultPlace } from '../services/nodeGraph/toolResults';
 import type { NodeEditors } from '../services/nodeGraph/nodeEditors';
@@ -61,6 +63,7 @@ type NodeRunnerArgs = {
   findProblem?: FindRunProblem;
   documentVersion: number;
   writeText?: WriteText;
+  writing?: NodeModels['writing'];
   onMovedProject: () => void;
   onBusy: () => void;
   t: Translate;
@@ -108,6 +111,7 @@ const QUEUE_UPDATE_WAIT_MS = 50;
 const settled = (): Promise<void> => new Promise(resolve => { setTimeout(resolve, QUEUE_UPDATE_WAIT_MS); });
 
 export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
+  const { active, run: updateAccount } = useChatGPT(false);
   const latest = useRef(args);
   useLayoutEffect(() => { latest.current = args; });
   const isLeaving = useRef(false);
@@ -125,6 +129,9 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
   const acceptsRepeatClick = useRepeatClickGuard();
   const links = useRef(new Map<string, RunLink>());
   const { documentVersion, store } = args;
+  useEffect(() => {
+    if (active) store.clearChatGPTFailures();
+  }, [active, store]);
   const shownProject = useRef(args.projectName);
   useEffect(() => {
     const running = abortableRuns.current;
@@ -147,7 +154,7 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       const isQuitting = isDesktopLeaving ? await isDesktopLeaving().catch(() => true) : false;
       if (!isLeaving.current && !isQuitting) noteRunFinished(runId);
     };
-    const finishRun = ({ nodeId, runId }: ActiveRun, outcome: { error?: UiMessage; resultCount: number }) => {
+    const finishRun = ({ nodeId, runId }: ActiveRun, outcome: { error?: UiMessage; resultCount: number; writingModelId?: string }) => {
       void closeJournalEntry(runId, outcome.resultCount > 0);
       store.finish(nodeId, runId, outcome);
     };
@@ -228,16 +235,18 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       startRun(run);
       abortableRuns.current.set(run.nodeId, controller);
       try {
-        const written = await writeText({ request, items: images, signal: controller.signal, onText: text => setLiveText(run.nodeId, text) });
+        const written = await writeText({ request, accountId: latest.current.writing?.accountId, items: images, signal: controller.signal, onText: text => setLiveText(run.nodeId, text) });
         if (written.status === 'written' && !controller.signal.aborted) outcome = keepDraft(run, written.text, draftInfo);
-        else if (written.status === 'failed') outcome = { ...written, itemIds: [] };
-        else outcome = { status: 'cancelled' };
+        else if (written.status === 'failed') {
+          if (typeof written.message === 'object' && written.message.key === 'chatGPT.revoked') void updateAccount('status');
+          outcome = { ...written, itemIds: [] };
+        } else outcome = { status: 'cancelled' };
       } catch {
         outcome = controller.signal.aborted ? { status: 'cancelled' } : { status: 'failed', message: { key: 'nodes.write.failed' }, itemIds: [] };
       }
       abortableRuns.current.delete(run.nodeId);
       setLiveText(run.nodeId, undefined);
-      finishRun(run, { error: outcome.status === 'failed' ? outcome.message : undefined, resultCount: outcome.status === 'written' ? 1 : 0 });
+      finishRun(run, { writingModelId: request.modelId, error: outcome.status === 'failed' ? outcome.message : undefined, resultCount: outcome.status === 'written' ? 1 : 0 });
       return outcome;
     };
 
@@ -315,10 +324,11 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
       if (editorError) return { status: 'blocked', message: editorError };
       if (plan.ok === false) return { status: 'blocked', message: describeRunFailure(plan.reason, t), failure: plan.reason };
       const node = view.nodes.find(candidate => candidate.id === nodeId);
-      const problem = node && isProducingView(node) ? latest.current.findProblem?.(reading, node) : undefined;
+      const problem = plan.textRequest ? latest.current.writing?.problem(plan.textRequest.modelId)
+        : node && isProducingView(node) ? latest.current.findProblem?.(reading, node) : undefined;
       if (problem !== undefined) return { status: 'blocked', message: problem };
       const { inputItemIds } = plan;
-      const ready = { status: 'ready', nodeId: flowId, version, inputItemIds, signature: signPlan(plan, images) } as const;
+      const ready = { status: 'ready', nodeId: flowId, version, inputItemIds, signature: signPlan(plan, images, latest.current.writing?.accountId) } as const;
       if (plan.toolRun) return { ...ready, toolRun: plan.toolRun };
       if (plan.stemSeparation) return { ...ready, stemSeparation: plan.stemSeparation };
       if (plan.transcription) return { ...ready, transcription: plan.transcription };
@@ -373,5 +383,5 @@ export function useNodeRunner(args: NodeRunnerArgs): NodeRunner {
         return hasStarted;
       },
     };
-  }, [acceptsRepeatClick, liveTexts, store]);
+  }, [acceptsRepeatClick, liveTexts, store, updateAccount]);
 }

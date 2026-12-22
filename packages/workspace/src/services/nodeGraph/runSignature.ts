@@ -1,4 +1,5 @@
 import type { GenerationInputs } from '../../types';
+import { isChatGPTModel } from '../openRouterChatService';
 import { getDrawnGeometry } from '../drawnGeometry';
 import { receivesPassedInput } from './bypass';
 import { isProducingView, type AiTextNodeView, type GraphNodeView, type GraphView, type ProducingNodeView } from './deriveGraph';
@@ -7,7 +8,7 @@ import { hashRecipeSignature, stableJson } from './recipeSignature';
 import { getPickedDraftInfo } from './textDrafts';
 import { withNodeRecipe, type NodeGraphState, type NodeRecipe, type NodeRunRecord, type ProducingNode } from './types';
 
-export type NodeRunReading = { view: GraphView; graph: Pick<NodeGraphState, 'runs'>; images: readonly RunItem[] };
+export type NodeRunReading = { chatGPTAccountId?: string | null; view: GraphView; graph: Pick<NodeGraphState, 'runs'>; images: readonly RunItem[] };
 
 type ReadyPlan = Extract<NodeRunPlan, { ok: true }>;
 type SavedItem = RunItem & { metadata?: { generation?: GenerationInputs } };
@@ -31,9 +32,10 @@ export const signNodeRun = (
   return hashRecipeSignature(stableJson([planSignature, files]));
 };
 
-export const signPlan = (plan: ReadyPlan, images: readonly RunItem[]): string => (
-  signNodeRun(plan.signature, images, plan.inputItemIds, plan.toolRun || plan.transcription || plan.stemSeparation ? describeFile : describePlacedFile)
-);
+export const signPlan = (plan: ReadyPlan, images: readonly RunItem[], chatGPTAccountId?: string | null): string => {
+  const signature = isChatGPTModel(plan.textRequest?.modelId) ? stableJson([plan.signature, chatGPTAccountId]) : plan.signature;
+  return signNodeRun(signature, images, plan.inputItemIds, plan.toolRun || plan.transcription || plan.stemSeparation ? describeFile : describePlacedFile);
+};
 
 export const signTextInputs = ({ instruction, text, imageIds }: TextRequest, images: readonly RunItem[]): string => (
   signNodeRun(stableJson({ instruction, text, imageIds }), images, imageIds, describeFile)

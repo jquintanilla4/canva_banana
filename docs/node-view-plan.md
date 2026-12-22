@@ -42,7 +42,7 @@ Rows 1 to 4 are the user's decisions and are not reopened. The rest are settled 
 | 18 | Older app, newer file | An older app opens the file, shows every item, ignores `nodeGraph`, and drops it if it saves. | Unavoidable without changing old builds. Media and recipes survive, because they live on the items. Draft nodes, hand-drawn wires and positions are lost. Stated in the release note. |
 | 19 | Linked selection | Highlighting works both ways. Canvas selection highlights the matching nodes, and selecting a node draws a passive outline around its items on the canvas. The outline never changes the canvas selection; "Show on canvas" does. | Canvas selection drives the footer's input roles (`hooks/useSelectionState.ts`). Clicking around the graph must not silently change what the footer would send. |
 | 20 | Side panes | The assistant and notes panes lie on top of every view and never move what is under them. | See [Layout and side panes](#layout-and-side-panes). Changed on 17 December 2026: split and nodes views used to make room for an open pane, which shifted the nodes. |
-| 21 | AI text transport | The existing `POST /api/canvas-agent/stream` proxy, with no tools and at most four thumbnails. | The OpenRouter key stays on the secure backend. No new route, no new key handling. |
+| 21 | AI text transport | The assistant stream with no tools and at most four thumbnails. | OpenRouter and DeepSeek use the secure backend. ChatGPT uses the desktop account bridge. |
 | 22 | Templates | App-level store: desktop bridge file `node-templates.json` in `userData`, `localStorage` on the web, plus export and import as a `.json` file. Templates hold no media. | Mirrors `services/chatHistoryService.ts`. Works in any project because media nodes become empty slots. |
 | 23 | Deleting nodes | Deleting a node never deletes canvas items. Its results fall back to derived nodes. Deleting items goes through the existing delete. | Decision 1 means an item always has a node. |
 
@@ -522,7 +522,8 @@ Each of these stays an item action, an edit session or a canvas control.
 | Sound captions | Captions badge on audio and video thumbnails | `useSoundItems` | M7 ✓ |
 | CSV batch results | Placed items appear as derived nodes with no extra work | `useFluxBatchCanvasPlacement` | M4 ✓ |
 | Notes pane | See [Notes](#notes) | | M4 ✓, M7 ✓ |
-| Assistant pane | See [Assistant](#assistant) | The same assistant provider and model picker works in every view and either split pane. Desktop users can sign in with ChatGPT in the pane or Manage Keys. Only the user handles authentication. The separate AI text node continues to use OpenRouter. | M4 onward ✓ |
+| Write with AI | Workflow step in node and split views | Choose OpenRouter, direct DeepSeek Flash or a ChatGPT model per node. ChatGPT shares the desktop assistant sign-in and is disabled when signed out. The assistant can list writing models by provider, create, edit and run these nodes from any view. | M10 ✓ |
+| Assistant pane | See [Assistant](#assistant) | The same assistant provider and model picker works in every view and either split pane. Users can choose OpenRouter or direct DeepSeek Flash on desktop and web. Desktop users can also sign in with ChatGPT in the pane or Manage Keys. Only the user handles authentication. The AI text node saves its own provider and model. | M4 onward ✓ |
 
 ### Deferred rows
 
@@ -573,12 +574,12 @@ Labels: each new tool and action gets a label, running label and approval text i
 ## AI text node
 
 - **Purpose.** Writes or rewrites a prompt. Inputs: an optional text wire and up to four pictures. Output: text, wired into `prompt` ports.
-- **Transport.** `services/nodeGraph/aiText.ts` calls `createDefaultCanvasAgentStreamFn()` (`services/canvasAgent/defaultStream.ts`), which posts to `/api/canvas-agent/stream` with `getSecureBackendAuthHeaders()`. One user message, no tools, pictures as thumbnails from `services/canvasAgent/thumbnails.ts` (512 px JPEG). M10 verifies that the route accepts a context with no tools (`packages/runtime/node/canvas-agent-stream.mjs`); if it does not, relax that check there and add a node test.
-- **Keys.** None in the workspace. A missing server key returns 503 and the node shows "The writing model is not set up" with a link to Manage Keys on desktop.
-- **Model.** The assistant's model catalog (`hooks/useCanvasAgentModels.ts`), default `DEFAULT_CANVAS_AGENT_MODEL_ID`. These are language models, not image models, and are not hidden in a blind test.
+- **Transport.** `services/nodeGraph/aiText.ts` calls `createDefaultCanvasAgentStreamFn()` (`services/canvasAgent/defaultStream.ts`), which uses the desktop bridge for ChatGPT and posts to `/api/canvas-agent/stream` with `getSecureBackendAuthHeaders()` for OpenRouter and DeepSeek. One user message, no tools, pictures as thumbnails from `services/canvasAgent/thumbnails.ts` (512 px JPEG). M10 verifies that the route accepts a context with no tools (`packages/runtime/node/canvas-agent-stream.mjs`); if it does not, relax that check there and add a node test.
+- **Keys.** None in the workspace. A missing server key returns 503 and the node names the missing provider key and links to Manage Keys on desktop.
+- **Model.** OpenRouter is the default. OpenRouter IDs keep their slash format. Direct DeepSeek Flash uses `deepseek:deepseek-flash` and works without the OpenRouter catalog. ChatGPT saves only `chatgpt:<model>` and uses the current desktop account. Changing accounts invalidates pending approvals. A saved ChatGPT node keeps its model while signed out and cannot run until the user signs in or selects another provider. The writing picker and the assistant share a catalog. The assistant can use `list_models` with mode `openrouter`, `deepseek` or `chatgpt` and an optional name or ID query. A catalog loads when its provider is needed, including during a background edit. Inserting a workflow only reports a missing model when the ID is unsupported or a loaded catalog excludes it. An explicit unsupported ID blocks the run. Only an empty legacy field gets the default. Changing providers in chat leaves each node unchanged. These are language models, not image models, and are not hidden in a blind test.
 - **System prompt.** Fixed, in `aiText.ts`: return only the prompt text, in the language of the instruction, no preamble. Output capped at 4,000 characters.
 - **Results.** `drafts` holds the last ten outputs, `pickedDraft` selects one. The picked draft is editable in place, which stores it as a new draft.
-- **Stale rule.** The node is stale when its instruction, text input or picture inputs changed since the picked draft.
+- **Stale rule.** The node is stale when its model, provider, instruction, text input or picture inputs changed since the picked draft.
 
 ## Templates
 

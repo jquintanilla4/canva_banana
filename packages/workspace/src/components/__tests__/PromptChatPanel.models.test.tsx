@@ -14,7 +14,7 @@ vi.mock('../../services/canvasAgent/defaultStream', async () => {
 });
 
 const modelService = vi.hoisted(() => ({ fetchCanvasAgentModels: vi.fn() }));
-vi.mock('../../services/canvasAgent/agentModels', () => modelService);
+vi.mock(import('../../services/canvasAgent/agentModels'), async original => ({ ...await original(), ...modelService }));
 
 const MODEL_LIST = {
   defaultModelId: 'deepseek/deepseek-v4.1-flash-1214',
@@ -73,6 +73,42 @@ describe('PromptChatPanel model picker', () => {
     sendMessage('Again');
     expect(await screen.findByText('second')).toBeTruthy();
     expect(agentScript.modelIds).toEqual(['deepseek/deepseek-v4.1-flash-1214', 'anthropic/claude-haiku-5.5']);
+  });
+
+  it('keeps direct DeepSeek separate from OpenRouter DeepSeek and restores it in saved chats on the web', async () => {
+    modelService.fetchCanvasAgentModels.mockResolvedValue(MODEL_LIST);
+    agentScript.queue(reply('Direct reply'), reply('Routed reply'));
+    const panel = renderPanel();
+    const provider = (name: string) => screen.getByRole('button', { name });
+    expect(provider('OpenRouter').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'ChatGPT' })).toBeNull();
+    fireEvent.click(provider('DeepSeek'));
+    expect(provider('Assistant model').textContent).toBe('DeepSeek V4.1 Flash');
+    sendMessage('Show my canvas');
+    expect(await screen.findByText('Direct reply')).toBeTruthy();
+    panel.unmount();
+    renderPanel();
+    expect(provider('DeepSeek').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(provider('OpenRouter'));
+    fireEvent.click(provider('History'));
+    fireEvent.click(await screen.findByText('Show my canvas'));
+    expect(provider('DeepSeek').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Direct reply')).toBeTruthy();
+    fireEvent.click(provider('OpenRouter'));
+    sendMessage('Continue');
+    expect(await screen.findByText('Routed reply')).toBeTruthy();
+    expect(agentScript.modelIds).toEqual(['deepseek-flash', MODEL_LIST.defaultModelId]);
+  });
+
+  it('can start directly without loading OpenRouter and stays on DeepSeek when its key is missing', async () => {
+    window.localStorage.setItem('assistant-model', 'deepseek:deepseek-flash');
+    agentScript.queue(fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'deepseek:missing_key' }));
+    renderPanel();
+    sendMessage('Hello');
+    expect(await screen.findByText(/Add a DeepSeek API key/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'DeepSeek' }).getAttribute('aria-pressed')).toBe('true');
+    expect(modelService.fetchCanvasAgentModels).not.toHaveBeenCalled();
+    expect(agentScript.modelIds).toEqual(['deepseek-flash']);
   });
 
   it('moves a chat off a model that is no longer offered', async () => {

@@ -104,7 +104,7 @@ Different features use different AI providers. You only need credentials for the
 | --- | --- |
 | Google Gemini image features | `GEMINI_API_KEY` |
 | Fal.ai image and video models | `FAL_API_KEY` |
-| Canvas assistant | `OPENROUTER_API_KEY` or ChatGPT sign-in on desktop |
+| Canvas assistant | `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, or ChatGPT sign-in on desktop |
 | TokenHub GPT Image 2.5 and NanoBanana 2.1 generation and edits | `TOKENHUB_API_KEY` |
 | HeyGen prompt timing assistance | `MOONSHOT_API_KEY` |
 | Direct Volcengine Seedance 2 | `ARK_API_KEY`, `VOLCENGINE_ACCESS_KEY`, and `VOLCENGINE_SECRET_KEY` |
@@ -117,14 +117,19 @@ In the desktop app, open Settings and enter the credentials there. For browser d
 GEMINI_API_KEY=your_key_here
 FAL_API_KEY=your_key_here
 OPENROUTER_API_KEY=your_key_here
+DEEPSEEK_API_KEY=your_key_here
 TOKENHUB_API_KEY=your_key_here
 ```
 
-On desktop, open the canvas assistant, select **ChatGPT**, and choose **Continue with ChatGPT**. Complete sign-in in your browser and allow plan usage. The app registers as **The Institute**, its desktop name. Choose a model from your account, or switch back to **OpenRouter** in the same chat. The selected provider receives the conversation context when you send your next message.
+The canvas assistant starts with **OpenRouter**. To use DeepSeek through OpenRouter, choose a DeepSeek model there. For direct access, add your DeepSeek API key in **Manage Keys** on desktop or set `DEEPSEEK_API_KEY` on the web backend, then select **DeepSeek** in the assistant. Direct access uses DeepSeek V4.1 Flash for images and tool calls. Each route uses its own key and billing account.
 
-**Manage Keys** lets you connect, switch, or sign out of a ChatGPT account. The desktop app encrypts credentials locally using the operating system’s secure storage. **Manage usage** opens ChatGPT usage settings. ChatGPT plan usage applies to assistant requests. Image and video providers still need their own credentials, and the AI text node and web assistant still use OpenRouter.
+On desktop, open the canvas assistant, select **ChatGPT**, and choose **Continue with ChatGPT**. Complete sign-in in your browser and allow plan usage. The app registers as **The Institute**, its desktop name. Choose a model from your account, or switch to **OpenRouter** or **DeepSeek** in the same chat. The selected provider receives the conversation context when you send your next message.
 
-Only add the keys you need. Do not share this file or commit it to Git. Fal.ai, Moonshot, OpenRouter, and TokenHub credentials are handled by the local secure backend instead of being placed in browser-side JavaScript.
+**Manage Keys** lets you connect, switch, or sign out of a ChatGPT account. The desktop app encrypts credentials locally using the operating system’s secure storage. **Manage usage** opens ChatGPT usage settings. Image and video providers still need their own credentials.
+
+Each **Write with AI** node has its own model choice. Open the writing model menu and choose **OpenRouter** (the default), **DeepSeek API**, or **ChatGPT**. ChatGPT uses the same desktop sign-in and plan or credits as the assistant. It stays greyed out while signed out and on the web. Workflows save the model, never the account. If you open a saved ChatGPT node while signed out, sign in or choose a different provider to run it.
+
+Only add the keys you need. Do not share this file or commit it to Git. Fal.ai, Moonshot, OpenRouter, DeepSeek, and TokenHub credentials are handled by the local secure backend instead of being placed in browser-side JavaScript.
 
 ## Using the Canvas
 
@@ -242,7 +247,7 @@ npm run preview
 
 ### Local Services
 
-- The secure Node backend runs on `127.0.0.1:8787` by default. It handles Fal.ai, Moonshot, OpenRouter, and TokenHub requests.
+- The secure Node backend runs on `127.0.0.1:8787` by default. It handles Fal.ai, Moonshot, OpenRouter, DeepSeek, and TokenHub requests.
 - The Python backend runs on `127.0.0.1:8000` by default. It supports Volcengine and Jimeng workflows.
 - Both backends read `.env.local` first and fall back to `.env`. Exported shell variables take priority.
 - More Seedance backend details are available in [packages/runtime/python/README.md](packages/runtime/python/README.md).

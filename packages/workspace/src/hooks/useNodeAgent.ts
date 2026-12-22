@@ -108,7 +108,7 @@ export function useNodeAgent(args: NodeAgentArgs): AgentNodes {
       if (node.kind === 'aiText' && checked.textRequest) {
         const { instruction, text, modelId } = checked.textRequest;
         return {
-          ok: true, nodeId: checked.nodeId, modelLabel: models.getWritingModelName(modelId), mode: 'text', prompt: instruction, inputIds: checked.inputItemIds,
+          ok: true, nodeId: checked.nodeId, modelLabel: models.writing.label(modelId), mode: 'text', prompt: instruction, inputIds: checked.inputItemIds,
           details: [...describeName(node, t), ...describeLastRun(checked.nodeId), ...(text ? [{ key: t('nodes.port.text'), value: text }] : [])], signature: checked.signature, resultIds: [`${node.node.drafts.length}`],
         };
       }

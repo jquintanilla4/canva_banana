@@ -340,6 +340,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
   const host: CanvasAgentHost = {
     getSnapshot: () => ({ ...state, selectedModelId: activeModel(), settings: state.settingsByModel[activeModel()] ?? [] }),
     getModelOptions: mode => state.modelOptions[mode],
+    listWritingModels: async () => ({ models: [] }),
     setPrompt: text => { state.prompt = text; },
     select: ids => {
       state.selection = { ...state.selection, selectedIds: [...ids], primaryId: ids[0] ?? null };

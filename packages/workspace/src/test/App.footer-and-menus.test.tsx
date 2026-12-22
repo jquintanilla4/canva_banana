@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import App from '../App';
+import { installChatGPTWriter } from './chatGPTWriter';
 import { getBackupSession, listBackupSessions } from '../services/backupService';
 import type { CanvasAgentHost } from '../services/canvasAgent/types';
 import { WindowsTitleBar } from '../components/WindowsTitleBar';
@@ -21,6 +22,7 @@ const desktopSettingsKeys: DesktopSettingsKey[] = [
   'FAL_API_KEY',
   'MOONSHOT_API_KEY',
   'OPENROUTER_API_KEY',
+  'DEEPSEEK_API_KEY',
   'ARK_API_KEY',
   'VOLCENGINE_ACCESS_KEY',
   'VOLCENGINE_SECRET_KEY',
@@ -33,10 +35,10 @@ const buildDesktopSettingsStatus = (presentKeys: DesktopSettingsKey[] = desktopS
   configPath: '/Users/qa/Library/Application Support/The Institute/.env.local',
   fields: Object.fromEntries(desktopSettingsKeys.map(key => [key, {
     present: presentKeys.includes(key),
-    required: key !== 'JIMENG_CANVAS_CLI_PATH' && key !== 'OPENROUTER_API_KEY',
+    required: key !== 'JIMENG_CANVAS_CLI_PATH' && key !== 'OPENROUTER_API_KEY' && key !== 'DEEPSEEK_API_KEY',
     secret: key.endsWith('_KEY') || key.includes('API_KEY'),
   }])) as DesktopSettingsStatus['fields'],
-  missingKeys: desktopSettingsKeys.filter(key => key !== 'JIMENG_CANVAS_CLI_PATH' && key !== 'OPENROUTER_API_KEY' && !presentKeys.includes(key)),
+  missingKeys: desktopSettingsKeys.filter(key => key !== 'JIMENG_CANVAS_CLI_PATH' && key !== 'OPENROUTER_API_KEY' && key !== 'DEEPSEEK_API_KEY' && !presentKeys.includes(key)),
   isPackaged: true,
   serviceStatus: {
     secureBackend: { state: 'ready', url: 'http://localhost:8787' },
@@ -1410,6 +1412,17 @@ describe('App footer, menus and panels', () => {
     render(<App />);
 
     expect(screen.queryByLabelText('Snapshot menu')).toBeNull();
+  });
+
+  it('leaves ChatGPT idle when opening other assistant providers', () => {
+    const bridge = installChatGPTWriter();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open canvas assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'DeepSeek' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close canvas assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open canvas assistant' }));
+    expect(bridge.account).not.toHaveBeenCalled();
+    expect(bridge.models).not.toHaveBeenCalled();
   });
 
   it('suppresses prompt chat while the snapshot menu is open', () => {

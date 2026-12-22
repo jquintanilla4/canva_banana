@@ -1,13 +1,12 @@
 import { getDesktopBridge, workspaceStorageKey } from './runtimeConfig';
 import { getWorkspaceSignal } from './workspaceSession';
 import {
-  isCanvasAgentModelId,
-  isChatGPTModel,
   OPENROUTER_MAX_CHAT_MESSAGES,
   OPENROUTER_MAX_MESSAGE_CHARS,
   type OpenRouterChatMessage,
   type CanvasAgentModelId,
 } from './openRouterChatService';
+import { isWritingModelId } from './canvasAgent/writingModels';
 import { normalizeTranscriptEntries } from './canvasAgent/transcript';
 import type { ChatTranscriptEntry } from './canvasAgent/transcriptTypes';
 
@@ -123,7 +122,7 @@ const normalizeConversation = (value: unknown): ChatConversation | null => {
   if (
     typeof value.id !== 'string' ||
     typeof value.title !== 'string' ||
-    (!isCanvasAgentModelId(value.model) && !isChatGPTModel(value.model)) ||
+    !isWritingModelId(value.model) ||
     typeof value.createdAt !== 'number' ||
     typeof value.updatedAt !== 'number'
   ) {

@@ -369,3 +369,52 @@ test('canvas agent stream writes text from one instruction and its images, witho
   assert.equal(text, 'A fox runs.');
   assert.equal(contexts[0].context.messages.some(message => message.toolsAdded), false);
 });
+
+test('Pi streams Flash directly with the DeepSeek key, images and tools without requesting the OpenRouter catalog', async (t) => {
+  const models = fakeCatalog();
+  const url = await startServer(t, { env: { OPENROUTER_API_KEY: '', DEEPSEEK_API_KEY: 'direct-test' }, catalog: models.catalog });
+  const localFetch = globalThis.fetch;
+  const outgoing = [];
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    if (input === url) return localFetch(input, init);
+    const request = new Request(input, init);
+    outgoing.push({ url: request.url, auth: request.headers.get('authorization'), body: await request.json() });
+    return completionResponse('Direct reply.');
+  });
+  const image = { type: 'image', data: 'AAAA', mimeType: 'image/jpeg' };
+  const result = await post(url, requestBody({
+    modelId: 'deepseek:deepseek-flash',
+    context: { messages: [systemMessage, userMessage([{ type: 'text', text: 'Describe this' }, image])] },
+  }));
+  const events = parseEvents(await result.text());
+  assert.equal(models.loads(), 0);
+  assert.equal(outgoing.length, 1);
+  assert.equal(outgoing[0].url, 'https://api.deepseek.com/chat/completions');
+  assert.equal(outgoing[0].auth, 'Bearer direct-test');
+  assert.equal(outgoing[0].body.model, 'deepseek-flash');
+  assert.equal(outgoing[0].body.tools[0].function.name, 'inspect_canvas');
+  assert.match(JSON.stringify(outgoing[0].body.messages), /data:image\/jpeg;base64,AAAA/);
+  assert.equal(events.at(-1).type, 'done');
+  assert.doesNotMatch(JSON.stringify(events), /direct-test/);
+});
+
+test('DeepSeek routes stay separate even if both keys are set, and never fall back on missing credentials', async (t) => {
+  const { streamImpl, contexts } = fauxStream([fauxAssistantMessage('direct'), fauxAssistantMessage('routed')]);
+  const models = fakeCatalog();
+  const direct = requestBody({ modelId: 'deepseek:deepseek-flash' });
+  const url = await startServer(t, { env: { DEEPSEEK_API_KEY: 'direct-test' }, streamImpl, catalog: models.catalog });
+  await (await post(url, direct)).text();
+  assert.equal(models.loads(), 0);
+  await (await post(url, requestBody())).text();
+  assert.equal(models.loads(), 1);
+  assert.deepEqual(contexts.map(({ model, options }) => [model.provider, model.id, options.apiKey]), [
+    ['deepseek', 'deepseek-flash', 'direct-test'],
+    ['openrouter', MODEL_ID, 'openrouter-secret'],
+  ]);
+  for (const modelId of ['deepseek:deepseek-v4-pro', 'deepseek:unknown']) {
+    assert.equal((await post(url, requestBody({ modelId }))).status, 400);
+  }
+  const missing = await startServer(t, { streamImpl });
+  assert.equal((await (await post(missing, direct)).json()).code, 'missing_key');
+  assert.equal(contexts.length, 2);
+});

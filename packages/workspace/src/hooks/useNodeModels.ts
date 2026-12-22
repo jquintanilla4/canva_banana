@@ -8,12 +8,15 @@ import { getRecipeProvider } from '../services/nodeGraph/providerInput';
 import { getRecipeSelectorModelId } from '../services/nodeGraph/recipeModel';
 import { BASE_RECIPE_OPTIONS, completeRecipeOptions, isUpscalerModel } from '../services/nodeGraph/recipeOptions';
 import { getToolModelIds, getToolOptions } from '../services/nodeGraph/toolModels';
-import type { ImageToolKind, NodeRecipe } from '../services/nodeGraph/types';
+import type { GraphNode, ImageToolKind, NodeRecipe } from '../services/nodeGraph/types';
 import { getPromptBarModelOptions } from '../services/promptBarConfig';
 import { getSeedanceVideoPickerModelId, withSelectedSeedanceVideoPickerOption } from '../services/seedanceVideoPicker';
 import { SEEDREAM_55_JIMENG_CANVAS_MODEL_ID } from '../services/seedream55Config';
 import type { Seedance2VolcengineModel } from '../types';
-import { useCanvasAgentModels, type CanvasAgentModelsState } from './useCanvasAgentModels';
+import { createWritingCatalog } from '../services/canvasAgent/writingCatalog';
+import { writingProvider } from '../services/canvasAgent/writingModels';
+import { useChatGPT, useChatGPTModels } from './useChatGPT';
+import { useCanvasAgentModels } from './useCanvasAgentModels';
 
 export const GOOGLE_PICKER_ID = 'google';
 export const GOOGLE_LABEL = 'Google';
@@ -29,8 +32,7 @@ export type NodeModels = {
   names: ModelNames;
   isKeyMissing: (recipe: NodeRecipe | undefined) => boolean;
   mapModels: MapModelOptions;
-  writingModels: CanvasAgentModelsState;
-  getWritingModelName: (modelId: string) => string;
+  writing: ReturnType<typeof createWritingCatalog>;
   getSelectedId: (recipe: NodeRecipe) => string;
   list: (recipe: NodeRecipe, savedName?: string) => readonly PromptBarControlOption[];
   createRecipe: (model: NewNodeModel) => NodeRecipe;
@@ -41,6 +43,7 @@ export type NodeModels = {
 };
 
 type NodeModelsArgs = {
+  nodes: readonly GraphNode[];
   mapModelOptions: MapModelOptions;
   blindTestMapping: BlindTestMapping | undefined;
   tokenHubSeedanceEnabled: boolean;
@@ -66,9 +69,14 @@ const buildModelRecipe = (modelId: string, modelMode: FalModelMode, options: Nod
 };
 
 export function useNodeModels({
-  mapModelOptions, blindTestMapping, tokenHubSeedanceEnabled, hasJimengSeedream55, hasGoogle, imageModelId, videoModelId, seedance2VolcengineModel, t,
+  nodes, mapModelOptions, blindTestMapping, tokenHubSeedanceEnabled, hasJimengSeedream55, hasGoogle, imageModelId, videoModelId, seedance2VolcengineModel, t,
 }: NodeModelsArgs): NodeModels {
-  const { status: writingStatus, list: writingList } = useCanvasAgentModels(false);
+  const needsChatGPT = nodes.some(node => node.kind === 'aiText' && writingProvider(node.llmModelId) === 'chatgpt');
+  const account = useChatGPT(needsChatGPT);
+  useChatGPTModels(needsChatGPT, account);
+  const { list: writingList } = useCanvasAgentModels(false);
+  const { active, pending, catalog } = account;
+  const writing = useMemo(() => createWritingCatalog(writingList, { active, pending, catalog }, t), [active, pending, catalog, writingList, t]);
   return useMemo(() => {
     const names = blindTestMapping ? blindModelNames(blindTestMapping) : PLAIN_MODEL_NAMES;
     const getSelectedId = (recipe: NodeRecipe): string => {
@@ -119,8 +127,7 @@ export function useNodeModels({
       names,
       isKeyMissing: recipe => recipe?.provider === 'google' && !hasGoogle,
       mapModels: mapModelOptions,
-      writingModels: (writingList ? { status: 'ready', list: writingList } : { status: writingStatus === 'ready' ? 'idle' : writingStatus, list: null }),
-      getWritingModelName: modelId => writingList?.models.find(({ id }) => id === modelId)?.name ?? modelId,
+      writing,
       getSelectedId,
       list,
       createRecipe,
@@ -132,5 +139,5 @@ export function useNodeModels({
       },
       scrub: (text, modelName) => names.scrub(text, modelName),
     };
-  }, [blindTestMapping, hasGoogle, hasJimengSeedream55, imageModelId, mapModelOptions, seedance2VolcengineModel, t, tokenHubSeedanceEnabled, videoModelId, writingList, writingStatus]);
+  }, [blindTestMapping, hasGoogle, hasJimengSeedream55, imageModelId, mapModelOptions, seedance2VolcengineModel, t, tokenHubSeedanceEnabled, videoModelId, writing]);
 }

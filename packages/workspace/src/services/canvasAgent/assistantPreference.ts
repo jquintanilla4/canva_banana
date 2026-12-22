@@ -1,24 +1,24 @@
-import { DEFAULT_CANVAS_AGENT_MODEL_ID, isCanvasAgentModelId, isChatGPTModel } from '../openRouterChatService';
 import { getDesktopBridge, workspaceStorageKey } from '../runtimeConfig';
+import { isWritingModelId, writingDefaults, writingProvider, type WritingProvider } from './writingModels';
 
 const key = () => workspaceStorageKey('assistant-model');
-export const readAssistantModel = (provider?: 'chatgpt' | 'openrouter') => {
-  const fallback = provider === 'chatgpt' ? 'chatgpt:default' : DEFAULT_CANVAS_AGENT_MODEL_ID;
-  if (!getDesktopBridge()?.chatGPT) return fallback;
+export const readAssistantModel = (provider?: WritingProvider) => {
+  const fallback = writingDefaults[provider ?? 'openrouter'];
   try {
     const value = localStorage.getItem(provider ? `${key()}-${provider}` : key());
-    if (value && (provider !== 'openrouter' && isChatGPTModel(value) || provider !== 'chatgpt' && isCanvasAgentModelId(value))) return value;
+    if (!isWritingModelId(value)) return fallback;
+    const saved = writingProvider(value);
+    if ((provider && saved !== provider) || (saved === 'chatgpt' && !getDesktopBridge()?.chatGPT)) return fallback;
+    return value;
   } catch {
     return fallback;
   }
-  return fallback;
 };
 
 export const rememberAssistantModel = (value: string) => {
-  if (!getDesktopBridge()?.chatGPT) return;
   try {
     localStorage.setItem(key(), value);
-    localStorage.setItem(`${key()}-${isChatGPTModel(value) ? 'chatgpt' : 'openrouter'}`, value);
+    localStorage.setItem(`${key()}-${writingProvider(value)}`, value);
   } catch {
     return;
   }

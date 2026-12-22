@@ -38,7 +38,7 @@ export function useNodeChains(args: NodeChainsArgs): NodeChains {
   const { edits, editors, runner, documentVersion } = args;
   const latest = useRef(args);
   useLayoutEffect(() => { latest.current = args; });
-  const chainRunner = useNodeChainRunner({ edits, editors, runner, documentVersion });
+  const chainRunner = useNodeChainRunner({ edits, editors, runner, documentVersion, chatGPTAccountId: args.models.writing.accountId });
   return useMemo<NodeChains>(() => ({
     ...chainRunner,
     hasFreeInputsToRun: nodeId => {
@@ -52,9 +52,12 @@ export function useNodeChains(args: NodeChainsArgs): NodeChains {
       const reading = edits.read();
       const ids = buildFlowIds(reading.view);
       const resolved: ChainScope = scope.kind === 'upstream' || scope.kind === 'freeUpstream' ? { ...scope, nodeId: ids.toNodeId(scope.nodeId) ?? scope.nodeId } : scope;
-      const plan = planChain(reading, resolved, (pending, node) => editors.getError(ids.toFlowId(node.id)) ?? findProblem(pending, node));
+      const plan = planChain(
+        { ...reading, chatGPTAccountId: models.writing.accountId }, resolved,
+        (pending, node) => editors.getError(ids.toFlowId(node.id)) ?? findProblem(pending, node), models.writing.problem,
+      );
       if (chainRunner.isRunning() || plan.steps.some(({ nodeId }) => runner.store.isBusy(ids.toFlowId(nodeId)))) return { status: 'busy' };
-      const context = { reading, ids, runs: runner.store.getSnapshot(), mapModels: models.mapModels, getWritingModelName: models.getWritingModelName, scrub: (text: string) => models.scrub(text), tokenHubSeedanceEnabled: models.tokenHubSeedanceEnabled, locale, t };
+      const context = { reading, ids, runs: runner.store.getSnapshot(), mapModels: models.mapModels, getWritingModelName: models.writing.label, scrub: (text: string) => models.scrub(text), tokenHubSeedanceEnabled: models.tokenHubSeedanceEnabled, locale, t };
       return { status: 'ready', review: buildChainReview(context, plan, listBypassed(reading.view, resolved, plan)) };
     },
   }), [chainRunner, editors, edits, runner]);

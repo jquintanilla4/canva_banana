@@ -1205,6 +1205,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     requestAnimationFrame(() => canvasViewApiRef.current?.zoomToItems([itemId]));
   };
   const nodeModels = useNodeModels({
+    nodes: nodeGraph.nodes,
     mapModelOptions, blindTestMapping: blindTestEnabled ? blindTestMapping : undefined,
     tokenHubSeedanceEnabled: runtimeConfig.tokenHubSeedanceEnabled, hasJimengSeedream55: jimengCanvas.hasSeedream55,
     hasGoogle: providerAvailability.google, imageModelId: fal.falImageModelId, videoModelId: fal.falVideoModelId,

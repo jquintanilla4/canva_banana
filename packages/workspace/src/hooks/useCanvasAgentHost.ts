@@ -11,6 +11,7 @@ import { applyModelPickerChoice, type ModelPickerTarget } from '../services/seed
 import type { AgentBoundingBoxes, AgentChrome, AgentChromeState, AgentFiles, AgentDebugLogView, AgentItemPreview, AgentMode, AgentNodeProblem, AgentView, AgentViewOption, AgentViewRequest, AgentWorkspace, AgentWorkspaceView, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { CanvasViewApi } from '../components/Canvas';
 import type { GenerationRunObserver } from './useGeneration';
+import { listWritingModels } from '../services/canvasAgent/writingCatalog';
 import { createJobTracker } from '../services/canvasAgent/jobTracker';
 import type { FluxBatchResultRow } from '../services/fluxBatchService';
 import { createCanvasEditLog } from '../services/canvasAgent/canvasEditLog';
@@ -243,6 +244,16 @@ const CANVAS_BUSY: AgentNodeProblem = {
 
 const NO_VIEW_OPTIONS: Record<AgentViewOption, boolean> = { metadataOverlay: false, fileNames: false, trackpadMode: false, zoomBadge: false };
 
+const waitForPreparation = <T>(start: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
+  if (!signal) return start();
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    start().then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+};
+
 export const describeTranscription = (images: readonly CanvasImage[], id: string, language: string | null, t: Translate): ApprovalDetail[] => {
   const item = images.find(candidate => candidate.id === id);
   const duration = item ? getMediaDurationSeconds(item) : undefined;
@@ -348,6 +359,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       const { exposeId } = modelNamesOf(latest.current);
       return { ...snapshot, imageModelId: exposeId(snapshot.imageModelId), videoModelId: exposeId(snapshot.videoModelId), selectedModelId: exposeId(snapshot.selectedModelId) };
     },
+    listWritingModels: (provider, signal) => waitForPreparation(() => listWritingModels(provider), signal),
     getModelOptions: mode => {
       const names = modelNamesOf(latest.current);
       return latest.current.getModelOptions(mode).map(toAgentOption).map(option => (
@@ -605,12 +617,13 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     getNodeChain: itemId => latest.current.workspace?.nodes.chain(itemId) ?? [],
     summarizeNode: nodeId => latest.current.workspace?.nodes.summarize(nodeId) ?? null,
     describeNode: nodeId => latest.current.workspace?.nodes.describe(nodeId) ?? null,
-    applyNodeEdit: async edit => {
+    applyNodeEdit: async (edit, signal) => {
       const nodes = latest.current.workspace?.nodes;
       if (!nodes) return NO_NODES;
-      const prepared = await nodes.prepareEdit(edit);
+      const prepared = await waitForPreparation(() => nodes.prepareEdit(edit), signal);
       if (prepared.ok === false) return prepared;
       await waitForRender();
+      signal?.throwIfAborted();
       if (latest.current.canvasBusy) return CANVAS_BUSY;
       const before = latest.current.getCanvasDocument().state;
       const committed = prepared.commit();

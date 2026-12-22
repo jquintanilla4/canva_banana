@@ -1,6 +1,7 @@
 import { StringEnum } from '@earendil-works/pi-ai';
 import { bool, int, obj, opt, str } from '@earendil-works/pi-schema';
 import { describeCanvasItems, filterCanvasItems } from '../canvasItems';
+import { WRITING_PROVIDERS } from '../writingModels';
 import { newerFirst } from '../itemRecency';
 import type { AgentWorkspaceView } from '../types';
 import { defineTool } from './defineTool';
@@ -117,9 +118,16 @@ export const listItemsTool = defineTool({
 export const listModelsTool = defineTool({
   name: 'list_models',
   toolClass: 'read',
-  description: 'List the image or video generation models available in the app, with their ids and labels, and mark the active one.',
-  parameters: obj({ mode: StringEnum(['image', 'video'] as const) }),
-  run: ({ mode }, { host }) => {
+  description: 'List models by mode or aiText provider. Use query to filter writing models by name or id.',
+  parameters: obj({ mode: StringEnum(['image', 'video', ...WRITING_PROVIDERS] as const), query: opt(str({ maxLength: 160 })) }),
+  run: async ({ mode, query }, { host, signal }) => {
+    if (mode !== 'image' && mode !== 'video') {
+      const { models, message } = await host.listWritingModels(mode, signal);
+      const search = query?.trim().toLowerCase();
+      const matches = search ? models.filter(({ id, label }) => `${id} ${label}`.toLowerCase().includes(search)) : models;
+      const page = takeWithinBudget(matches);
+      return { result: { mode, models: page, ...(message ? { message } : {}), ...(page.length < matches.length ? { total: matches.length, truncated: true } : {}) } };
+    }
     const snapshot = host.getSnapshot();
     const activeId = snapshot.mode === mode ? snapshot.selectedModelId : mode === 'image' ? snapshot.imageModelId : snapshot.videoModelId;
     const models = host.getModelOptions(mode).filter(option => !option.disabled);

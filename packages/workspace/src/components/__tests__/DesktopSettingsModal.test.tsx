@@ -8,6 +8,7 @@ const keys: DesktopSettingsKey[] = [
   'FAL_API_KEY',
   'MOONSHOT_API_KEY',
   'OPENROUTER_API_KEY',
+  'DEEPSEEK_API_KEY',
   'TOKENHUB_API_KEY',
   'TOKENHUB_BASE_URL',
   'ARK_API_KEY',
@@ -18,7 +19,7 @@ const keys: DesktopSettingsKey[] = [
   'JIMENG_CANVAS_CLI_PATH',
 ];
 
-const optionalKeys: DesktopSettingsKey[] = ['JIMENG_CANVAS_CLI_PATH', 'OPENROUTER_API_KEY', 'TOKENHUB_API_KEY', 'TOKENHUB_BASE_URL'];
+const optionalKeys: DesktopSettingsKey[] = ['JIMENG_CANVAS_CLI_PATH', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'TOKENHUB_API_KEY', 'TOKENHUB_BASE_URL'];
 
 const buildStatus = (presentKeys: DesktopSettingsKey[] = []): DesktopSettingsStatus => ({
   configPath: '/Users/qa/Library/Application Support/The Institute/.env.local',
@@ -77,10 +78,13 @@ describe('DesktopSettingsModal', () => {
       />
     );
 
+    const direct = screen.getByLabelText('DeepSeek API Key', { selector: 'input' });
+    expect(direct.getAttribute('type')).toBe('password');
+    fireEvent.change(direct, { target: { value: ' direct-secret ' } });
     fireEvent.change(screen.getByLabelText('FAL API Key', { selector: 'input' }), { target: { value: ' fal-secret ' } });
     fireEvent.click(screen.getByRole('button', { name: /apply settings/i }));
 
-    await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ FAL_API_KEY: 'fal-secret' }));
+    await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ FAL_API_KEY: 'fal-secret', DEEPSEEK_API_KEY: 'direct-secret' }));
   });
 
   it('shows the Jimeng Canvas CLI path only in manage mode', () => {

@@ -27,7 +27,7 @@ const DEV_SERVICE_HEALTH_PROBE_HEADER = 'x-canva-banana-dev-service-probe'; // D
 const DEV_SERVICE_HEALTH_PROBE_VALUE = 'canva-banana-dev-service-health'; // Keep probe header out of browser CORS allowlist.
 const DEV_SERVICE_HEALTH_TOKEN_HEADER = 'x-canva-banana-dev-service-token'; // Secret token unlocks detailed dev health.
 const DEV_SERVICE_HEALTH_TOKEN_ENV = 'CANVA_BANANA_DEV_SERVICE_HEALTH_TOKEN'; // Env key used only for local dev probing.
-export const DEV_SERVICE_HEALTH_PROTOCOL_VERSION = 3; // Bump when probe payload shape changes.
+export const DEV_SERVICE_HEALTH_PROTOCOL_VERSION = 4; // Bump when probe payload shape changes.
 const MOONSHOT_CHAT_COMPLETIONS_URL = 'https://api.moonshot.ai/v1/chat/completions';
 const MOONSHOT_INTENT_PATH = '/api/moonshot/intent';
 const MOONSHOT_INTENT_MODEL = 'kimi-k3.1-pro';
@@ -39,6 +39,7 @@ export const SECURE_BACKEND_CAPABILITIES = {
   falAssetFetch: true,
   moonshotIntent: true,
   openrouterChat: true,
+  deepseekChat: true,
   canvasAgentStream: true,
   tokenhubImages: true,
   qianwenHappywan: true,
@@ -49,6 +50,7 @@ export const SECURE_BACKEND_REQUIRED_READINESS_KEYS = [
   'falAssetFetch',
   'moonshotIntent',
   'openrouterChat',
+  'deepseekChat',
   'tokenhubImages',
   'qianwenHappywan',
 ]; // Key-backed routes must match current launch config.
@@ -56,6 +58,7 @@ const SECURE_BACKEND_SECRET_CONFIG_ENV_KEYS = [
   'FAL_API_KEY',
   'MOONSHOT_API_KEY',
   'OPENROUTER_API_KEY',
+  'DEEPSEEK_API_KEY',
   'TOKENHUB_API_KEY',
   'QIANWEN_API_KEY',
 ]; // Secret values cannot be safely compared from shell env.
@@ -248,6 +251,7 @@ export const buildSecureBackendReadiness = (env) => ({
   falAssetFetch: Boolean(env.FAL_API_KEY?.trim()),
   moonshotIntent: Boolean(env.MOONSHOT_API_KEY?.trim()),
   openrouterChat: Boolean(env.OPENROUTER_API_KEY?.trim()),
+  deepseekChat: Boolean(env.DEEPSEEK_API_KEY?.trim()),
   tokenhubImages: Boolean(env.TOKENHUB_API_KEY?.trim()),
   qianwenHappywan: Boolean(env.QIANWEN_API_KEY?.trim()),
 });
@@ -257,6 +261,7 @@ const buildSecureBackendReuseConfig = (env) => {
     FAL_API_KEY: { present: Boolean(env.FAL_API_KEY?.trim()) },
     MOONSHOT_API_KEY: { present: Boolean(env.MOONSHOT_API_KEY?.trim()) },
     OPENROUTER_API_KEY: { present: Boolean(env.OPENROUTER_API_KEY?.trim()) },
+    DEEPSEEK_API_KEY: { present: Boolean(env.DEEPSEEK_API_KEY?.trim()) },
     TOKENHUB_API_KEY: { present: Boolean(env.TOKENHUB_API_KEY?.trim()) },
     QIANWEN_API_KEY: { present: Boolean(env.QIANWEN_API_KEY?.trim()) },
     TOKENHUB_BASE_URL: env.TOKENHUB_BASE_URL?.trim() || DEFAULT_TOKENHUB_BASE_URL,

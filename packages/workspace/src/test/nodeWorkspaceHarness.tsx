@@ -136,6 +136,7 @@ export const openNodeWorkspace = (initial: HarnessOptions = {}) => {
     const [runStore] = useState(createNodeRunStore);
     const [viewPlace] = useState(() => createNodeViewPlace(() => history.getCanvasDocument().version));
     const models = useNodeModels({
+      nodes: history.nodeGraph.nodes,
       mapModelOptions, blindTestMapping, tokenHubSeedanceEnabled: true, hasJimengSeedream55: false, hasGoogle,
       imageModelId: GPT_IMAGE_26_MODEL_ID, videoModelId: KLING_V4_VIDEO_MODEL_ID, seedance2VolcengineModel: 'standard', t: translate,
     });

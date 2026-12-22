@@ -46,6 +46,7 @@ export type DesktopSettingsKey =
   | 'QIANWEN_API_KEY'
   | 'MOONSHOT_API_KEY'
   | 'OPENROUTER_API_KEY'
+  | 'DEEPSEEK_API_KEY'
   | 'TOKENHUB_API_KEY'
   | 'TOKENHUB_BASE_URL'
   | 'ARK_API_KEY'

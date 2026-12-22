@@ -2,6 +2,8 @@ import type { ImageContent, TextContent } from '@earendil-works/pi-ai';
 import type { StreamFn } from '@earendil-works/pi-agent-core';
 import type { UiMessage } from '../../localization/uiMessage';
 import type { CanvasImage } from '../../types';
+import { chatGPTErrorKey } from '../canvasAgent/chatGPTError';
+import { isWritingModelId, writingProvider } from '../canvasAgent/writingModels';
 import { getCanvasAgentModel } from '../canvasAgent/agentModel';
 import { createDefaultCanvasAgentStreamFn } from '../canvasAgent/defaultStream';
 import { PROVIDER_UNREACHABLE } from '../canvasAgent/proxyStream';
@@ -21,6 +23,7 @@ export const AI_TEXT_SYSTEM_PROMPT = [
 
 type WriteTextArgs = {
   request: TextRequest;
+  accountId?: string | null;
   items: readonly CanvasImage[];
   signal: AbortSignal;
   onText?: (text: string) => void;
@@ -33,19 +36,20 @@ export type WriteTextOutcome =
 
 export type WriteText = (args: WriteTextArgs) => Promise<WriteTextOutcome>;
 
-const NO_WRITING_KEY_MESSAGE = { key: 'nodes.write.noKey' } as const satisfies UiMessage;
+const missingKey = (modelId: string): UiMessage => ({
+  key: 'nodes.write.noKey', values: { provider: writingProvider(modelId) === 'deepseek' ? 'DeepSeek' : 'OpenRouter' },
+});
 
 type StreamContext = Parameters<StreamFn>[1];
 type RequestProblem = { status: number; code?: string } | 'offline';
 
 const MESSAGES_BY_CODE: Partial<Record<string, UiMessage>> = {
-  missing_key: NO_WRITING_KEY_MESSAGE,
   unknown_model: { key: 'nodes.write.unknownModel' },
   models_unavailable: { key: 'nodes.write.busy' },
 };
 
-export const isMissingKeyMessage = (message: UiMessage | undefined): boolean => (
-  typeof message === 'object' && 'key' in message && message.key === NO_WRITING_KEY_MESSAGE.key
+export const isMissingKeyMessage = (message: UiMessage | undefined): message is Exclude<UiMessage, string> & { key: 'nodes.write.noKey' } => (
+  typeof message === 'object' && 'key' in message && message.key === 'nodes.write.noKey'
 );
 
 const readProblemCode = async (response: Response): Promise<string | undefined> => {
@@ -53,12 +57,12 @@ const readProblemCode = async (response: Response): Promise<string | undefined> 
   return payload !== null && typeof payload === 'object' && 'code' in payload && typeof payload.code === 'string' ? payload.code : undefined;
 };
 
-const describeProblem = (problem: RequestProblem | undefined): UiMessage => {
+const describeProblem = (problem: RequestProblem | undefined, modelId: string): UiMessage => {
   if (problem === 'offline') return { key: 'nodes.write.offline' };
   if (!problem) return { key: 'nodes.write.failed' };
   const known = MESSAGES_BY_CODE[problem.code ?? ''];
   if (known) return known;
-  if (problem.status === 503) return NO_WRITING_KEY_MESSAGE;
+  if (problem.code === 'missing_key' || problem.status === 503) return missingKey(modelId);
   return { key: problem.status === 429 ? 'nodes.write.busy' : 'nodes.write.failed' };
 };
 
@@ -82,9 +86,10 @@ const buildContext = (request: TextRequest, images: ImageContent[]): StreamConte
 };
 
 export const writeText = async (
-  { request, items, signal, onText }: WriteTextArgs,
+  { request, accountId, items, signal, onText }: WriteTextArgs,
   fetchImpl: typeof fetch = workspaceFetch,
 ): Promise<WriteTextOutcome> => {
+  if (!isWritingModelId(request.modelId)) return { status: 'failed', message: { key: 'nodes.write.unknownModel' } };
   const images = buildImageParts(request, items);
   if (!images) return { status: 'failed', message: { key: 'nodes.write.imageUnreadable' } };
   if (signal.aborted) return { status: 'cancelled' };
@@ -101,7 +106,7 @@ export const writeText = async (
     }
   };
   const stream = await createDefaultCanvasAgentStreamFn(watchedFetch)(
-    getCanvasAgentModel(request.modelId), buildContext(request, images), { signal: AbortSignal.any([signal, limitReached.signal]) },
+    getCanvasAgentModel(request.modelId, accountId), buildContext(request, images), { signal: AbortSignal.any([signal, limitReached.signal]) },
   );
   let text = '';
   for await (const event of stream) {
@@ -114,8 +119,13 @@ export const writeText = async (
       break;
     }
     if (event.type === 'error') {
+      if (writingProvider(request.modelId) === 'chatgpt') {
+        if (event.error.stopReason === 'aborted') return { status: 'cancelled' };
+        const key = chatGPTErrorKey(event.error.errorMessage);
+        return { status: 'failed', message: { key: key === 'chatGPT.incomplete' ? 'nodes.write.incomplete' : key } };
+      }
       const unreachable = event.error.errorMessage === PROVIDER_UNREACHABLE;
-      return { status: 'failed', message: describeProblem(unreachable ? 'offline' : problem) };
+      return { status: 'failed', message: describeProblem(unreachable ? 'offline' : problem, request.modelId) };
     }
   }
   if (signal.aborted) return { status: 'cancelled' };

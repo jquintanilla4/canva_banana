@@ -18,7 +18,7 @@ import { describeRefusal } from '../../nodeGraph/nodeMessages';
 import { cleanNodeName } from '../../nodeGraph/nodeNames';
 import { getNodePorts } from '../../nodeGraph/ports';
 import { createAiTextNode } from '../../nodeGraph/textDrafts';
-import { isCanvasAgentModelId } from '../../openRouterChatService';
+import { resolveWritingModel } from '../writingCatalog';
 import {
   createDefaultStemSettings,
   isStemSeparationModelId,
@@ -142,13 +142,11 @@ const chooseToolRecipe = (models: NodeModels, { tool, recipe }: ImageToolNode, a
   });
 };
 
-const checkWritingModel = ({ writingModels }: NodeModels, modelId: string | undefined): { llmModelId?: string } | AgentNodeProblem => {
+const checkWritingModel = async (modelId: string | undefined): Promise<{ llmModelId?: string } | AgentNodeProblem> => {
   if (modelId === undefined) return {};
-  const ids = writingModels.list?.models.map(({ id }) => id);
-  if (isCanvasAgentModelId(modelId) && (!ids || ids.includes(modelId))) return { llmModelId: modelId };
-  return problem('unknown_model', 'That is not a writing model. Nothing was changed. An aiText node uses language models, not image or video models: pass an id from allowed, or leave modelId out.', {
-    modelId, ...(ids ? { allowed: ids.slice(0, MAX_LISTED_WRITING_MODELS) } : {}),
-  });
+  const selected = await resolveWritingModel(modelId);
+  if (selected.ok === false) return problem('unknown_model', selected.message, { modelId, allowed: selected.allowed.slice(0, MAX_LISTED_WRITING_MODELS) });
+  return { llmModelId: selected.id };
 };
 
 const listWritingChanges = ({ llmModelId, instruction }: { llmModelId?: string; instruction?: string }): AgentNodeApplied[] => [
@@ -256,11 +254,11 @@ const resolveStemModel = (models: NodeModels, agentModelId: string | undefined):
   });
 };
 
-const createDraft = (models: NodeModels, id: string, edit: EditOf<'add'>): { draft: GraphNode; applied: AgentNodeApplied[] } | AgentNodeProblem => {
+const createDraft = async (models: NodeModels, id: string, edit: EditOf<'add'>): Promise<{ draft: GraphNode; applied: AgentNodeApplied[] } | AgentNodeProblem> => {
   if (edit.kind === 'text') return { draft: { id, kind: 'text', text: edit.text ?? edit.prompt ?? '' }, applied: [] };
   if (edit.kind === 'autoDownload') return { draft: { id, kind: 'autoDownload' }, applied: [] };
   if (edit.kind === 'aiText') {
-    const model = checkWritingModel(models, edit.modelId);
+    const model = await checkWritingModel(edit.modelId);
     if ('ok' in model) return model;
     const instruction = edit.instruction ?? edit.prompt;
     return { draft: createAiTextNode(id, { ...model, ...(instruction === undefined ? {} : { instruction }) }), applied: listWritingChanges({ ...model, instruction }) };
@@ -307,7 +305,7 @@ const prepareAdd = async (tools: NodeEditTools, edit: EditOf<'add'>): Promise<Pr
   if ('ok' in others) return others;
   const link: LinkRequest | undefined = found && 'source' in found ? { source: found.source, others, port } : undefined;
   const id = crypto.randomUUID();
-  const created = createDraft(models, id, edit);
+  const created = await createDraft(models, id, edit);
   if ('ok' in created) return created;
   const name = cleanNodeName(edit.title ?? '');
   const draft: GraphNode = name ? { ...created.draft, title: name } : created.draft;
@@ -462,8 +460,8 @@ const prepareToolSet = (
 
 const WRITING_FIELDS = ['instruction', 'prompt', 'modelId', 'text', 'draft'] as const satisfies readonly (keyof AgentNodeChanges)[];
 
-const prepareWritingSet = ({ edits, models }: NodeEditTools, reading: NodeGraphReading, { id, node }: AiTextNodeView, changes: AgentNodeChanges & { port?: NodeInputPortId }): PreparedNodeEdit => {
-  const model = checkWritingModel(models, changes.modelId);
+const prepareWritingSet = async ({ edits }: NodeEditTools, reading: NodeGraphReading, { id, node }: AiTextNodeView, changes: AgentNodeChanges & { port?: NodeInputPortId }): Promise<PreparedNodeEdit> => {
+  const model = await checkWritingModel(changes.modelId);
   if ('ok' in model) return model;
   const { text, draft, title } = changes;
   const instruction = changes.instruction ?? changes.prompt;
@@ -472,8 +470,11 @@ const prepareWritingSet = ({ edits, models }: NodeEditTools, reading: NodeGraphR
   return {
     ok: true,
     commit: () => {
-      if (edits.read().version !== reading.version) return projectChanged();
-      const isThere = edits.update(id, { title, aiText: {
+      const current = edits.read();
+      if (current.version !== reading.version) return projectChanged();
+      const now = findNodeView(current, toFlowId(reading, id));
+      if (!now || stableJson(now.node) !== stableJson(node)) return changedWhilePreparing();
+      const isThere = edits.update(now.id, { title, aiText: {
         ...model, ...(instruction === undefined ? {} : { instruction }), ...(isDraftThere ? { pickedDraft: draft - 1 } : {}), ...(isTextUsed ? { draft: text } : {}),
       } });
       if (!isThere) return unknownNode(id);

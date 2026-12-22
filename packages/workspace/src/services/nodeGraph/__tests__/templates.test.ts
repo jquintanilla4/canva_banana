@@ -73,15 +73,15 @@ describe('saving a workflow', () => {
     expect(linksOf(template)).toEqual(expect.arrayContaining([expect.stringMatching(/^n3>n[12]\.prompt$/), expect.stringMatching(/^n4>n[12]\.prompt$/)]));
   });
 
-  it('drops drafts, drawings and settings tied to one image, and keeps the rest', () => {
-    const writer = { ...createAiTextNode('writer', { instruction: 'Write a shot' }), drafts: ['secret draft'], draftInfo: [{ signature: 's' }] };
+  it.each(['deepseek:deepseek-flash', 'chatgpt:example'])('keeps %s and drops drafts, drawings and settings tied to one image', llmModelId => {
+    const writer = { ...createAiTextNode('writer', { instruction: 'Write a shot', llmModelId }), drafts: ['secret draft'], draftInfo: [{ signature: 's' }] };
     const recipe = {
       ...generateNode('still').recipe,
       options: { gptImage26Quality: 'high' as const, sessionId: 'session', flux3KeyframeTimings: {}, ideogram46ContextWindowBox: { x: 1, y: 1, width: 5, height: 5 } },
       extras: { editAppMode: 'ANNOTATE' as const, editTool: Tool.ANNOTATE, originalSourceImageId: 'photo', cameraSettings: { cameraId: null, lensId: 'canon-k35', focalLengthIds: ['35mm'] } },
     } as never;
     const template = save(graphOf({ nodes: [writer, generateNode('still', { recipe })], positions: { writer: { x: 0, y: 0 }, still: { x: 500, y: 0 } } }), ['writer', 'still']);
-    expect(template.nodes[0]).toMatchObject({ kind: 'aiText', instruction: 'Write a shot', drafts: [], pickedDraft: 0 });
+    expect(template.nodes[0]).toMatchObject({ kind: 'aiText', instruction: 'Write a shot', llmModelId, drafts: [], pickedDraft: 0 });
     expect(template.nodes[0]).not.toHaveProperty('draftInfo');
     expect(template.nodes[1]).toMatchObject({ recipe: { prompt: 'Edited', options: { gptImage26Quality: 'high' }, extras: { cameraSettings: { lensId: 'canon-k35', focalLengthIds: ['35mm'] } } } });
     expect(JSON.stringify(template)).not.toMatch(/secret|session|photo|KeyframeTimings|ContextWindowBox|ANNOTATE/);

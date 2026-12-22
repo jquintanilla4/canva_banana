@@ -6,7 +6,8 @@ import {
 } from '../../utils/generationTransferSettings';
 import { NANO_BANANA_PRO_EDIT_MODEL_ID, GROK_IMAGINE_VIDEO_MODEL_ID, normalizeFalModelId, type FalModelId } from '../modelConfig';
 import { isNanoBanana3Model, resolveNanoBanana3Settings } from '../nanoBanana3Config';
-import { DEFAULT_CANVAS_AGENT_MODEL_ID, isCanvasAgentModelId, type CanvasAgentModelId } from '../openRouterChatService';
+import { DEFAULT_CANVAS_AGENT_MODEL_ID, type CanvasAgentModelId } from '../openRouterChatService';
+import { isWritingModelId } from '../canvasAgent/writingModels';
 import { getSeedream55ModelProvider, isSeedream55LayerizeGeneration, SEEDREAM_55_JIMENG_CANVAS_MODEL_ID } from '../seedream55Config';
 import {
   isStemPromptRequired,
@@ -210,7 +211,7 @@ export const getToolSourceId = ({ primaryImageId, sourceVideoId, sourceAudioId }
 
 const MAX_TEXT_REQUEST_CHARS = 14_000;
 
-export const getWritingModelId = (modelId: string): CanvasAgentModelId => (isCanvasAgentModelId(modelId) ? modelId : DEFAULT_CANVAS_AGENT_MODEL_ID);
+export const getWritingModelId = (modelId: string): CanvasAgentModelId => modelId || DEFAULT_CANVAS_AGENT_MODEL_ID;
 
 const buildTextPlan = (view: GraphView, { id, node }: AiTextNodeView, images: readonly RunItem[]): NodeRunPlan => {
   const itemIds = new Set(images.map(item => item.id));
@@ -229,7 +230,9 @@ const buildTextPlan = (view: GraphView, { id, node }: AiTextNodeView, images: re
   const imageIds = [...new Set(listValues('pictures'))];
   if (!instruction) return { ok: false, reason: { code: 'instruction_required' } };
   if (instruction.length + (text?.length ?? 0) > MAX_TEXT_REQUEST_CHARS) return { ok: false, reason: { code: 'text_too_long', limit: MAX_TEXT_REQUEST_CHARS } };
-  const textRequest: TextRequest = { modelId: getWritingModelId(node.llmModelId), instruction, ...(text ? { text } : {}), imageIds };
+  const modelId = getWritingModelId(node.llmModelId);
+  if (!isWritingModelId(modelId)) return { ok: false, reason: { code: 'unknown_model', modelId } };
+  const textRequest: TextRequest = { modelId, instruction, ...(text ? { text } : {}), imageIds };
   return { ok: true, textRequest, inputItemIds: imageIds, signature: stableJson({ textRequest }) };
 };
 

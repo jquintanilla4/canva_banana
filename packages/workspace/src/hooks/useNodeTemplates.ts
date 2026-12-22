@@ -1,3 +1,4 @@
+import { getWritingModelId } from '../services/nodeGraph/recipe';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MessageKey, Translate } from '../../../localization/index.mjs';
 import { clickDownloadLink } from '../services/canvasMediaArchiveIO';
@@ -50,10 +51,7 @@ export const describeWorkflowProblem = (reason: WorkflowProblem, t: Translate): 
 const refuse = (reason: WorkflowProblem): { ok: false; reason: WorkflowProblem } => ({ ok: false, reason });
 
 const usesUnavailableModel = (node: GraphNode, models: NodeModels): boolean => {
-  if (node.kind === 'aiText') {
-    const { status, list } = models.writingModels;
-    return status === 'ready' && list !== null && !list.models.some(({ id }) => id === node.llmModelId);
-  }
+  if (node.kind === 'aiText') return models.writing.isMissing(getWritingModelId(node.llmModelId));
   if ((node.kind !== 'generate' && node.kind !== 'imageTool') || !node.recipe) return false;
   const options = node.kind === 'generate' ? models.list(node.recipe) : models.listToolModels(node.tool, node.recipe);
   const selectedId = models.getSelectedId(node.recipe);

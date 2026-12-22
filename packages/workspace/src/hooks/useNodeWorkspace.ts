@@ -174,7 +174,7 @@ export function useNodeWorkspace(args: NodeWorkspaceArgs): NodeWorkspace {
   const showMessage = useCallback((message: UiMessage) => latest.current.showMessage(message), []);
   const runTool = useMediaToolRuns({ getCanvasDocument, setState, showMessage });
   const runner = useNodeRunner({
-    store: runStore, projectName, edits, replaceState, handleGenerate, addWithoutBackground, runTool, transcribeItem, separateItemStems, retryFalJob, falJobs, editors, getOpenState, documentVersion, onMovedProject, onBusy, findProblem, t,
+    store: runStore, projectName, writing: models.writing, edits, replaceState, handleGenerate, addWithoutBackground, runTool, transcribeItem, separateItemStems, retryFalJob, falJobs, editors, getOpenState, documentVersion, onMovedProject, onBusy, findProblem, t,
     blockedReason,
   });
   const autoDownloads = useAutoDownloads({ edits, images, nodeGraph, documentVersion, showMessage });

@@ -1,8 +1,9 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../localization/LocaleProvider';
 import { HistoryIcon, PlusIcon, RobotIcon } from './Icons';
+import { chatGPTErrorKey } from '../services/canvasAgent/chatGPTError';
 import { ChatGPTAccount, ChatGPTWelcome } from './chat/ChatGPTAccount';
-import { ASSISTANT_PROVIDERS, useAssistantProvider } from '../hooks/useAssistantProvider';
+import { useAssistantProvider } from '../hooks/useAssistantProvider';
 import { OPENROUTER_MAX_MESSAGE_CHARS } from '../services/openRouterChatService';
 import { ModelPicker } from './chat/ModelPicker';
 import type { ChatConversation } from '../services/chatHistoryService';
@@ -78,16 +79,10 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
   const history = useChatHistory({ onCleared: handleHistoryCleared, defaultFolderName: t('chat.newFolder') });
   const messages = useMemo<CanvasAgentSessionMessages>(() => ({
     stopped: t('agent.status.stopped'),
-    unreachable: t('agent.error.unreachable'),
+    unreachable: provider => t('agent.error.unreachable', { provider: provider === 'deepseek' ? 'DeepSeek' : 'OpenRouter' }),
     failed: detail => {
-      if (detail === 'chatgpt:limit') return t('chatGPT.limit');
-      if (detail === 'chatgpt:restricted') return t('chatGPT.restricted');
-      if (detail === 'chatgpt:incomplete') return t('chatGPT.incomplete');
-      if (detail === 'chatgpt:revoked') return t('chatGPT.revoked');
-      if (detail === 'chatgpt:storage') return t('chatGPT.storage');
-      if (detail === 'chatgpt:reconnect') return t('chatGPT.reconnect');
-      if (detail === 'chatgpt:noModels') return t('chatGPT.noModels');
-      if (detail.startsWith('chatgpt:')) return t('chatGPT.failed');
+      if (detail === 'deepseek:missing_key') return t('agent.error.deepseekKey');
+      if (detail.startsWith('chatgpt:')) return t(chatGPTErrorKey(detail));
       return t('agent.error.response', { detail });
     },
   }), [t]);
@@ -220,13 +215,12 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
                 {t('chat.newChat')}
               </button>
               <AutoApproveSwitch checked={session.autoApprove} onChange={session.setAutoApprove} />
-              {!assistant.showProviders && picker}
             </header>
-            {!isHistoryOpen && assistant.showProviders && (
+            {!isHistoryOpen && (
               <>
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-3 py-2">
-                  <div role="group" aria-label={t('chatGPT.provider')} className="inline-flex rounded-md bg-black/40 p-0.5">
-                    {ASSISTANT_PROVIDERS.map(provider => {
+                <div className="flex shrink-0 items-center justify-between gap-1 px-2 py-2">
+                  <div role="group" aria-label={t('chatGPT.provider')} className="inline-flex shrink-0 rounded-md bg-black/40 p-0.5">
+                    {assistant.providers.map(provider => {
                       const selected = provider === assistant.provider;
                       return (
                         <button key={provider} type="button" disabled={!assistant.canSelectProvider(provider)}

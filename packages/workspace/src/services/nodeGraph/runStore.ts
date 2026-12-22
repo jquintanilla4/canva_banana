@@ -1,11 +1,16 @@
 import type { UiMessage } from '../../localization/uiMessage';
+import { isChatGPTModel } from '../openRouterChatService';
 import type { UnfinishedRun } from './runJournal';
 
 export type NodeRunState =
   | { status: 'running'; startedAt: number; isChained?: true }
-  | { status: 'failed'; message: UiMessage }
+  | { status: 'failed'; message: UiMessage; writingModelId?: string }
   | { status: 'done'; seconds: number; resultCount: number }
   | { status: 'waiting' | 'skipped' | 'interrupted' };
+
+export const writingRun = (run: NodeRunState | undefined, modelId: string) => (
+  run?.status === 'failed' && run.writingModelId && run.writingModelId !== modelId ? undefined : run
+);
 
 export type NodeRunStates = ReadonlyMap<string, NodeRunState>;
 
@@ -18,9 +23,10 @@ export type NodeRunStore = {
   release: (chainId: string, skippedIds: readonly string[]) => void;
   releaseNodes: (chainId: string, nodeIds: readonly string[]) => void;
   clearSkipped: () => void;
+  clearChatGPTFailures: () => void;
   fail: (nodeId: string, message: UiMessage) => void;
   start: (nodeId: string, runId: string) => void;
-  finish: (nodeId: string, runId: string, outcome?: { error?: UiMessage; resultCount?: number }) => void;
+  finish: (nodeId: string, runId: string, outcome?: { error?: UiMessage; resultCount?: number; writingModelId?: string }) => void;
   changeProject: () => void;
   hasUnfinishedWork: () => boolean;
   showInterrupted: (runs: readonly Pick<UnfinishedRun, 'nodeId' | 'runId'>[]) => void;
@@ -73,6 +79,11 @@ export const createNodeRunStore = (): NodeRunStore => {
     },
     fail: (nodeId, message) => publish(nodeId, { status: 'failed', message }),
     clearSkipped: () => [...states].filter(([, { status }]) => status === 'skipped').forEach(([nodeId]) => publish(nodeId, undefined)),
+    clearChatGPTFailures: () => {
+      for (const [id, run] of states) {
+        if (run.status === 'failed' && isChatGPTModel(run.writingModelId)) publish(id, undefined);
+      }
+    },
     start: (nodeId, runId) => {
       interrupted.delete(nodeId);
       const runs = activeRuns.get(nodeId) ?? new Map<string, number>();
@@ -80,7 +91,7 @@ export const createNodeRunStore = (): NodeRunStore => {
       activeRuns.set(nodeId, runs);
       publish(nodeId, { status: 'running', startedAt: Math.min(...runs.values()), ...(chainByNodeId.has(nodeId) ? { isChained: true as const } : {}) });
     },
-    finish: (nodeId, runId, { error, resultCount = 0 } = {}) => {
+    finish: (nodeId, runId, { error, resultCount = 0, writingModelId } = {}) => {
       const runs = activeRuns.get(nodeId);
       const startedAt = runs?.get(runId);
       if (!runs || startedAt === undefined) return;
@@ -89,7 +100,7 @@ export const createNodeRunStore = (): NodeRunStore => {
       if (runs.size > 0) return;
       activeRuns.delete(nodeId);
       if (isFromEarlierProject) publish(nodeId, undefined);
-      else if (error !== undefined) publish(nodeId, { status: 'failed', message: error });
+      else if (error !== undefined) publish(nodeId, { status: 'failed', message: error, writingModelId });
       else publish(nodeId, resultCount > 0 ? { status: 'done', seconds: Math.max(1, Math.round((Date.now() - startedAt) / 1000)), resultCount } : undefined);
     },
     changeProject: () => {

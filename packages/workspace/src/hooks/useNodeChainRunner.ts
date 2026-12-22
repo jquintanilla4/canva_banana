@@ -29,6 +29,7 @@ type FinishedStep = { result: string; token: string };
 type RunningStep = { lane?: RunLane; work: Promise<void> };
 
 type NodeChainRunnerArgs = {
+  chatGPTAccountId?: string | null;
   edits: NodeGraphEdits;
   editors: NodeEditors;
   runner: NodeRunner;
@@ -83,7 +84,7 @@ export function useNodeChainRunner(args: NodeChainRunnerArgs): NodeChainRunner {
       });
       return keepsResults && remaining.every(({ nodeId, signature }) => {
         const currentId = toNodeId(nodeId);
-        return currentId !== undefined && signChainStep(reading, currentId, chainNodeIds) === signature;
+        return currentId !== undefined && signChainStep({ ...reading, chatGPTAccountId: latest.current.chatGPTAccountId }, currentId, chainNodeIds) === signature;
       });
     };
 
@@ -134,7 +135,7 @@ export function useNodeChainRunner(args: NodeChainRunnerArgs): NodeChainRunner {
 
       const failStep = (nodeId: string, message: UiMessage, itemIds: string[] = []) => {
         hasFailed = true;
-        if (!isOtherProject()) runner.store.fail(nodeId, message);
+        if (!isOtherProject() && runner.store.getSnapshot().get(nodeId)?.status !== 'failed') runner.store.fail(nodeId, message);
         endBranch(nodeId, { status: 'failed', itemIds, message });
       };
 

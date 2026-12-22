@@ -23,7 +23,7 @@ import { getMediaDurationSeconds } from '../../../hooks/useItemTranscription';
 import { describeStemSeparationCost, getStemSeparationModelLabel } from '../../stemSeparationConfig';
 import { describeTranscribeCost } from '../../nodeGraph/transcribeSettings';
 import { isNodeStale } from '../../nodeGraph/runSignature';
-import type { NodeRunState, NodeRunStates } from '../../nodeGraph/runStore';
+import { writingRun, type NodeRunState, type NodeRunStates } from '../../nodeGraph/runStore';
 import { getPickedDraft } from '../../nodeGraph/textDrafts';
 import type { NodeRecipe } from '../../nodeGraph/types';
 import { describeSettingsControls, exposeSettingsControls } from '../exposedSettings';
@@ -60,7 +60,7 @@ export const getNodeName = (node: GraphNodeView, images: readonly CanvasImage[],
   const [itemId] = getNodeItemIds(node);
   const item = images.find(({ id }) => id === itemId);
   const kind = t(getNodeKindLabel(node, item));
-  if (node.kind === 'aiText') return `${kind}: ${models.getWritingModelName(getWritingModelId(node.node.llmModelId))}`;
+  if (node.kind === 'aiText') return `${kind}: ${models.writing.label(getWritingModelId(node.node.llmModelId))}`;
   const detail = isProducingView(node) ? describeNodeModel(node, images, models)?.label : item && getImportedFileName(item);
   return detail ? `${kind}: ${detail}` : kind;
 };
@@ -174,16 +174,16 @@ const describeTextRun = (run: NodeRunState | undefined, blockedReason: string | 
 
 const describeWriting = ({ reading, models, runs }: NodeDescriptionContext, { id, node }: AiTextNodeView, flowId: string): Partial<AgentNodeSummary> => {
   const plan = buildNodeRunInputs(reading.view, id, reading.images);
-  const blockedReason = plan.ok === false ? describeRunFailure(plan.reason, englishMessage) : undefined;
   const modelId = getWritingModelId(node.llmModelId);
+  const blockedReason = plan.ok === false ? describeRunFailure(plan.reason, englishMessage) : models.writing.problem(modelId);
   const view = reading.view.nodes.find(candidate => candidate.id === id);
   return {
     makes: 'text',
-    model: { id: modelId, label: models.getWritingModelName(modelId) },
+    model: { id: modelId, label: models.writing.label(modelId) },
     promptPreview: node.instruction.slice(0, PREVIEW_CHARS),
     resultCount: node.drafts.length,
     ...(node.drafts.length > 0 ? { pickedDraft: node.pickedDraft + 1 } : {}),
-    ...describeTextRun(runs.get(flowId), blockedReason),
+    ...describeTextRun(writingRun(runs.get(flowId), modelId), blockedReason),
     ...(view && isNodeStale(reading, view) ? { stale: true as const } : {}),
   };
 };

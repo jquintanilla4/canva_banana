@@ -1,3 +1,4 @@
+import type { WritingProvider } from './writingModels';
 import type { ApprovalBlock, ApprovalDetail, ApprovalStep } from './transcriptTypes';
 import type { GraphNodeView, NodeOrigin } from '../nodeGraph/deriveGraph';
 import type { NodePortTypeLimits } from '../nodeGraph/ports';
@@ -450,6 +451,7 @@ export type AgentPlayback = { playing: boolean; atSeconds: number; durationSecon
 export type CanvasAgentHost = ReturnType<typeof import('./svgLayerActions').svgLayerActions> & {
   getSnapshot: () => CanvasAgentSnapshot;
   getModelOptions: (mode: AgentMode) => AgentOption[];
+  listWritingModels: (provider: WritingProvider, signal?: AbortSignal) => Promise<{ models: { id: string; label: string; default?: boolean }[]; message?: string }>;
   setPrompt: (text: string) => void;
   select: (ids: string[]) => void;
   setMode: (mode: AgentMode) => void;
@@ -545,7 +547,7 @@ export type CanvasAgentHost = ReturnType<typeof import('./svgLayerActions').svgL
   getNodeChain: (itemId: string) => string[];
   summarizeNode: (nodeId: string) => AgentNodeSummary | null;
   describeNode: (nodeId: string) => AgentNodeDetail | null;
-  applyNodeEdit: (edit: AgentNodeEdit) => Promise<AgentNodeEditResult>;
+  applyNodeEdit: (edit: AgentNodeEdit, signal?: AbortSignal) => Promise<AgentNodeEditResult>;
   prepareNodeRun: (nodeId: string) => AgentNodeRun;
   startNodeRun: (nodeId: string, signature: string, observer: GenerationRunObserver) => Promise<NodeRunOutcome>;
   cancelNodeRun: (nodeId: string) => boolean;

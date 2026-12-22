@@ -28,7 +28,7 @@ const DEFAULT_MODEL: CanvasAgentModelId = DEFAULT_CANVAS_AGENT_MODEL_ID;
 
 export type CanvasAgentSessionMessages = {
   stopped: string;
-  unreachable: string;
+  unreachable: (provider: string) => string;
   failed: (detail: string) => string;
 };
 
@@ -63,8 +63,8 @@ const lastAssistant = (runtime: CanvasAgentRuntime): AssistantMessage | undefine
   return message?.role === 'assistant' ? message : undefined;
 };
 
-const describeFailure = (messages: CanvasAgentSessionMessages, detail = '') => (
-  detail === PROVIDER_UNREACHABLE ? messages.unreachable : messages.failed(detail)
+const describeFailure = (messages: CanvasAgentSessionMessages, { errorMessage = '', provider }: AssistantMessage) => (
+  errorMessage === PROVIDER_UNREACHABLE ? messages.unreachable(provider) : messages.failed(errorMessage)
 );
 
 const setApprovalStatus = (requestId: string, status: ApprovalEntry['status']): EntriesUpdate => entries => entries.map(entry => (
@@ -246,7 +246,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       const notice: ChatTranscriptEntry | null = activeRun.stopped || final?.stopReason === 'aborted'
         ? { kind: 'notice', id: createConversationId(), tone: 'info', text: latest.current.messages.stopped }
         : final?.stopReason === 'error'
-          ? { kind: 'notice', id: createConversationId(), tone: 'error', text: describeFailure(latest.current.messages, final.errorMessage) }
+          ? { kind: 'notice', id: createConversationId(), tone: 'error', text: describeFailure(latest.current.messages, final) }
           : null;
       const settled = expirePendingApprovals(interruptRunningTools(state.entries));
       state = { ...state, streamingText: '', entries: notice ? [...settled, notice] : settled };

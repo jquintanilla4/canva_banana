@@ -9,7 +9,8 @@ import { getNodeItemIds } from './graphFocus';
 import { getPortCenter, listInputPortIds } from './nodeMetrics';
 import { getImportedFileName, getNodeKindLabel, getNodeModelName, getNodeTitle, getPortColor, type ModelOptionMapper } from './nodePresentation';
 import type { NodePortSpec } from './ports';
-import type { NodeRunState, NodeRunStates } from './runStore';
+import { getWritingModelId } from './recipe';
+import { writingRun, type NodeRunState, type NodeRunStates } from './runStore';
 import type { NodeInputPortId, NodePortType } from './types';
 import { findWireLanes, type WireBox, type WireLane } from './wireRoutes';
 
@@ -318,7 +319,9 @@ export const highlightNodes = (nodes: readonly FlowNode[], { selectedNodeIds, ca
     const selected = selectedNodeIds.has(node.id);
     const dimmed = !selected && focusNodeIds !== null && !focusNodeIds.has(node.id);
     const canvasSelected = canvasSelectedNodeIds.has(node.id);
-    const run = runs.get(node.id);
+    const { view } = node.data;
+    const current = runs.get(node.id);
+    const run = view.kind === 'aiText' ? writingRun(current, getWritingModelId(view.node.llmModelId)) : current;
     const isStale = staleNodeIds?.has(node.id) ?? false;
     if (!selected && !dimmed && !canvasSelected && !run && !isStale) return node;
     return {

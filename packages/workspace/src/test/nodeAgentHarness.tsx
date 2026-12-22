@@ -65,6 +65,7 @@ export const openNodeAgent = ({ images = [], nodeGraph = EMPTY_NODE_GRAPH, blind
     const [viewPlace] = useState(() => createNodeViewPlace(() => history.getCanvasDocument().version));
     const settingsScratchRef = useRef<NodeSettingsScratchHandle>(null);
     const models = useNodeModels({
+      nodes: history.nodeGraph.nodes,
       mapModelOptions: keepNames, blindTestMapping, tokenHubSeedanceEnabled: true, hasJimengSeedream55: false, hasGoogle,
       imageModelId: GPT_IMAGE_26_MODEL_ID, videoModelId, seedance2VolcengineModel: 'standard', t,
     });

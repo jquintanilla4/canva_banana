@@ -9,6 +9,7 @@ import type { AiTextNodeView, GraphView } from '../../services/nodeGraph/deriveG
 import type { FlowNode, FlowNodeData } from '../../services/nodeGraph/flowElements';
 import { getDraftHeight, getInstructionHeight } from '../../services/nodeGraph/nodeMetrics';
 import { describeRunFailure } from '../../services/nodeGraph/nodeMessages';
+import { getDesktopBridge } from '../../services/runtimeConfig';
 import { buildNodeRunInputs, getWritingModelId } from '../../services/nodeGraph/recipe';
 import { getPickedDraft, getPickedDraftInfo, MAX_DRAFT_CHARS, MAX_INSTRUCTION_CHARS } from '../../services/nodeGraph/textDrafts';
 import { NODE_TEXT_FRAME_CLASS_NAME, NODE_TEXTAREA_CLASS_NAME, NODE_TEXTAREA_STYLE } from '../PromptBarNodeBody';
@@ -61,8 +62,17 @@ const DraftNote = ({ id, data: { run }, view: { node } }: { id: string; data: Fl
   const { t } = useLocale();
   const { openKeys } = useNodeActions();
   if (run?.status === 'failed') {
-    const needsKey = isMissingKeyMessage(run.message) && openKeys !== undefined;
-    const message = needsKey ? t('nodes.write.noKeyShort') : renderUiMessage(run.message, t);
+    const failure = run.message;
+    if (typeof failure === 'object' && failure.key === 'chatGPT.limit') {
+      return (
+        <span className="text-red-300" title={renderUiMessage(failure, t)}>
+          <button type="button" onClick={() => getDesktopBridge()?.chatGPT?.usage()} className="nodrag text-sky-300 underline">{t('chatGPT.usage')}</button>
+          {' '}{renderUiMessage(failure, t)}
+        </span>
+      );
+    }
+    const needsKey = isMissingKeyMessage(failure) && openKeys !== undefined;
+    const message = needsKey ? t('nodes.write.noKeyShort', failure.values) : renderUiMessage(failure, t);
     return (
       <span className="text-red-300" title={message}>
         {message}
@@ -78,7 +88,7 @@ const DraftNote = ({ id, data: { run }, view: { node } }: { id: string; data: Fl
 const AiTextEditor = ({ id, data, view }: { id: string; data: FlowNodeData; view: AiTextNodeView }) => {
   const { t } = useLocale();
   const { cancelRun, edits, editors, run, runWithInputs } = useNodeActions();
-  const { view: graphView, images } = useNodeViewData();
+  const { view: graphView, images, models } = useNodeViewData();
   const reasonId = useId();
   const { node } = view;
   const instruction = useCommittedText(node.instruction, text => edits.update(id, { aiText: { instruction: text } }));
@@ -96,15 +106,17 @@ const AiTextEditor = ({ id, data, view }: { id: string; data: FlowNodeData; view
 
   const isRunning = data.run?.status === 'running';
   const isWaiting = data.run?.status === 'waiting';
-  const showsRunNote = data.run?.status === 'failed' || data.run?.status === 'interrupted';
   const hasFailed = data.run?.status === 'failed';
   const runBlock = useMemo(() => {
     if (!graphView) return undefined;
     const shownView = withInstruction(graphView, view, instruction.text);
     return findRunBlock(buildNodeRunInputs(shownView, view.id, images), { view: shownView, images }, view.id);
   }, [graphView, images, instruction.text, view]);
-  const canRun = graphView !== null && runBlock === undefined;
-  const reason = runBlock && !isRunning ? describeRunFailure(runBlock, t) : undefined;
+  const modelId = getWritingModelId(node.llmModelId);
+  const modelProblem = models.writing.problem(modelId);
+  const showsRunNote = !modelProblem && (hasFailed || data.run?.status === 'interrupted');
+  const canRun = graphView !== null && runBlock === undefined && !modelProblem;
+  const reason = isRunning ? undefined : modelProblem ?? (runBlock && describeRunFailure(runBlock, t));
   const hasUpstream = graphView !== null && hasUpstreamRun(graphView, view.id);
   const isInputWaiting = hasUpstream && runBlock?.code === 'input_waiting';
   const shownDraft = isRunning ? liveText ?? draft.text : draft.text;
@@ -123,7 +135,7 @@ const AiTextEditor = ({ id, data, view }: { id: string; data: FlowNodeData; view
 
   return (
     <>
-      <WritingModelField modelId={getWritingModelId(node.llmModelId)} disabled={isRunning} onChange={llmModelId => edits.update(id, { aiText: { llmModelId } })} />
+      <WritingModelField modelId={modelId} disabled={isRunning} onChange={llmModelId => edits.update(id, { aiText: { llmModelId } })} />
       <div className="shrink-0 px-[10px] py-[6px]">
         <div className={NODE_TEXT_FRAME_CLASS_NAME} style={{ height: getInstructionHeight(node.instruction) }}>
           <textarea
@@ -161,8 +173,8 @@ const AiTextEditor = ({ id, data, view }: { id: string; data: FlowNodeData; view
         </div>
       </div>
       {node.drafts.length > 1 && <DraftStrip count={node.drafts.length} picked={node.pickedDraft} onPick={pickedDraft => edits.update(id, { aiText: { pickedDraft } })} />}
-      <NodeFooter note={reason && !showsRunNote ? <BlockedNote id={reasonId} reason={reason} short={isInputWaiting ? t('nodes.run.inputsWaiting') : undefined} /> : <DraftNote id={id} data={data} view={view} />}>
-        {hasUpstream && !isRunning && !hasFailed && <RunWithInputsButton disabled={isWaiting} onRun={() => runWithInputs(id)} />}
+      <NodeFooter note={reason && !showsRunNote ? <BlockedNote id={reasonId} reason={reason} short={!modelProblem && isInputWaiting ? t('nodes.run.inputsWaiting') : undefined} /> : <DraftNote id={id} data={data} view={view} />}>
+        {hasUpstream && !isRunning && !hasFailed && <RunWithInputsButton disabled={isWaiting || Boolean(modelProblem)} onRun={() => runWithInputs(id)} />}
         {isRunning
           ? <StopButton hint={t('nodes.write.stopHint')} onStop={() => cancelRun(id)} />
           : (

@@ -1,20 +1,14 @@
 import { useEffect } from 'react';
 import { readAssistantModel, rememberAssistantModel } from '../services/canvasAgent/assistantPreference';
-import { isChatGPTModel } from '../services/openRouterChatService';
-import { useCanvasAgentModels } from './useCanvasAgentModels';
+import { WRITING_PROVIDERS, writingProvider, type WritingProvider } from '../services/canvasAgent/writingModels';
+import { useWritingProvider } from './useWritingProvider';
 import type { CanvasAgentSession } from './useCanvasAgentSession';
-import { useChatGPT, useChatGPTModels } from './useChatGPT';
 
-export const ASSISTANT_PROVIDERS = ['openrouter', 'chatgpt'] as const;
-type AssistantProvider = typeof ASSISTANT_PROVIDERS[number];
 type ModelSession = Pick<CanvasAgentSession, 'model' | 'setModel' | 'isActiveRunning'>;
 
 export const useAssistantProvider = (isOpen: boolean, { model, setModel, isActiveRunning }: ModelSession) => {
-  const provider: AssistantProvider = isChatGPTModel(model) ? 'chatgpt' : 'openrouter';
-  const account = useChatGPT(isOpen && provider === 'chatgpt');
-  const openRouter = useCanvasAgentModels(isOpen && provider === 'openrouter');
-  const chatGPT = useChatGPTModels(isOpen && provider === 'chatgpt', account);
-  const models = provider === 'chatgpt' ? chatGPT : openRouter;
+  const provider = writingProvider(model);
+  const { account, models, issue } = useWritingProvider(provider, isOpen);
   const unavailable = models.status === 'ready' && !models.list.models.some(candidate => candidate.id === model);
   const fallback = unavailable ? models.list.defaultModelId : null;
 
@@ -27,17 +21,17 @@ export const useAssistantProvider = (isOpen: boolean, { model, setModel, isActiv
     rememberAssistantModel(id);
     setModel(id);
   };
-  const canSelectProvider = (next: AssistantProvider) => !isActiveRunning && (next === 'openrouter' || !!account.bridge);
-  const selectProvider = (next: AssistantProvider) => {
+  const canSelectProvider = (next: WritingProvider) => !isActiveRunning && (next !== 'chatgpt' || !!account.bridge);
+  const selectProvider = (next: WritingProvider) => {
     if (next !== provider && canSelectProvider(next)) selectModel(readAssistantModel(next));
   };
-  const canSend = !isActiveRunning && (provider === 'openrouter' ||
+  const canSend = !isActiveRunning && (provider !== 'chatgpt' ||
     (!!account.active && !account.pending && models.status === 'ready' && !unavailable));
 
   return {
     provider, model, models, account, canSend, selectModel, selectProvider, canSelectProvider,
-    showProviders: !!account.bridge || provider === 'chatgpt',
-    showModels: provider === 'openrouter' || models.status === 'ready',
-    modelIssue: provider === 'chatgpt' ? chatGPT.issue : undefined,
+    providers: WRITING_PROVIDERS.filter(id => id !== 'chatgpt' || account.bridge || provider === 'chatgpt'),
+    showModels: provider !== 'chatgpt' || models.status === 'ready',
+    modelIssue: issue,
   };
 };

@@ -1,3 +1,4 @@
+import { DIRECT_DEEPSEEK_MODEL_ID } from './deepSeek';
 import {
   createAssistantMessageEventStream,
   parseStreamingJson,
@@ -124,9 +125,10 @@ const readEvents = async (body: ReadableStream<Uint8Array>, onEvent: (event: Pro
   }
 };
 
-const readErrorDetail = async (response: Response) => {
+const readErrorDetail = async (response: Response, provider: string) => {
   try {
-    const payload = await response.json() as { detail?: unknown };
+    const payload = await response.json() as { detail?: unknown; code?: unknown };
+    if (provider === 'deepseek' && payload.code === 'missing_key') return 'deepseek:missing_key';
     return typeof payload.detail === 'string' ? payload.detail : `HTTP ${response.status}`;
   } catch {
     return `HTTP ${response.status}`;
@@ -177,11 +179,11 @@ export const createCanvasAgentStreamFn = ({ getBaseUrl, getHeaders, fetchImpl }:
       const response = await fetchImpl(`${getBaseUrl()}${CANVAS_AGENT_STREAM_PATH}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getHeaders() },
-        body: JSON.stringify({ modelId: model.id, context: { messages: context.messages } }),
+        body: JSON.stringify({ modelId: model.provider === 'deepseek' ? DIRECT_DEEPSEEK_MODEL_ID : model.id, context: { messages: context.messages } }),
         signal: options?.signal,
       });
       if (!response.ok || !response.body) {
-        fail('error', await readErrorDetail(response));
+        fail('error', await readErrorDetail(response, model.provider));
         return;
       }
       const finished = await readEvents(response.body, onEvent);

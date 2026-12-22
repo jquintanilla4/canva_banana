@@ -1,4 +1,5 @@
 import { arr, bool, int, nullable, num, obj, opt, str } from '@earendil-works/pi-schema';
+import { DIRECT_DEEPSEEK_MODEL_ID } from '../deepSeek';
 import { describeNodeModelNote } from '../modelNotes';
 import type { ChainStart } from '../../../hooks/useNodeChainRunner';
 import type { GenerationRunObserver } from '../../../hooks/useGeneration';
@@ -311,7 +312,7 @@ export const editNodesTool = defineTool({
     port: opt(literals(PORT_NAMES, 'start and end are video frames, source the image to edit, text and pictures belong to aiText, media to trim and transcribe.')),
     pinItemId: idParameter('Use this one result of from, even when another is picked later. On autoDownload it saves nothing new. A free tool keeps one result, so its wires always follow it.'),
     position: opt(int({ minimum: 1, maximum: MAX_DETAIL_PORT_WIRES, description: 'For reorder: the new place, 1 is first.' })),
-    modelId: opt(str({ maxLength: 160, description: 'An id from list_models. For aiText a language model id; leave it out for the default.' })),
+    modelId: opt(str({ maxLength: 160, description: `From list_models. aiText: OpenRouter id (default), ${DIRECT_DEEPSEEK_MODEL_ID}, chatgpt or chatgpt:slug (signed in).` })),
     prompt: opt(str({ maxLength: MAX_PROMPT_CHARS })),
     negativePrompt: opt(str({ maxLength: MAX_NEGATIVE_PROMPT_CHARS })),
     secondPrompt: opt(str({ maxLength: MAX_PROMPT_CHARS, description: 'The second shot, for models with two shots.' })),
@@ -326,7 +327,7 @@ export const editNodesTool = defineTool({
     camera: opt(nullable(obj(cameraFields))),
     positions: opt(arr(obj({ nodeId: str({ maxLength: 200 }), x: num(), y: num() }), { minItems: 1, maxItems: MAX_NODE_IDS })),
   }),
-  run: async (parameters, { host }): Promise<AgentToolOutcome> => {
+  run: async (parameters, { host, signal }): Promise<AgentToolOutcome> => {
     const { action } = parameters;
     if (action === 'stop_run') {
       if (parameters.nodeId !== undefined) {
@@ -351,7 +352,7 @@ export const editNodesTool = defineTool({
     if (!hasChanges(edit)) throw new AgentToolError('nothing_to_set', 'set needs at least one of title, modelId, prompt, negativePrompt, secondPrompt, settings, pickedItemId, port, text, instruction, draft, useCanvasStrokes, clear, moveDrawings or camera. For example: { "action": "set", "nodeId": "<node id>", "prompt": "A red fox" }.');
     assertCanvasIdle(host);
     assertSameProject(host);
-    const outcome = await host.applyNodeEdit(edit);
+    const outcome = await host.applyNodeEdit(edit, signal);
     if (outcome.ok === false) throw toError(outcome);
     const { editId, nodeIds, applied = [], refused = [], port, connected, notConnected, replaced, disconnected, groupId, skippedIds = [] } = outcome;
     const unusedParameters = listUnused(parameters);

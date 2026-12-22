@@ -40,10 +40,10 @@ describe('snapshotService node graph', () => {
     expect(restored.nodeGraph).toEqual(graph);
   });
 
-  it('keeps AI text nodes with their drafts through a file', async () => {
+  it.each(['vendor/writer', 'deepseek:deepseek-flash', 'chatgpt:example'])('keeps AI text nodes with drafts from %s through a file', async modelId => {
     const written = graphOf({
       nodes: [
-        { id: 'writer', kind: 'aiText', instruction: 'Describe a storm', llmModelId: 'vendor/writer', drafts: ['one', 'two'], pickedDraft: 1, draftInfo: [{ signature: 's1' }, { signature: 's1', modelId: 'vendor/writer', isEdited: true }] },
+        { id: 'writer', kind: 'aiText', instruction: 'Describe a storm', llmModelId: modelId, drafts: ['one', 'two'], pickedDraft: 1, draftInfo: [{ signature: 's1' }, { signature: 's1', modelId, isEdited: true }] },
         generateNode('image'),
       ],
       edges: [wire('w1', { nodeId: 'writer' }, 'image', 'prompt'), wire('w2', { nodeId: 'media:photo' }, 'writer', 'pictures')],

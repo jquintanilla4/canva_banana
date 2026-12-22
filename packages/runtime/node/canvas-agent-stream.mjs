@@ -1,4 +1,5 @@
 import { createModels } from '@earendil-works/pi-ai/models';
+import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter';
 import { MAX_JSON_BODY_BYTES, RequestBodyTooLargeError, readJsonBody } from './http-request-body.mjs';
 import { CanvasAgentModelsUnavailableError, toGenericPiModel } from './canvas-agent-models.mjs';
@@ -34,13 +35,14 @@ const withResolvedApi = (context, model) => ({
 
 const forcesReasoning = (model) => Boolean(model.reasoning) && model.thinkingLevelMap?.off === null;
 
-let openRouterModels;
-const getOpenRouterModels = () => {
-  if (!openRouterModels) {
-    openRouterModels = createModels();
-    openRouterModels.setProvider(openrouterProvider());
+let agentModels;
+const getAgentModels = () => {
+  if (!agentModels) {
+    agentModels = createModels();
+    agentModels.setProvider(openrouterProvider());
+    agentModels.setProvider(deepseekProvider());
   }
-  return openRouterModels;
+  return agentModels;
 };
 
 class CanvasAgentRequestError extends Error {
@@ -181,7 +183,7 @@ const readPayload = async (request) => {
   }
 };
 
-const resolveModel = async (modelId, apiKey, catalog) => {
+const resolveOpenRouterModel = async (modelId, apiKey, catalog) => {
   let entry;
   try {
     entry = await catalog.find(apiKey, modelId);
@@ -190,21 +192,27 @@ const resolveModel = async (modelId, apiKey, catalog) => {
     throw error;
   }
   if (!entry) throw new CanvasAgentRequestError(400, 'This assistant model is not available. Choose another model.', 'unknown_model');
-  return getOpenRouterModels().getModel('openrouter', modelId) ?? toGenericPiModel(entry);
+  return getAgentModels().getModel('openrouter', modelId) ?? toGenericPiModel(entry);
 };
 
 export const handleCanvasAgentStream = async ({ request, response, env, corsHeaders, sendJson, streamImpl, catalog }) => {
-  const apiKey = env.OPENROUTER_API_KEY?.trim();
-  if (!apiKey) {
-    sendJson(response, 503, { detail: 'OPENROUTER_API_KEY must be set on the Node backend.', code: 'missing_key' }, corsHeaders);
-    return;
-  }
+  let apiKey;
   let model;
   let context;
   try {
     const payload = await readPayload(request);
     if (!isRecord(payload)) reject('Request body must be a JSON object.');
-    model = await resolveModel(payload.modelId, apiKey, catalog);
+    const { modelId } = payload;
+    const direct = typeof modelId === 'string' && modelId.startsWith('deepseek:');
+    const key = direct ? 'DEEPSEEK_API_KEY' : 'OPENROUTER_API_KEY';
+    apiKey = env[key]?.trim();
+    if (!apiKey) throw new CanvasAgentRequestError(503, `${key} must be set on the Node backend.`, 'missing_key');
+    if (direct) {
+      model = getAgentModels().getModel('deepseek', modelId.slice('deepseek:'.length));
+      if (!model?.input.includes('image')) throw new CanvasAgentRequestError(400, 'Choose a supported DeepSeek vision model.', 'unknown_model');
+    } else {
+      model = await resolveOpenRouterModel(modelId, apiKey, catalog);
+    }
     context = withResolvedApi(normalizeCanvasAgentContext(payload.context), model);
   } catch (error) {
     if (!(error instanceof CanvasAgentRequestError)) throw error;
@@ -231,7 +239,7 @@ export const handleCanvasAgentStream = async ({ request, response, env, corsHead
       : { ...requestOptions, maxTokens: MAX_OUTPUT_TOKENS };
     const stream = streamImpl
       ? streamImpl(model, context, options)
-      : getOpenRouterModels().streamSimple(model, context, options);
+      : getAgentModels().streamSimple(model, context, options);
     for await (const event of stream) {
       write(toProxyEvent(event));
       if (event.type === 'done' || event.type === 'error') break;

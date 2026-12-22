@@ -25,6 +25,7 @@ const baseConfigState = {
     falAssetFetch: true,
     moonshotIntent: true,
     openrouterChat: true,
+    deepseekChat: true,
     tokenhubImages: true,
     qianwenHappywan: true,
   },
@@ -40,6 +41,7 @@ const baseReuseContract = {
     falAssetFetch: true,
     moonshotIntent: true,
     openrouterChat: true,
+    deepseekChat: true,
     canvasAgentStream: true,
     tokenhubImages: true,
     qianwenHappywan: true,
@@ -49,6 +51,7 @@ const baseReuseContract = {
     FAL_API_KEY: { present: true },
     MOONSHOT_API_KEY: { present: true },
     OPENROUTER_API_KEY: { present: true },
+    DEEPSEEK_API_KEY: { present: true },
     TOKENHUB_API_KEY: { present: true },
     QIANWEN_API_KEY: { present: true },
     TOKENHUB_BASE_URL: 'https://tokenhub.ctclouds.com/v1',
@@ -78,6 +81,7 @@ const buildPayload = (overrides = {}) => ({
     falAssetFetch: true,
     moonshotIntent: true,
     openrouterChat: true,
+    deepseekChat: true,
     canvasAgentStream: true,
     tokenhubImages: true,
     qianwenHappywan: true,
@@ -120,7 +124,7 @@ describe('dev service health validation', () => {
 
   it('rejects services missing any required route capability', () => {
     expect(validateReusableServiceHealth(buildPayload({
-      capabilities: { falProxy: true, moonshotIntent: true, openrouterChat: true, canvasAgentStream: true, tokenhubImages: true, qianwenHappywan: true },
+      capabilities: { falProxy: true, moonshotIntent: true, openrouterChat: true, deepseekChat: true, canvasAgentStream: true, tokenhubImages: true, qianwenHappywan: true },
     }), expectation)).toMatchObject({
       ok: false,
       reason: 'missing capabilities: falAssetFetch',
@@ -191,7 +195,7 @@ describe('dev service health validation', () => {
   it('builds readiness from dotenv files without exposing secret values', () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'canva-banana-health-'));
     tempDirs.push(rootDir);
-    writeFileSync(join(rootDir, '.env'), 'FAL_API_KEY="fal"\nOPENROUTER_API_KEY="openrouter"\nTOKENHUB_API_KEY="tokenhub"\nTOKENHUB_BASE_URL="https://tokenhub.example/v1"\n');
+    writeFileSync(join(rootDir, '.env'), 'FAL_API_KEY="fal"\nOPENROUTER_API_KEY="openrouter"\nDEEPSEEK_API_KEY="deepseek"\nTOKENHUB_API_KEY="tokenhub"\nTOKENHUB_BASE_URL="https://tokenhub.example/v1"\n');
 
     const configState = buildSecureBackendConfigState(rootDir, {}, {});
 
@@ -203,6 +207,7 @@ describe('dev service health validation', () => {
       falAssetFetch: true,
       moonshotIntent: false,
       openrouterChat: true,
+      deepseekChat: true,
       tokenhubImages: true,
       qianwenHappywan: false,
     });
@@ -211,6 +216,7 @@ describe('dev service health validation', () => {
     expect(configState.reuseContract.config.TOKENHUB_API_KEY).toEqual({ present: true });
     expect(configState.reuseContract.config.TOKENHUB_BASE_URL).toBe('https://tokenhub.example/v1');
     expect(JSON.stringify(configState)).not.toContain('"openrouter"');
+    expect(JSON.stringify(configState)).not.toContain('"deepseek"');
     expect(JSON.stringify(configState)).not.toContain('"tokenhub"');
     expect(configState.envFiles).toContainEqual(expect.objectContaining({ fileName: '.env', exists: true }));
   });

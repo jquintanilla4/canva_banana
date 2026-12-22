@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { isChatGPTModel } from '../../services/openRouterChatService';
+import { writingModelSlug, writingProvider } from '../../services/canvasAgent/writingModels';
 import { useLocale } from '../../localization/LocaleProvider';
 import { ChevronDownIcon, ConfirmIcon } from '../Icons';
 import type { CanvasAgentModelSummary } from '../../services/canvasAgent/agentModels';
@@ -42,9 +42,9 @@ const usePriceFormat = () => {
   }, [locale, t]);
 };
 
-type ModelChoicesProps = { model: string; models: LoadedModels; onChoose: (modelId: string) => void; onCancel: () => void };
+type ModelChoicesProps = { loadError?: string; model: string; models: LoadedModels; onChoose: (modelId: string) => void; onCancel: () => void };
 
-export const ModelChoices: React.FC<ModelChoicesProps> = ({ model, models, onChoose, onCancel }) => {
+export const ModelChoices: React.FC<ModelChoicesProps> = ({ model, models, onChoose, onCancel, loadError }) => {
   const { t } = useLocale();
   const formatPrice = usePriceFormat();
   const [query, setQuery] = useState('');
@@ -93,7 +93,7 @@ export const ModelChoices: React.FC<ModelChoicesProps> = ({ model, models, onCho
   if (models.status === 'error') {
     return (
       <div className="flex items-center justify-between gap-3 px-3 py-3 text-xs text-gray-300">
-        <span>{t('agent.model.loadFailed')}</span>
+        <span>{loadError ?? t('agent.model.loadFailed')}</span>
         <button type="button" onClick={models.retry} className="rounded-md px-2 py-1 font-semibold text-cyan-200 hover:bg-white/5">
           {t('agent.model.retry')}
         </button>
@@ -120,7 +120,7 @@ export const ModelChoices: React.FC<ModelChoicesProps> = ({ model, models, onCho
           placeholder={t('agent.model.search')}
           className="w-full rounded-md border border-white/10 bg-black/40 px-2.5 py-1.5 text-sm text-white outline-none placeholder:text-gray-500 focus:border-cyan-300/60"
         />
-        {!isChatGPTModel(model) && <p className="mt-1.5 px-0.5 text-[11px] text-gray-500">{t('agent.model.priceHeader')}</p>}
+        {writingProvider(all[0]?.id ?? model) !== 'chatgpt' && <p className="mt-1.5 px-0.5 text-[11px] text-gray-500">{t('agent.model.priceHeader')}</p>}
       </div>
       {visible.length === 0 ? (
         <p className="px-3 py-4 text-xs text-gray-400">{t('agent.model.noMatches')}</p>
@@ -148,7 +148,7 @@ export const ModelChoices: React.FC<ModelChoicesProps> = ({ model, models, onCho
                     {candidate.recommended && (
                       <span className="shrink-0 rounded-full bg-cyan-400/10 px-1.5 text-[10px] font-medium leading-4 text-cyan-200">{t('agent.model.recommended')}</span>
                     )}
-                    <span className="truncate">{candidate.id.replace(/^chatgpt:/, '')}</span>
+                    <span className="truncate">{writingModelSlug(candidate.id)}</span>
                   </span>
                 </span>
                 <span className="shrink-0 tabular-nums text-[11px] text-gray-400">{formatPrice(candidate)}</span>

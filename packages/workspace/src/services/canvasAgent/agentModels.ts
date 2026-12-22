@@ -3,6 +3,7 @@ import { workspaceFetch } from '../workspaceSession';
 import { isCanvasAgentModelId, type CanvasAgentModelId } from '../openRouterChatService';
 
 export const CANVAS_AGENT_MODELS_PATH = '/api/canvas-agent/models';
+export const MODEL_LIST_TTL_MS = 60 * 60 * 1000;
 
 export type CanvasAgentModelSummary = {
   id: CanvasAgentModelId;
