@@ -28,10 +28,12 @@ export const createScriptedAgentStream = () => {
   const replies: ScriptedReply[] = [];
   const calls: TranscriptContext[] = [];
   const modelIds: string[] = [];
+  const sessionIds: Array<string | undefined> = [];
   const streamFn: StreamFn = (model, context, options) => {
     const stream = createAssistantMessageEventStream();
     calls.push(context);
     modelIds.push(model.id);
+    sessionIds.push(options?.sessionId);
     const step = replies.shift() ?? fauxAssistantMessage('');
     void (async () => {
       try {
@@ -64,9 +66,10 @@ export const createScriptedAgentStream = () => {
     streamFn,
     calls,
     modelIds,
+    sessionIds,
     replies,
     queue: (...steps: ScriptedReply[]) => { replies.push(...steps); },
-    reset: () => { replies.length = 0; calls.length = 0; modelIds.length = 0; },
+    reset: () => { replies.length = 0; calls.length = 0; modelIds.length = 0; sessionIds.length = 0; },
   };
 };
 

@@ -38,8 +38,13 @@ const withNote = (message: AgentMessage, note: string): AgentMessage => {
 };
 
 export const addReplyLanguage = (messages: AgentMessage[]): AgentMessage[] => {
-  const latest = messages.map(message => message.role).lastIndexOf('user');
-  const message = messages[latest];
-  const language = message && 'content' in message ? detectReplyLanguage(textOf(message.content)) : null;
-  return language ? messages.map((entry, index) => (index === latest ? withNote(entry, LANGUAGE_NOTES[language]) : entry)) : messages;
+  let changed = false;
+  const annotated = messages.map(entry => {
+    if (entry.role !== 'user' || !('content' in entry)) return entry;
+    const language = detectReplyLanguage(textOf(entry.content));
+    if (!language) return entry;
+    changed = true;
+    return withNote(entry, LANGUAGE_NOTES[language]);
+  });
+  return changed ? annotated : messages;
 };

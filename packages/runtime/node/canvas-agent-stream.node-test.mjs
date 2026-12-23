@@ -418,3 +418,48 @@ test('DeepSeek routes stay separate even if both keys are set, and never fall ba
   assert.equal((await (await post(missing, direct)).json()).code, 'missing_key');
   assert.equal(contexts.length, 2);
 });
+
+test('forwards sessionId to OpenRouter x-session-id, omits cache headers on direct DeepSeek, preserves multi-turn prefix stability, and rejects invalid sessionIds', async (t) => {
+  const models = fakeCatalog();
+  const url = await startServer(t, { env: { OPENROUTER_API_KEY: 'or-key', DEEPSEEK_API_KEY: 'ds-key' }, catalog: models.catalog });
+  const localFetch = globalThis.fetch;
+  const outgoing = [];
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    if (input === url) return localFetch(input, init);
+    const request = new Request(input, init);
+    outgoing.push({
+      url: request.url,
+      sessionHeader: request.headers.get('x-session-id'),
+      body: await request.json(),
+    });
+    return completionResponse('Reply.');
+  });
+  const sessionId = '550e8400-e29b-41d4-a716-446655440000';
+  await (await post(url, requestBody({ sessionId }))).text();
+
+  const dsTurn1 = { messages: [systemMessage, userMessage('First question')] };
+  const emptyUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+  const dsTurn2 = {
+    messages: [
+      systemMessage,
+      userMessage('First question'),
+      { role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'deepseek-flash', usage: emptyUsage, timestamp: 2, stopReason: 'stop', content: [{ type: 'text', text: 'Reply.' }] },
+      userMessage('Second question'),
+    ],
+  };
+  await (await post(url, requestBody({ modelId: 'deepseek:deepseek-flash', context: dsTurn1, sessionId }))).text();
+  await (await post(url, requestBody({ modelId: 'deepseek:deepseek-flash', context: dsTurn2, sessionId }))).text();
+
+  const invalid = await post(url, requestBody({ sessionId: 'bad session\r\nid' }));
+  assert.equal(invalid.status, 400);
+
+  assert.equal(outgoing.length, 3);
+  assert.equal(outgoing[0].sessionHeader, sessionId);
+
+  assert.equal(outgoing[1].url, 'https://api.deepseek.com/chat/completions');
+  assert.equal(outgoing[1].sessionHeader, null);
+  assert.equal(outgoing[1].body.prompt_cache_key, undefined);
+  assert.equal(outgoing[1].body.prompt_cache_retention, undefined);
+  assert.deepEqual(outgoing[2].body.tools, outgoing[1].body.tools);
+  assert.deepEqual(outgoing[2].body.messages.slice(0, outgoing[1].body.messages.length), outgoing[1].body.messages);
+});

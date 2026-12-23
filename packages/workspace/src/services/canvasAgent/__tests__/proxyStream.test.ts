@@ -43,12 +43,12 @@ describe('createCanvasAgentStreamFn', () => {
       { type: 'done', reason: 'toolUse', usage },
     ]));
     const model = getCanvasAgentModel('google/gemini-3.5-flash');
-    const message = await createStream(fetchImpl as unknown as typeof fetch)(model, context).result();
+    const message = await createStream(fetchImpl as unknown as typeof fetch)(model, context, { sessionId: 'conv-123' }).result();
 
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('http://127.0.0.1:8787/api/canvas-agent/stream');
     expect((init.headers as Record<string, string>)['x-canva-banana-desktop-token']).toBe('token');
-    expect(JSON.parse(init.body as string)).toEqual({ modelId: 'google/gemini-3.5-flash', context: { messages: context.messages } });
+    expect(JSON.parse(init.body as string)).toEqual({ modelId: 'google/gemini-3.5-flash', context: { messages: context.messages }, sessionId: 'conv-123' });
     expect(message.stopReason).toBe('toolUse');
     expect(message.content).toEqual([
       { type: 'text', text: 'Looking now' },
@@ -110,6 +110,7 @@ describe('createCanvasAgentStreamFn', () => {
         stream: async (request, send) => {
           expect(request.accountId).toBe('account-a');
           expect(request.modelId).toBe('sample');
+          expect(request.sessionId).toBe('conv-chatgpt');
           send({ type: 'start' });
           send({ type: 'text_start', contentIndex: 0 });
           send({ type: 'text_delta', contentIndex: 0, delta: 'hello' });
@@ -118,7 +119,7 @@ describe('createCanvasAgentStreamFn', () => {
           return 'done';
         },
       } };
-      const message = await stream(model, context).result();
+      const message = await stream(model, context, { sessionId: 'conv-chatgpt' }).result();
       expect(message.content).toEqual([{ type: 'text', text: 'hello' }]);
       expect(message.provider).toBe('openai');
       delete window.canvaBananaDesktop;

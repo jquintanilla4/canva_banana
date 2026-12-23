@@ -46,7 +46,7 @@ describe('PromptChatPanel vision', () => {
     expect(await screen.findByText('The dog is in e.')).toBeTruthy();
 
     expect(imagesIn(agentScript.calls[1])).toEqual(['thumb-a', 'thumb-b', 'thumb-c', 'thumb-d']);
-    expect(imagesIn(agentScript.calls[2])).toEqual(['thumb-e', 'thumb-a']);
+    expect(imagesIn(agentScript.calls[2])).toEqual(['thumb-a', 'thumb-b', 'thumb-e', 'thumb-a']);
     expect(JSON.stringify(agentScript.calls[2]?.messages)).toContain(REMOVED_IMAGE_TEXT);
 
     await waitFor(() => expect(Object.keys(window.localStorage).length).toBeGreaterThan(0));

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { OPENAI_MODELS } from '@earendil-works/pi-ai/providers/openai.models';
 import { streamSimple } from '@earendil-works/pi-ai/api/openai-responses';
-import { normalizeCanvasAgentContext, toProxyEvent } from './canvas-agent-stream.mjs';
+import { normalizeCanvasAgentContext, normalizeSessionId, toProxyEvent } from './canvas-agent-stream.mjs';
 import { ChatGPTError, createChatGPTAuth } from './chatgpt-auth.mjs';
 
 const TIMEOUT = 120_000;
@@ -174,13 +174,14 @@ export const createChatGPTAssistant = ({ storage, fetchImpl = fetch, ...options 
     }
   };
 
-  const stream = async ({ requestId, accountId, modelId, context }, send) => {
+  const stream = async ({ requestId, accountId, modelId, context, sessionId }, send) => {
     if (login) return 'aborted';
     if (streams.has(requestId) || typeof requestId !== 'string') return 'failed';
     const controller = new AbortController();
     streams.set(requestId, controller);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(TIMEOUT)]);
     try {
+      const normalizedSessionId = normalizeSessionId(sessionId);
       const transcript = normalizeCanvasAgentContext(context);
       signal.throwIfAborted();
       const { apiKey, model } = await serialize(async () => {
@@ -195,7 +196,8 @@ export const createChatGPTAssistant = ({ storage, fetchImpl = fetch, ...options 
       signal.throwIfAborted();
       let issue;
       const events = streamSimple(model, transcript, {
-        apiKey, signal, maxRetries: 0, cacheRetention: 'none',
+        apiKey, signal, maxRetries: 0,
+        ...(normalizedSessionId ? { sessionId: normalizedSessionId } : {}),
         fetch: async (...args) => {
           const response = await fetchImpl(...args);
           if (!response.ok) issue = await httpError(response.clone());

@@ -19,17 +19,29 @@ describe('reply language', () => {
     expect(detectReplyLanguage(text)).toBe(language);
   });
 
-  it('notes the language on the latest user message only, without changing the saved one', () => {
-    const messages = [user('秋の写真を夜にして'), user('把它做成动画')];
-    const [first, second] = contents(prepareAgentContext(messages));
-    expect(first).toBe('秋の写真を夜にして');
-    expect(second).toContain('都请用中文');
-    expect(second.startsWith('把它做成动画')).toBe(true);
-    expect(contents(messages)[1]).toBe('把它做成动画');
+  it('annotates each CJK user message stably across turns without mutating saved messages', () => {
+    const turn1 = [user('秋の写真を夜にして')];
+    const [firstTurn1] = contents(prepareAgentContext(turn1));
+    expect(firstTurn1).toContain('日本語');
+    expect(firstTurn1.startsWith('秋の写真を夜にして')).toBe(true);
+
+    const turn2 = [...turn1, user('把它做成动画')];
+    const [firstTurn2, secondTurn2] = contents(prepareAgentContext(turn2));
+    expect(firstTurn2).toBe(firstTurn1);
+    expect(secondTurn2).toContain('都请用中文');
+    expect(secondTurn2.startsWith('把它做成动画')).toBe(true);
+    expect(contents(turn2)).toEqual(['秋の写真を夜にして', '把它做成动画']);
+
     const long = contents(prepareAgentContext([user('秋'.repeat(30_000))]))[0];
     expect(long.length).toBeLessThan(16_000);
     expect(long).toContain('都请用中文');
-    const english = [user('秋の写真を夜にして'), user('Now animate it')];
-    expect(prepareAgentContext(english)).toBe(english);
+
+    const mixedEnglish = [...turn1, user('Now animate it')];
+    const [keptJa, plainEn] = contents(prepareAgentContext(mixedEnglish));
+    expect(keptJa).toBe(firstTurn1);
+    expect(plainEn).toBe('Now animate it');
+
+    const englishOnly = [user('Make it night'), user('Now animate it')];
+    expect(prepareAgentContext(englishOnly)).toBe(englishOnly);
   });
 });

@@ -7,7 +7,7 @@ import type { CanvasAgentSnapshot } from '../types';
 import { createFakeAgentHost, createToolContext, fakeCanvasItem, type FakeAgentHostState } from '../../../test/fakeAgentHost';
 import { inspectCanvasTool, listItemsTool, listJobsTool, listModelsTool } from '../tools/inspectTools';
 import { toAgentTool, AgentToolError, defineTool } from '../tools/defineTool';
-import { trimAgentContext } from '../createCanvasAgent';
+import { createContextTrimmer, trimAgentContext } from '../createCanvasAgent';
 
 const items = [
   fakeCanvasItem('a', { x: 10.4, y: 20.6, width: 512, height: 288, prompt: 'prompt a' }),
@@ -141,6 +141,45 @@ describe('trimAgentContext', () => {
     const messages: AgentMessage[] = [user('1'), fauxAssistantMessage('a1')];
 
     expect(trimAgentContext(messages, 10)).toBe(messages);
+  });
+
+  it('keeps the active user turn when a single turn exceeds the trim target', () => {
+    const messages: AgentMessage[] = [
+      user('active'),
+      fauxAssistantMessage('a1'),
+      fauxAssistantMessage('a2'),
+      fauxAssistantMessage('a3'),
+      fauxAssistantMessage('a4'),
+    ];
+    const trimmed = trimAgentContext(messages, 3);
+    expect(trimmed[0]).toMatchObject({ role: 'user', content: 'active' });
+    expect(trimmed).toHaveLength(5);
+  });
+
+  it('uses chunked hysteresis trimming to keep prefixes stable across turns', () => {
+    const trim = createContextTrimmer(6, 3);
+    const system: AgentMessage = { role: 'system', content: 'sys', timestamp: 0 };
+    const messages: AgentMessage[] = [
+      system,
+      user('1'), fauxAssistantMessage('a1'),
+      user('2'), fauxAssistantMessage('a2'),
+      user('3'), fauxAssistantMessage('a3'),
+    ];
+    expect(trim(messages)).toBe(messages);
+
+    messages.push(user('4'));
+    const afterFirstTrim = trim(messages);
+    expect(afterFirstTrim[0]).toBe(system);
+    expect(afterFirstTrim[1]).toMatchObject({ role: 'user', content: '3' });
+
+    messages.push(fauxAssistantMessage('a4'), user('5'));
+    const nextTurn = trim(messages);
+    expect(nextTurn.slice(0, afterFirstTrim.length)).toEqual(afterFirstTrim);
+
+    messages.push(fauxAssistantMessage('a5'), user('6'));
+    const afterSecondTrim = trim(messages);
+    expect(afterSecondTrim[0]).toBe(system);
+    expect(afterSecondTrim[1]).toMatchObject({ role: 'user', content: '5' });
   });
 });
 

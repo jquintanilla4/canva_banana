@@ -33,7 +33,7 @@ const declaredTools = (context: TranscriptContext | undefined) => {
 
 const call = (name: string) => fauxAssistantMessage([fauxToolCall(name, {}, { id: `call-${name}-${Math.random()}` })], { stopReason: 'toolUse' });
 
-const setup = (loadedGroups: string[] = []) => {
+const setup = (loadedGroups: string[] = [], sessionId?: string) => {
   executed.length = 0;
   const script = createScriptedAgentStream();
   const runtime = createCanvasAgent({
@@ -42,6 +42,7 @@ const setup = (loadedGroups: string[] = []) => {
     coreTools: [fakeTool('inspect_canvas')],
     groupTools: { csv: [fakeTool('start_csv_batch')], debug_log: [fakeTool('read_debug_log')] },
     loadedGroups,
+    sessionId,
   });
   return { script, runtime };
 };
@@ -108,5 +109,14 @@ describe('createCanvasAgent tool groups', () => {
     script.queue(...loads, ...Array.from({ length: 24 }, () => call('inspect_canvas')), reply('done'));
     await runtime.agent.prompt('go');
     expect(executed).toHaveLength(24);
+  });
+
+  it('forwards the stable sessionId to streamFn on every turn', async () => {
+    const { script, runtime } = setup([], 'conv-session-42');
+    script.queue(loadGroups('csv'), reply('first'));
+    await runtime.agent.prompt('load csv');
+    script.queue(reply('second'));
+    await runtime.agent.prompt('next');
+    expect(script.sessionIds).toEqual(['conv-session-42', 'conv-session-42', 'conv-session-42']);
   });
 });

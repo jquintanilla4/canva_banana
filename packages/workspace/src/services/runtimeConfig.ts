@@ -255,7 +255,7 @@ export interface ChatGPTBridge {
   account(action: ChatGPTAction, id?: string): Promise<ChatGPTStatus | { error: ChatGPTIssue } & Partial<ChatGPTStatus>>;
   usage(): void;
   models(): Promise<{ models: { id: string; name: string }[] } | { error: ChatGPTIssue }>;
-  stream(request: { requestId: string; accountId: string; modelId: string; context: unknown }, onEvent: (event: unknown) => void): Promise<'done' | 'aborted' | ChatGPTIssue>;
+  stream(request: { requestId: string; accountId: string; modelId: string; context: unknown; sessionId?: string }, onEvent: (event: unknown) => void): Promise<'done' | 'aborted' | ChatGPTIssue>;
   stop(id: string): Promise<void>;
 }
 

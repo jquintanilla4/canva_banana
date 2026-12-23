@@ -78,6 +78,25 @@ describe('context images', () => {
     expect(imageParts(messages)).toHaveLength(7);
   });
 
+  it('keeps up to four images across multiple messages without mutating earlier prefixes', () => {
+    const first = toolResult('a', [image('a1')]);
+    const second = toolResult('b', [image('b1'), image('b2')]);
+    const third = toolResult('c', [image('c1')]);
+    const withinLimit = [first, second, third];
+
+    expect(limitContextImages(withinLimit)).toBe(withinLimit);
+
+    const fourth = toolResult('d', [image('d1'), image('d2')]);
+    const overLimit = [first, second, third, fourth];
+    const limited = limitContextImages(overLimit);
+
+    expect(imageParts(limited).map(part => part.data)).toEqual(['b1', 'c1', 'd1', 'd2']);
+    expect(limited[2]).toBe(third);
+    expect(limited[3]).toBe(fourth);
+    expect(JSON.stringify(limited[0])).toContain(REMOVED_IMAGE_TEXT);
+    expect(JSON.stringify(limited[1])).toContain(REMOVED_IMAGE_TEXT);
+  });
+
   it('leaves text-only context untouched', () => {
     const messages: AgentMessage[] = [{ role: 'user', content: 'hi', timestamp: 0 }];
     expect(prepareAgentContext(messages)).toBe(messages);

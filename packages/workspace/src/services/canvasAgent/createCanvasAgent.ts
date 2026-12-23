@@ -10,6 +10,8 @@ import { toAgentTool, type AgentToolContext } from './tools/defineTool';
 export const MAX_TOOL_CALLS_PER_MESSAGE = 24;
 export const MAX_TOOL_LOADS_PER_MESSAGE = 6;
 export const MAX_CONTEXT_MESSAGES = 60;
+export const TRIM_HIGH_WATER_MESSAGES = 80;
+export const TRIM_TARGET_MESSAGES = 50;
 export const MAX_CONTEXT_IMAGES = 4;
 export const MAX_CONTEXT_TEXT_CHARS = 15_000;
 export const CUT_TEXT_MARK = ' [cut: too long]';
@@ -53,17 +55,46 @@ export const replayMessages = (turns: readonly ChatTextMessage[], model: Model<A
   return message;
 });
 
-export const trimAgentContext = (messages: AgentMessage[], maxMessages = MAX_CONTEXT_MESSAGES): AgentMessage[] => {
-  const conversational = messages.filter(message => message.role !== 'system');
-  if (conversational.length <= maxMessages) return messages;
+const countConversational = (messages: readonly AgentMessage[], start = 0): number => {
+  let count = 0;
+  for (let index = start; index < messages.length; index += 1) {
+    if (messages[index].role !== 'system') count += 1;
+  }
+  return count;
+};
+
+const findTrimCut = (messages: readonly AgentMessage[], targetMessages: number, minCut = 0): number => {
   let cut = messages.length;
   let kept = 0;
-  while (cut > 0 && kept < maxMessages) {
+  while (cut > minCut && kept < targetMessages) {
     cut -= 1;
     if (messages[cut].role !== 'system') kept += 1;
   }
-  while (cut < messages.length && messages[cut].role !== 'user') cut += 1;
-  return [...messages.slice(0, cut).filter(message => message.role === 'system'), ...messages.slice(cut)];
+  let forward = cut;
+  while (forward < messages.length && messages[forward].role !== 'user') forward += 1;
+  if (forward < messages.length) return forward;
+  let backward = cut;
+  while (backward > minCut && messages[backward].role !== 'user') backward -= 1;
+  return messages[backward]?.role === 'user' ? backward : minCut;
+};
+
+const sliceFromCut = (messages: AgentMessage[], cut: number): AgentMessage[] => (
+  cut <= 0 ? messages : [...messages.slice(0, cut).filter(message => message.role === 'system'), ...messages.slice(cut)]
+);
+
+export const trimAgentContext = (messages: AgentMessage[], maxMessages = MAX_CONTEXT_MESSAGES): AgentMessage[] => (
+  countConversational(messages) <= maxMessages ? messages : sliceFromCut(messages, findTrimCut(messages, maxMessages))
+);
+
+export const createContextTrimmer = (highWater = TRIM_HIGH_WATER_MESSAGES, target = TRIM_TARGET_MESSAGES) => {
+  let cut = 0;
+  return (messages: AgentMessage[]): AgentMessage[] => {
+    if (messages.length < cut) cut = 0;
+    if (countConversational(messages, cut) > highWater) {
+      cut = findTrimCut(messages, target, cut);
+    }
+    return sliceFromCut(messages, cut);
+  };
 };
 
 type ContentPart = { type: string };
@@ -72,25 +103,33 @@ const contentOf = (message: AgentMessage): readonly ContentPart[] | null => (
   'content' in message && Array.isArray(message.content) ? message.content as readonly ContentPart[] : null
 );
 
-const hasImage = (message: AgentMessage) => contentOf(message)?.some(part => part.type === 'image') ?? false;
-
-const lastIndexWithImage = (messages: readonly AgentMessage[]) => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (hasImage(messages[index])) return index;
-  }
-  return -1;
-};
+const countImages = (content: readonly ContentPart[]) => content.filter(part => part.type === 'image').length;
 
 export const limitContextImages = (messages: AgentMessage[], maxImages = MAX_CONTEXT_IMAGES): AgentMessage[] => {
-  const latest = lastIndexWithImage(messages);
-  if (latest === -1) return messages;
+  let remaining = Math.max(0, maxImages);
+  const allowed = new Array<number>(messages.length).fill(0);
+  let needsChange = false;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const content = contentOf(messages[index]);
+    if (!content) continue;
+    const count = countImages(content);
+    if (count === 0) continue;
+    const keep = Math.min(count, remaining);
+    allowed[index] = keep;
+    remaining -= keep;
+    if (keep < count) needsChange = true;
+  }
+  if (!needsChange) return messages;
   return messages.map((message, index) => {
     const content = contentOf(message);
-    if (!content || !hasImage(message)) return message;
+    if (!content) return message;
+    const count = countImages(content);
+    const keep = allowed[index];
+    if (count === 0 || keep >= count) return message;
     let kept = 0;
     const limited = content.map(part => {
       if (part.type !== 'image') return part;
-      if (index === latest && kept < maxImages) {
+      if (kept < keep) {
         kept += 1;
         return part;
       }
@@ -138,15 +177,20 @@ export const clampContextText = (messages: AgentMessage[], maxChars = MAX_CONTEX
   return clamped.every((message, index) => message === messages[index]) ? messages : clamped;
 };
 
-export const prepareAgentContext = (messages: AgentMessage[]) => addReplyLanguage(clampContextText(limitContextImages(trimAgentContext(messages))));
+export const prepareAgentContext = (
+  messages: AgentMessage[],
+  trim: (messages: AgentMessage[]) => AgentMessage[] = trimAgentContext,
+) => addReplyLanguage(clampContextText(limitContextImages(trim(messages))));
 
-export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, loadedGroups = [], history = [] }: CanvasAgentToolLoadout & {
+export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, loadedGroups = [], history = [], sessionId }: CanvasAgentToolLoadout & {
   model: Model<Api>;
   streamFn: StreamFn;
   history?: AgentMessage[];
+  sessionId?: string;
 }): CanvasAgentRuntime => {
   let calls = 0;
   let loads = 0;
+  const trimContext = createContextTrimmer();
   const loaded = new Set(loadedGroups.filter(group => TOOL_GROUP_NAMES.includes(group)));
   const loadedInOrder = () => TOOL_GROUP_NAMES.filter(group => loaded.has(group));
   const loadGroups = (groups: readonly string[]) => {
@@ -167,8 +211,9 @@ export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, load
   const agent = new Agent({
     initialState: { model, systemPrompt: CANVAS_AGENT_SYSTEM_PROMPT, tools: activeTools(), messages: history, thinkingLevel: 'off' },
     streamFn,
+    sessionId,
     toolExecution: 'sequential',
-    transformContext: async messages => prepareAgentContext(messages),
+    transformContext: async messages => prepareAgentContext(messages, trimContext),
     finishTurn: turn => {
       calls += turn.toolResults.filter(result => result.isError && !turn.context.tools?.some(tool => tool.name === result.toolName)).length;
       return calls > MAX_TOOL_CALLS_PER_MESSAGE + 1 ? { action: 'end' } : undefined;

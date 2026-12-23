@@ -233,3 +233,48 @@ test('reports restrictions, mid-stream plan limits and incomplete responses with
     assert.equal((await service.account('status')).active, active);
   }
 });
+
+test('forwards sessionId as prompt_cache_key and session headers without unsupported retention fields, and keeps multi-turn prefixes stable', async () => {
+  const fixture = await createFixture();
+  const service = fixture.start();
+  const { active } = await service.account('login');
+  const sessionId = '550e8400-e29b-41d4-a716-446655440000';
+  const extraTool = { name: 'edit_nodes', description: 'Edit nodes', parameters: { type: 'object', properties: {} } };
+  const emptyUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+  const turn2Context = {
+    messages: [
+      ...context.messages,
+      { role: 'assistant', api: 'openai-responses', provider: 'openai', model: 'gpt-6-luna', usage: emptyUsage, timestamp: 3, stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'call_1|fc_1', name: 'list_items', arguments: {} }] },
+      { role: 'toolResult', toolCallId: 'call_1|fc_1', toolName: 'list_items', isError: false, timestamp: 4, content: [{ type: 'text', text: '{"items":[]}' }] },
+      { role: 'system', timestamp: 5, content: '', toolsAdded: [extraTool] },
+      { role: 'user', timestamp: 6, content: 'Now add a node' },
+    ],
+  };
+
+  assert.equal(await service.stream({ requestId: 'r1', accountId: active, modelId: 'gpt-6-luna', context, sessionId }, () => {}), 'done');
+  assert.equal(await service.stream({ requestId: 'r2', accountId: active, modelId: 'gpt-6-luna', context: turn2Context, sessionId }, () => {}), 'done');
+  assert.equal(await service.stream({ requestId: 'r3', accountId: active, modelId: 'gpt-6-luna', context }, () => {}), 'done');
+  assert.equal(await service.stream({ requestId: 'r4', accountId: active, modelId: 'gpt-6-luna', context, sessionId: 'bad\r\nid' }, () => {}), 'failed');
+
+  const responseCalls = fixture.calls.filter(call => call.url.endsWith('/responses'));
+  assert.equal(responseCalls.length, 3);
+
+  const [call1, call2, call3] = responseCalls;
+  const headers1 = new Headers(call1.options.headers);
+  const body1 = JSON.parse(call1.options.body);
+  assert.equal(headers1.get('session-id'), sessionId);
+  assert.equal(headers1.get('x-client-request-id'), sessionId);
+  assert.equal(body1.prompt_cache_key, sessionId);
+  assert.equal(body1.prompt_cache_retention, undefined);
+  assert.equal(body1.prompt_cache_options, undefined);
+
+  const body2 = JSON.parse(call2.options.body);
+  assert.equal(body2.prompt_cache_key, sessionId);
+  assert.deepEqual(body2.input.slice(0, body1.input.length), body1.input);
+  assert.ok(body2.input.slice(body1.input.length).some(item => item.type === 'additional_tools'));
+
+  const headers3 = new Headers(call3.options.headers);
+  const body3 = JSON.parse(call3.options.body);
+  assert.equal(headers3.get('session-id'), null);
+  assert.equal(body3.prompt_cache_key, undefined);
+});

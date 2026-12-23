@@ -14,6 +14,7 @@ const MAX_TEXT_CHARS = 16_000;
 const MAX_IMAGE_PARTS = 4;
 const MAX_OUTPUT_TOKENS = 4096;
 const REQUEST_TIMEOUT_MS = 120_000;
+const SESSION_ID_PATTERN = /^[\w.:-]{1,128}$/;
 const MAX_CONNECTION_RETRIES = 3;
 const MAX_RETRY_DELAY_MS = 10_000;
 const GENERIC_ERROR = 'The assistant could not complete this response.';
@@ -98,6 +99,12 @@ const validateAssistantMessage = (message) => {
     if (part.type === 'toolCall' && typeof part.id === 'string' && typeof part.name === 'string' && isRecord(part.arguments)) continue;
     reject('Unsupported assistant part.');
   }
+};
+
+export const normalizeSessionId = (value) => {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !SESSION_ID_PATTERN.test(value)) reject('Session id is invalid.');
+  return value;
 };
 
 export const normalizeCanvasAgentContext = (context) => {
@@ -199,10 +206,12 @@ export const handleCanvasAgentStream = async ({ request, response, env, corsHead
   let apiKey;
   let model;
   let context;
+  let sessionId;
   try {
     const payload = await readPayload(request);
     if (!isRecord(payload)) reject('Request body must be a JSON object.');
     const { modelId } = payload;
+    sessionId = normalizeSessionId(payload.sessionId);
     const direct = typeof modelId === 'string' && modelId.startsWith('deepseek:');
     const key = direct ? 'DEEPSEEK_API_KEY' : 'OPENROUTER_API_KEY';
     apiKey = env[key]?.trim();
@@ -233,7 +242,13 @@ export const handleCanvasAgentStream = async ({ request, response, env, corsHead
     if (!response.destroyed && event) response.write(`data: ${JSON.stringify(event)}\n\n`);
   };
   try {
-    const requestOptions = { apiKey, signal, maxRetries: MAX_CONNECTION_RETRIES, maxRetryDelayMs: MAX_RETRY_DELAY_MS };
+    const requestOptions = {
+      apiKey,
+      signal,
+      maxRetries: MAX_CONNECTION_RETRIES,
+      maxRetryDelayMs: MAX_RETRY_DELAY_MS,
+      ...(sessionId ? { sessionId } : {}),
+    };
     const options = forcesReasoning(model)
       ? { ...requestOptions, maxTokens: Math.min(model.maxTokens || REASONING_OUTPUT_TOKENS, REASONING_OUTPUT_TOKENS), reasoning: 'low' }
       : { ...requestOptions, maxTokens: MAX_OUTPUT_TOKENS };

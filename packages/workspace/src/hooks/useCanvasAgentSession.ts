@@ -153,6 +153,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       ...buildTools(),
       loadedGroups: groupsFromEntries(priorEntries),
       history: replayMessages(entriesToReplayTurns(priorEntries), agentModel),
+      sessionId: conversationId,
     });
     runtimesRef.current.set(conversationId, runtime);
     while (runtimesRef.current.size > MAX_CACHED_RUNTIMES) {

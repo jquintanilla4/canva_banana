@@ -159,6 +159,7 @@ export const createCanvasAgentStreamFn = ({ getBaseUrl, getHeaders, fetchImpl }:
         if (reduced) stream.push(reduced);
         return event.type === 'done' || event.type === 'error';
       };
+      const sessionId = options?.sessionId;
       if (model.provider === 'openai') {
         const bridge = getDesktopBridge()?.chatGPT;
         if (!bridge || !('accountId' in model) || typeof model.accountId !== 'string') return fail('error', 'chatgpt:reconnect');
@@ -167,7 +168,13 @@ export const createCanvasAgentStreamFn = ({ getBaseUrl, getHeaders, fetchImpl }:
         if (options?.signal?.aborted) return fail('aborted', 'aborted');
         options?.signal?.addEventListener('abort', stop, { once: true });
         try {
-          const status = await bridge.stream({ requestId, accountId: model.accountId, modelId: model.id, context: { messages: context.messages } }, event => onEvent(event as ProxyAssistantMessageEvent));
+          const status = await bridge.stream({
+            requestId,
+            accountId: model.accountId,
+            modelId: model.id,
+            context: { messages: context.messages },
+            ...(sessionId ? { sessionId } : {}),
+          }, event => onEvent(event as ProxyAssistantMessageEvent));
           if (status !== 'done') fail(status === 'aborted' ? 'aborted' : 'error', `chatgpt:${status}`);
         } catch {
           fail('error', 'chatgpt:failed');
@@ -179,7 +186,11 @@ export const createCanvasAgentStreamFn = ({ getBaseUrl, getHeaders, fetchImpl }:
       const response = await fetchImpl(`${getBaseUrl()}${CANVAS_AGENT_STREAM_PATH}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getHeaders() },
-        body: JSON.stringify({ modelId: model.provider === 'deepseek' ? DIRECT_DEEPSEEK_MODEL_ID : model.id, context: { messages: context.messages } }),
+        body: JSON.stringify({
+          modelId: model.provider === 'deepseek' ? DIRECT_DEEPSEEK_MODEL_ID : model.id,
+          context: { messages: context.messages },
+          ...(sessionId ? { sessionId } : {}),
+        }),
         signal: options?.signal,
       });
       if (!response.ok || !response.body) {
