@@ -1,0 +1,11 @@
+{
+  "name": "@canva-banana/electron-plist",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs",
+  "dependencies": {
+    "plist-core": "npm:plist@5.0.1"
+  }
+}
