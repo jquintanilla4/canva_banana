@@ -1,6 +1,7 @@
 import { ORIGINAL_BACKUP_LIMIT, pruneOriginalBackups, saveBackupSessionSource } from './backupService';
 import { englishMessage, type UiMessage } from '../localization/uiMessage';
-import { isSnapshotMediaReadError, SnapshotContentError, type SnapshotByteSource } from './snapshotService';
+import { SnapshotContentError } from './snapshotContentError';
+import { isSnapshotMediaReadError, type SnapshotByteSource } from './snapshotService';
 
 const COPY_FAILED = { key: 'snapshot.originalNotKept' } as const satisfies UiMessage;
 

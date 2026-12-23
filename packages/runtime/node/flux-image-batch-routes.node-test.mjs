@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -165,7 +166,13 @@ test('unavailable batch storage leaves the existing desktop backend available', 
 });
 
 test('desktop CSV payloads can exceed the normal JSON limit and remain paged', async (t) => {
-  const { base } = await prepareBackend(t, { acceptSubmissions: false });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.timers.reset();
+    syncBuiltinESMExports();
+  });
+  const { base, requests } = await prepareBackend(t, { acceptSubmissions: false });
   const source = Array.from({ length: 1000 }, (_, index) => JSON.stringify({
     sourceRow: index + 2,
     input: { ...row.input, prompt: `Row ${index + 2} ${'description '.repeat(100)}` },
@@ -187,6 +194,7 @@ test('desktop CSV payloads can exceed the normal JSON limit and remain paged', a
   assert.equal(cancellation.status, 202);
   const stopped = await fetch(`${base}${root}/${batch.id}`, { headers: auth });
   assert.equal((await stopped.json()).counts.cancelled, 1000);
+  assert.deepEqual(requests, []);
 });
 
 test('a cancelled batch reconciles a previously submitted request after restart', async (t) => {

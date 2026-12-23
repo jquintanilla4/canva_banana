@@ -1,4 +1,4 @@
-import type { UiMessage } from '../localization/uiMessage';
+import { SnapshotContentError } from './snapshotContentError';
 import { normalizeFlux3ImageResolution, normalizeFluxImageBoundingBoxes, resolveFlux3ImageSettings } from './flux3ImageConfig';
 import { isArkIdentifier, normalizeVolcengineSettings, type VolcengineSettings } from './volcengineSettings';
 import { isSeedanceFinalResolution, normalizeSeedanceDraft, normalizeSeedanceFinal, type SeedanceFinal } from './seedanceDraft/draft';
@@ -285,12 +285,6 @@ export type SnapshotBinary = {
 export type SnapshotBuildOptions = {
   fallbackMediaIds?: ReadonlySet<string>;
 };
-
-export class SnapshotContentError extends Error {
-  constructor(message: string, readonly uiMessage: UiMessage) {
-    super(message);
-  }
-}
 
 export class SnapshotMediaReadError extends Error {
   mediaId: string;
