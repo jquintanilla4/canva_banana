@@ -1,6 +1,6 @@
 import { ORIGINAL_BACKUP_LIMIT, pruneOriginalBackups, saveBackupSessionSource } from './backupService';
 import { englishMessage, type UiMessage } from '../localization/uiMessage';
-import type { SnapshotByteSource } from './snapshotService';
+import { isSnapshotMediaReadError, SnapshotContentError, type SnapshotByteSource } from './snapshotService';
 
 const COPY_FAILED = { key: 'snapshot.originalNotKept' } as const satisfies UiMessage;
 
@@ -11,9 +11,14 @@ class OriginalSnapshotCopyError extends Error {
   }
 }
 
-export const describeSnapshotFailure = (error: unknown, fallback: UiMessage): UiMessage => {
+export const describeSnapshotFailure = (error: unknown, operation: 'export' | 'autosave' | { fileName?: string }): UiMessage => {
   if (error instanceof OriginalSnapshotCopyError) return COPY_FAILED;
-  return error instanceof Error ? error.message : fallback;
+  if (error instanceof SnapshotContentError) return error.uiMessage;
+  if (isSnapshotMediaReadError(error)) return error.message;
+  if (typeof operation === 'object') return operation.fileName
+    ? { key: 'snapshot.saveFailed', values: { name: operation.fileName } }
+    : { key: 'snapshot.saveFailedWithoutName' };
+  return error instanceof Error || error instanceof DOMException ? error.message : { key: operation === 'export' ? 'snapshot.exportFailed' : 'snapshot.autosaveFailed' };
 };
 
 export type OriginalSnapshot = {

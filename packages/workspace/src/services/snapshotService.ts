@@ -1,3 +1,4 @@
+import type { UiMessage } from '../localization/uiMessage';
 import { normalizeFlux3ImageResolution, normalizeFluxImageBoundingBoxes, resolveFlux3ImageSettings } from './flux3ImageConfig';
 import { isArkIdentifier, normalizeVolcengineSettings, type VolcengineSettings } from './volcengineSettings';
 import { isSeedanceFinalResolution, normalizeSeedanceDraft, normalizeSeedanceFinal, type SeedanceFinal } from './seedanceDraft/draft';
@@ -284,6 +285,12 @@ export type SnapshotBinary = {
 export type SnapshotBuildOptions = {
   fallbackMediaIds?: ReadonlySet<string>;
 };
+
+export class SnapshotContentError extends Error {
+  constructor(message: string, readonly uiMessage: UiMessage) {
+    super(message);
+  }
+}
 
 export class SnapshotMediaReadError extends Error {
   mediaId: string;
@@ -794,7 +801,12 @@ const createAudioWaveformPlaceholderDataUrl = (width: number, height: number): s
 }; // Keeps oversized audio playable without decoding it into renderer memory.
 
 const buildFallbackSnapshotImage = async (img: CanvasImage): Promise<SnapshotBinary['images'][number]> => {
-  if (isSvgImage(img) || isGifImage(img)) throw new Error(`The ${isGifImage(img) ? 'GIF' : 'SVG'} source ${img.file.name} is unreadable. Reconnect its source before saving; ${isGifImage(img) ? 'GIF' : 'SVG'} cannot be replaced by a preview.`);
+  if (isSvgImage(img) || isGifImage(img)) {
+    const format = isGifImage(img) ? 'GIF' : 'SVG';
+    throw new SnapshotContentError(`The ${format} source ${img.file.name} is unreadable. Reconnect its source before saving; ${format} cannot be replaced by a preview.`, {
+      key: 'snapshot.reconnectSource', values: { format, name: img.file.name },
+    });
+  }
   const blob = await createMediaPreviewPngBlob(img);
   const manifest = buildSnapshotImageManifest(img);
   return {
@@ -1068,7 +1080,7 @@ const encodeSnapshotMetadataSections = (binary: SnapshotBinary): { manifestBytes
     const bytes = snapshotEncoder.encode(JSON.stringify(value));
     totalMetadataBytes += bytes.byteLength;
     if (bytes.byteLength > SNAPSHOT_MAX_JSON_SECTION_BYTES || totalMetadataBytes > SNAPSHOT_MAX_TOTAL_JSON_BYTES) {
-      throw new Error(`Snapshot ${label} is too large to export and re-import. Reduce notes, drawn paths, or prompt text.`);
+      throw new SnapshotContentError(`Snapshot ${label} is too large to export and re-import. Reduce notes, drawn paths, or prompt text.`, { key: 'snapshot.metadataTooLarge' });
     }
     return bytes;
   };

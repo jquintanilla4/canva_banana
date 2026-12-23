@@ -2,6 +2,7 @@ import { isMac, isWindows } from './platform.mjs';
 
 export const FILE_MENU_COMMANDS = Object.freeze({
   IMPORT_SNAPSHOT: 'importSnapshot',
+  SAVE_SNAPSHOT: 'saveSnapshot',
   EXPORT_SNAPSHOT: 'exportSnapshot',
   CLOSE_SNAPSHOT: 'closeSnapshot',
   OPEN_BACKUPS: 'openBackups',
@@ -46,6 +47,7 @@ const buildViewRoles = t => [
 
 const buildSnapshotFileItems = ({ fileMenuState, handlers, t }) => [
   { label: `${t('menu.importSnapshot')}...`, accelerator: 'CmdOrCtrl+O', click: handlers.importSnapshot },
+  { label: t('menu.save'), accelerator: 'CmdOrCtrl+S', click: handlers.saveSnapshot },
   { label: `${t('menu.exportSnapshot')}...`, accelerator: 'CmdOrCtrl+Shift+S', click: handlers.exportSnapshot },
   { label: t('menu.closeSnapshot'), accelerator: 'CmdOrCtrl+W', click: handlers.closeSnapshot },
   { label: `${t('menu.backups')}...`, click: handlers.openBackups },

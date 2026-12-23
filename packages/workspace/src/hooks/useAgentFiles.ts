@@ -6,21 +6,22 @@ import { isCanvasContentEmpty, type CanvasContent } from './useCanvasContent';
 import type { useSnapshotIO } from './useSnapshotIO';
 
 type SnapshotActions = Pick<ReturnType<typeof useSnapshotIO>,
-  'activeSnapshotFileName' | 'hasSnapshotFileTarget' | 'saveSnapshotNow' | 'exportSnapshot' | 'saveSafetyBackup' | 'isSnapshotImporting'
+  'activeSnapshotFileName' | 'hasSnapshotFileTarget' | 'exportSnapshot' | 'saveSafetyBackup' | 'isSnapshotImporting'
   | 'snapshotPickerNeedsClick' | 'importSnapshotWithPicker' | 'importSnapshotFromFile' | 'closeSnapshot'>;
 
 type AgentFilesArgs = SnapshotActions & {
   autosaveEnabled: boolean;
   setAutosaveEnabled: (enabled: boolean) => void;
   getCanvasContent: () => CanvasContent;
+  saveNow: AgentFiles['saveNow'];
 };
 
 export const useAgentFiles = ({
-  activeSnapshotFileName, hasSnapshotFileTarget, autosaveEnabled, setAutosaveEnabled, saveSnapshotNow, exportSnapshot, saveSafetyBackup,
+  activeSnapshotFileName, hasSnapshotFileTarget, autosaveEnabled, setAutosaveEnabled, saveNow, exportSnapshot, saveSafetyBackup,
   isSnapshotImporting, getCanvasContent, snapshotPickerNeedsClick, importSnapshotWithPicker, importSnapshotFromFile, closeSnapshot,
 }: AgentFilesArgs): AgentFiles => ({
   state: { fileName: activeSnapshotFileName, savesToFile: hasSnapshotFileTarget(), autosave: autosaveEnabled },
-  saveNow: saveSnapshotNow,
+  saveNow,
   exportSnapshot: () => exportSnapshot({ allowPicker: false }),
   setAutosave: setAutosaveEnabled,
   listBackups: async () => (await listBackupSessions()).map(({ id, fileName, updatedAt, size, kind }) => ({ id, fileName, updatedAt, size, ...(kind ? { kind } : {}) })),

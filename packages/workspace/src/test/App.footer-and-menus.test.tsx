@@ -9,6 +9,7 @@ import { getBackupSession, listBackupSessions } from '../services/backupService'
 import type { CanvasAgentHost } from '../services/canvasAgent/types';
 import { WindowsTitleBar } from '../components/WindowsTitleBar';
 import { EMPTY_NODE_GRAPH, type NodeGraphState } from '../services/nodeGraph/types';
+import type { RequestJimengCanvasApproval } from '../services/jimengCanvasGeneration';
 import { getJimengCanvasCatalog } from '../services/jimengCanvasService';
 import { SEEDREAM_55_MODEL_ID, SEEDREAM_55_VOLCENGINE_MODEL_ID } from '../services/seedream55Config';
 import type { DesktopAppIconState, DesktopFileMenuCommand, DesktopSettingsKey, DesktopSettingsStatus } from '../services/runtimeConfig';
@@ -257,6 +258,8 @@ const mockState = vi.hoisted(() => {
     importSnapshotWithPicker,
     closeSnapshot: vi.fn(async () => ({ status: 'nothing_open' })),
     exportSnapshot: vi.fn(async () => {}),
+    saveSnapshotNow: vi.fn(async () => ({ status: 'saved', savedTo: 'file_and_backups' })),
+    hasSnapshotFileTarget: vi.fn(() => false),
     activeSnapshotFileName: null as string | null,
     onGenerationPlaced: null as ((payload: GenerationPlacedPayload) => void) | null,
     selectedImageIds: [] as string[],
@@ -275,6 +278,7 @@ const mockState = vi.hoisted(() => {
     falState,
     images: [] as CanvasImage[],
     displayedImages: [] as CanvasImage[],
+    requestApproval: null as RequestJimengCanvasApproval | null,
     lastCanvasProps: null as Record<string, unknown> | null,
     lastPromptBarProps: null as Record<string, unknown> | null,
     lastToolbarProps: null as Record<string, unknown> | null,
@@ -467,7 +471,8 @@ vi.mock('../hooks/useFalSettings', () => ({
 }));
 
 vi.mock('../hooks/useGeneration', () => ({
-  useGeneration: (options: { onGenerationPlaced?: (payload: GenerationPlacedPayload) => void }) => {
+  useGeneration: (options: { onGenerationPlaced?: (payload: GenerationPlacedPayload) => void; requestJimengCanvasApproval: RequestJimengCanvasApproval }) => {
+    mockState.requestApproval = options.requestJimengCanvasApproval;
     mockState.onGenerationPlaced = options.onGenerationPlaced ?? null; // Expose completion so App selection behavior can be tested.
     return { handleGenerate: mockState.handleGenerate };
   },
@@ -476,16 +481,17 @@ vi.mock('../hooks/useGeneration', () => ({
 vi.mock('../hooks/useSnapshotIO', () => ({
   useSnapshotIO: () => ({
     activeSnapshotFileName: mockState.activeSnapshotFileName,
+    getPendingExport: () => null,
     exportSnapshot: mockState.exportSnapshot,
     importSnapshotFromFile: mockState.importSnapshotFromFile,
     importSnapshotWithPicker: mockState.importSnapshotWithPicker,
     closeSnapshot: mockState.closeSnapshot,
     saveSafetyBackup: mockState.saveSafetyBackup,
     autosaveSnapshot: vi.fn(),
-    saveSnapshotNow: vi.fn(async () => ({ status: 'no_target' })),
+    saveSnapshotNow: mockState.saveSnapshotNow,
     isSnapshotImporting: () => false,
     snapshotPickerNeedsClick: () => true,
-    hasSnapshotFileTarget: () => false,
+    hasSnapshotFileTarget: mockState.hasSnapshotFileTarget,
   }),
 }));
 
@@ -651,6 +657,8 @@ afterEach(() => {
   mockState.setSelectedImageIds.mockClear();
   mockState.closeSnapshot.mockClear();
   mockState.exportSnapshot.mockClear();
+  mockState.saveSnapshotNow.mockClear();
+  mockState.hasSnapshotFileTarget.mockReset().mockReturnValue(false);
   mockState.importSnapshotWithPicker.mockReset();
   mockState.importSnapshotWithPicker.mockImplementation((callback: () => void) => callback()); // Default tests use the hidden-input fallback path.
   mockState.activeSnapshotFileName = null;
@@ -1325,8 +1333,44 @@ describe('App footer, menus and panels', () => {
     await act(async () => { sendCommand?.('importSnapshot'); sendCommand?.('exportSnapshot'); sendCommand?.('closeSnapshot'); });
     expect(countCalls()).toEqual([1, 1, 1]);
     act(() => { mockState.lastChatPanelProps!.agentHost.setPanelOpen('backups', true); });
-    await act(async () => { sendCommand?.('closeSnapshot'); });
+    mockState.hasSnapshotFileTarget.mockReturnValue(true);
+    await act(async () => { sendCommand?.('closeSnapshot'); sendCommand?.('saveSnapshot'); });
+    expect(mockState.saveSnapshotNow).not.toHaveBeenCalled();
     expect(countCalls()).toEqual([1, 1, 1]);
+  });
+
+  it('blocks Save behind the video timeline and the generation approval dialog', async () => {
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
+    render(<App />);
+    const timeline = mockState.lastCanvasProps!.onTimelineOpenChange as (open: boolean) => void;
+    const pressSave = () => act(async () => { fireEvent.keyDown(window, { key: 's', ctrlKey: true }); });
+    act(() => timeline(true));
+    await pressSave();
+    act(() => {
+      timeline(false);
+      void mockState.requestApproval!({ id: 'job', phase: 'awaiting_approval', mediaType: 'image', assets: [], quote: { revision: 'r1', credits: 1 } });
+    });
+    await pressSave();
+    expect(mockState.exportSnapshot).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await pressSave();
+    expect(mockState.exportSnapshot).toHaveBeenCalledWith({ intent: 'save' });
+  });
+
+  it('saves to the open file with the shortcut and the assistant, and exports when there is no file', async () => {
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
+    render(<App />);
+    const pressSave = () => act(async () => { fireEvent.keyDown(window, { key: 's', ctrlKey: true }); });
+    await pressSave();
+    expect(mockState.exportSnapshot).toHaveBeenCalledOnce();
+    expect(mockState.saveSnapshotNow).not.toHaveBeenCalled();
+    mockState.hasSnapshotFileTarget.mockReturnValue(true);
+    await pressSave();
+    expect(mockState.exportSnapshot).toHaveBeenCalledOnce();
+    expect(mockState.saveSnapshotNow).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('save-progress-line').dataset.phase).toBe('saving');
+    await act(async () => { await mockState.lastChatPanelProps!.agentHost.saveSnapshotNow(); });
+    expect(mockState.saveSnapshotNow).toHaveBeenCalledTimes(2);
   });
 
   it('tells the assistant whether the canvas is empty and the file picker needs a click', () => {

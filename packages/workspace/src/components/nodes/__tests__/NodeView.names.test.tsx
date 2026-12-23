@@ -1,5 +1,6 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useSnapshotShortcuts } from '../../../hooks/useSnapshotShortcuts';
 import { generateNode, graphOf, item } from '../../../services/nodeGraph/__tests__/fixtures';
 import { openNodeWorkspace } from '../../../test/nodeWorkspaceHarness';
 import { installReactFlowDom } from '../../../test/reactFlowDom';
@@ -37,6 +38,15 @@ describe('naming nodes', () => {
     cleanup();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('includes a focused rename when the Save shortcut flushes editors', () => {
+    const { current, graph } = open();
+    renderHook(() => useSnapshotShortcuts({ isBlocked: false, actions: { save: current().nodeViewProps.editors.flush } }));
+    startWithF2('draft');
+    fireEvent.change(getField(), { target: { value: 'Saved name' } });
+    fireEvent.keyDown(getField(), { key: 's', ctrlKey: true });
+    expect(graph().nodes[0]).toMatchObject({ title: 'Saved name' });
   });
 
   it('names a node with F2, in one undo step, and gives the focus back', async () => {

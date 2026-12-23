@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveBackupSessionBinary } from '../../services/backupService';
 import { materializeSnapshotBinary } from '../../services/snapshotService';
 import { Tool, type CanvasNote } from '../../types';
+import { useSaveSnapshot } from '../useSaveSnapshot';
 import { useCanvasHistory } from '../useCanvasHistory';
 import type { UseFalSettingsResult } from '../useFalSettings';
 import type { SelectionStateResult } from '../useSelectionState';
@@ -21,18 +22,19 @@ const settersFor = <T,>(values: object) => new Proxy(values, {
   get: (target, key) => key in target ? Reflect.get(target, key) : String(key).startsWith('set') || String(key).startsWith('handle') ? () => {} : undefined,
 }) as T;
 
-const renderCanvas = () => {
+const renderCanvas = (autosaveEnabled = true) => {
   const setSelectedImageIds = vi.fn();
   const setError = vi.fn();
   const setToastMessage = vi.fn();
   const noteLabelCounterRef = { current: 7 };
+  const nodeViewPlace = { save: vi.fn(() => ({ x: 100, y: 0, width: 900, height: 500, zoom: 1 })), restore: vi.fn() };
   const rendered = renderHook(() => {
     const history = useCanvasHistory();
     const io = useSnapshotIO({
       ui: settersFor({ appMode: 'CANVAS', tool: Tool.PAN, brushSize: 20, eraserSize: 20, brushColor: '#ff0000', prompt: history.prompt, setPrompt: history.setPrompt, setError, setToastMessage, apiProvider: 'fal' }),
       fal: settersFor<UseFalSettingsResult>({ flux3KeyframeTimings: [] }),
       selection: settersFor<SelectionStateResult>({ selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [], seedanceReferenceOrderIds: [], elementImageIds: [], videoLastFrameImageId: null, setSelectedImageIds }),
-      noteLabelCounterRef,
+      noteLabelCounterRef, nodeViewPlace,
       displayedImages: history.displayedImages,
       displayedNotes: history.displayedNotes,
       displayedPaths: history.displayedPaths,
@@ -40,9 +42,12 @@ const renderCanvas = () => {
       resetHistory: history.resetHistory,
       providerAvailability: { google: true, fal: true },
       availableProviders: ['google', 'fal'],
-      autosaveEnabled: true,
+      autosaveEnabled,
     });
-    return { history, io };
+    const manual = useSaveSnapshot({
+      ...io, isBlocked: false, documentVersion: history.getCanvasDocument().version, closeFileMenu: vi.fn(), flushEditors: vi.fn(),
+    });
+    return { history, io, manual };
   });
   const { result } = rendered;
   const addNote = () => act(() => { result.current.history.setState(state => ({ ...state, notes: [note] })); result.current.history.setPrompt('A prompt'); });
@@ -52,7 +57,7 @@ const renderCanvas = () => {
     await act(async () => { outcome = await result.current.io.closeSnapshot(options); });
     return outcome;
   };
-  return { result, addNote, exportFile, close, setError, setToastMessage, setSelectedImageIds, noteLabelCounterRef };
+  return { result, nodeViewPlace, addNote, exportFile, close, setError, setToastMessage, setSelectedImageIds, noteLabelCounterRef };
 };
 
 const createFile = (name = 'scene.bcsnap') => {
@@ -76,10 +81,11 @@ const createFile = (name = 'scene.bcsnap') => {
 };
 
 let file: ReturnType<typeof createFile>;
+const savePicker = vi.fn(async () => file.handle);
 
 beforeEach(() => {
   file = createFile();
-  Object.assign(window, { showSaveFilePicker: vi.fn(async () => file.handle) });
+  Object.assign(window, { showSaveFilePicker: savePicker });
 });
 
 afterEach(() => {
@@ -167,11 +173,7 @@ describe('closing a snapshot', () => {
     return picker;
   };
 
-  const closeWithSlowSave = async (failure?: Error) => {
-    const canvas = renderCanvas();
-    canvas.addNote();
-    await canvas.exportFile();
-    editNote(canvas.result, 'Last edit');
+  const pauseNextWrite = (failure?: Error) => {
     let release: () => void = () => {};
     const write = file.handle.createWritable.getMockImplementation()!;
     file.handle.createWritable.mockImplementationOnce(async () => {
@@ -179,10 +181,152 @@ describe('closing a snapshot', () => {
       if (failure) throw failure;
       return write();
     });
+    return () => release();
+  };
+
+  const closeWithSlowSave = async (failure?: Error) => {
+    const canvas = renderCanvas();
+    canvas.addNote();
+    await canvas.exportFile();
+    editNote(canvas.result, 'Last edit');
+    const finishSave = pauseNextWrite(failure);
     expect(await canvas.close()).toMatchObject({ status: 'closed' });
     await vi.waitFor(() => expect(file.handle.createWritable).toHaveBeenCalledTimes(2));
-    return { ...canvas, finishSave: () => release() };
+    return { ...canvas, finishSave };
   };
+
+  it.each([true, false])('waits for a manual save before reopening with autosave off (close first: %s)', async closeFirst => {
+    const { result, addNote, exportFile, close } = renderCanvas(false);
+    addNote();
+    await exportFile();
+    editNote(result, 'Last edit');
+    const finish = pauseNextWrite();
+    act(() => { void result.current.manual.handleSaveSnapshot(); });
+    await vi.waitFor(() => expect(file.handle.createWritable).toHaveBeenCalledTimes(2));
+    if (closeFirst) {
+      expect(await close()).toMatchObject({ status: 'closed' });
+      expect(result.current.manual.saveProgress).toBeNull();
+    }
+    pickToOpen(file.handle);
+    let opening!: Promise<unknown>;
+    await act(async () => { opening = result.current.io.importSnapshotWithPicker(() => {}); });
+    expect(file.handle.getFile).not.toHaveBeenCalled();
+    await act(async () => { finish(); await opening; });
+    expect(result.current.history.displayedNotes).toMatchObject([{ text: 'Last edit' }]);
+    expect(file.writes).toHaveLength(2);
+  });
+
+  it('gives recovery guidance when desktop cannot start the first write', async () => {
+    window.canvaBananaDesktop = { fileMenu: { beginSaveSnapshot: vi.fn().mockRejectedValue(new Error('EACCES')) } };
+    const { result, addNote, setError } = renderCanvas(false);
+    addNote();
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    await act(() => result.current.manual.handleSaveSnapshot());
+    expect(setError).toHaveBeenLastCalledWith({ key: 'snapshot.saveFailedWithoutName' });
+  });
+
+  it('reports an aborted export write but stays silent when the user cancels the picker', async () => {
+    const { result, addNote, setError, exportFile } = renderCanvas(false);
+    addNote();
+    const error = new DOMException('Write aborted', 'AbortError');
+    savePicker.mockRejectedValueOnce(error);
+    await exportFile();
+    expect(setError).not.toHaveBeenCalled();
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    file.handle.createWritable.mockRejectedValueOnce(error);
+    await act(async () => { expect(await result.current.io.exportSnapshot()).toMatchObject({ status: 'failed' }); });
+    expect(setError).toHaveBeenLastCalledWith(error.message);
+  });
+
+  it.each([new Error('ENOSPC'), new DOMException('Write aborted', 'AbortError')])('reports a first-save write failure with the chosen file name (%s)', async error => {
+    const { result, addNote, setError } = renderCanvas(false);
+    addNote();
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    file.handle.createWritable.mockRejectedValueOnce(error);
+    await act(() => result.current.manual.handleSaveSnapshot());
+    expect(setError).toHaveBeenLastCalledWith({ key: 'snapshot.saveFailed', values: { name: file.handle.name } });
+    expect(result.current.io.hasSnapshotFileTarget()).toBe(false);
+  });
+
+  it('writes an export to the same file after the older manual save', async () => {
+    const { result, addNote, exportFile } = renderCanvas(false);
+    addNote();
+    await exportFile();
+    const finish = pauseNextWrite();
+    act(() => { void result.current.manual.handleSaveSnapshot(); });
+    await vi.waitFor(() => expect(file.handle.createWritable).toHaveBeenCalledTimes(2));
+    editNote(result, 'Newer export');
+    let exporting!: Promise<void>;
+    await act(async () => { exporting = result.current.manual.handleExportSnapshot(); });
+    expect(savePicker).toHaveBeenCalledTimes(2);
+    expect(file.handle.createWritable).toHaveBeenCalledTimes(2);
+    await act(async () => { finish(); await exporting; });
+    expect(file.writes[2]).toContain('Newer export');
+  });
+
+  it('keeps saves in order when a picker is cancelled between them', async () => {
+    const { result, addNote, exportFile } = renderCanvas(false);
+    addNote();
+    await exportFile();
+    const finish = pauseNextWrite();
+    act(() => { void result.current.manual.handleSaveSnapshot(); });
+    await vi.waitFor(() => expect(file.handle.createWritable).toHaveBeenCalledTimes(2));
+    savePicker.mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'));
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    await exportFile();
+    editNote(result, 'After cancellation');
+    let second!: Promise<void>;
+    await act(async () => { second = result.current.manual.handleSaveSnapshot(); });
+    expect(file.handle.createWritable).toHaveBeenCalledTimes(2);
+    await act(async () => { finish(); await second; });
+    expect(file.writes[2]).toContain('After cancellation');
+  });
+
+  it('sends an assistant save during export to the newly chosen file', async () => {
+    const { result, addNote, exportFile } = renderCanvas(false);
+    addNote();
+    await exportFile();
+    const original = file;
+    file = createFile('new.bcsnap');
+    const finish = pauseNextWrite();
+    act(() => { void result.current.manual.handleExportSnapshot(); });
+    await vi.waitFor(() => expect(file.handle.createWritable).toHaveBeenCalledOnce());
+    editNote(result, 'Assistant edit');
+    await act(async () => {
+      const saving = result.current.manual.saveNow();
+      finish();
+      expect(await saving).toMatchObject({ status: 'saved' });
+    });
+    expect(original.writes).toHaveLength(1);
+    expect(file.writes[1]).toContain('Assistant edit');
+  });
+
+  it('saves the next edit to the newly chosen file without reopening the picker', async () => {
+    const { result, addNote } = renderCanvas(false);
+    addNote();
+    const finish = pauseNextWrite();
+    act(() => { void result.current.manual.handleSaveSnapshot(); });
+    await vi.waitFor(() => expect(file.handle.createWritable).toHaveBeenCalledOnce());
+    editNote(result, 'Second save');
+    await act(async () => {
+      const second = result.current.manual.handleSaveSnapshot();
+      finish();
+      await second;
+    });
+    expect(savePicker).toHaveBeenCalledOnce();
+    expect(file.writes[1]).toContain('Second save');
+  });
+
+  it('captures a changed node viewport when the content is otherwise unchanged', async () => {
+    const { result, addNote, exportFile, nodeViewPlace } = renderCanvas(false);
+    addNote();
+    await exportFile();
+    const first = result.current.io.saveSnapshotNow();
+    nodeViewPlace.save.mockReturnValue({ x: 200, y: 0, width: 900, height: 500, zoom: 1 });
+    await Promise.all([first, result.current.io.saveSnapshotNow()]);
+    expect(file.writes[1]).toContain('"nodeView":{"x":100');
+    expect(file.writes[2]).toContain('"nodeView":{"x":200');
+  });
 
   it('closes at once when the file is slow, and reopens that file with the edits once they are saved', async () => {
     const { result, finishSave, setToastMessage } = await closeWithSlowSave();
@@ -342,6 +486,7 @@ describe('closing a snapshot', () => {
     Object.assign(window, { showSaveFilePicker: () => new Promise(resolve => { choose = resolve; }) });
     let exporting: Promise<unknown> = Promise.resolve();
     act(() => { exporting = result.current.io.exportSnapshot(); });
+    expect(result.current.io.exportSnapshot({ allowPicker: false })).toBe(exporting);
     expect(await close()).toEqual({ status: 'exporting' });
     await act(async () => { choose(file.handle); await exporting; });
     expect(file.writes[0]).toContain('Work');

@@ -11,6 +11,7 @@ type FileMenuProps = {
   onToggle: () => void;
   onClose: () => void;
   onImportSnapshot: () => void;
+  onSaveSnapshot: () => void;
   onExportSnapshot: () => void;
   onCloseSnapshot: () => void;
   shortcuts: Record<SnapshotShortcut, boolean>;
@@ -47,6 +48,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
   onToggle,
   onClose,
   onImportSnapshot,
+  onSaveSnapshot,
   onExportSnapshot,
   onCloseSnapshot,
   shortcuts,
@@ -137,6 +139,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
           className="absolute left-0 top-full mt-2 inline-flex max-h-[calc(100dvh-4rem)] max-w-[calc(100vw-2rem)] flex-col items-stretch overflow-y-auto rounded-md border border-gray-700 bg-gray-900/95 shadow-lg"
         >
           <SnapshotMenuItem label={t('menu.importSnapshot')} shortcut={shortcuts.import ? 'import' : undefined} onClick={onImportSnapshot} />
+          <SnapshotMenuItem label={t('menu.save')} shortcut={shortcuts.save ? 'save' : undefined} onClick={onSaveSnapshot} />
           <SnapshotMenuItem label={t('menu.exportSnapshot')} shortcut={shortcuts.export ? 'export' : undefined} onClick={onExportSnapshot} />
           <SnapshotMenuItem label={t('menu.closeSnapshot')} shortcut={shortcuts.close ? 'close' : undefined} onClick={onCloseSnapshot} />
           <button

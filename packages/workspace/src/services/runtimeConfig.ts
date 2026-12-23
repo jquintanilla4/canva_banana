@@ -115,6 +115,7 @@ export type DesktopSettingsPayload = Pick<DesktopSettingValues, DesktopAdvancedK
 
 export type DesktopFileMenuCommand =
   | 'importSnapshot'
+  | 'saveSnapshot'
   | 'exportSnapshot'
   | 'closeSnapshot'
   | 'openBackups'

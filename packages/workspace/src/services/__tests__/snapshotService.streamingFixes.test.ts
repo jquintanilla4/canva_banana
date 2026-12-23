@@ -185,7 +185,9 @@ describe('snapshot metadata write-time caps', () => {
   it('rejects oversized manifests before writing any snapshot bytes', async () => {
     const write = vi.fn(async () => {});
 
-    await expect(writeSnapshotBinaryStreaming(buildOversizedBinary(), { write })).rejects.toThrow('too large to export and re-import');
+    await expect(writeSnapshotBinaryStreaming(buildOversizedBinary(), { write })).rejects.toMatchObject({
+      message: expect.stringContaining('too large to export and re-import'), uiMessage: { key: 'snapshot.metadataTooLarge' },
+    });
 
     expect(write).not.toHaveBeenCalled();
   });

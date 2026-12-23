@@ -51,6 +51,7 @@ const NodeTitle = ({ id, data: { view, kindLabel } }: { id: string; data: FlowNo
     return (
       <span className="min-w-0 flex-1">
         <NodeNameField
+          id={id}
           name={name ?? ''}
           label={t('nodes.name.label')}
           placeholder={kind}

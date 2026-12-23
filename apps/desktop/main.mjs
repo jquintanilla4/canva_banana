@@ -1545,6 +1545,7 @@ const installApplicationMenu = () => {
     handlers: {
       setLocale: locale => void changeAppLocale(locale),
       importSnapshot: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.IMPORT_SNAPSHOT),
+      saveSnapshot: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.SAVE_SNAPSHOT),
       exportSnapshot: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.EXPORT_SNAPSHOT),
       closeSnapshot: closeSnapshotFromMenu,
       openBackups: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_BACKUPS),

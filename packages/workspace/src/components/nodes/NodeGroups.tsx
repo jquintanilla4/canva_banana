@@ -168,6 +168,7 @@ const GroupFrame = ({ group, members, isRenaming, isRunDisabled, onRenamingChang
           {isRenaming
             ? (
               <NodeNameField
+                id={group.id}
                 name={title}
                 label={t('nodes.group.name')}
                 maxLength={MAX_GROUP_TITLE_CHARS}

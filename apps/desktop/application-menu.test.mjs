@@ -11,6 +11,7 @@ const buildApplicationMenuTemplate = ({ locale = 'en', ...options }) => buildTem
 
 const buildHandlers = () => ({
   importSnapshot: vi.fn(),
+  saveSnapshot: vi.fn(),
   exportSnapshot: vi.fn(),
   closeSnapshot: vi.fn(),
   openBackups: vi.fn(),
@@ -67,6 +68,7 @@ describe('application menu template', () => {
 
     expect(labels).toEqual([
       'Import Snapshot...',
+      'Save',
       'Export Snapshot...',
       'Close Snapshot',
       'Backups...',
@@ -257,6 +259,7 @@ describe('Windows and Linux application menu template', () => {
     expect(template.map(item => item.label ?? item.role)).toEqual(['File', 'Edit', 'View', 'History', 'Window', 'Help']);
     const commands = [
       ['File', 'Import Snapshot...', 'importSnapshot'],
+      ['File', 'Save', 'saveSnapshot'],
       ['File', 'Export Snapshot...', 'exportSnapshot'],
       ['File', 'Close Snapshot', 'closeSnapshot'],
       ['File', 'Backups...', 'openBackups'],
@@ -307,6 +310,7 @@ const collectAccelerators = platform => buildApplicationMenuTemplate({
 
 const SNAPSHOT_ACCELERATORS = [
   ['Import Snapshot...', 'CmdOrCtrl+O'],
+  ['Save', 'CmdOrCtrl+S'],
   ['Export Snapshot...', 'CmdOrCtrl+Shift+S'],
   ['Close Snapshot', 'CmdOrCtrl+W'],
 ];

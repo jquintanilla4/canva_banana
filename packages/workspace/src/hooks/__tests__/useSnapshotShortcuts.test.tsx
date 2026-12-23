@@ -13,7 +13,7 @@ const press = (init: KeyboardEventInit, target: EventTarget = window): KeyboardE
 };
 
 const setup = (isBlocked = false) => {
-  const actions = { import: vi.fn(), export: vi.fn(), close: vi.fn() };
+  const actions = { import: vi.fn(), save: vi.fn(), export: vi.fn(), close: vi.fn() };
   const { rerender } = renderHook((props: Parameters<typeof useSnapshotShortcuts>[0]) => useSnapshotShortcuts(props), { initialProps: { isBlocked, actions } });
   return { actions, rerender };
 };
@@ -32,6 +32,7 @@ describe('useSnapshotShortcuts', () => {
     expect(actions.import).not.toHaveBeenCalled();
     expect(press({ key: 'o', ...modifier }).defaultPrevented).toBe(true);
     press({ key: 'S', shiftKey: true, ...modifier });
+    press({ key: 's', ...modifier });
     press({ key: 'w', ...modifier });
     Object.values(actions).forEach(action => expect(action).toHaveBeenCalledOnce());
     expect(getSnapshotShortcutLabel('export')).toBe(label);
@@ -40,7 +41,7 @@ describe('useSnapshotShortcuts', () => {
 
   it('ignores near misses', () => {
     const { actions } = setup();
-    [{ key: 's', ctrlKey: true }, { key: 'O', ctrlKey: true, shiftKey: true }, { key: 'o', ctrlKey: true, altKey: true }, { key: 'o' }, { key: 'r', code: 'KeyO', ctrlKey: true }]
+    [{ key: 's' }, { key: 'O', ctrlKey: true, shiftKey: true }, { key: 'o', ctrlKey: true, altKey: true }, { key: 'o' }, { key: 'r', code: 'KeyO', ctrlKey: true }]
       .forEach(init => expect(press(init).defaultPrevented).toBe(false));
     Object.values(actions).forEach(action => expect(action).not.toHaveBeenCalled());
   });
@@ -52,6 +53,18 @@ describe('useSnapshotShortcuts', () => {
     press({ key: 'щ', code: 'KeyO', ctrlKey: true }, input);
     input.remove();
     expect(actions.import).toHaveBeenCalledOnce();
+  });
+
+  it('saves from a popover that keeps other shortcuts inside', () => {
+    const { actions } = setup();
+    const input = document.createElement('input');
+    input.addEventListener('keydown', event => event.stopPropagation());
+    document.body.appendChild(input);
+    expect(press({ key: 's', ctrlKey: true }, input).defaultPrevented).toBe(true);
+    press({ key: 'o', ctrlKey: true }, input);
+    input.remove();
+    expect(actions.save).toHaveBeenCalledOnce();
+    expect(actions.import).not.toHaveBeenCalled();
   });
 
   it('keeps the browser from acting, but does nothing, on a held key or under a window', () => {

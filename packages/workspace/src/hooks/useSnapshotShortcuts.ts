@@ -10,15 +10,22 @@ export function useSnapshotShortcuts(args: SnapshotShortcutArgs): void {
   const latest = useRef(args);
   useLayoutEffect(() => { latest.current = args; });
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
+    const handleKeyDown = (capture: boolean) => (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
       const shortcut = findSnapshotShortcut(event);
-      const action = shortcut && latest.current.actions[shortcut];
+      if (!shortcut || (shortcut === 'save') !== capture) return;
+      const action = latest.current.actions[shortcut];
       if (!action) return;
       event.preventDefault();
       if (!event.repeat && !latest.current.isBlocked) action();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const captureSave = handleKeyDown(true);
+    const handleOtherShortcuts = handleKeyDown(false);
+    window.addEventListener('keydown', captureSave, true);
+    window.addEventListener('keydown', handleOtherShortcuts);
+    return () => {
+      window.removeEventListener('keydown', captureSave, true);
+      window.removeEventListener('keydown', handleOtherShortcuts);
+    };
   }, []);
 }

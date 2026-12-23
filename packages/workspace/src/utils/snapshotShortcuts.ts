@@ -1,9 +1,10 @@
 import { isApplePlatform } from './applePlatform';
 
-export type SnapshotShortcut = 'import' | 'export' | 'close';
+export type SnapshotShortcut = 'import' | 'save' | 'export' | 'close';
 
 const SHORTCUTS: Record<SnapshotShortcut, { key: string; shift: boolean }> = {
   import: { key: 'O', shift: false },
+  save: { key: 'S', shift: false },
   export: { key: 'S', shift: true },
   close: { key: 'W', shift: false },
 };

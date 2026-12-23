@@ -197,6 +197,14 @@ describe('tool nodes and groups in the node view', () => {
     expect(handlers.handleGenerate).not.toHaveBeenCalled();
   });
 
+  it('flushes a pending group name before a native save', () => {
+    const { current, graph } = open(GROUPED);
+    fireEvent.doubleClick(screen.getByTestId('node-group-handle'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Group name' }), { target: { value: 'Closing' } });
+    act(() => current().nodeViewProps.editors.flush());
+    expect(graph().groups?.[0].title).toBe('Closing');
+  });
+
   it('renames, recolours, moves and removes a group, each as one undo step, and keeps its nodes', async () => {
     const { graph, history } = open(GROUPED);
     const handle = () => screen.getByTestId('node-group-handle');

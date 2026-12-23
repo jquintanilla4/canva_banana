@@ -474,6 +474,24 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
   });
 
+  it.each([['SVG', 'image/svg+xml'], ['GIF', 'image/gif']])('identifies a missing %s source on manual save', async (format, type) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const file = new File(['missing'], 'scene.' + format.toLowerCase(), { type });
+    Object.defineProperty(file, 'slice', {
+      value: () => ({ size: 1, arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotFoundError')) }),
+    });
+    const { result, setError } = renderEmptySnapshotIO(false, { snapshot: { displayedImages: [buildImage({ file })] } });
+    await act(async () => result.current.importSnapshotFromFile(new File([buildEmptyBinarySnapshotFileBytes()], 'scene.bcsnap'), {
+      autosaveTarget: { kind: 'desktop', autosaveId: 'target' },
+    }));
+    expect(await result.current.saveSnapshotNow()).toEqual({ status: 'failed' });
+    const message = { key: 'snapshot.reconnectSource', values: { format, name: file.name } };
+    expect(setError).toHaveBeenLastCalledWith(message);
+    setError.mockClear();
+    await act(async () => { await result.current.exportSnapshot({ allowPicker: false }); });
+    expect(setError).toHaveBeenLastCalledWith(message);
+  });
+
   it('refuses a safety copy that had to replace unreadable media with previews', async () => {
     vi.mocked(saveBackupSessionBinary).mockClear();
     const unreadable = new File(['missing'], 'missing.png', { type: 'image/png' });
@@ -774,6 +792,41 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(requestPermission).toHaveBeenCalledWith({ mode: 'readwrite' });
     expect(requestPermission.mock.invocationCallOrder[0]).toBeLessThan(getFile.mock.invocationCallOrder[0]); // Permission is requested before import work can consume picker activation.
     expect(setError).toHaveBeenLastCalledWith(null); // Writable imports clear any stale read-only warning.
+  });
+
+  it('joins repeated saves of the same content and clears a failed save message once a save works', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    installBrowserSnapshotWorkingStorage();
+    const snapshotFile = new File([buildEmptyBinarySnapshotFileBytes()], 'browser-scene.bcsnap', { type: 'application/octet-stream' });
+    const createWritable = vi.fn(async () => ({ write: vi.fn(async () => {}), close: vi.fn(async () => {}), abort: vi.fn(async () => {}) }));
+    Object.defineProperty(window, 'showOpenFilePicker', {
+      configurable: true,
+      value: vi.fn(async () => [{
+        name: snapshotFile.name,
+        getFile: vi.fn(async () => snapshotFile),
+        createWritable,
+        requestPermission: vi.fn(async () => 'granted' as PermissionState),
+      }]),
+    });
+    const dismissError = vi.fn();
+    const { result, setError } = renderEmptySnapshotIO(false, { ui: { dismissError } });
+    await act(async () => { await result.current.importSnapshotWithPicker(vi.fn()); });
+
+    const saveTwice = () => act(async () => {
+      const first = result.current.saveSnapshotNow();
+      expect(result.current.saveSnapshotNow()).toBe(first);
+      await first;
+    });
+    await saveTwice();
+    expect(createWritable).toHaveBeenCalledTimes(1);
+
+    createWritable.mockRejectedValueOnce(new Error('EACCES: permission denied'));
+    await act(async () => { expect(await result.current.saveSnapshotNow()).toEqual({ status: 'failed' }); });
+    const failure = { key: 'snapshot.saveFailed', values: { name: 'browser-scene.bcsnap' } };
+    expect(setError).toHaveBeenLastCalledWith(failure);
+
+    await saveTwice();
+    expect(dismissError).toHaveBeenCalledExactlyOnceWith(failure);
   });
 
   it('keeps a writable browser import read-only when stable working storage is unavailable', async () => {

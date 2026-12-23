@@ -7,8 +7,7 @@ import { SvgLayerEditor } from './components/canvas/SvgLayerEditor';
 import { useSvgLayerEditor } from './hooks/useSvgLayerEditor';
 import { useWorkspaceApi } from './hooks/useWorkspaceApi';
 import type { WorkspaceHandle, WorkspaceProps } from './workspaceTypes';
-import React, { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
-import { flushSync } from 'react-dom';
+import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { Toolbar } from './components/Toolbar';
 import { Canvas, type CanvasEditApi } from './components/Canvas';
 import type { AgentChrome, AgentViewOption } from './services/canvasAgent/types';
@@ -17,7 +16,8 @@ import { useCanvasContent } from './hooks/useCanvasContent';
 import { useCanvasAutosave } from './hooks/useCanvasAutosave';
 import { useCanvasLoadGuard } from './hooks/useCanvasLoadGuard';
 import { useCloseSnapshot } from './hooks/useCloseSnapshot';
-import { useSingleFlight } from './hooks/useSingleFlight';
+import { useSaveSnapshot } from './hooks/useSaveSnapshot';
+import { SaveProgressLine } from './components/SaveProgressLine';
 import { useSnapshotShortcuts } from './hooks/useSnapshotShortcuts';
 import type { SnapshotByteSource } from './services/snapshotService';
 import { KEYBOARD_SHORTCUT_LABELS } from './utils/keyboardShortcutLabels';
@@ -273,6 +273,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const [statusError, setStatusError] = useState<{ message: UiMessage; modelId?: string } | null>(null);
   const setError = useCallback((message: UiMessage | null, modelId?: string) => {
     setStatusError(message === null ? null : { message, modelId });
+  }, []);
+  const dismissError = useCallback((message: UiMessage) => {
+    setStatusError(current => (current?.message === message ? null : current));
   }, []);
 
   const { showFileName, toggleFileName, setFileNameVisible } = useFileNameVisibility();
@@ -548,6 +551,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     activeSnapshotFileName,
     writeSnapshot,
     detachSnapshotTarget,
+    getPendingExport,
     exportSnapshot,
     importSnapshotFromFile: handleImportSnapshotFromFile,
     importSnapshotWithPicker,
@@ -575,6 +579,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       setBrushColor,
       setPrompt,
       setApiProvider,
+      dismissError,
       setError,
       setToastMessage,
       setIsFileMenuOpen,
@@ -592,12 +597,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setRestoredHappyWan,
   });
   const [nodeEditors] = useState(createNodeEditors);
-  const latestExportSnapshot = useRef(exportSnapshot);
-  useLayoutEffect(() => { latestExportSnapshot.current = exportSnapshot; });
-  const handleExportSnapshot = useSingleFlight(async () => {
-    flushSync(nodeEditors.flush);
-    await latestExportSnapshot.current();
-  });
   const getCanvasContent = useCanvasContent({
     images: displayedImages,
     paths: displayedPaths,
@@ -939,6 +938,18 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   }, [closeFileMenu, importSnapshotWithPicker, protectCanvas]);
 
   const hasOpenWindow = hasBlockingOverlay && !isFileMenuOpen;
+  const { saveNow, handleSaveSnapshot, handleExportSnapshot, saveProgress } = useSaveSnapshot({
+    isBlocked: hasOpenWindow || isVideoTimelineOpen || Boolean(jimengCanvas.approval),
+    documentVersion: canvasDocumentVersion,
+    saveSnapshotNow,
+    getPendingExport,
+    exportSnapshot,
+    hasSnapshotFileTarget,
+    isSnapshotImporting,
+    flushEditors: nodeEditors.flush,
+    closeFileMenu,
+  });
+
   const { handleCloseSnapshot, closeCanvas } = useCloseSnapshot({
     isBlocked: hasOpenWindow,
     closeSnapshot,
@@ -976,6 +987,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     openAppOwnedBlockingOverlay,
     menuCommands: {
       importSnapshot: handleImportSnapshot,
+      saveSnapshot: handleSaveSnapshot,
       exportSnapshot: handleExportSnapshot,
       closeSnapshot: handleCloseSnapshot,
       openBackups: openBackupsModal,
@@ -1002,6 +1014,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     isBlocked: hasOpenWindow,
     actions: ownsSnapshotShortcuts ? {
       import: handleImportSnapshot,
+      save: () => void handleSaveSnapshot(),
       export: () => void handleExportSnapshot(),
       ...(canUseCloseShortcut ? { close: () => void handleCloseSnapshot() } : {}),
     } : {},
@@ -1735,7 +1748,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     },
   };
   const agentFiles = useAgentFiles({
-    activeSnapshotFileName, hasSnapshotFileTarget, autosaveEnabled, setAutosaveEnabled, saveSnapshotNow, exportSnapshot, saveSafetyBackup,
+    activeSnapshotFileName, hasSnapshotFileTarget, autosaveEnabled, setAutosaveEnabled, saveNow, exportSnapshot, saveSafetyBackup,
     isSnapshotImporting, getCanvasContent, snapshotPickerNeedsClick, importSnapshotWithPicker, importSnapshotFromFile: handleImportSnapshotFromFile, closeSnapshot: closeCanvas,
   });
   const canvasAgentHost = useCanvasAgentHost({
@@ -1853,6 +1866,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       style={{ ...(showTitleBarMenu ? { height: `calc(100% - ${WINDOWS_TITLE_BAR_HEIGHT})` } : {}), ...getWorkspaceLayoutStyle(workspaceView) }}
       data-workspace-layout={workspaceMode}
     >
+      <SaveProgressLine progress={saveProgress} />
       {/* Hidden file input for image/video/audio uploads */}
       <input type="file" ref={fileInputRef} onChange={handleFileChange} accept="image/*,video/*,audio/*" className="hidden" />
       {/* Hidden file input for snapshot imports */}
@@ -1886,9 +1900,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
                 onToggle={toggleFileMenu}
                 onClose={closeFileMenu}
                 onImportSnapshot={handleImportSnapshot}
+                onSaveSnapshot={handleSaveSnapshot}
                 onExportSnapshot={handleExportSnapshot}
                 onCloseSnapshot={handleCloseSnapshot}
-                shortcuts={{ import: ownsSnapshotShortcuts, export: ownsSnapshotShortcuts, close: canUseCloseShortcut }}
+                shortcuts={{ import: ownsSnapshotShortcuts, save: ownsSnapshotShortcuts, export: ownsSnapshotShortcuts, close: canUseCloseShortcut }}
                 onOpenBackups={openBackupsModal}
                 autosaveEnabled={autosaveEnabled}
                 onToggleAutosave={handleToggleAutosave}

@@ -23,6 +23,22 @@
   to { transform: translateX(330%); }
 }
 
+.save-progress-line {
+  transform: scaleX(0.9);
+  transform-origin: left;
+  transition: transform 8s cubic-bezier(0.1, 0.7, 0.1, 1);
+}
+
+@starting-style {
+  .save-progress-line { transform: scaleX(0); }
+}
+
+.save-progress-line[data-phase='saved'] {
+  transform: scaleX(1);
+  opacity: 0;
+  transition: transform 350ms ease-out, opacity 300ms ease-in 450ms;
+}
+
 .pane-focus-glow {
   box-shadow: 0 3px 12px 0 color-mix(in srgb, var(--color-blue-500) 35%, transparent);
   opacity: 0;
@@ -36,4 +52,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .node-running-bar { width: 100%; opacity: 0.6; animation: none; }
+  .save-progress-line, .save-progress-line[data-phase='saved'] { transform: none; transition: none; }
+  .save-progress-line[data-phase='saved'] { opacity: 1; }
 }

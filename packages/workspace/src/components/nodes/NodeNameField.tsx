@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { CANVAS_INTERACTION_BOUNDARY_PROPS } from '../../utils/canvasInteractionBoundary';
+import { useNodeActions } from './NodeViewContext';
 
 type NodeNameFieldProps = {
+  id: string;
   name: string;
   label: string;
   placeholder?: string;
@@ -11,7 +13,8 @@ type NodeNameFieldProps = {
   onDone: (name: string | null) => void;
 };
 
-export const NodeNameField = ({ name, label, placeholder, maxLength, className, style, onDone }: NodeNameFieldProps) => {
+export const NodeNameField = ({ id, name, label, placeholder, maxLength, className, style, onDone }: NodeNameFieldProps) => {
+  const { editors } = useNodeActions();
   const inputRef = useRef<HTMLInputElement>(null);
   const isDone = useRef(false);
   useLayoutEffect(() => {
@@ -23,6 +26,9 @@ export const NodeNameField = ({ name, label, placeholder, maxLength, className, 
     isDone.current = true;
     onDone(value);
   };
+  useLayoutEffect(() => editors.register(id, {
+    flush: () => { if (inputRef.current) finish(inputRef.current.value); },
+  }));
   return (
     <input
       {...CANVAS_INTERACTION_BOUNDARY_PROPS}

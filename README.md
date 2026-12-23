@@ -150,6 +150,7 @@ Only add the keys you need. Do not share this file or commit it to Git. Fal.ai, 
 A project snapshot stores the complete workspace in one `.bcsnap` file, including media, notes, annotations, and settings.
 
 - Choose the snapshot export option to save the workspace.
+- Press `Cmd/Ctrl + S` or choose `File > Save` to save to the open file at any time. If the project has no file yet, this exports a snapshot instead. Browsers that cannot write to a file, such as Safari and Firefox, download a new copy each time.
 - Import a `.bcsnap` file to reopen it.
 - After a writable `.bcsnap` snapshot is exported or imported, automatic backups begin for that project.
 - Legacy JSON snapshots, including ones renamed to `.bcsnap`, and read-only imports must be exported before autosave can update them.
@@ -201,6 +202,8 @@ Hold `Option` or `Alt` while clicking the spy icon to use neutral aliases for se
 | `Shift + Z` | Undo while the canvas is focused |
 | `Shift + Y` | Redo while the canvas is focused |
 | `M` | Start or stop audio recording |
+| `Cmd/Ctrl + S` | Save the project, or export a snapshot if it has no file yet |
+| `Cmd/Ctrl + Shift + S` | Export a snapshot |
 | `Cmd/Ctrl + Enter` | Submit a focused prompt |
 | `Cmd + Option + 1`, `2`, `3` on a Mac, `Ctrl + Shift + 1`, `2`, `3` elsewhere | Open the canvas view, the split view or the node view |
 
