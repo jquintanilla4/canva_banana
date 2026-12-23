@@ -57,6 +57,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^31.3.0",
     "playwright": "^1.66.1",
+    "plist": "file:./scripts/npm-overrides/electron-plist",
     "rimraf": "file:./scripts/npm-overrides/installer-temp-rimraf",
     "typescript": "~6.0.3",
     "vite": "^8.4.4",
@@ -82,6 +83,7 @@
       "temp": {
         "rimraf": "$rimraf"
       }
-    }
+    },
+    "plist": "$plist"
   }
 }
