@@ -4,7 +4,7 @@ _Canva Banana is still in active development, so you may run into bugs._
 
 Canva Banana is a creative workspace for making and editing images, videos, and audio with AI. Everything lives on one large canvas, so you can keep your source material, experiments, notes, and finished results together.
 
-[License](#license) · [Contributing](CONTRIBUTING.md) · [AI training opt-out](AI_POLICY.md)
+[License](#license) · [Contributing](CONTRIBUTING.md)
 
 ## What You Can Do
 
@@ -340,4 +340,4 @@ We want everyone who uses Canva Banana to be able to study it, improve it, and s
 
 You can use Canva Banana privately, sell copies, or run a paid service. If you distribute a modified version, you must license the covered work under the same terms. If you distribute binaries, you must also make the corresponding source available as described in section 6. If you modify Canva Banana and let people interact with it over a network, you must prominently offer those users the corresponding source for that version at no charge under section 13.
 
-See [Contributing](CONTRIBUTING.md) to send changes upstream. Our [request to Anthropic to exclude this project from Claude training](AI_POLICY.md) is voluntary and separate from the license.
+See [Contributing](CONTRIBUTING.md) to send changes upstream.
