@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import http.client
 import os
 import socket
@@ -21,9 +22,9 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as StarletteUploadFile
 from volcenginesdkarkruntime._exceptions import ArkAPIStatusError
 
-from uvpython_service.config import get_settings, get_tokenhub_settings
+from uvpython_service.config import get_provider_settings as get_settings
 from uvpython_service.jimeng_canvas_cli import CanvasCliError, check_canvas_login, get_canvas_catalog, get_canvas_setup_status, install_canvas_cli, start_canvas_login
-from uvpython_service.jimeng_canvas_jobs import CanvasJobError, CanvasJobRequest, approve_canvas_job, cancel_canvas_job, get_canvas_asset, get_canvas_job, prepare_canvas_job, resume_canvas_preparation
+from uvpython_service.jimeng_canvas_jobs import CanvasJobError, CanvasJobRequest, approve_canvas_job, cancel_canvas_job, dismiss_canvas_job, get_canvas_asset, get_canvas_job, prepare_canvas_job, prune_canvas_jobs, resume_canvas_preparation
 from uvpython_service.jimeng_legacy_cli import LegacyCliLocation, list_legacy_cli_installations, remove_legacy_cli
 from uvpython_service.media import get_ffprobe_status, probe_media_duration_seconds
 from uvpython_service.models import JobState, is_tokenhub
@@ -32,9 +33,18 @@ from uvpython_service.models import DEFAULT_MODEL_ID, DraftFinalizationPayload, 
 from uvpython_service.ark_references import resolve_reference_sources
 from uvpython_service.store import job_store
 from uvpython_service.seedream_images import ImageGenerationUpstreamError, generate_images, read_image_form, read_image_uploads, validate_image_options
-from uvpython_service.worker import DraftFinalizationNotSubmitted, DraftFinalizationUnavailable, create_draft_finalization, create_job, resume_draft_finalization, resume_tokenhub_job, serialize_job
+from uvpython_service.worker import DraftFinalizationNotSubmitted, DraftFinalizationUnavailable, create_draft_finalization, create_job, resume_draft_finalization, resume_last_frame_task, resume_tokenhub_job, serialize_job
 
-app = FastAPI(title="Canva Banana UV Python Service")  # Local dev API surface.
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    try:
+        await run_in_threadpool(prune_canvas_jobs)
+    except Exception:
+        pass
+    yield
+
+
+app = FastAPI(title="Canva Banana UV Python Service", lifespan=_lifespan)
 LOCAL_ACTION_HEADER_NAME = "x-canva-banana-local-action"  # Browser setup calls must opt in with a non-simple header.
 DESKTOP_AUTH_TOKEN_HEADER_NAME = "x-canva-banana-desktop-token"  # Desktop requests carry the per-launch nonce here.
 DESKTOP_AUTH_TOKEN_ENV_NAME = "CANVA_BANANA_DESKTOP_AUTH_TOKEN"  # Electron injects this into managed local services.
@@ -481,6 +491,12 @@ def jimeng_canvas_cancel(request: FastAPIRequest, job_id: UUID) -> dict[str, obj
     return cancel_canvas_job(job_id)
 
 
+@app.post("/api/jimeng/canvas/jobs/{job_id}/dismiss")
+def jimeng_canvas_dismiss(request: FastAPIRequest, job_id: UUID) -> None:
+    _require_trusted_setup_request(request)
+    dismiss_canvas_job(job_id)
+
+
 @app.get("/api/jimeng/canvas/jobs/{job_id}/assets/{asset_id}")
 def jimeng_canvas_asset(request: FastAPIRequest, job_id: UUID, asset_id: UUID) -> FileResponse:
     _require_trusted_setup_request(request)
@@ -536,6 +552,26 @@ def resume_seedance_draft_finalization(request: FastAPIRequest, body: DraftResum
         return _build_job_response(request, resume_draft_finalization(
             body.requestId, draft_task_id=body.draftTaskId, resolution=body.resolution,
         ))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except DraftFinalizationUnavailable as exc:
+        raise HTTPException(status_code=410, detail={
+            "code": "draft-task-unavailable", "message": str(exc), "confirmedRequestId": exc.confirmed_request_id,
+        }) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+class LastFrameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    requestId: str
+
+
+@app.post("/api/volcengine/last-frames")
+def resume_seedance_last_frame(request: FastAPIRequest, body: LastFrameRequest) -> dict[str, object]:
+    _require_trusted_volcengine_submit_request(request)
+    try:
+        return _build_job_response(request, resume_last_frame_task(body.requestId))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except DraftFinalizationUnavailable as exc:
@@ -631,7 +667,7 @@ async def submit_seedance_job(
     staged_media: list[MediaInput] = []
     try:
         if is_tokenhub(model_id):
-            validate_configuration(get_tokenhub_settings(get_settings()), has_media=bool(primary_image or last_frame_image or reference_images or reference_videos or reference_audios))
+            validate_configuration(get_settings(), has_media=bool(primary_image or last_frame_image or reference_images or reference_videos or reference_audios))
             if variant not in {"smart", "reference", "edit", "extend"}:
                 raise ValueError("Unsupported TokenHub generation mode")
             if ratio not in {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"}:

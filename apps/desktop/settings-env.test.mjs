@@ -32,6 +32,7 @@ describe('settings-env', () => {
       'FAL_API_KEY',
       'MOONSHOT_API_KEY',
       'OPENROUTER_API_KEY',
+      'DEEPSEEK_API_KEY',
       'TOKENHUB_API_KEY',
       'QIANWEN_API_KEY',
       'ARK_API_KEY',
@@ -113,8 +114,8 @@ describe('settings-env', () => {
     expect(parseDotenvEntry('MOONSHOT_API_KEY=')).toEqual({ key: 'MOONSHOT_API_KEY', value: '' });
   });
 
-  it('manages Canvas, OpenRouter, and TokenHub as optional desktop settings', () => {
-    for (const key of ['JIMENG_CANVAS_CLI_PATH', 'OPENROUTER_API_KEY', 'TOKENHUB_API_KEY', 'TOKENHUB_BASE_URL', 'QIANWEN_API_KEY']) {
+  it('manages provider keys and the Canvas CLI path as optional desktop settings', () => {
+    for (const key of ['JIMENG_CANVAS_CLI_PATH', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'TOKENHUB_API_KEY', 'TOKENHUB_BASE_URL', 'QIANWEN_API_KEY']) {
       expect(DESKTOP_SETTING_KEYS).toContain(key);
       expect(REQUIRED_DESKTOP_SETTING_KEYS).not.toContain(key);
     }

@@ -6,6 +6,7 @@ import {
   APP_ICON_RESOURCE_DIR_NAME,
   DEFAULT_APP_ICON_ID,
   assertKnownAppIconId,
+  fitMacDockIcon,
   getAppIconPreferencePath,
   getAppIconResourceSpecs,
   getRequiredAppIconResourcePaths,
@@ -27,6 +28,20 @@ afterEach(async () => {
 });
 
 describe('app icon store', () => {
+  it.each([[1024, 10], [512, 5]])('trims equal transparent margins for a %i px Mac Dock image', (size, inset) => {
+    const image = {
+      getSize: () => ({ width: size, height: size }),
+      crop: bounds => bounds,
+    };
+    const side = size - 2 * inset;
+    expect(fitMacDockIcon(image)).toEqual({ x: inset, y: inset, width: side, height: side });
+  });
+
+  it('leaves non-square artwork intact', () => {
+    const image = { getSize: () => ({ width: 1024, height: 768 }) };
+    expect(fitMacDockIcon(image)).toBe(image);
+  });
+
   it('normalizes unknown icon ids to the default', () => {
     expect(DEFAULT_APP_ICON_ID).toBe('monalisa-bionic');
     expect(normalizeAppIconId('missing-icon')).toBe(DEFAULT_APP_ICON_ID);

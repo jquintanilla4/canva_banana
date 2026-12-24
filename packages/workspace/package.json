@@ -1,6 +1,7 @@
 {
   "name": "@canva-banana/workspace",
-  "version": "0.3.3",
+  "version": "0.3.4",
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "files": [
@@ -32,15 +33,23 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "tailwindcss": "^4.3.0",
-    "postcss": "^8.5.35",
-    "@types/react": "^19.3.4",
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-schema": "1.10.0",
     "@fal-ai/client": "^1.11.0",
     "@google/genai": "^3.12.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.4",
+    "@xyflow/react": "13.1.0",
     "@zip.js/zip.js": "^2.27.0",
+    "mediabunny": "1.66.7",
+    "postcss": "^8.5.35",
     "react-icons": "^5.7.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "tailwindcss": "^4.3.0"
+  },
+  "dependencies": {
+    "csv-parse": "7.0.2"
   }
 }

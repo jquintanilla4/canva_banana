@@ -1,27 +1,33 @@
+import { deleteBackupSelection, matchesBackupSelection, type BackupSelection } from './backupSelection';
 import { workspaceStorageKey } from '../services/runtimeConfig';
 import { getDesktopBridge } from './runtimeConfig';
 import type { DesktopSnapshotReadSource } from './runtimeConfig';
 import {
   readSnapshotBlobPartAsArrayBuffer,
   isSnapshotMediaBlob,
-  writeSnapshotBinary,
+  copySnapshotSource,
+  materializeSnapshotBinary,
+  readSnapshotSourceRange,
   writeSnapshotBinaryStreaming,
   type SnapshotBinary,
+  type SnapshotByteSource,
   type SnapshotMediaBlob,
   type SnapshotStreamingWritableData,
 } from './snapshotService';
 
 export type BackupSessionRecord = {
+  revision?: string;
   id: string;
   createdAt: number;
   updatedAt: number;
   fileName: string;
   size: number;
+  kind?: 'safety' | 'original';
   blob?: Blob;
   source?: DesktopSnapshotReadSource;
 };
 
-export type BackupSessionSummary = Omit<BackupSessionRecord, 'blob' | 'source'>;
+export type BackupSessionSummary = Omit<BackupSessionRecord, 'blob' | 'source'> & { origin?: 'desktop' };
 
 const DB_NAME = 'banana-canvas-backups';
 const STORE_NAME = 'sessions';
@@ -47,44 +53,6 @@ const hasDesktopBackupBridge = (fileMenu: ReturnType<typeof getDesktopFileMenu>)
     && typeof fileMenu.deleteBackupSnapshot === 'function';
 };
 
-const readBlobPartAsArrayBuffer = (blob: Blob): Promise<ArrayBuffer> => {
-  if (typeof blob.arrayBuffer === 'function') {
-    return blob.arrayBuffer();
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error('Failed to read backup data.'));
-    reader.onload = () => resolve(reader.result as ArrayBuffer);
-    reader.readAsArrayBuffer(blob);
-  });
-};
-
-const writeDesktopBackupBlob = async (record: BackupSessionRecord, fileMenu: ReturnType<typeof getDesktopFileMenu>): Promise<void> => {
-  if (!fileMenu?.beginBackupSnapshot || !fileMenu.writeSnapshotChunk || !fileMenu.finishSnapshotWrite || !fileMenu.abortSnapshotWrite) {
-    throw new Error('Desktop backup storage is unavailable.');
-  }
-  if (!record.blob) {
-    throw new Error('Backup blob is missing.');
-  }
-  const session = await fileMenu.beginBackupSnapshot({
-    id: record.id,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-    fileName: record.fileName,
-    size: record.size,
-  });
-  try {
-    for (let offset = 0; offset < record.blob.size; offset += DESKTOP_BACKUP_CHUNK_BYTES) {
-      const chunk = record.blob.slice(offset, offset + DESKTOP_BACKUP_CHUNK_BYTES);
-      await fileMenu.writeSnapshotChunk({ writeId: session.writeId, data: await readBlobPartAsArrayBuffer(chunk) }); // Stream bounded backup chunks through IPC.
-    }
-    await fileMenu.finishSnapshotWrite({ writeId: session.writeId });
-  } catch (error) {
-    await fileMenu.abortSnapshotWrite({ writeId: session.writeId }).catch(() => undefined);
-    throw error;
-  }
-};
-
 const writeDesktopSnapshotData = async (
   fileMenu: NonNullable<ReturnType<typeof getDesktopFileMenu>>,
   writeId: string,
@@ -107,44 +75,25 @@ const writeDesktopSnapshotData = async (
   }
 };
 
-const writeDesktopBackupBinary = async (record: BackupSessionRecord, binary: SnapshotBinary, fileMenu: ReturnType<typeof getDesktopFileMenu>): Promise<void> => {
+type DesktopFileMenu = NonNullable<ReturnType<typeof getDesktopFileMenu>>;
+
+const writeDesktopBackup = async (
+  record: BackupSessionRecord,
+  fileMenu: ReturnType<typeof getDesktopFileMenu>,
+  writeData: (fileMenu: DesktopFileMenu, writeId: string) => Promise<void>,
+): Promise<void> => {
   if (!fileMenu?.beginBackupSnapshot || !fileMenu.writeSnapshotChunk || !fileMenu.finishSnapshotWrite || !fileMenu.abortSnapshotWrite) {
     throw new Error('Desktop backup storage is unavailable.');
   }
-  const session = await fileMenu.beginBackupSnapshot({
-    id: record.id,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-    fileName: record.fileName,
-    size: record.size,
-  });
+  const { id, createdAt, updatedAt, fileName, size, kind } = record;
+  const { writeId } = await fileMenu.beginBackupSnapshot({ id, createdAt, updatedAt, fileName, size, ...(kind ? { kind } : {}) });
   try {
-    await writeSnapshotBinaryStreaming(binary, {
-      write: data => writeDesktopSnapshotData(fileMenu, session.writeId, data),
-    });
-    await fileMenu.finishSnapshotWrite({ writeId: session.writeId });
+    await writeData(fileMenu, writeId);
+    await fileMenu.finishSnapshotWrite({ writeId });
   } catch (error) {
-    await fileMenu.abortSnapshotWrite({ writeId: session.writeId }).catch(() => undefined);
+    await fileMenu.abortSnapshotWrite({ writeId }).catch(() => undefined);
     throw error;
   }
-};
-
-const materializeSnapshotBinaryBlob = async (binary: SnapshotBinary): Promise<Blob> => {
-  const parts: BlobPart[] = [];
-  await writeSnapshotBinary(binary, {
-    write: async data => {
-      if (typeof data === 'string') {
-        parts.push(data);
-        return;
-      }
-      if (data instanceof Blob) {
-        parts.push(data); // Real Blobs compose zero-copy; writeSnapshotBinary rejects lazy media on this path.
-        return;
-      }
-      parts.push(data.slice());
-    },
-  });
-  return new Blob(parts, { type: 'application/octet-stream' });
 };
 
 // Open (or create) the local backup database used for autosave sessions.
@@ -304,14 +253,16 @@ const captureBackupStorage = (): BackupStorage => ({
 }); // A logical operation keeps its original project even when a workspace is remounted during an await.
 
 const saveBackupSessionInStorage = async (record: BackupSessionRecord, storage: BackupStorage): Promise<void> => {
+  const { blob } = record;
+  if (!blob) throw new Error('Backup blob is missing.');
   if (hasDesktopBackupBridge(storage.fileMenu)) {
-    await writeDesktopBackupBlob(record, storage.fileMenu);
+    await writeDesktopBackup(record, storage.fileMenu, (fileMenu, writeId) => writeDesktopSnapshotData(fileMenu, writeId, blob));
     return;
   }
-  if (!record.blob) throw new Error('Backup blob is missing.');
   await withBackupStores('readwrite', ({ sessions, summaries }) => {
-    sessions.put(record);
-    summaries.put(toBackupSummary(record));
+    const versioned = { ...record, revision: crypto.randomUUID() };
+    sessions.put(versioned);
+    summaries.put(toBackupSummary(versioned));
   }, storage.databaseName);
 };
 
@@ -321,10 +272,27 @@ export const saveBackupSession = (record: BackupSessionRecord): Promise<void> =>
 export const saveBackupSessionBinary = async (record: BackupSessionRecord, binary: SnapshotBinary): Promise<void> => {
   const storage = captureBackupStorage();
   if (hasDesktopBackupBridge(storage.fileMenu)) {
-    await writeDesktopBackupBinary(record, binary, storage.fileMenu);
+    await writeDesktopBackup(record, storage.fileMenu, (fileMenu, writeId) => (
+      writeSnapshotBinaryStreaming(binary, { write: data => writeDesktopSnapshotData(fileMenu, writeId, data) })
+    ));
     return;
   }
-  const blob = record.blob ?? await materializeSnapshotBinaryBlob(binary);
+  const blob = record.blob ?? await materializeSnapshotBinary(binary);
+  await saveBackupSessionInStorage({ ...record, size: blob.size, blob }, storage);
+};
+
+export const saveBackupSessionSource = async (record: BackupSessionRecord, source: SnapshotByteSource): Promise<void> => {
+  const storage = captureBackupStorage();
+  if (hasDesktopBackupBridge(storage.fileMenu)) {
+    await writeDesktopBackup({ ...record, size: source.size }, storage.fileMenu, async (fileMenu, writeId) => {
+      for (let offset = 0; offset < source.size; offset += DESKTOP_BACKUP_CHUNK_BYTES) {
+        const data = await readSnapshotSourceRange(source, offset, Math.min(DESKTOP_BACKUP_CHUNK_BYTES, source.size - offset));
+        await fileMenu.writeSnapshotChunk!({ writeId, data });
+      }
+    });
+    return;
+  }
+  const blob = await copySnapshotSource(source);
   await saveBackupSessionInStorage({ ...record, size: blob.size, blob }, storage);
 };
 
@@ -333,7 +301,7 @@ const listBackupSessionsInStorage = async (storage: BackupStorage): Promise<Back
     const desktopSessions = await storage.fileMenu!.listSnapshotBackups!();
     const indexedDbSessions = await listLegacyBackupSessionsBestEffort(storage.databaseName);
     const merged = new Map(indexedDbSessions.map(session => [session.id, session]));
-    desktopSessions.forEach(session => merged.set(session.id, session)); // Prefer desktop copies when both stores know the id.
+    desktopSessions.forEach(session => merged.set(session.id, { ...session, origin: 'desktop' })); // Prefer desktop copies when both stores know the id.
     return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt);
   }
   const sessions = await withStore(SUMMARY_STORE_NAME, 'readonly', store => store.getAll(), storage.databaseName);
@@ -348,8 +316,7 @@ export const getBackupSession = async (id: string): Promise<BackupSessionRecord 
     const desktopSummary = (await storage.fileMenu!.listSnapshotBackups!()).find(item => item.id === id);
     if (!desktopSummary) return getLegacyBackupSessionBestEffort(id, storage.databaseName);
     const source = await storage.fileMenu!.openBackupSnapshot!({ id });
-    return { id, createdAt: desktopSummary.createdAt, updatedAt: desktopSummary.updatedAt,
-      fileName: source.fileName, size: source.size, source };
+    return { ...desktopSummary, fileName: source.fileName, size: source.size, source };
   }
   const record = await withStore(STORE_NAME, 'readonly', store => store.get(id), storage.databaseName);
   return (record as BackupSessionRecord | undefined) ?? null;
@@ -369,9 +336,46 @@ const deleteBackupSessionInStorage = async (id: string, storage: BackupStorage):
 
 export const deleteBackupSession = (id: string): Promise<void> => deleteBackupSessionInStorage(id, captureBackupStorage());
 
-export const pruneBackupSessions = async (limit: number): Promise<void> => {
+const deleteSelectedBackup = async (expected: BackupSelection, { databaseName, fileMenu }: BackupStorage): Promise<boolean> => {
+  if (expected.origin === 'desktop') {
+    if (!fileMenu?.deleteBackupSnapshot) return false;
+    const { origin: _origin, ...version } = expected;
+    return (await fileMenu.deleteBackupSnapshot({ id: expected.id, expected: version })).deleted;
+  }
+  let deleted = false;
+  await withBackupStores('readwrite', ({ sessions, summaries }) => {
+    const request = summaries.get(expected.id);
+    request.onsuccess = () => {
+      if (!matchesBackupSelection(request.result, expected)) return;
+      sessions.delete(expected.id);
+      summaries.delete(expected.id);
+      deleted = true;
+    };
+  }, databaseName);
+  return deleted;
+};
+
+export const deleteSelectedBackups = (backups: readonly BackupSelection[]) => {
   const storage = captureBackupStorage();
-  const sessions = await listBackupSessionsInStorage(storage);
-  if (sessions.length <= limit) return;
-  await Promise.all(sessions.slice(limit).map(session => deleteBackupSessionInStorage(session.id, storage)));
-}; // Keep only recent backups, deleting from the same project that supplied the list.
+  return deleteBackupSelection(backups, backup => deleteSelectedBackup(backup, storage));
+};
+
+export const SAFETY_BACKUP_LIMIT = 5;
+export const ORIGINAL_BACKUP_LIMIT = 5;
+
+const pruneBackupKind = async (limit: number, isKind: (session: BackupSessionSummary) => boolean, keepIds: readonly string[]): Promise<void> => {
+  const storage = captureBackupStorage();
+  const sessions = (await listBackupSessionsInStorage(storage)).filter(isKind);
+  const kept = new Set(keepIds);
+  const stale = sessions.slice(limit).filter(session => !kept.has(session.id));
+  await Promise.all(stale.map(session => deleteBackupSessionInStorage(session.id, storage)));
+};
+
+export const pruneBackupSessions = (limit: number): Promise<void> =>
+  pruneBackupKind(limit, session => session.kind === undefined, []);
+
+export const pruneSafetyBackups = (limit: number, keepIds: readonly string[] = []): Promise<void> =>
+  pruneBackupKind(limit, session => session.kind === 'safety', keepIds);
+
+export const pruneOriginalBackups = (limit: number, keepIds: readonly string[] = []): Promise<void> =>
+  pruneBackupKind(limit, session => session.kind === 'original', keepIds);

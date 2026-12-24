@@ -4,6 +4,8 @@ _Canva Banana is still in active development, so you may run into bugs._
 
 Canva Banana is a creative workspace for making and editing images, videos, and audio with AI. Everything lives on one large canvas, so you can keep your source material, experiments, notes, and finished results together.
 
+[License](#license) · [Contributing](CONTRIBUTING.md)
+
 ## What You Can Do
 
 - **Create with different AI models:** Generate images and videos, edit existing media, upscale images, animate pictures, and create lip-synced video.
@@ -102,23 +104,36 @@ Different features use different AI providers. You only need credentials for the
 | --- | --- |
 | Google Gemini image features | `GEMINI_API_KEY` |
 | Fal.ai image and video models | `FAL_API_KEY` |
-| Optional prompt chat | `OPENROUTER_API_KEY` |
+| Canvas assistant | `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, or ChatGPT sign-in on desktop |
 | TokenHub GPT Image 2.5 and NanoBanana 2.1 generation and edits | `TOKENHUB_API_KEY` |
 | HeyGen prompt timing assistance | `MOONSHOT_API_KEY` |
 | Direct Volcengine Seedance 2 | `ARK_API_KEY`, `VOLCENGINE_ACCESS_KEY`, and `VOLCENGINE_SECRET_KEY` |
 | TokenHub Seedance 2.0 and 2.5 | `TOKENHUB_API_KEY`. Uploaded frames and references also use `VOLCENGINE_ACCESS_KEY`, `VOLCENGINE_SECRET_KEY`, and your TOS bucket. |
 | Jimeng video and Seedream image models | Complete the Jimeng Canvas setup shown inside the app. Available models depend on your account catalog. |
 
-In the desktop app, open Settings and enter the credentials there. For browser development, create a file named `.env.local` in the project folder and add each credential on its own line:
+On desktop, open **Manage Keys**. Choose **Add key** to name a key. Open the active key menu to switch, edit, remove or add another key for that service. Existing credentials appear as **Default** until you rename them. Choose **Apply Settings** to use your changes across the app. Removing a key here leaves it valid with the provider.
+
+**Volcengine (Ark)** keeps the Ark API key and upload credentials together under one name. Switching entries switches all three fields. Under **Advanced**, you can set the TOS bucket and region, TokenHub base URL and Jimeng Canvas CLI path. These settings apply across keys.
+
+Development builds keep the active credentials and additional named keys in the local `.env.local` file in plain text. Keep this file private. For browser development, create it in the project folder and add each credential on its own line.
 
 ```text
 GEMINI_API_KEY=your_key_here
 FAL_API_KEY=your_key_here
 OPENROUTER_API_KEY=your_key_here
+DEEPSEEK_API_KEY=your_key_here
 TOKENHUB_API_KEY=your_key_here
 ```
 
-Only add the keys you need. Do not share this file or commit it to Git. Fal.ai, Moonshot, OpenRouter, and TokenHub credentials are handled by the local secure backend instead of being placed in browser-side JavaScript.
+The canvas assistant starts with **OpenRouter**. To use DeepSeek through OpenRouter, choose a DeepSeek model there. For direct access, add your DeepSeek API key in **Manage Keys** on desktop or set `DEEPSEEK_API_KEY` on the web backend, then select **DeepSeek** in the assistant. Direct access uses DeepSeek V4.1 Flash for images and tool calls. Each route uses its own key and billing account.
+
+On desktop, open the canvas assistant, select **ChatGPT**, and choose **Continue with ChatGPT**. Complete sign-in in your browser and allow plan usage. The app registers as **The Institute**, its desktop name. Choose a model from your account, or switch to **OpenRouter** or **DeepSeek** in the same chat. The selected provider receives the conversation context when you send your next message.
+
+**Manage Keys** lets you connect, switch, or sign out of a ChatGPT account. The desktop app encrypts credentials locally using the operating system’s secure storage. **Manage usage** opens ChatGPT usage settings. Image and video providers still need their own credentials.
+
+Each **Write with AI** node has its own model choice. Open the writing model menu and choose **OpenRouter** (the default), **DeepSeek API**, or **ChatGPT**. ChatGPT uses the same desktop sign-in and plan or credits as the assistant. It stays greyed out while signed out and on the web. Workflows save the model, never the account. If you open a saved ChatGPT node while signed out, sign in or choose a different provider to run it.
+
+Only add the keys you need. Do not share this file or commit it to Git. Fal.ai, Moonshot, OpenRouter, DeepSeek, and TokenHub credentials are handled by the local secure backend instead of being placed in browser-side JavaScript.
 
 ## Using the Canvas
 
@@ -135,10 +150,11 @@ Only add the keys you need. Do not share this file or commit it to Git. Fal.ai, 
 A project snapshot stores the complete workspace in one `.bcsnap` file, including media, notes, annotations, and settings.
 
 - Choose the snapshot export option to save the workspace.
+- Press `Cmd/Ctrl + S` or choose `File > Save` to save to the open file at any time. If the project has no file yet, this exports a snapshot instead. Browsers that cannot write to a file, such as Safari and Firefox, download a new copy each time.
 - Import a `.bcsnap` file to reopen it.
 - After a writable `.bcsnap` snapshot is exported or imported, automatic backups begin for that project.
 - Legacy JSON snapshots, including ones renamed to `.bcsnap`, and read-only imports must be exported before autosave can update them.
-- Use `File > Backups` to browse and restore available backups.
+- Use `File > Backups` or `Storage > Manage backups` to browse and restore backups. Choose Delete on one backup, or check several backups and choose Delete selected. Review the count, estimated space freed and list of copies before confirming. This permanently removes the selected copies and leaves your project file and other backups in place.
 
 Snapshots support large media projects. Saving or opening one may take longer when it contains large videos or many files.
 
@@ -186,7 +202,10 @@ Hold `Option` or `Alt` while clicking the spy icon to use neutral aliases for se
 | `Shift + Z` | Undo while the canvas is focused |
 | `Shift + Y` | Redo while the canvas is focused |
 | `M` | Start or stop audio recording |
+| `Cmd/Ctrl + S` | Save the project, or export a snapshot if it has no file yet |
+| `Cmd/Ctrl + Shift + S` | Export a snapshot |
 | `Cmd/Ctrl + Enter` | Submit a focused prompt |
+| `Cmd + Option + 1`, `2`, `3` on a Mac, `Ctrl + Shift + 1`, `2`, `3` elsewhere | Open the canvas view, the split view or the node view |
 
 ## Troubleshooting
 
@@ -235,7 +254,7 @@ npm run preview
 
 ### Local Services
 
-- The secure Node backend runs on `127.0.0.1:8787` by default. It handles Fal.ai, Moonshot, OpenRouter, and TokenHub requests.
+- The secure Node backend runs on `127.0.0.1:8787` by default. It handles Fal.ai, Moonshot, OpenRouter, DeepSeek, and TokenHub requests.
 - The Python backend runs on `127.0.0.1:8000` by default. It supports Volcengine and Jimeng workflows.
 - Both backends read `.env.local` first and fall back to `.env`. Exported shell variables take priority.
 - More Seedance backend details are available in [packages/runtime/python/README.md](packages/runtime/python/README.md).
@@ -317,3 +336,11 @@ The editor now lives in `packages/workspace`, and shared Node/Python provider se
 Build private artifacts with `npm run pack:workspace` and `npm run pack:runtime`; nothing is published. Run `npm run smoke:workspace` to install/typecheck/build the tarballs outside this monorepo, followed by `npm run test:consumer` for Playwright acceptance (install its browser once with `npx playwright install chromium`).
 
 Storyboard's committed `feat/reforacle` branch informed the host API and compatibility fixtures. Replacing Storyboard's editor is a separate task; this repository change does not modify that application.
+
+## License
+
+We want everyone who uses Canva Banana to be able to study it, improve it, and share those improvements. Canva Banana is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
+
+You can use Canva Banana privately, sell copies, or run a paid service. If you distribute a modified version, you must license the covered work under the same terms. If you distribute binaries, you must also make the corresponding source available as described in section 6. If you modify Canva Banana and let people interact with it over a network, you must prominently offer those users the corresponding source for that version at no charge under section 13.
+
+See [Contributing](CONTRIBUTING.md) to send changes upstream.

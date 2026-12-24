@@ -180,6 +180,18 @@ const assertMediaArchiveChunkPayload = (payload) => {
   return payload;
 };
 
+const assertAutoDownloadFolderPayload = (payload) => {
+  const folderId = assertNonEmptyString(payload?.folderId, 'Auto download folder is invalid.');
+  if (folderId.length > 255) throw new Error('Auto download folder is invalid.');
+  return { folderId };
+};
+
+const assertAutoDownloadWritePayload = (payload) => {
+  const fileName = assertNonEmptyString(payload?.fileName, 'Auto download file name is invalid.');
+  if (fileName.length > 255 || fileName.includes('/') || fileName.includes('\\')) throw new Error('Auto download file name is invalid.');
+  return { ...assertAutoDownloadFolderPayload(payload), fileName };
+};
+
 const invokeWithSnapshotBudget = async (budget, bytes, channel, payload) => {
   const releaseOperation = budget.reserve(bytes); // Context isolation stops renderer code from bypassing this IPC gate.
   try {
@@ -223,13 +235,39 @@ const runtimeConfig = {
 contextBridge.exposeInMainWorld('canvaBananaDesktop', {
   getRuntimeConfig: () => ipcRenderer.sendSync('canva-banana:get-runtime-config') || runtimeConfig, // Keep reloads on fresh main config.
   getServiceStatus: () => ipcRenderer.invoke('canva-banana:get-service-status'), // Let diagnostics read backend startup state.
+  chatGPT: {
+    account: (action, id) => {
+      if (action !== 'status' && !globalThis.navigator?.userActivation?.isActive) return Promise.resolve({ error: 'failed' });
+      return ipcRenderer.invoke('canva-banana:chatgpt-account', action, id);
+    },
+    usage: () => globalThis.navigator?.userActivation?.isActive && ipcRenderer.invoke('canva-banana:chatgpt-usage'),
+    models: () => ipcRenderer.invoke('canva-banana:chatgpt-models'),
+    stop: id => ipcRenderer.invoke('canva-banana:chatgpt-stop', id),
+    stream: async (request, onEvent) => {
+      const delivered = Promise.withResolvers();
+      const unsubscribe = subscribeToMainChannel('canva-banana:chatgpt-event', (id, event) => {
+        if (request.requestId !== id) return;
+        if (event.type === 'incomplete') return delivered.resolve();
+        onEvent(event);
+        if (event.type === 'done') delivered.resolve();
+      });
+      try {
+        const status = await ipcRenderer.invoke('canva-banana:chatgpt-stream', request);
+        if (status === 'done' || status === 'incomplete') await delivered.promise;
+        return status;
+      } finally {
+        unsubscribe();
+      }
+    },
+  },
+  manageStorage: action => ipcRenderer.invoke('canva-banana:storage', action),
   getSettingsStatus: () => ipcRenderer.invoke('canva-banana:get-settings-status'), // Expose presence-only saved settings.
   saveSettings: payload => ipcRenderer.invoke('canva-banana:save-settings', payload), // Main process owns secret writes.
-  clearSettings: keys => ipcRenderer.invoke('canva-banana:clear-settings', keys), // Remove selected managed keys.
   restartServices: () => ipcRenderer.invoke('canva-banana:restart-services'), // QA can retry local services after edits.
   onOpenManageKeys: callback => subscribeToMainChannel(openManageKeysChannel, callback),
   locale: {
     get: () => ipcRenderer.invoke('canva-banana:get-locale'),
+    set: locale => ipcRenderer.invoke('canva-banana:set-locale', String(locale)),
     onChange: callback => subscribeToMainChannel(localeChangeChannel, callback),
   },
   clipboard: {
@@ -238,6 +276,9 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
   appIcon: {
     getState: () => ipcRenderer.invoke('canva-banana:app-icon-get-state'), // Main owns icon registry paths.
     setSelected: iconId => ipcRenderer.invoke('canva-banana:app-icon-set-selected', iconId), // Main validates and persists ids.
+  },
+  canvasAgent: {
+    openCsv: () => ipcRenderer.invoke('canva-banana:canvas-agent-open-csv'),
   },
   fileMenu: {
     ...(process.argv.includes('--canva-banana-native-windows-menu') ? {
@@ -248,6 +289,7 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
     onMediaDownloadFinished: callback => subscribeToMainChannel(canvasMediaDownloadFinishedChannel, callback), // Release Blob URLs only after native downloads finish.
     setState: state => ipcRenderer.invoke('canva-banana:file-menu-set-state', state), // Sync checked/disabled native items.
     openSnapshotFile: () => ipcRenderer.invoke('canva-banana:file-menu-open-snapshot'), // Native picker keeps macOS menu commands reliable.
+    reopenSnapshotFile: payload => ipcRenderer.invoke('canva-banana:file-menu-reopen-snapshot', payload),
     beginSaveSnapshot: payload => ipcRenderer.invoke('canva-banana:file-menu-begin-save-snapshot', payload), // Main owns the save dialog and temp file.
     beginAutosaveSnapshot: payload => ipcRenderer.invoke('canva-banana:file-menu-begin-autosave-snapshot', payload), // Main writes only picker-approved snapshot paths.
     beginBackupSnapshot: payload => ipcRenderer.invoke('canva-banana:file-menu-begin-backup-snapshot', payload), // Main stores desktop backups on disk.
@@ -280,5 +322,18 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
     load: () => ipcRenderer.invoke('canva-banana:load-chat-history'), // App-level prompt chat history persists in main.
     save: snapshot => ipcRenderer.invoke('canva-banana:save-chat-history', snapshot), // Main owns the on-disk cache ({ conversations, folders }).
     onCleared: callback => subscribeToMainChannel(chatHistoryClearedChannel, callback),
+  },
+  nodeRuns: {
+    setRunning: isRunning => ipcRenderer.send('canva-banana:set-node-runs', isRunning === true),
+    isLeaving: () => ipcRenderer.invoke('canva-banana:is-leaving'),
+  },
+  autoDownload: {
+    chooseFolder: () => ipcRenderer.invoke('canva-banana:auto-download-choose-folder'),
+    checkFolder: async payload => ipcRenderer.invoke('canva-banana:auto-download-check-folder', assertAutoDownloadFolderPayload(payload)),
+    beginWrite: async payload => ipcRenderer.invoke('canva-banana:auto-download-begin-write', assertAutoDownloadWritePayload(payload)),
+  },
+  nodeTemplates: {
+    load: () => ipcRenderer.invoke('canva-banana:load-node-templates'),
+    save: payload => ipcRenderer.invoke('canva-banana:save-node-templates', payload),
   },
 });

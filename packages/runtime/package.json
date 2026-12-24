@@ -1,12 +1,21 @@
 {
   "name": "@canva-banana/runtime",
-  "version": "0.3.3",
+  "version": "0.3.4",
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "files": [
     "index.mjs",
     "index.d.ts",
     "node/http-request-body.mjs",
+    "node/canvas-agent-models.mjs",
+    "node/canvas-agent-stream.mjs",
+    "node/chatgpt-auth.mjs",
+    "node/chatgpt-assistant.mjs",
+    "node/flux-image-batch-provider.mjs",
+    "node/flux-image-batch-routes.mjs",
+    "node/flux-image-batch-runner.mjs",
+    "node/flux-image-batch-store.mjs",
     "node/server.mjs",
     "node/qianwen.mjs",
     "node/tokenhub.mjs",
@@ -28,6 +37,9 @@
     "test": "node --test node/*.node-test.mjs"
   },
   "dependencies": {
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "jose": "^6.3.1",
     "openai": "^7.80.0"
   }
 }

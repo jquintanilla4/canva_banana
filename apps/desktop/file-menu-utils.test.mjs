@@ -15,6 +15,9 @@ import {
   isAutosaveEligibleSnapshotFileName,
   isSupportedSnapshotFileName,
   sanitizeSnapshotFileName,
+  getSnapshotBackupKind,
+  getSnapshotBackupKindLimits,
+  selectSnapshotBackupsToPrune,
 } from './file-menu-utils.mjs';
 
 describe('file-menu-utils', () => {
@@ -130,6 +133,35 @@ describe('file-menu-utils', () => {
       summaries,
       summary: { ...summaries[0], updatedAt: 3, size: 3 },
     })).toBe(12); // The old 7-byte target remains beside the incoming 3-byte temp file.
+  });
+
+  it('keeps safety copies out of the normal backup count, quota and pruning', () => {
+    const normal = [3, 2, 1, 0].map(n => ({ id: `normal-${n}`, createdAt: n, updatedAt: n, fileName: 'n.bcsnap', size: MAX_SNAPSHOT_BACKUP_BYTES }));
+    const safety = [9, 8, 7, 6, 5, 4].map(n => ({ id: `safety-${n}`, createdAt: n, updatedAt: n, fileName: 's.bcsnap', size: 1, kind: 'safety' }));
+    const summaries = [...safety, ...normal];
+
+    expect(selectSnapshotBackupsToPrune(summaries).map(item => item.id)).toEqual(['normal-0']);
+    expect(selectSnapshotBackupsToPrune(summaries, { safetyLimit: 5 }).map(item => item.id)).toEqual(['normal-0', 'safety-4']);
+
+    const newSafety = { id: 'safety-10', createdAt: 10, updatedAt: 10, fileName: 's.bcsnap', size: 1, kind: 'safety' };
+    expect(getSnapshotBackupTransactionBaseBytes({ summaries, summary: newSafety })).toBe(6);
+    expect(getSnapshotBackupKindLimits(newSafety)).toEqual({ maxCount: 5, maxStoreBytes: MAX_SNAPSHOT_BACKUP_BYTES * 5 });
+
+    const newNormal = { id: 'normal-10', createdAt: 10, updatedAt: 10, fileName: 'n.bcsnap', size: 1 };
+    expect(getSnapshotBackupTransactionBaseBytes({ summaries: [...safety, ...normal.slice(0, 3)], summary: newNormal })).toBe(MAX_SNAPSHOT_BACKUP_BYTES * 3);
+  });
+
+  it('counts and prunes original copies apart from safety copies and normal backups', () => {
+    const summaries = ['original', 'safety'].flatMap(kind => [6, 5, 4, 3, 2, 1].map(n => (
+      { id: `${kind}-${n}`, createdAt: n, updatedAt: n, fileName: 's.bcsnap', size: 1, kind }
+    )));
+    expect(selectSnapshotBackupsToPrune(summaries)).toEqual([]);
+    expect(selectSnapshotBackupsToPrune(summaries, { safetyLimit: 5, originalLimit: 5 }).map(item => item.id)).toEqual(['safety-1', 'original-1']);
+
+    const newOriginal = { ...summaries[0], id: 'original-7', updatedAt: 7 };
+    expect(getSnapshotBackupTransactionBaseBytes({ summaries, summary: newOriginal })).toBe(6);
+    expect(getSnapshotBackupKindLimits(newOriginal)).toEqual({ maxCount: 5, maxStoreBytes: MAX_SNAPSHOT_BACKUP_BYTES * 5 });
+    expect([newOriginal, { kind: 'safety' }, { kind: 'toString' }, {}].map(getSnapshotBackupKind)).toEqual(['original', 'safety', undefined, undefined]);
   });
 
   it('rejects backup reservations that would be pruned immediately', () => {

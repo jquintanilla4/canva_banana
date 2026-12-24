@@ -2,13 +2,17 @@ import { isMac, isWindows } from './platform.mjs';
 
 export const FILE_MENU_COMMANDS = Object.freeze({
   IMPORT_SNAPSHOT: 'importSnapshot',
+  SAVE_SNAPSHOT: 'saveSnapshot',
   EXPORT_SNAPSHOT: 'exportSnapshot',
+  CLOSE_SNAPSHOT: 'closeSnapshot',
   OPEN_BACKUPS: 'openBackups',
   TOGGLE_AUTOSAVE: 'toggleAutosave',
   TOGGLE_ZOOM_LEVEL_BADGE: 'toggleZoomLevelBadge',
   TOGGLE_FILE_NAME: 'toggleFileName',
   TOGGLE_TRACKPAD_MODE: 'toggleTrackpadMode',
+  TOGGLE_SOUND_CAPTIONS: 'toggleSoundCaptions',
   OPEN_DEBUG_LOG: 'openDebugLog',
+  OPEN_STORAGE: 'openStorage',
   OPEN_MANAGE_KEYS: 'openManageKeys',
   OPEN_CHANGE_ICON: 'openChangeIcon',
   OPEN_JIMENG_CANVAS_SETUP: 'openJimengCanvasSetup',
@@ -19,6 +23,7 @@ export const APPLICATION_MENU_ITEM_IDS = Object.freeze({
   ZOOM_LEVEL_BADGE: 'canva-banana-file-zoom-level-badge',
   FILE_NAME: 'canva-banana-view-file-name',
   TRACKPAD_MODE: 'canva-banana-view-trackpad-mode',
+  SOUND_CAPTIONS: 'canva-banana-view-sound-captions',
 });
 
 const buildHistoryMenu = (handlers, t) => ({
@@ -42,8 +47,10 @@ const buildViewRoles = t => [
 ];
 
 const buildSnapshotFileItems = ({ fileMenuState, handlers, t }) => [
-  { label: `${t('menu.importSnapshot')}...`, click: handlers.importSnapshot },
-  { label: `${t('menu.exportSnapshot')}...`, click: handlers.exportSnapshot },
+  { label: `${t('menu.importSnapshot')}...`, accelerator: 'CmdOrCtrl+O', click: handlers.importSnapshot },
+  { label: t('menu.save'), accelerator: 'CmdOrCtrl+S', click: handlers.saveSnapshot },
+  { label: `${t('menu.exportSnapshot')}...`, accelerator: 'CmdOrCtrl+Shift+S', click: handlers.exportSnapshot },
+  { label: t('menu.closeSnapshot'), accelerator: 'CmdOrCtrl+W', click: handlers.closeSnapshot },
   { label: `${t('menu.backups')}...`, click: handlers.openBackups },
   { type: 'separator' },
   {
@@ -83,6 +90,13 @@ const buildViewMenu = ({ fileMenuState, handlers, t, locale, localeOptions, incl
         type: 'checkbox',
         checked: fileMenuState.trackpadMode,
         click: handlers.toggleTrackpadMode,
+      },
+      {
+        id: APPLICATION_MENU_ITEM_IDS.SOUND_CAPTIONS,
+        label: t('menu.soundCaptions'),
+        type: 'checkbox',
+        checked: fileMenuState.soundCaptions,
+        click: handlers.toggleSoundCaptions,
       },
     ] : []),
     {
@@ -133,11 +147,11 @@ const buildWindowMenu = (t, mac) => ({
   submenu: [
     { role: 'minimize', label: t('menu.minimize') },
     { role: 'zoom', label: t('menu.zoomWindow') },
-    ...(mac ? [{ type: 'separator' }, { role: 'front', label: t('menu.front') }] : [{ role: 'close', label: t('menu.close') }]),
+    ...(mac ? [{ type: 'separator' }, { role: 'front', label: t('menu.front') }] : [{ role: 'close', label: t('menu.close'), accelerator: 'CmdOrCtrl+Shift+W' }]),
   ],
 });
 
-const buildStandardApplicationMenuTemplate = ({ handlers, nativeWindowsMenu, t, ...options }) => [
+const buildStandardApplicationMenuTemplate = ({ appName, handlers, nativeWindowsMenu, t, ...options }) => [
   {
     id: 'file',
     label: t('menu.file'),
@@ -155,7 +169,10 @@ const buildStandardApplicationMenuTemplate = ({ handlers, nativeWindowsMenu, t, 
     label: t('menu.help'),
     submenu: [
       { label: `${t('menu.manageKeys')}...`, click: handlers.openManageKeys },
+      { label: `${t('menu.storage')}...`, click: handlers.openStorage },
       { label: `${t('menu.changeIcon')}...`, click: handlers.openChangeIcon },
+      { type: 'separator' },
+      { role: 'about', label: t('menu.about', { app: appName }) },
     ],
   }] : []),
 ];
@@ -169,7 +186,10 @@ const buildMacApplicationMenuTemplate = ({
   {
     label: appName,
     submenu: [
+      { role: 'about', label: t('menu.about', { app: appName }) },
+      { type: 'separator' },
       { label: `${t('menu.manageKeys')}...`, click: handlers.openManageKeys },
+      { label: `${t('menu.storage')}...`, click: handlers.openStorage },
       { label: `${t('menu.changeIcon')}...`, click: handlers.openChangeIcon },
       { type: 'separator' },
       { role: 'services', label: t('menu.services') },

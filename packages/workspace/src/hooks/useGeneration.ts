@@ -1,7 +1,7 @@
 import { renderUiMessage, type UiMessage } from '../localization/uiMessage';
 import { useLocale } from '../localization/LocaleProvider';
-import { getActiveVolcengineSettings, getVolcengineAssetCounts } from '../services/volcengineSettings';
-import { downloadVolcengineLastFrame } from '../services/volcengineMedia';
+import { getActiveVolcengineSettings, getVolcengineAssetCounts, isArkIdentifier } from '../services/volcengineSettings';
+import { downloadVolcengineLastFrame, hasVolcengineLastFrame } from '../services/volcengineMedia';
 import { getSeedance2VolcengineModelCapabilities } from '../services/volcengineModels';
 import { exportCanvasImage } from '../services/imageOperations';
 import { isSvgImage } from '../services/svgMedia';
@@ -23,10 +23,14 @@ import { resolveKrea3RunSettings, serializeKrea3GenerationOptions, type Krea3Run
 import { isRetiredImageModelId } from '../services/fal/models';
 import { resolveFlux3ImageRunSettings, serializeFlux3ImageGenerationOptions, type Flux3ImageRunSettings } from '../services/flux3ImageRunSettings';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions, type NanoBananaRunSettings } from '../services/nanoBananaRunSettings';
+import { isNanoBanana3Model } from '../services/nanoBanana3Config';
+import { resolveNanoBanana3Operation } from '../services/nanoBanana3Operation';
 import { getGenerationTransferOptionDefaults } from '../utils/generationTransferSettings';
+import { toPicturePaths } from '../utils/annotationPaths';
 import { getGoogleImageAspectRatio } from '../services/nanoBananaAspectRatioPolicy';
-import { IDEOGRAM_45_DEFAULTS, isIdeogram45Model } from '../services/ideogram45Config';
-import { resolveIdeogram45RunSettings, serializeIdeogram45GenerationOptions, type Ideogram45RunSettings } from '../services/ideogram45RunSettings';
+import { IDEOGRAM_46_LEGACY_MODEL_IDS, isIdeogram46Model } from '../services/ideogram46Config';
+import { resolveIdeogram46RunSettings, serializeIdeogram46GenerationOptions, type Ideogram46RunSettings } from '../services/ideogram46RunSettings';
+import { hasIdeogram46MaskPaths } from '../services/fal/ideogram46';
 import { getModelReferenceCapabilities } from '../services/modelReferenceCapabilities';
 import { HappyWanInputError } from '../services/fal/happyWan';
 import {
@@ -48,7 +52,21 @@ import {
 } from '../services/qianwenHappyWan';
 import { KLING_V4_REFERENCE_IMAGE_LIMIT, KLING_V4_REFERENCE_VIDEO_LIMIT, isKlingV4Variant, isKlingV4VideoModel } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings, serializeKlingV4GenerationOptions } from '../services/klingV4RunSettings';
-import { resolveGptImage2RunSettings, serializeGptImage2GenerationOptions, type GptImage2RunSettings } from '../services/gptImage2RunSettings';
+import { getKlingV45ImageDimensionsErrorCode, isKlingV45PromptWithinLimit, isKlingV45VideoModel } from '../services/klingV45Config';
+import { resolveKlingV45RunSettings, serializeKlingV45GenerationOptions } from '../services/klingV45RunSettings';
+import {
+  MUSE_VIDEO_2_MAX_COMBINED_INPUT_VIDEO_SECONDS,
+  MUSE_VIDEO_2_MIN_INPUT_VIDEO_SECONDS,
+  MUSE_VIDEO_2_REFERENCE_AUDIO_LIMIT,
+  MUSE_VIDEO_2_REFERENCE_IMAGE_LIMIT,
+  MUSE_VIDEO_2_REFERENCE_VIDEO_LIMIT,
+  getMuseVideo2PromptMaxLength,
+  hasMuseVideo2PromptMentions,
+  isMuseVideo2Model,
+  isMuseVideo2Variant,
+  resolveMuseVideo2Endpoint,
+} from '../services/museVideo2Config';
+import { resolveMuseVideo2RunSettings, serializeMuseVideo2GenerationOptions } from '../services/museVideo2RunSettings';
 import { resolveGptImage25RunSettings, serializeGptImage25GenerationOptions, type GptImage25RunSettings } from '../services/gptImage25RunSettings';
 import { TokenHubImageRequestError } from '../services/tokenHubImageService';
 import { isTokenHubImageModel, resolveTokenHubImageOperation, type TokenHubImageOperation } from '../services/tokenHubImageOperation';
@@ -63,11 +81,11 @@ import {
   GROK_IMAGINE_VIDEO_EDIT_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
-  INFINITALK_VIDEO_MODEL_ID,
   KLING_V3_CONTROL_VIDEO_MODEL_ID,
   KLING_V3_VIDEO_MODEL_ID,
   KLING_O3_VIDEO_EDIT_MODEL_ID,
   JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
+  isSeedance2VideoModel as isSeedance2ModelId,
   JIMENG_SEEDANCE_25_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE2_MODEL_VERSION_OPTIONS,
   JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
@@ -100,7 +118,6 @@ import {
   isGrokImagineVideoAspectRatioSelectionValue,
   isGrokImagineVideoDurationSelectionValue,
   isGrokImagineVideoResolutionSelectionValue,
-  isGptImage2EditModelId,
   isGptImage25Model,
   isKlingO3AspectRatioSelectionValue,
   isKlingO3DurationSelectionValue,
@@ -146,17 +163,12 @@ import {
   normalizeJimengSeedance25AspectRatio,
   normalizeJimengSeedance25Duration,
   normalizeJimengSeedance25Resolution,
-  getSeedreamTextToImageModelId,
   isFalImageModelId,
   isFalModelMode,
   isFalVideoModelId,
-  isSeedreamModelId,
-  isSeedreamV5LiteModelId,
-  isSeedreamV5ProModelId,
   normalizeKlingO3Variant as normalizeLegacyKlingO3Variant,
   normalizeFalModelId,
   type FalAspectRatioSelectionValue,
-  type FalGptImage2QualitySelectionValue,
   type FalImageModelId,
   type FalImageSizeSelectionValue,
   type FalModelId,
@@ -305,7 +317,15 @@ type UseGenerationArgs = {
   jimengCanvasDocumentName?: string;
 };
 
-type HandleGenerateOptions = {
+export type GenerationRunObserver = {
+  onJobQueued?: (jobId: string) => void;
+  onPlaced?: (payload: GenerationPlacedPayload) => void;
+  onError?: (message: UiMessage) => void;
+};
+
+export type HandleGenerateOptions = {
+  runObserver?: GenerationRunObserver;
+  keepsResultAfterDocumentChange?: boolean;
   fluxImageLayoutFrame?: CanvasRect;
   retryJobId?: string; // Existing queue row to replace during retry.
   resumeSeedanceJobId?: string;
@@ -505,7 +525,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     images,
     paths,
     videoNegativePrompt,
-    setError,
+    setError: reportError,
     setIsLoading,
     setFalJobs,
     setState,
@@ -562,6 +582,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
     klingV4Resolution,
     klingV4AspectRatio,
     klingV4Duration,
+    klingV45Resolution,
+    klingV45AspectRatio,
+    klingV45Duration,
+    museVideo2Variant,
+    museVideo2Resolution,
+    museVideo2AspectRatio,
+    museVideo2Duration,
     klingO3Variant,
     klingO3Duration,
     klingO3GenerateAudio,
@@ -581,10 +608,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     heygenEnableDynamicDuration,
     heygenDisableMusicTrack,
     heygenEnableSpeechEnhancement,
-    infinitalkResolution,
-    infinitalkSeed,
-    infinitalkAcceleration,
-    infinitalkDuration,
     grokImagineVideoDuration,
     grokImagineVideoResolution,
     grokImagineVideoAspectRatio,
@@ -639,12 +662,17 @@ export const useGeneration = (args: UseGenerationArgs) => {
     recraftColors,
     nanoBananaWebSearch,
     nanoBananaThinkingLevel,
-    gptImage2Quality,
+    nanoBanana3,
     seedream55Background, seedream55OutputFormat,
     gptImage26Quality, gptImage26Background, gptImage26ReasoningEffort, gptImage26OutputFormat, gptImage26FrameDurationMs, gptImage26FrameCount,
     gptImage25Quality,
-    ideogram45Quality,
-    ideogram45EditPrecision,
+    ideogram46Quality,
+    ideogram46EditPrecision,
+    ideogram46Background,
+    ideogram46PromptExpansion,
+    ideogram46AnnotationMode,
+    ideogram46ContextWindow,
+    ideogram46ContextWindowBox,
     gptImage25Background,
     gptImage25Variant,
     tokenHubGptImage25Quality,
@@ -676,8 +704,24 @@ export const useGeneration = (args: UseGenerationArgs) => {
   // Centralized generation orchestrator for both providers (Fal/Gemini) across text-to-image, edits, upscales, and video.
   const handleGenerate = useCallback(async (generationOverrideOrEvent?: GenerationInputs | SyntheticEvent, options: HandleGenerateOptions = {}) => {
     if (workspaceSignal?.aborted) return;
+    const runObserver = options.runObserver;
+    const queuedJobIds = new Set<string>();
+    const notifyQueued = (jobId: string) => {
+      if (queuedJobIds.has(jobId)) return;
+      queuedJobIds.add(jobId);
+      runObserver?.onJobQueued?.(jobId);
+    };
+    const notifyPlaced = (payload: GenerationPlacedPayload) => {
+      onGenerationPlaced?.(payload);
+      runObserver?.onPlaced?.(payload);
+    };
+    const setError: typeof reportError = (...args) => {
+      if (args[0] !== null) runObserver?.onError?.(args[0]);
+      reportError(...args);
+    };
     const originatingDocumentVersion = getCanvasDocument?.().version;
     const isOriginatingDocumentOpen = () => getCanvasDocument?.().version === originatingDocumentVersion;
+    const acceptsImageResult = options.keepsResultAfterDocumentChange ? () => true : isOriginatingDocumentOpen;
     const savedCanvasName = options.originalJimengCanvasDocumentName;
     const canvasJobDocumentName = savedCanvasName === undefined ? jimengCanvasDocumentName : savedCanvasName ?? undefined;
     const approveJimengCanvas: RequestJimengCanvasApproval = async job => {
@@ -705,15 +749,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const editToolForRun = isReplayableImageEditTool(generationOverride?.editTool)
       ? generationOverride.editTool
       : getDefaultImageEditTool(editAppModeForRun, tool); // Saved retry data should keep the original edit intent.
-    const editPathsForRun = Array.isArray(generationOverride?.editPaths)
-      ? clonePathsForRetry(generationOverride.editPaths)
-      : paths; // Saved retry data should keep the original edit strokes.
     const appendQueueJob = (jobs: FalQueueJob[], newJob: FalQueueJob): FalQueueJob[] => [
       ...jobs.filter(keepsJimengCanvasQueueRow),
       ...jobs.filter(job => !keepsJimengCanvasQueueRow(job)).slice(-9),
       newJob,
     ];
     const queueJob = (newJob: FalQueueJob) => {
+      notifyQueued(newJob.id);
       setFalJobs(prev => {
         if (retryJobId && prev.some(job => job.id === retryJobId)) {
           return prev.map(job => job.id === retryJobId ? newJob : job);
@@ -750,7 +792,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     };
     const reportImageFailure = (
       error: unknown, usingFal: boolean, imageJob: ReturnType<typeof startImageJob> | undefined,
-      isCurrent = isOriginatingDocumentOpen,
+      isCurrent = acceptsImageResult,
     ) => {
       if (workspaceSignal?.aborted || !isCurrent()) return;
       const message = error instanceof Error ? error.message : 'An unknown error occurred.';
@@ -768,14 +810,14 @@ export const useGeneration = (args: UseGenerationArgs) => {
       if (getSeedream55ModelProvider(imageJob?.modelId)) setError(displayMessage, imageJob?.modelId);
       else setError(displayMessage);
     };
-    const removeStaleImageJob = (job: ReturnType<typeof startImageJob> | undefined, isCurrent = isOriginatingDocumentOpen) => {
+    const removeStaleImageJob = (job: ReturnType<typeof startImageJob> | undefined, isCurrent = acceptsImageResult) => {
       if (job && !workspaceSignal?.aborted && !isCurrent()) {
         setFalJobs(jobs => jobs.flatMap(row => row.id !== job.id ? [row] : keepsJimengCanvasQueueRow(row)
           ? [{ ...row, status: 'FAILED', phase: 'failed', phaseMessage: 'Open the target canvas and choose Resume here.' }]
           : []));
       }
     };
-    const commitImagePlacement = ({ images: preparedImages, context, placeOn, isCurrent = isOriginatingDocumentOpen }: {
+    const commitImagePlacement = ({ images: preparedImages, context, placeOn, isCurrent = acceptsImageResult }: {
       images: CanvasImage[];
       context: GeneratedMediaDebugContext;
       placeOn: (canvasImages: readonly CanvasImage[]) => CanvasImage[];
@@ -787,7 +829,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       const mediaIds = preparedImages.map(image => image.id);
       const modelId = preparedImages[0].metadata?.generation?.modelId;
       logGeneratedMediaAppended(context, 'image', mediaIds);
-      onGenerationPlaced?.({
+      notifyPlaced({
         mediaIds, mediaType: 'image', modelLabel: context.modelLabel,
         ...(context.source !== 'google' && getSeedream55ModelProvider(modelId) ? { modelId } : {}),
       });
@@ -820,9 +862,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return;
     }
     const falModelModeForRun = requestedProviderForRun === 'qianwen' ? 'video'
-      : isSavedTokenHubImage ? 'image'
+      : isSavedTokenHubImage || isNanoBanana3Model(overrideModelId) ? 'image'
       : isFalModelMode(generationOverride?.modelMode) ? generationOverride.modelMode
-      : isKlingV4VideoModel(rawOverrideModelId) || isHappyWanVideoModel(rawOverrideModelId) ? 'video' : falModelMode;
+      : isFalVideoModelId(overrideModelId) ? 'video'
+      : isFalImageModelId(overrideModelId) ? 'image' : falModelMode;
     const falImageModelIdForRun = isFalImageModelId(overrideModelId) ? overrideModelId : falImageModelId;
     const isJimengOverrideModelId = overrideModelId === JIMENG_SEEDANCE_2_VIDEO_MODEL_ID
       || overrideModelId === JIMENG_SEEDANCE_25_VIDEO_MODEL_ID
@@ -845,6 +888,24 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return; // Check explicit saved ids before substitution, or the resolved model for provider-only reruns.
     }
     const falModelIdForRun: FalModelId = falModelModeForRun === 'video' ? falVideoModelIdForRun : falImageModelIdForRun;
+    if (isUnsupportedRemovedHailuoRun) {
+      setError('Hailuo 2.3 is no longer available and cannot be regenerated. Select a supported video model and create a new generation instead.');
+      return;
+    }
+    if (isUnsupportedRemovedOneToAllRun) {
+      setError('1-to-All Animate is no longer available and cannot be regenerated. Select a supported video model and create a new generation instead.');
+      return;
+    }
+    if (rawOverrideModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID) {
+      setError('Jimeng Multi-frame is retired. Select a supported video model to start a new generation.');
+      return;
+    }
+    const runsNamedModel = falModelIdForRun === overrideModelId
+      || (providerForcedVideoModelId !== null && isSeedance2ModelId(overrideModelId));
+    if (requestedProviderForRun !== 'google' && rawOverrideModelId && !runsNamedModel) {
+      setError({ key: 'generation.modelMismatch' });
+      return;
+    }
     if (generationOverride && isSeedream55LayerizeGeneration(generationOverride)) {
       let job: ReturnType<typeof startImageJob> | undefined;
       try {
@@ -872,8 +933,53 @@ export const useGeneration = (args: UseGenerationArgs) => {
       }
       return;
     }
+    if (apiProviderForRun === 'fal' && !isVideoRun && isNanoBanana3Model(falModelIdForRun)) {
+      let job: ReturnType<typeof startImageJob> | undefined;
+      try {
+        const operation = resolveNanoBanana3Operation({
+          request: generationOverride,
+          rawOverrideModelId,
+          prompt: trimmedPrompt,
+          userPrompt: trimmedUserPrompt,
+          settings: nanoBanana3,
+          numImages: falNumImages,
+          images,
+          primaryImageId,
+          selectedImageIds,
+          referenceImageIds,
+          sourceVideoId,
+          paths,
+          editAppMode: editAppModeForRun,
+          editTool: editToolForRun,
+          renderMessage: message => renderUiMessage(message, t),
+        });
+        if (operation.rasterInputsToConfirm.length > 0 && !confirmRasterCopies([...operation.rasterInputsToConfirm], operation.confirmLabel)) return;
+        const { generation } = operation;
+        const runningJob = startImageJob(generation, operation.jobPromptDescription);
+        job = runningJob;
+        setError(null);
+        const result = await awaitActive(() => operation.execute({
+          jobId: runningJob.id,
+          abortSignal: workspaceSignal,
+          onPhaseUpdate: runningJob.onPhaseUpdate,
+          onQueueUpdate: update => runningJob.onQueueUpdate(update.status === 'COMPLETED' ? { ...update, status: 'IN_PROGRESS' } : update),
+        }));
+        if (!commitImagePlacement({
+          images: result.images,
+          placeOn: result.placeOn,
+          context: { source: generation.provider, modelLabel: generation.modelLabel, jobId: runningJob.id, requestId: result.requestId },
+        })) return;
+        runningJob.complete(result.requestId, operation.phaseCompleteMessage, result.description);
+        onGenerationComplete?.();
+      } catch (error) {
+        reportImageFailure(error, Boolean(job), job);
+      } finally {
+        removeStaleImageJob(job);
+      }
+      return;
+    }
     const tokenHubModelForRun = isTokenHubImageModel(falModelIdForRun) ? falModelIdForRun : undefined;
-    const falOptionsOverride = generationOverride && (isNanoBananaEditModelId(falModelIdForRun) || isIdeogram45Model(falModelIdForRun) || isGptImage2EditModelId(falModelIdForRun) || isGptImage25Model(falModelIdForRun) || tokenHubModelForRun || isGptImage26Model(falModelIdForRun) || getSeedream55ModelProvider(falModelIdForRun))
+    const falOptionsOverride = generationOverride && (isNanoBananaEditModelId(falModelIdForRun) || isIdeogram46Model(falModelIdForRun) || isGptImage25Model(falModelIdForRun) || tokenHubModelForRun || isGptImage26Model(falModelIdForRun) || getSeedream55ModelProvider(falModelIdForRun))
       ? { ...getGenerationTransferOptionDefaults(falModelIdForRun, generationOverride.falOptions ?? {}), ...generationOverride.falOptions }
       : generationOverride?.falOptions ?? {};
     const rawFalImageSizeSelection = falOptionsOverride.imageSizeSelection ?? falImageSizeSelection;
@@ -959,8 +1065,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const wan27VideoAudioSettingForRun: Wan27VideoAudioSettingSelectionValue = wan27VideoAudioSettingOverride === 'auto' || wan27VideoAudioSettingOverride === 'origin'
       ? wan27VideoAudioSettingOverride
       : wan27VideoAudioSetting;
-    const hasMiniMaxH3GenerationOverride = Boolean(generationOverride) && falVideoModelIdForRun === MINIMAX_H3_VIDEO_MODEL_ID; // Saved and embedded H3 runs must not inherit the global bar.
-    const miniMaxH3VariantDefault: MiniMaxH3Variant = hasMiniMaxH3GenerationOverride ? 'reference' : miniMaxH3Variant; // Untouched H3 overrides match the embedded Reference default.
+    const hasMiniMaxH3GenerationOverride = Boolean(generationOverride) && falVideoModelIdForRun === MINIMAX_H3_VIDEO_MODEL_ID;
+    const miniMaxH3VariantDefault: MiniMaxH3Variant = hasMiniMaxH3GenerationOverride ? 'reference' : miniMaxH3Variant;
     const miniMaxH3VariantForRun: MiniMaxH3Variant = isMiniMaxH3Variant(falOptionsOverride.miniMaxH3Variant)
       ? falOptionsOverride.miniMaxH3Variant
       : miniMaxH3VariantDefault;
@@ -972,7 +1078,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       : miniMaxH3AspectRatioDefault;
     const miniMaxH3DurationForRun: MiniMaxH3DurationSelectionValue = isMiniMaxH3DurationSelectionValue(falOptionsOverride.miniMaxH3Duration)
       ? falOptionsOverride.miniMaxH3Duration
-      : hasMiniMaxH3GenerationOverride ? '5' : miniMaxH3Duration; // Embedded and saved overrides use the model default.
+      : hasMiniMaxH3GenerationOverride ? '5' : miniMaxH3Duration;
     const isHappyWanForRun = apiProviderForRun === 'fal' && falModelModeForRun === 'video' && isHappyWanVideoModel(falVideoModelIdForRun);
     const happyWanForRun = generationOverride
       ? resolveHappyWanSettings(
@@ -995,6 +1101,26 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isKlingV4VideoModelForRun = apiProviderForRun === 'fal' && falModelModeForRun === 'video' && isKlingV4VideoModel(falVideoModelIdForRun);
     const isKlingV4GenerateModeForRun = isKlingV4VideoModelForRun && klingV4VariantForRun === 'generate';
     const isKlingV4EditModeForRun = isKlingV4VideoModelForRun && klingV4VariantForRun === 'edit';
+    const klingV45SettingsInput = generationOverride ? falOptionsOverride : { klingV45Resolution, klingV45AspectRatio, klingV45Duration };
+    const klingV45SettingsForRun = resolveKlingV45RunSettings({
+      resolution: klingV45SettingsInput.klingV45Resolution,
+      aspectRatio: klingV45SettingsInput.klingV45AspectRatio,
+      duration: klingV45SettingsInput.klingV45Duration,
+    });
+    const isKlingV45VideoModelForRun = apiProviderForRun === 'fal' && falModelModeForRun === 'video' && isKlingV45VideoModel(falVideoModelIdForRun);
+    const museVideo2SettingsInput = generationOverride
+      ? falOptionsOverride
+      : { museVideo2Variant, museVideo2Resolution, museVideo2AspectRatio, museVideo2Duration };
+    const museVideo2SettingsForRun = resolveMuseVideo2RunSettings({
+      modelId: isMuseVideo2Variant(museVideo2SettingsInput.museVideo2Variant) ? undefined : rawOverrideModelId,
+      variant: museVideo2SettingsInput.museVideo2Variant,
+      resolution: museVideo2SettingsInput.museVideo2Resolution,
+      aspectRatio: museVideo2SettingsInput.museVideo2AspectRatio,
+      duration: museVideo2SettingsInput.museVideo2Duration,
+    });
+    const isMuseVideo2ModelForRun = apiProviderForRun === 'fal' && falModelModeForRun === 'video' && isMuseVideo2Model(falVideoModelIdForRun);
+    const isMuseVideo2GenerateModeForRun = isMuseVideo2ModelForRun && museVideo2SettingsForRun.variant === 'generate';
+    const isMuseVideo2ContinueModeForRun = isMuseVideo2ModelForRun && museVideo2SettingsForRun.variant === 'continue';
     const wanTargetResolutionForRun = falOptionsOverride.wanTargetResolution ?? wanTargetResolution;
     const wanCreativityForRun = falOptionsOverride.wanCreativity ?? wanCreativity;
     const wanAnimateVariantForRun = falOptionsOverride.wanAnimateVariant ?? wanAnimateVariant;
@@ -1017,10 +1143,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const heygenEndTimeOverride = typeof falOptionsOverride.heygenEndTime === 'number' && Number.isFinite(falOptionsOverride.heygenEndTime)
       ? Math.max(0, falOptionsOverride.heygenEndTime)
       : undefined;
-    const infinitalkResolutionForRun = falOptionsOverride.infinitalkResolution ?? infinitalkResolution;
-    const infinitalkSeedForRun = falOptionsOverride.infinitalkSeed ?? infinitalkSeed;
-    const infinitalkAccelerationForRun = falOptionsOverride.infinitalkAcceleration ?? infinitalkAcceleration;
-    const infinitalkDurationForRun = falOptionsOverride.infinitalkDuration ?? infinitalkDuration;
     const grokImagineVideoDurationForRun = isGrokImagineVideoDurationSelectionValue(falOptionsOverride.grokImagineVideoDuration)
       ? falOptionsOverride.grokImagineVideoDuration
       : grokImagineVideoDuration;
@@ -1064,7 +1186,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       : klingV3ControlOrientation;
     const volcengineOptionsOverride = generationOverride?.volcengineOptions ?? {};
     const jimengOptionsOverride = generationOverride?.jimengOptions ?? {};
-    const seedanceOptionsOverride = { ...falOptionsOverride, ...volcengineOptionsOverride, ...jimengOptionsOverride }; // Embedded bars store backend-specific Seedance settings in provider bags.
+    const seedanceOptionsOverride = { ...falOptionsOverride, ...volcengineOptionsOverride, ...jimengOptionsOverride };
     const rawSeedance2VariantForRun = isSeedance2Variant(seedanceOptionsOverride.seedance2Variant)
       ? seedanceOptionsOverride.seedance2Variant
       : seedance2Variant;
@@ -1126,11 +1248,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
         || (falVideoModelIdForRun === MINIMAX_H3_VIDEO_MODEL_ID && miniMaxH3VariantForRun === 'reference')
         || (falVideoModelIdForRun === FLUX_3_VIDEO_MODEL_ID && flux3ModePolicyForRun.inputKind === 'keyframe-images')
         || isKlingV4GenerateModeForRun
+        || isMuseVideo2GenerateModeForRun
+        || isMuseVideo2ContinueModeForRun
       )
       && !generationOverride; // Multimodal reference models merge selected media into ordered labels.
-    const infinitalkSeedValue = infinitalkSeedForRun === 'random'
-      ? undefined
-      : Number.isFinite(Number(infinitalkSeedForRun)) ? Number(infinitalkSeedForRun) : undefined;
     const basePrimaryImageIdForRun = generationOverride ? generationOverride.primaryImageId ?? null : primaryImageId;
     const shouldPreferSelectedStillImage = apiProviderForRun === 'fal'
       && falModelModeForRun === 'video'
@@ -1147,6 +1268,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? images.find(img => img.id === primaryImageIdForRun) || null
       : null;
     const activePrimary = isImageCanvasMedia(primaryImageForRun) ? primaryImageForRun : null;
+    const savedEditPaths = Array.isArray(generationOverride?.editPaths) ? generationOverride.editPaths : undefined;
+    const canvasEditPaths = savedEditPaths ?? paths;
+    const usesPicturePaths = Boolean(savedEditPaths) && generationOverride?.editPathSpace === 'picture';
+    const editPathsForRun = usesPicturePaths || !activePrimary ? clonePathsForRetry(canvasEditPaths) : toPicturePaths(canvasEditPaths, activePrimary);
     const baseReferenceImageIdsForRun = generationOverride ? generationOverride.referenceImageIds ?? [] : referenceImageIds;
     const baseReferenceVideoIdsForRun = generationOverride ? generationOverride.referenceVideoIds ?? [] : referenceVideoIds;
     const baseReferenceAudioIdsForRun = generationOverride ? generationOverride.referenceAudioIds ?? [] : referenceAudioIds;
@@ -1162,33 +1287,57 @@ export const useGeneration = (args: UseGenerationArgs) => {
     ); // A lone still stays a first frame unless references or prompt labels require the reference endpoint.
     const shouldMergeSavedKlingV4Primary = Boolean(generationOverride) && isKlingV4ReferenceModeForRun
       && baseReferenceImageIdsForRun.length + baseReferenceVideoIdsForRun.length === 0 && Boolean(primaryImageIdForRun);
+    const normalizedMuseVideo2Prompt = normalizeSeedanceReferencePromptMentions(trimmedPrompt);
+    const hasMuseVideo2ReferenceMentions = hasMuseVideo2PromptMentions(normalizedMuseVideo2Prompt);
+    const isMuseVideo2ReferenceModeForRun = isMuseVideo2GenerateModeForRun && (
+      baseReferenceImageIdsForRun.length > 0
+      || baseReferenceVideoIdsForRun.length > 0
+      || baseReferenceAudioIdsForRun.length > 0
+      || hasMuseVideo2ReferenceMentions
+      || (!generationOverride && (
+        selectedImageIds.length > 1
+        || selectedImageIds.some(id => {
+          const mediaType = images.find(image => image.id === id)?.mediaType;
+          return mediaType === 'video' || mediaType === 'audio';
+        })
+      ))
+    );
+    const shouldMergeSavedMuseVideo2Primary = Boolean(generationOverride) && isMuseVideo2ReferenceModeForRun
+      && baseReferenceImageIdsForRun.length + baseReferenceVideoIdsForRun.length + baseReferenceAudioIdsForRun.length === 0
+      && Boolean(primaryImageIdForRun);
     const {
       referenceImageIds: mergedReferenceImageIdsForRun,
       referenceVideoIds: mergedReferenceVideoIdsForRun,
-      referenceAudioIds: referenceAudioIdsForRun,
+      referenceAudioIds: mergedReferenceAudioIdsForRun,
     } = buildEffectiveSeedanceReferenceIds({
-      enabled: shouldMergeSeedanceReferenceIdsForRun || shouldMergeSavedKlingV4Primary
+      enabled: shouldMergeSeedanceReferenceIdsForRun || shouldMergeSavedKlingV4Primary || shouldMergeSavedMuseVideo2Primary
         || (!generationOverride && (happyWanHasReferencesForRun || happyWanUsesSourceForRun)),
       images,
-      selectedImageIds: shouldMergeSavedKlingV4Primary ? [primaryImageIdForRun!] : happyWanUsesSourceForRun ? [] : selectedImageIds,
+      selectedImageIds: shouldMergeSavedKlingV4Primary || shouldMergeSavedMuseVideo2Primary ? [primaryImageIdForRun!] : happyWanUsesSourceForRun ? [] : selectedImageIds,
       referenceImageIds: baseReferenceImageIdsForRun,
       referenceVideoIds: baseReferenceVideoIdsForRun,
       referenceAudioIds: baseReferenceAudioIdsForRun,
       orderedReferenceIds: generationOverride ? [] : seedanceReferenceOrderIds,
     });
-    const referenceImageIdsForRun = isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun ? []
+    const referenceImageIdsForRun = isKlingV45VideoModelForRun
+      || (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun)
+      || (isMuseVideo2GenerateModeForRun && !isMuseVideo2ReferenceModeForRun) ? []
       : isHappyWanForRun && generationOverride && happyWanHasReferencesForRun && activePrimary
         ? [activePrimary.id, ...mergedReferenceImageIdsForRun.filter(id => id !== activePrimary.id)]
         : mergedReferenceImageIdsForRun;
-    const elementImageIdsForRun = isKlingV4VideoModelForRun ? [] : generationOverride ? generationOverride.elementImageIds ?? [] : elementImageIds;
-    const videoLastFrameImageIdForRun = isKlingV4EditModeForRun ? null : generationOverride ? generationOverride.videoLastFrameImageId ?? null : videoLastFrameImageId;
-    const sourceVideoIdForRun = isKlingV4GenerateModeForRun || (isHappyWanForRun && !happyWanUsesSourceForRun) ? null
+    const elementImageIdsForRun = isKlingV4VideoModelForRun || isKlingV45VideoModelForRun || isMuseVideo2ModelForRun ? [] : generationOverride ? generationOverride.elementImageIds ?? [] : elementImageIds;
+    const videoLastFrameImageIdForRun = isKlingV4EditModeForRun || isMuseVideo2ModelForRun ? null : generationOverride ? generationOverride.videoLastFrameImageId ?? null : videoLastFrameImageId;
+    const sourceVideoIdForRun = isKlingV4GenerateModeForRun || isMuseVideo2GenerateModeForRun || (isHappyWanForRun && !happyWanUsesSourceForRun) ? null
       : (generationOverride ? generationOverride.sourceVideoId : sourceVideoId)
-        ?? ((isKlingV4EditModeForRun && !generationOverride || happyWanUsesSourceForRun) && primaryImageForRun?.mediaType === 'video'
+        ?? ((isKlingV4EditModeForRun && !generationOverride || isMuseVideo2ContinueModeForRun && !generationOverride || happyWanUsesSourceForRun) && primaryImageForRun?.mediaType === 'video'
           ? primaryImageForRun.id : null);
-    const referenceVideoIdsForRun = isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun ? []
-      : happyWanUsesSourceForRun ? mergedReferenceVideoIdsForRun.filter(id => id !== sourceVideoIdForRun)
+    const referenceVideoIdsForRun = (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun)
+      || (isMuseVideo2GenerateModeForRun && !isMuseVideo2ReferenceModeForRun) ? []
+      : happyWanUsesSourceForRun || isMuseVideo2ContinueModeForRun ? mergedReferenceVideoIdsForRun.filter(id => id !== sourceVideoIdForRun)
         : mergedReferenceVideoIdsForRun;
+    const referenceAudioIdsForRun = isMuseVideo2GenerateModeForRun && !isMuseVideo2ReferenceModeForRun
+      ? []
+      : mergedReferenceAudioIdsForRun;
     const sourceAudioIdForRun = generationOverride ? generationOverride.sourceAudioId ?? null : sourceAudioId;
     const flux3RunPlan = buildFlux3RunPlan({
       prompt: trimmedPrompt,
@@ -1225,15 +1374,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const usesGlobalLoadingLock = generationProviderForRun === 'google';
     const isVideoMode = generationProviderForRun !== 'google' && falModelModeForRun === 'video';
     const isSeedream55ModelForRun = (usingFal || usingVolcengineImage || usingJimengCanvasImage) && !isVideoMode && Boolean(getSeedream55ModelProvider(falModelIdForRun));
-    const isSeedreamModel = !isVideoMode && isSeedreamModelId(falModelIdForRun);
-    const normalizedFalImageSizeSelectionForRun = (isSeedreamV5LiteModelId(falModelIdForRun) || isSeedreamV5ProModelId(falModelIdForRun)) && falImageSizeSelectionForRun === 'default'
-      ? 'auto_2K'
-      : falImageSizeSelectionForRun; // Seedream 5 defaults to auto_2K instead of source-matching.
     const isNanoBananaModel = !isVideoMode && isNanoBananaEditModelId(falModelIdForRun);
-    const isGptImage2ModelForRun = !isVideoMode && isGptImage2EditModelId(falModelIdForRun);
     const isGptImage26ModelForRun = !isVideoMode && isGptImage26Model(falModelIdForRun);
     const isGptImage25ModelForRun = !isVideoMode && isGptImage25Model(falModelIdForRun);
-    const isIdeogram45ModelForRun = !isVideoMode && isIdeogram45Model(falModelIdForRun);
+    const isIdeogram46ModelForRun = !isVideoMode && isIdeogram46Model(falModelIdForRun);
     const isKrea3ModelForRun = !isVideoMode && isKrea3Model(falModelIdForRun);
     const isGrokImagineModel = !isVideoMode && falModelIdForRun === GROK_IMAGINE_IMAGE_MODEL_ID; // Grok text-to-image.
     const isFlux3ImageModelForRun = !isVideoMode && falModelIdForRun === FLUX_3_TEXT_TO_IMAGE_MODEL_ID;
@@ -1253,7 +1397,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isScailVideoModel = isVideoMode && falVideoModelIdForRun === SCAIL_VIDEO_MODEL_ID;
     const isLipsyncVideoModel = isVideoMode && falVideoModelIdForRun === SYNC_LIPSYNC_MODEL_ID;
     const isHeygenV3LipsyncVideoModel = isVideoMode && falVideoModelIdForRun === HEYGEN_V3_LIPSYNC_MODEL_ID;
-    const isInfinitalkVideoModel = isVideoMode && falVideoModelIdForRun === INFINITALK_VIDEO_MODEL_ID;
     const isGrokImagineVideoModel = isVideoMode && falVideoModelIdForRun === GROK_IMAGINE_VIDEO_MODEL_ID;
     const isGrokImagineVideoEditMode = isGrokImagineVideoModel && primaryImageForRun?.mediaType === 'video';
     const isVeo31VideoModelForRun = isVideoMode && falVideoModelIdForRun === VEO_31_IMAGE_TO_VIDEO_MODEL_ID;
@@ -1275,13 +1418,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isFalVideoInputMode = isWanVideoInputMode
       || isLipsyncVideoModel
       || isHeygenV3LipsyncVideoModel
-      || isInfinitalkVideoModel
       || isKlingV3ControlVideoModel
       || isVeo31ExtendMode
       || isScailVideoModel
       || isWan27EditModeForRun
       || isFlux3ExtendModeForRun
       || isKlingV4EditModeForRun
+      || isMuseVideo2ContinueModeForRun
       || happyWanUsesSourceForRun;
     const actualKlingModelId = isKlingVideoModel ? getKlingActualModelId(klingVariantForRun) : null;
     const actualKlingO3ModelId = isKlingO3VideoModel ? getKlingO3VideoEndpoint(klingO3VariantForRun) : null;
@@ -1298,10 +1441,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const isSeedance2ReferenceModeForRun = isAnySeedance2VideoModelForRun && seedance2VariantForRun === 'reference';
     const isSeedance25ReferenceModeForRun = (isFalSeedance25VideoModelForRun || isJimengSeedance25VideoModelForRun) && seedance25VariantForRun === 'reference';
     const isMiniMaxH3ReferenceModeForRun = isMiniMaxH3VideoModelForRun && miniMaxH3VariantForRun === 'reference';
-    const isMultimodalReferenceModeForRun = isSeedance2ReferenceModeForRun || isSeedance25ReferenceModeForRun || isMiniMaxH3ReferenceModeForRun || isFlux3KeyframesModeForRun || isKlingV4ReferenceModeForRun;
+    const isMultimodalReferenceModeForRun = isSeedance2ReferenceModeForRun || isSeedance25ReferenceModeForRun || isMiniMaxH3ReferenceModeForRun || isFlux3KeyframesModeForRun || isKlingV4ReferenceModeForRun || isMuseVideo2ReferenceModeForRun;
     const omitVideoPrimaryImage = isWan27ReferenceModeForRun || isMultimodalReferenceModeForRun
-      || isKlingV4EditModeForRun || happyWanHasReferencesForRun || happyWanUsesSourceForRun;
-    const shouldPersistReferenceInputsForRun = !isMiniMaxH3VideoModelForRun || isMiniMaxH3ReferenceModeForRun; // H3 Standard ignores references retained from Reference mode.
+      || isKlingV4EditModeForRun || isMuseVideo2ContinueModeForRun || happyWanHasReferencesForRun || happyWanUsesSourceForRun;
+    const shouldPersistReferenceInputsForRun = (!isMiniMaxH3VideoModelForRun || isMiniMaxH3ReferenceModeForRun) && !isKlingV45VideoModelForRun;
     const wan27AudioIdForRun = isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun ? sourceAudioIdForRun : null; // Wan 2.7 Smart supports optional audio.
     const videoDurationForRun: FalVideoDuration | undefined = isKlingVideoModel
       ? (falVideoDurationForRun === '10' ? '10' : '5')
@@ -1314,8 +1457,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const requestedImageKind = (overrideKind ? overrideKind === 'text_to_image' : !activePrimary || isRecraftV4ProModelForRun)
       ? 'text_to_image' : 'image_edit';
     let nanoBananaSettingsForRun: NanoBananaRunSettings | undefined;
-    let ideogram45SettingsForRun: Ideogram45RunSettings | undefined;
-    let gptImage2SettingsForRun: GptImage2RunSettings | undefined;
+    let ideogram46SettingsForRun: Ideogram46RunSettings | undefined;
     let gptImage26SettingsForRun: GptImage26RunSettings | undefined;
     let seedream55SettingsForRun: Seedream55RunSettings | undefined;
     let gptImage25SettingsForRun: GptImage25RunSettings | undefined;
@@ -1335,11 +1477,11 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? layoutAnchor ?? retryAnchor
       : undefined;
     let recraftSettingsForRun: RecraftRunSettings | undefined;
-    if (isSeedream55ModelForRun || (usingFal && (isKrea3ModelForRun || isNanoBananaModel || isIdeogram45ModelForRun || isGptImage2ModelForRun || isGptImage25ModelForRun || isGptImage26ModelForRun || isGrokImagineModel || isRecraftV4ProModelForRun))) {
+    if (isSeedream55ModelForRun || (usingFal && (isKrea3ModelForRun || isNanoBananaModel || isIdeogram46ModelForRun || isGptImage25ModelForRun || isGptImage26ModelForRun || isGrokImagineModel || isRecraftV4ProModelForRun))) {
       try {
         const commonRunInput = {
           kind: requestedImageKind,
-          imageSizeSelection: generationOverride ? falOptionsOverride.imageSizeSelection : normalizedFalImageSizeSelectionForRun,
+          imageSizeSelection: generationOverride ? falOptionsOverride.imageSizeSelection : falImageSizeSelectionForRun,
           numImages: generationOverride ? falOptionsOverride.numImages : falNumImagesForRun,
         } as const;
         const validation = generationOverride ? 'restore' : 'strict';
@@ -1351,19 +1493,39 @@ export const useGeneration = (args: UseGenerationArgs) => {
             webSearch: generationOverride ? falOptionsOverride.nanoBananaWebSearch : nanoBananaWebSearch,
             thinkingLevel: generationOverride ? falOptionsOverride.nanoBananaThinkingLevel : nanoBananaThinkingLevel,
           }, validation);
-        } else if (isIdeogram45ModelForRun) {
-          ideogram45SettingsForRun = resolveIdeogram45RunSettings({
+        } else if (isIdeogram46ModelForRun) {
+          const isLegacyIdeogram45Run = typeof rawOverrideModelId === 'string'
+            && (IDEOGRAM_46_LEGACY_MODEL_IDS as readonly string[]).includes(rawOverrideModelId);
+          const ideogramAnnotationModeForRun = (generationOverride
+            ? (generationOverride.falOptions?.ideogram46AnnotationMode ?? (isLegacyIdeogram45Run ? 'reference' : falOptionsOverride.ideogram46AnnotationMode))
+            : ideogram46AnnotationMode) ?? 'mask';
+          const ideogramHasMaskForRun = requestedImageKind === 'image_edit'
+            && hasIdeogram46MaskPaths(editToolForRun, editPathsForRun, ideogramAnnotationModeForRun);
+          const ideogramSourceDimensions = activePrimary
+            ? {
+                width: activePrimary.naturalWidth || activePrimary.width,
+                height: activePrimary.naturalHeight || activePrimary.height,
+              }
+            : undefined;
+          ideogram46SettingsForRun = resolveIdeogram46RunSettings({
             ...commonRunInput,
-            quality: generationOverride ? falOptionsOverride.ideogram45Quality : ideogram45Quality,
-            editPrecision: generationOverride ? falOptionsOverride.ideogram45EditPrecision : ideogram45EditPrecision,
-          }, validation);
-        } else if (isGptImage2ModelForRun) {
-          gptImage2SettingsForRun = resolveGptImage2RunSettings({
-            ...commonRunInput, quality: generationOverride ? falOptionsOverride.gptImage2Quality : gptImage2Quality,
+            quality: generationOverride
+              ? (generationOverride.falOptions?.ideogram46Quality ?? generationOverride.falOptions?.ideogram45Quality ?? falOptionsOverride.ideogram46Quality)
+              : ideogram46Quality,
+            editPrecision: generationOverride
+              ? (generationOverride.falOptions?.ideogram46EditPrecision ?? generationOverride.falOptions?.ideogram45EditPrecision ?? falOptionsOverride.ideogram46EditPrecision)
+              : ideogram46EditPrecision,
+            background: generationOverride ? falOptionsOverride.ideogram46Background : ideogram46Background,
+            enablePromptExpansion: generationOverride ? falOptionsOverride.ideogram46PromptExpansion : ideogram46PromptExpansion,
+            annotationMode: ideogramAnnotationModeForRun,
+            contextWindow: generationOverride ? falOptionsOverride.ideogram46ContextWindow : ideogram46ContextWindow,
+            contextWindowBox: generationOverride ? falOptionsOverride.ideogram46ContextWindowBox : ideogram46ContextWindowBox,
+            hasMask: ideogramHasMaskForRun,
+            sourceDimensions: ideogramSourceDimensions,
           }, validation);
         } else if (isSeedream55ModelForRun) {
           seedream55SettingsForRun = resolveSeedream55RunSettings(requestedImageKind, generationOverride ? falOptionsOverride : {
-            imageSizeSelection: normalizedFalImageSizeSelectionForRun,
+            imageSizeSelection: falImageSizeSelectionForRun,
             numImages: falNumImagesForRun,
             seedream55Background,
             seedream55OutputFormat,
@@ -1426,7 +1588,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             numImages: falNumImagesForRun,
             aspectRatioSelection: falAspectRatioSelectionForRun,
             resolutionSelection: falResolutionSelectionForRun,
-            imageSizeSelection: normalizedFalImageSizeSelectionForRun,
+            imageSizeSelection: falImageSizeSelectionForRun,
             tokenHubNanoBananaWebSearch,
             tokenHubNanoBananaThinkingLevel,
             tokenHubGptImage25Variant,
@@ -1441,33 +1603,30 @@ export const useGeneration = (args: UseGenerationArgs) => {
     }
     const isTextToImage = (tokenHubOperation?.kind ?? requestedImageKind) === 'text_to_image';
     const isWanPromptOptional = usingFal && isVideoMode && (isWanVisionEnhancerVideoModel || isWanAnimateVideoModel || (isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun && Boolean(activePrimary)));
-    const isKlingV3ControlPromptOptional = usingFal && isVideoMode && isKlingV3ControlVideoModel; // Kling Control v3 prompt is optional.
-    const isLipsyncPromptOptional = usingFal && isVideoMode && (isLipsyncVideoModel || isHeygenV3LipsyncVideoModel);
-    const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || isLipsyncPromptOptional))
-      && !(usingJimeng && isMultimodalReferenceModeForRun); // Dreamina multimodal prompts are optional.
-    const requiresVideoSourceImage = usingFal && isVideoMode && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV3VideoModel && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !isAnySeedance2VideoModelForRun && !isFalSeedance25VideoModelForRun && !isWan27VideoModelForRun && !isKlingO3VideoInputMode && !isFalVideoInputMode
+    const isKlingV3ControlPromptOptional = usingFal && isVideoMode && isKlingV3ControlVideoModel;
+    const isKlingV45PromptOptional = usingFal && isVideoMode && isKlingV45VideoModelForRun && (Boolean(activePrimary) || Boolean(videoLastFrameImageIdForRun));
+    const requiresAudioInput = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel;
+    const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || isKlingV45PromptOptional || requiresAudioInput))
+      && !(usingJimeng && isMultimodalReferenceModeForRun);
+    const requiresVideoSourceImage = usingFal && isVideoMode && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV45VideoModelForRun && !isMuseVideo2ModelForRun && !isKlingV3VideoModel && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !isAnySeedance2VideoModelForRun && !isFalSeedance25VideoModelForRun && !isWan27VideoModelForRun && !isKlingO3VideoInputMode && !isFalVideoInputMode
       && !(isGrokImagineVideoModel && isGrokImagineVideoEditMode);
     const generationKind: GenerationKind = overrideKind
-      ?? (isVideoMode ? 'video' : isTextToImage ? 'text_to_image' : isUpscaleModel ? 'upscale' : 'image_edit');
+      ?? (isVideoMode
+        ? 'video'
+        : isTextToImage
+          ? 'text_to_image'
+          : isUpscaleModel
+            ? 'upscale'
+            : 'image_edit');
 
     if (isUnsupportedLegacyKlingO1RefV2VRerun) {
       setError({ key: 'generation.videoModelRetired' });
       return;
     }
 
-    if (isUnsupportedRemovedHailuoRun) {
-      setError('Hailuo 2.3 is no longer available and cannot be regenerated. Select a supported video model and create a new generation instead.');
-      return;
-    }
-
-    if (isUnsupportedRemovedOneToAllRun) {
-      setError('1-to-All Animate is no longer available and cannot be regenerated. Select a supported video model and create a new generation instead.');
-      return;
-    }
-
-    if (rawOverrideModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID || isJimengMultiframeVideoModelForRun) {
+    if (isJimengMultiframeVideoModelForRun) {
       setError('Jimeng Multi-frame is retired. Select a supported video model to start a new generation.');
-      return; // Saved requests must not silently switch to a different paid model.
+      return;
     }
 
     if (requiresPrompt && !trimmedUserPrompt) {
@@ -1545,6 +1704,37 @@ export const useGeneration = (args: UseGenerationArgs) => {
       }
     }
 
+    if (isKlingV45VideoModelForRun) {
+      if ((primaryImageIdForRun && !activePrimary)
+        || (!generationOverride && selectedImageIds.some(id => !isImageCanvasMedia(images.find(image => image.id === id))))) {
+        setError({ key: 'generation.klingV45StillOnly' });
+        return;
+      }
+      if (trimmedUserPrompt && !isKlingV45PromptWithinLimit(trimmedUserPrompt)) {
+        setError({ key: 'generation.klingV45PromptLimit' });
+        return;
+      }
+      if (activePrimary) {
+        const startFrameError = getKlingV45ImageDimensionsErrorCode(activePrimary.naturalWidth || activePrimary.width, activePrimary.naturalHeight || activePrimary.height);
+        if (startFrameError) {
+          setError({ key: startFrameError === 'min_size' ? 'generation.klingV45StartMinSize' : 'generation.klingV45StartAspectRatio' });
+          return;
+        }
+      }
+      if (videoLastFrameImageIdForRun) {
+        const endFrame = images.find(image => image.id === videoLastFrameImageIdForRun);
+        if (!isImageCanvasMedia(endFrame)) {
+          setError({ key: 'generation.klingV45StillOnly' });
+          return;
+        }
+        const endFrameError = getKlingV45ImageDimensionsErrorCode(endFrame.naturalWidth || endFrame.width, endFrame.naturalHeight || endFrame.height);
+        if (endFrameError) {
+          setError({ key: endFrameError === 'min_size' ? 'generation.klingV45EndMinSize' : 'generation.klingV45EndAspectRatio' });
+          return;
+        }
+      }
+    }
+
     if (isKlingV4VideoModelForRun) {
       const hasUnsupportedAudio = baseReferenceAudioIdsForRun.length > 0 || referenceAudioIdsForRun.length > 0 || sourceAudioIdForRun
         || primaryImageForRun?.mediaType === 'audio'
@@ -1595,6 +1785,94 @@ export const useGeneration = (args: UseGenerationArgs) => {
       }
     }
 
+    if (isMuseVideo2ModelForRun) {
+      if (
+        referenceImageIdsForRun.length > MUSE_VIDEO_2_REFERENCE_IMAGE_LIMIT
+        || referenceVideoIdsForRun.length > MUSE_VIDEO_2_REFERENCE_VIDEO_LIMIT
+        || referenceAudioIdsForRun.length > MUSE_VIDEO_2_REFERENCE_AUDIO_LIMIT
+      ) {
+        setError({
+          key: 'model.status.refsLimit',
+          values: {
+            model: 'Muse Video 2',
+            images: MUSE_VIDEO_2_REFERENCE_IMAGE_LIMIT,
+            videos: MUSE_VIDEO_2_REFERENCE_VIDEO_LIMIT,
+            audios: MUSE_VIDEO_2_REFERENCE_AUDIO_LIMIT,
+          },
+        });
+        return;
+      }
+      if (
+        baseReferenceImageIdsForRun.some(id => !isImageCanvasMedia(images.find(image => image.id === id)))
+        || referenceImageIdsForRun.some(id => !isImageCanvasMedia(images.find(image => image.id === id)))
+        || baseReferenceVideoIdsForRun.some(id => images.find(image => image.id === id)?.mediaType !== 'video')
+        || referenceVideoIdsForRun.some(id => images.find(image => image.id === id)?.mediaType !== 'video')
+        || baseReferenceAudioIdsForRun.some(id => images.find(image => image.id === id)?.mediaType !== 'audio')
+        || referenceAudioIdsForRun.some(id => images.find(image => image.id === id)?.mediaType !== 'audio')
+      ) {
+        setError({ key: 'model.museVideo2.missingReference' });
+        return;
+      }
+      if (isMuseVideo2ContinueModeForRun) {
+        const continueSource = sourceVideoIdForRun
+          ? images.find(image => image.id === sourceVideoIdForRun && image.mediaType === 'video')
+          : undefined;
+        if (!continueSource) {
+          setError({ key: 'model.museVideo2.sourceRequired' });
+          return;
+        }
+        if (referenceVideoIdsForRun.length > 0) {
+          setError({ key: 'model.museVideo2.continueNoVideoRef' });
+          return;
+        }
+        const sourceDuration = getCanvasMediaDurationSeconds(continueSource);
+        if (sourceDuration !== null && sourceDuration < MUSE_VIDEO_2_MIN_INPUT_VIDEO_SECONDS) {
+          setError({ key: 'model.museVideo2.videoMinDuration' });
+          return;
+        }
+      } else {
+        if (!isMuseVideo2ReferenceModeForRun && primaryImageIdForRun && !activePrimary) {
+          setError({ key: 'model.museVideo2.missingStartImage' });
+          return;
+        }
+        const museVideoItems = referenceVideoIdsForRun
+          .map(id => images.find(image => image.id === id))
+          .filter((item): item is CanvasImage => Boolean(item && item.mediaType === 'video'));
+        const durations = museVideoItems.map(getCanvasMediaDurationSeconds);
+        if (durations.some(duration => duration !== null && duration < MUSE_VIDEO_2_MIN_INPUT_VIDEO_SECONDS)) {
+          setError({ key: 'model.museVideo2.videoMinDuration' });
+          return;
+        }
+        const combinedDuration = durations.reduce<number>((sum, duration) => sum + (duration ?? 0), 0);
+        if (combinedDuration > MUSE_VIDEO_2_MAX_COMBINED_INPUT_VIDEO_SECONDS) {
+          setError({ key: 'model.museVideo2.videoCombinedDuration' });
+          return;
+        }
+      }
+      const museEndpoint = resolveMuseVideo2Endpoint({
+        variant: museVideo2SettingsForRun.variant,
+        hasStartImage: Boolean(!isMuseVideo2ReferenceModeForRun && !isMuseVideo2ContinueModeForRun && activePrimary),
+        referenceImageCount: referenceImageIdsForRun.length,
+        referenceVideoCount: referenceVideoIdsForRun.length,
+        referenceAudioCount: referenceAudioIdsForRun.length,
+        hasPromptMentions: hasMuseVideo2ReferenceMentions,
+      });
+      const promptMaxLength = getMuseVideo2PromptMaxLength(museEndpoint);
+      if (normalizedMuseVideo2Prompt.length > promptMaxLength) {
+        setError({ key: 'model.museVideo2.promptLength', values: { max: promptMaxLength } });
+        return;
+      }
+      const promptMentionError = getSeedanceReferencePromptMentionError(normalizedMuseVideo2Prompt, {
+        imageCount: referenceImageIdsForRun.length,
+        videoCount: isMuseVideo2ContinueModeForRun ? 1 : referenceVideoIdsForRun.length,
+        audioCount: referenceAudioIdsForRun.length,
+      }, 'Muse Video 2');
+      if (promptMentionError) {
+        setError(promptMentionError);
+        return;
+      }
+    }
+
     if (usingFal && isVideoMode && isWanAnimateVideoModel && !activePrimary) {
       setError({ key: 'generation.replaceCharacter' });
       return;
@@ -1609,19 +1887,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return;
     }
 
-    const requiresAudioInput = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel || isInfinitalkVideoModel;
-
     if (usingFal && isVideoMode && requiresAudioInput) {
       if (!sourceVideoIdForRun) {
-        setError(isInfinitalkVideoModel
-          ? 'Select a video on the canvas to drive Infinitalk.'
-          : 'Select a video on the canvas to lip sync.');
+        setError({ key: 'model.status.lipsyncVideo' });
         return;
       }
       if (!sourceAudioIdForRun) {
-        setError(isInfinitalkVideoModel
-          ? 'Select an audio clip on the canvas for Infinitalk.'
-          : 'Select an audio clip on the canvas for lip sync audio.');
+        setError({ key: 'model.status.lipsyncAudio' });
         return;
       }
     }
@@ -1660,7 +1932,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
       const baseModelLabel = getFalModelLabel(falModelIdForRun);
       const klingO3VariantLabel = klingO3VariantForRun === 'edit' ? 'Edit' : 'Reference';
       const veo31VariantLabel = veo31VariantForRun === 'extend' ? 'Extend' : 'i2v/FFLF';
-      const jobModelLabel = isKlingV4VideoModelForRun
+      const jobModelLabel = isMuseVideo2ModelForRun
+        ? `${baseModelLabel} ${isMuseVideo2ContinueModeForRun ? 'Continue' : 'Generate'}`
+        : isKlingV4VideoModelForRun
         ? `${baseModelLabel} ${isKlingV4EditModeForRun ? 'Edit' : 'Generate'}`
         : isKlingVideoModel
           ? `${baseModelLabel} ${klingVariantForRun === 'pro' ? 'Pro' : 'Standard'}`
@@ -1705,7 +1979,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           seedance2Resolution: seedance2ResolutionForRun,
           seedance2Duration: seedance2DurationWideForRun,
           seedance2CameraFixed: seedance2CameraFixedForRun,
-        }, Boolean(activePrimary)); // Retry, embedded, and live first-frame requests share the same final provider clamps.
+        }, Boolean(activePrimary));
         const seedance2VolcengineDurationForRun = safeVolcengineSettings.seedance2Duration;
         const jimengSeedance25AspectRatioForRun = normalizeJimengSeedance25AspectRatio(seedance25AspectRatioForRun); // Persist provider-valid values for retries and snapshots.
         const jimengSeedance25DurationForRun = normalizeJimengSeedance25Duration(seedance25DurationForRun);
@@ -2149,6 +2423,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
           )));
           if (!canvasVideo) completeVideoJob();
 
+          const lastFrameTaskId = arkSettings.returnLastFrame && !canvasVideo && isArkIdentifier(videoResult.requestId) ? videoResult.requestId : undefined;
+          const lastFrameMetadata = lastFrameTaskId ? { volcengineLastFrameTaskId: lastFrameTaskId } : {};
+
           try {
             if (canvasVideo && !isOriginatingDocumentOpen()) throw new Error('Open the target canvas and choose Resume here.');
             if (canvasVideo && (getCanvasDocument?.().images ?? images).some(image => image.id === canvasVideo.id)) {
@@ -2238,6 +2515,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                 source: 'generated',
                 modelLabel: jobModelLabel,
                 prompt: seedancePromptForRun,
+                ...lastFrameMetadata,
                 generation: {
                   ...localSeedanceRetryInputs,
                   url: videoResult.videoUrl,
@@ -2252,23 +2530,22 @@ export const useGeneration = (args: UseGenerationArgs) => {
               throw new Error('Open the target canvas and choose Resume here.');
             }
             setState(prev => {
-              if (!jimengCanvasModel) return { ...prev, images: [...prev.images, newVideo] };
-              if (!isOriginatingDocumentOpen() || prev.images.some(image => image.id === newVideo.id)) return prev;
+              if (jimengCanvasModel && (!isOriginatingDocumentOpen() || prev.images.some(image => image.id === newVideo.id))) return prev;
               const placement = findNonOverlappingPlacement(prev.images, displayWidth, displayHeight, newVideo.x, newVideo.y);
               return { ...prev, images: [...prev.images, { ...newVideo, ...placement }] };
             });
             logGeneratedMediaAppended(debugContext, 'video', [newVideo.id]);
-            onGenerationPlaced?.({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
+            notifyPlaced({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
             if (canvasVideo) completeVideoJob();
             if (arkSettings.returnLastFrame && 'lastFrameUrl' in videoResult && videoResult.lastFrameUrl) {
               try {
                 const frame = await downloadVolcengineLastFrame(videoResult.lastFrameUrl, workspaceSignal);
                 if (getCanvasDocument?.().version === originatingDocumentVersion) setState(prev => {
                   const video = prev.images.find(image => image.id === newVideo.id);
-                  if (!video || getCanvasDocument?.().version !== originatingDocumentVersion) return prev;
+                  if (!video || getCanvasDocument?.().version !== originatingDocumentVersion || (lastFrameTaskId && hasVolcengineLastFrame(prev.images, lastFrameTaskId))) return prev;
                   const { maxX, minY } = getImageBounds(video);
                   const position = findNonOverlappingPlacement(prev.images, frame.width, frame.height, maxX + 20, minY);
-                  return { ...prev, images: [...prev.images, { ...frame, ...position }] };
+                  return { ...prev, images: [...prev.images, { ...frame, ...position, metadata: { source: 'generated', ...frame.metadata, ...lastFrameMetadata } }] };
                 });
               } catch (error) {
                 if (!workspaceSignal?.aborted && getCanvasDocument?.().version === originatingDocumentVersion) {
@@ -2313,7 +2590,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
 
       const falJobId = retryJobId ?? crypto.randomUUID();
 
-      let videoPromptForRequest = isKlingV4VideoModelForRun ? normalizedKlingV4Prompt : trimmedPrompt;
+      let videoPromptForRequest = isMuseVideo2ModelForRun
+        ? normalizedMuseVideo2Prompt
+        : isKlingV4VideoModelForRun ? normalizedKlingV4Prompt : trimmedPrompt;
       // Start from the retry overrides; refined below by HeyGen clip-intent extraction so retry
       // inputs and saved metadata always reflect the timing the request actually used.
       let heygenStartTimeForRequest = heygenStartTimeOverride;
@@ -2331,6 +2610,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
         ...(isKlingVideoModel ? { klingVariant: klingVariantForRun } : {}),
         ...(isHappyWanForRun ? { happyWan: happyWanForRun } : {}),
         ...(isKlingV4VideoModelForRun ? serializeKlingV4GenerationOptions(klingV4SettingsForRun) : {}),
+        ...(isKlingV45VideoModelForRun ? serializeKlingV45GenerationOptions(klingV45SettingsForRun) : {}),
+        ...(isMuseVideo2ModelForRun ? serializeMuseVideo2GenerationOptions(museVideo2SettingsForRun) : {}),
         ...(isKlingV3VideoModel ? {
           klingV3Duration: klingV3DurationForRun,
           klingV3GenerateAudio: klingV3GenerateAudioForRun,
@@ -2371,12 +2652,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
           heygenTimingResolved: heygenTimingResolvedForRequest,
           ...(heygenStartTimeForRequest !== undefined ? { heygenStartTime: heygenStartTimeForRequest } : {}),
           ...(heygenEndTimeForRequest !== undefined ? { heygenEndTime: heygenEndTimeForRequest } : {}),
-        } : {}),
-        ...(isInfinitalkVideoModel ? {
-          infinitalkResolution: infinitalkResolutionForRun,
-          infinitalkSeed: infinitalkSeedForRun,
-          infinitalkAcceleration: infinitalkAccelerationForRun,
-          infinitalkDuration: infinitalkDurationForRun,
         } : {}),
         ...(isGrokImagineVideoModel ? {
           grokImagineVideoDuration: grokImagineVideoDurationForRun,
@@ -2450,10 +2725,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
         ...(shouldPersistReferenceInputsForRun && referenceVideoIdsForRun.length ? { referenceVideoIds: referenceVideoIdsForRun } : {}),
         ...(shouldPersistReferenceInputsForRun && referenceAudioIdsForRun.length ? { referenceAudioIds: referenceAudioIdsForRun } : {}),
         ...(elementImageIdsForRun.length ? { elementImageIds: elementImageIdsForRun } : {}),
-        ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && !happyWanHasReferencesForRun && !happyWanUsesSourceForRun && activePrimary?.metadata?.generation?.originalSourceImageId
+        ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && !(isMuseVideo2ModelForRun && (isMuseVideo2ReferenceModeForRun || isMuseVideo2ContinueModeForRun)) && !happyWanHasReferencesForRun && !happyWanUsesSourceForRun && activePrimary?.metadata?.generation?.originalSourceImageId
           ? { originalSourceImageId: activePrimary.metadata.generation.originalSourceImageId }
           : primaryImageIdForRun && !omitVideoPrimaryImage ? { originalSourceImageId: primaryImageIdForRun } : {}),
-        ...(!isKlingV4VideoModelForRun || videoLastFrameImageIdForRun ? { videoLastFrameImageId: videoLastFrameImageIdForRun } : {}),
+        ...(!isKlingV4VideoModelForRun && !isMuseVideo2ModelForRun || videoLastFrameImageIdForRun ? { videoLastFrameImageId: videoLastFrameImageIdForRun } : {}),
         ...((isKlingO3VideoInputMode || isFalVideoInputMode) && sourceVideoIdForRun ? { sourceVideoId: sourceVideoIdForRun } : {}),
         ...(sourceAudioIdForRun || wan27AudioIdForRun ? { sourceAudioId: sourceAudioIdForRun ?? wan27AudioIdForRun ?? undefined } : {}),
         falOptions: buildVideoFalOptionsForRun(),
@@ -2471,6 +2746,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         )));
       }; // Persist refinements made after upload progress creates the queue row.
       const handleFalPhaseUpdate = (update: FalPhaseUpdate) => {
+        notifyQueued(falJobId);
         const wasJobQueued = jobQueued;
         if (!jobQueued) {
           jobQueued = true;
@@ -2747,13 +3023,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
           }
         }
 
-        const videoSourceImage = happyWanHasReferencesForRun ? null : ((isFalSeedance2VideoModelForRun || isFalSeedance25VideoModelForRun || isMiniMaxH3VideoModelForRun || isFlux3KeyframesModeForRun || isKlingV4VideoModelForRun) && (!activePrimary || isMultimodalReferenceModeForRun)) || isWan27ReferenceModeForRun
+        const videoSourceImage = happyWanHasReferencesForRun ? null : ((isFalSeedance2VideoModelForRun || isFalSeedance25VideoModelForRun || isMiniMaxH3VideoModelForRun || isFlux3KeyframesModeForRun || isKlingV4VideoModelForRun || isMuseVideo2ModelForRun) && (!activePrimary || isMultimodalReferenceModeForRun)) || isWan27ReferenceModeForRun
           ? null
           : (isWanAnimateVideoModel || isKlingV3ControlVideoModel || isScailVideoModel)
             ? activePrimary?.element as HTMLImageElement
             : (isKlingO3VideoInputMode || isFalVideoInputMode || isGrokImagineVideoEditMode) ? null : (activePrimary?.element as HTMLImageElement | undefined) ?? null;
         const referenceImageCanvasItemsForRun = isSeedance2ReferenceModeForRun || isSeedance25ReferenceModeForRun || isMiniMaxH3ReferenceModeForRun ? seedanceReferenceImageCanvasItems
-          : (isHappyWanForRun || isMultimodalReferenceModeForRun || isKlingV4EditModeForRun || isKlingO3VideoModel || isWan27ReferenceModeForRun || isWan27EditModeForRun) ? referenceImageIdsForRun
+          : (isHappyWanForRun || isMultimodalReferenceModeForRun || isKlingV4EditModeForRun || isMuseVideo2ContinueModeForRun || isKlingO3VideoModel || isWan27ReferenceModeForRun || isWan27EditModeForRun) ? referenceImageIdsForRun
           .map(id => images.find(img => img.id === id))
           .filter(isImageCanvasMedia) : [];
         const referenceImagesForRun = referenceImageCanvasItemsForRun.map(image => image.element);
@@ -2816,7 +3092,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           }
         }
         let videoTailImage: (CanvasImage & { element: HTMLImageElement }) | null = null;
-        const supportsTailFrame = (isHappyWanForRun && !happyWanUsesSourceForRun) || (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun) || (isKlingVideoModel && klingVariantForRun === 'pro') || isKlingV3VideoModel || isKlingO3ReferenceMode || isVeo31TailCapable || isFlux3FflfModeForRun || (isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun) || isSeedance15VideoModel || (isFalSeedance2VideoModelForRun && seedance2VariantForRun === 'smart') || (isFalSeedance25VideoModelForRun && seedance25VariantForRun === 'smart') || (isMiniMaxH3VideoModelForRun && miniMaxH3VariantForRun === 'standard'); // Allow end-frame input for tail-capable variants.
+        const supportsTailFrame = (isHappyWanForRun && !happyWanUsesSourceForRun) || (isKlingV4GenerateModeForRun && !isKlingV4ReferenceModeForRun) || isKlingV45VideoModelForRun || (isKlingVideoModel && klingVariantForRun === 'pro') || isKlingV3VideoModel || isKlingO3ReferenceMode || isVeo31TailCapable || isFlux3FflfModeForRun || (isWan27VideoModelForRun && !isWan27ReferenceModeForRun && !isWan27EditModeForRun) || isSeedance15VideoModel || (isFalSeedance2VideoModelForRun && seedance2VariantForRun === 'smart') || (isFalSeedance25VideoModelForRun && seedance25VariantForRun === 'smart') || (isMiniMaxH3VideoModelForRun && miniMaxH3VariantForRun === 'standard'); // Allow end-frame input for tail-capable variants.
         if (!resumeQianwenTaskId && supportsTailFrame && videoLastFrameImageIdForRun) {
           const tailFrame = images.find(img => img.id === videoLastFrameImageIdForRun);
           if (!isImageCanvasMedia(tailFrame)) {
@@ -2898,15 +3174,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
                   ? 'Select a video on the canvas to drive Scail.'
                   : isKlingV3ControlVideoModel
                     ? 'Select a motion driver video on the canvas.'
-                    : isWan27EditModeForRun
-                      ? 'Select a video on the canvas to edit.'
-                      : isLipsyncVideoModel || isHeygenV3LipsyncVideoModel
-                        ? 'Select a video on the canvas to lip sync.'
-                        : isInfinitalkVideoModel
-                          ? 'Select a video on the canvas to drive Infinitalk.'
-                          : isGrokImagineVideoEditMode
-                            ? 'Select a video on the canvas to edit.'
-                            : 'Select a video on the canvas to edit.');
+                    : requiresAudioInput
+                      ? t('model.status.lipsyncVideo')
+                      : 'Select a video on the canvas to edit.');
           }
           if (sourceVideo && isWanVisionEnhancerVideoModel) {
             const durationSeconds = await awaitActive(async () => resolveOptionalCanvasMediaDurationSeconds(sourceVideo));
@@ -2935,7 +3205,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             }));
             setToastMessage(null);
           }
-        } else if (!activePrimary && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV3VideoModel && !isWan27VideoModelForRun && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !(isFalSeedance2VideoModelForRun && (seedance2VariantForRun === 'smart' || isSeedance2ReferenceModeForRun)) && !isFalSeedance25VideoModelForRun) {
+        } else if (!activePrimary && !isHappyWanForRun && !isKlingV4VideoModelForRun && !isKlingV45VideoModelForRun && !isMuseVideo2ModelForRun && !isKlingV3VideoModel && !isWan27VideoModelForRun && !isMiniMaxH3VideoModelForRun && !isFlux3VideoModelForRun && !(isFalSeedance2VideoModelForRun && (seedance2VariantForRun === 'smart' || isSeedance2ReferenceModeForRun)) && !isFalSeedance25VideoModelForRun) {
           throw new Error('Unable to find the starting frame for this video.');
         }
 
@@ -2947,9 +3217,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           if (!sourceAudio) {
             throw new Error(isWan27VideoModelForRun
               ? 'Select an audio clip on the canvas for Wan 2.7.'
-              : isInfinitalkVideoModel
-                ? 'Select an audio clip on the canvas for Infinitalk.'
-                : 'Select an audio clip on the canvas for lip sync.');
+              : t('model.status.lipsyncAudio'));
           }
           if (!sourceAudio.file) {
             throw new Error('The selected audio does not have a file to upload.');
@@ -2988,7 +3256,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
 
         const klingV4ReferenceVideoFilesForRun = isKlingV4ReferenceModeForRun
           ? referenceVideoIdsForRun.map(id => images.find(image => image.id === id)!.file)
-          : []; // Fal materializes restored files inside its bounded reference upload pool.
+          : [];
+        const museVideo2ReferenceVideoFilesForRun = isMuseVideo2ReferenceModeForRun
+          ? referenceVideoIdsForRun.map(id => images.find(image => image.id === id)!.file)
+          : [];
+        const museVideo2ReferenceAudioFilesForRun = isMuseVideo2ReferenceModeForRun || isMuseVideo2ContinueModeForRun
+          ? referenceAudioIdsForRun.map(id => images.find(image => image.id === id)!.file)
+          : [];
         const seedanceReferenceVideoFilesForRun = isMultimodalReferenceModeForRun
           ? isFalSeedance25VideoModelForRun
             ? seedanceReferenceVideoCanvasItems.map(img => img.file) // Fal materializes these lazily inside its bounded upload pool.
@@ -3109,6 +3383,23 @@ export const useGeneration = (args: UseGenerationArgs) => {
             ...(isKlingV4ReferenceModeForRun ? { referenceVideos: klingV4ReferenceVideoFilesForRun } : {}),
             ...(isKlingV4EditModeForRun ? { sourceVideoUrl: sourceVideoUrlForRequest } : {}),
           } : {}),
+          ...(isKlingV45VideoModelForRun ? {
+            klingV45Resolution: klingV45SettingsForRun.resolution,
+            klingV45AspectRatio: klingV45SettingsForRun.aspectRatio,
+            klingV45Duration: klingV45SettingsForRun.duration,
+          } : {}),
+          ...(isMuseVideo2ModelForRun ? {
+            museVideo2Variant: museVideo2SettingsForRun.variant,
+            museVideo2Resolution: museVideo2SettingsForRun.resolution,
+            museVideo2AspectRatio: museVideo2SettingsForRun.aspectRatio,
+            museVideo2Duration: museVideo2SettingsForRun.duration,
+            ...(isMuseVideo2ReferenceModeForRun || isMuseVideo2ContinueModeForRun ? {
+              referenceImages: referenceImagesForRun,
+              referenceAudios: museVideo2ReferenceAudioFilesForRun,
+            } : {}),
+            ...(isMuseVideo2ReferenceModeForRun ? { referenceVideos: museVideo2ReferenceVideoFilesForRun } : {}),
+            ...(isMuseVideo2ContinueModeForRun ? { sourceVideoUrl: sourceVideoUrlForRequest } : {}),
+          } : {}),
           ...(isScailVideoModel ? {
             sourceVideoUrl: sourceVideoUrlForRequest,
           } : {}),
@@ -3170,14 +3461,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
             heygenEnableSpeechEnhancement: heygenEnableSpeechEnhancementForRun,
             ...(heygenStartTimeForRequest !== undefined ? { heygenStartTime: heygenStartTimeForRequest } : {}),
             ...(heygenEndTimeForRequest !== undefined ? { heygenEndTime: heygenEndTimeForRequest } : {}),
-          } : {}),
-          ...(isInfinitalkVideoModel ? {
-            sourceVideoUrl: sourceVideoUrlForRequest,
-            sourceAudioUrl: sourceAudioUrlForRequest,
-            resolution: infinitalkResolutionForRun,
-            ...(infinitalkSeedValue !== undefined ? { seed: infinitalkSeedValue } : {}),
-            acceleration: infinitalkAccelerationForRun,
-            infinitalkDuration: infinitalkDurationForRun,
           } : {}),
           ...(isGrokImagineVideoModel ? {
             grokImagineVideoDuration: grokImagineVideoDurationForRun,
@@ -3378,6 +3661,8 @@ export const useGeneration = (args: UseGenerationArgs) => {
             || (isFalSeedance25VideoModelForRun && seedance25GenerateAudioForRun)
             || isMiniMaxH3VideoModelForRun
             || isKlingV4VideoModelForRun
+            || isKlingV45VideoModelForRun
+            || isMuseVideo2ModelForRun
             || (isHappyWanForRun && happyWanForRun.audio)
             || (isFlux3VideoModelForRun && flux3GenerateAudioForRun); // Saved audio settings cover browsers without track introspection.
 
@@ -3412,15 +3697,16 @@ export const useGeneration = (args: UseGenerationArgs) => {
                 ...(shouldPersistReferenceInputsForRun && referenceVideoIdsForRun.length ? { referenceVideoIds: referenceVideoIdsForRun } : {}),
                 ...(shouldPersistReferenceInputsForRun && referenceAudioIdsForRun.length ? { referenceAudioIds: referenceAudioIdsForRun } : {}),
                 ...(elementImageIdsForRun.length ? { elementImageIds: elementImageIdsForRun } : {}),
-                ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && !happyWanHasReferencesForRun && !happyWanUsesSourceForRun && activePrimary?.metadata?.generation?.originalSourceImageId
+                ...(!(isKlingV4VideoModelForRun && (isKlingV4ReferenceModeForRun || isKlingV4EditModeForRun)) && !(isMuseVideo2ModelForRun && (isMuseVideo2ReferenceModeForRun || isMuseVideo2ContinueModeForRun)) && !happyWanHasReferencesForRun && !happyWanUsesSourceForRun && activePrimary?.metadata?.generation?.originalSourceImageId
                   ? { originalSourceImageId: activePrimary.metadata.generation.originalSourceImageId }
                   : primaryImageIdForRun && !omitVideoPrimaryImage ? { originalSourceImageId: primaryImageIdForRun } : {}),
                 ...(videoLastFrameIdForMetadata ? { videoLastFrameImageId: videoLastFrameIdForMetadata } : {}),
                 ...((isKlingO3VideoInputMode || isFalVideoInputMode) && sourceVideoIdForRun ? { sourceVideoId: sourceVideoIdForRun } : {}),
                 ...(sourceAudioIdForMetadata ? { sourceAudioId: sourceAudioIdForMetadata } : {}),
                 falOptions: buildVideoFalOptionsForRun(),
-                ...(isFalSeedance25VideoModelForRun && seedance25DraftForRun && 'draftId' in videoResult && videoResult.draftId
-                  ? { seedanceDraft: createSeedanceDraft('fal', videoResult.draftId, falVideoSubmittedAt) }
+                ...(((isFalSeedance25VideoModelForRun && seedance25DraftForRun) || (isKlingV45VideoModelForRun && klingV45SettingsForRun.resolution === '480p'))
+                  && 'draftId' in videoResult && videoResult.draftId
+                  ? { seedanceDraft: createSeedanceDraft('fal', videoResult.draftId, falVideoSubmittedAt, videoResult.draftExpiresAt) }
                   : {}),
               },
             },
@@ -3433,7 +3719,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           }
           setState(prev => ({
             ...prev,
-            images: [...prev.images, newVideo],
+            images: [...prev.images, { ...newVideo, ...findNonOverlappingPlacement(prev.images, displayWidth, displayHeight, newVideo.x, newVideo.y) }],
           }));
           logGeneratedMediaAppended(debugContext, 'video', [newVideo.id]);
           setFalJobs(prev => prev.map(job => {
@@ -3452,7 +3738,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
               updatedAt: Date.now(),
             };
           }));
-          onGenerationPlaced?.({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
+          notifyPlaced({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
           // Let autosave know a generation completed successfully.
           onGenerationComplete?.();
         } catch (loadErr) {
@@ -3527,12 +3813,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const tracksImageJob = usingFal || usingTokenHub || usingVolcengineImage || usingJimengCanvasImage;
     const generationModelLabel = tracksImageJob ? getFalModelLabel(falModelIdForRun) : 'Google Gemini';
     const shouldValidateFalOptions = (usingFal || usingTokenHub)
-      && (isSeedreamModel || isNanoBananaModel || isGrokImagineModel || isGptImage2ModelForRun || isGptImage25ModelForRun || usingTokenHub || isGptImage26ModelForRun || isIdeogram45ModelForRun || isSeedream55ModelForRun);
-    const falNumImageMaxForRun = getFalNumImageMaxForModel(falModelIdForRun); // Read output cap from active model.
-    const resolvedImageSettings = krea3SettingsForRun ?? nanoBananaSettingsForRun ?? ideogram45SettingsForRun ?? gptImage2SettingsForRun ?? gptImage25SettingsForRun ?? tokenHubOperation ?? gptImage26SettingsForRun ?? grokImageSettingsForRun
+      && (isNanoBananaModel || isGrokImagineModel || isGptImage25ModelForRun || usingTokenHub || isGptImage26ModelForRun || isIdeogram46ModelForRun || isSeedream55ModelForRun);
+    const falNumImageMaxForRun = getFalNumImageMaxForModel(falModelIdForRun);
+    const resolvedImageSettings = krea3SettingsForRun ?? nanoBananaSettingsForRun ?? ideogram46SettingsForRun ?? gptImage25SettingsForRun ?? tokenHubOperation ?? gptImage26SettingsForRun ?? grokImageSettingsForRun
       ?? seedream55SettingsForRun ?? flux3ImageSettingsForRun;
     const numImagesForValidation = generationOverride && resolvedImageSettings
-      ? resolvedImageSettings.numImages ?? 1 : falNumImagesForRun;
+      ? (resolvedImageSettings.numImages ?? 1)
+      : falNumImagesForRun;
     const isNumImagesInvalid =
       !Number.isFinite(numImagesForValidation) ||
       numImagesForValidation < 1 ||
@@ -3564,13 +3851,14 @@ export const useGeneration = (args: UseGenerationArgs) => {
       return;
     }
 
-    const supportsEditReferenceImages = usingTokenHub || isKrea3ModelForRun || isNanoBananaModel || isSeedreamModel || isGptImage2ModelForRun || isGptImage25ModelForRun || isGptImage26ModelForRun || isSeedream55ModelForRun || isIdeogram45ModelForRun || isFlux3ImageModelForRun || isGrokImagineModel;
+    const supportsEditReferenceImages = usingTokenHub || isKrea3ModelForRun || isNanoBananaModel || isGptImage25ModelForRun || isGptImage26ModelForRun || isSeedream55ModelForRun || isIdeogram46ModelForRun || isFlux3ImageModelForRun || isGrokImagineModel;
     const referenceCanvasImages = !resumeJimengImageJobId && tracksImageJob && !isTextToImage && !isUpscaleModel && supportsEditReferenceImages
       ? referenceImageIdsForRun.filter(id => id !== primaryImageIdForRun)
         .map(id => images.find(image => image.id === id)).filter(isImageCanvasMedia)
         .slice(0, getModelReferenceCapabilities(falModelIdForRun, editToolForRun).availableReferenceSlots)
       : [];
-    if (!resumeJimengImageJobId && !isTextToImage && activePrimary && !confirmRasterCopies([activePrimary, ...referenceCanvasImages], isUpscaleModel ? 'Upscale image' : 'Edit image')) return;
+    const rasterInputsToConfirm = !isTextToImage && activePrimary ? [activePrimary, ...referenceCanvasImages] : [];
+    if (!resumeJimengImageJobId && rasterInputsToConfirm.length > 0 && !confirmRasterCopies(rasterInputsToConfirm, isUpscaleModel ? 'Upscale image' : 'Edit image')) return;
 
     const jobModelLabel = getFalModelLabel(falModelIdForRun);
     const upscaleDetails = usingFal && isUpscaleModel
@@ -3589,18 +3877,17 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? { ...serializeSeedream55GenerationOptions(seedream55SettingsForRun), ...(usingJimengCanvasImage && jimengImageRatio ? { aspectRatioSelection: jimengImageRatio } : {}) }
       : {
         ...(falAspectRatioSelectionForRun ? { aspectRatioSelection: falAspectRatioSelectionForRun } : {}),
-        ...(normalizedFalImageSizeSelectionForRun ? { imageSizeSelection: normalizedFalImageSizeSelectionForRun } : {}),
+        ...(falImageSizeSelectionForRun ? { imageSizeSelection: falImageSizeSelectionForRun } : {}),
         ...(falResolutionSelectionForRun ? { resolutionSelection: falResolutionSelectionForRun } : {}),
         ...(flux3ImageSettingsForRun ? serializeFlux3ImageGenerationOptions(flux3ImageSettingsForRun) : {}),
         ...(nanoBananaSettingsForRun ? serializeNanoBananaGenerationOptions(nanoBananaSettingsForRun) : {}),
-        ...(gptImage2SettingsForRun ? serializeGptImage2GenerationOptions(gptImage2SettingsForRun) : {}),
         ...(gptImage26SettingsForRun ? serializeGptImage26GenerationOptions(gptImage26SettingsForRun) : {}),
         ...(gptImage25SettingsForRun ? serializeGptImage25GenerationOptions(gptImage25SettingsForRun) : {}),
         ...tokenHubOperation?.savedOptions,
         ...(krea3SettingsForRun ? serializeKrea3GenerationOptions(krea3SettingsForRun) : {}),
         ...(grokImageSettingsForRun ? serializeGrokImageGenerationOptions(grokImageSettingsForRun) : {}),
         ...(recraftSettingsForRun ? serializeRecraftGenerationOptions(recraftSettingsForRun) : {}),
-        ...(ideogram45SettingsForRun ? serializeIdeogram45GenerationOptions(ideogram45SettingsForRun) : {}),
+        ...(ideogram46SettingsForRun ? serializeIdeogram46GenerationOptions(ideogram46SettingsForRun) : {}),
         ...(generationKind === 'upscale' ? { scaleFactor: falScaleFactorForRun } : {}),
         ...(isSeedvrUpscaleModel ? { noiseScale: falNoiseScaleForRun } : {}),
         ...(isCrystalUpscaleModel ? { creativity: falCreativityForRun } : {}),
@@ -3624,6 +3911,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
         editAppMode: editAppModeForRun,
         editTool: editToolForRun,
         editPaths: clonePathsForRetry(editPathsForRun),
+        editPathSpace: 'picture' as const,
       } : {}),
       falOptions: imageFalOptionsForRun,
     } satisfies GenerationInputs;
@@ -3632,7 +3920,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
       ? { providerJobId: resumeJimengImageJobId }
       : { jimengCanvasAttemptId: canvasRequestId }) : undefined;
     const imageJob = tracksImageJob ? startImageJob(imageRetryInputs, jobPromptDescription, canvasImageJob) : undefined;
-    const isCurrentImageRun = usingVolcengineImage || usingJimengCanvasImage ? isOriginatingDocumentOpen : () => true;
+    const isCurrentImageRun = usingJimengCanvasImage ? isOriginatingDocumentOpen : usingVolcengineImage ? acceptsImageResult : () => true;
     const falJobId = imageJob?.id;
     const handleFalPhaseUpdate = imageJob?.onPhaseUpdate;
     const handleImageQueueUpdate = imageJob?.onQueueUpdate;
@@ -3641,7 +3929,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     setError(null);
 
     if (rawFalImageSizeSelection === 'placeholder' && !falOptionsOverride.imageSizeSelection) {
-      setFalImageSizeSelection(isSeedreamV5LiteModelId(falModelIdForRun) || isSeedreamV5ProModelId(falModelIdForRun) ? 'auto_2K' : 'default');
+      setFalImageSizeSelection('default');
     }
     if (rawFalAspectRatioSelection === 'placeholder' && !falOptionsOverride.aspectRatioSelection) {
       setFalAspectRatioSelection(isGrokImagineModel ? '1:1' : 'default'); // Grok uses 1:1 default.
@@ -3735,15 +4023,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
 
         if (!editParams) {
           const fluxTextSettings = flux3ImageSettingsForRun?.kind === 'text_to_image' ? flux3ImageSettingsForRun : undefined;
-          const textToImageModelId = fluxTextSettings?.endpoint ?? krea3SettingsForRun?.endpoint ?? nanoBananaSettingsForRun?.endpoint ?? gptImage2SettingsForRun?.endpoint ?? gptImage25SettingsForRun?.endpoint ?? gptImage26SettingsForRun?.endpoint ?? (seedream55SettingsForRun && SEEDREAM_55_ENDPOINTS.text_to_image) ?? grokImageSettingsForRun?.endpoint ?? recraftSettingsForRun?.endpoint ?? (isIdeogram45ModelForRun
-            ? falModelIdForRun
-            : isSeedreamModel
-              ? getSeedreamTextToImageModelId(falModelIdForRun)
-              : isGrokImagineModel
-                ? GROK_IMAGINE_IMAGE_MODEL_ID // Grok text-to-image endpoint.
-                : isRecraftV4ProModelForRun
-                  ? RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID
-                  : NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID);
+          const textToImageModelId = fluxTextSettings?.endpoint ?? krea3SettingsForRun?.endpoint ?? nanoBananaSettingsForRun?.endpoint ?? gptImage25SettingsForRun?.endpoint ?? gptImage26SettingsForRun?.endpoint ?? (seedream55SettingsForRun && SEEDREAM_55_ENDPOINTS.text_to_image) ?? grokImageSettingsForRun?.endpoint ?? recraftSettingsForRun?.endpoint ?? (ideogram46SettingsForRun?.kind === 'text_to_image'
+            ? ideogram46SettingsForRun.endpoint
+            : isGrokImagineModel
+              ? GROK_IMAGINE_IMAGE_MODEL_ID
+              : isRecraftV4ProModelForRun
+                ? RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID
+                : NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID);
 
           generationResult = await awaitActive(() => generateFalImage(trimmedPrompt, {
             modelLabel: generationModelLabel,
@@ -3751,20 +4037,16 @@ export const useGeneration = (args: UseGenerationArgs) => {
             onPhaseUpdate: handleFalPhaseUpdate,
             onQueueUpdate: handleImageQueueUpdate,
             modelId: textToImageModelId,
-            aspectRatio: (isNanoBananaModel || isSeedreamModel)
-              ? falAspectRatioSelectionForRun
-              : 'default',
+            aspectRatio: isNanoBananaModel ? falAspectRatioSelectionForRun : 'default',
             ...(isNanoBananaModel ? { resolution: falResolutionSelectionForRun } : {}),
             ...(nanoBananaSettingsForRun?.kind === 'text_to_image' ? { nanoBananaRunSettings: nanoBananaSettingsForRun } : {}),
-            ...(gptImage2SettingsForRun?.kind === 'text_to_image' ? { gptImage2RunSettings: gptImage2SettingsForRun } : {}),
             ...(gptImage26SettingsForRun?.kind === 'text_to_image' ? { gptImage26RunSettings: gptImage26SettingsForRun } : {}),
             ...(seedream55SettingsForRun?.kind === 'text_to_image' ? { seedream55RunSettings: seedream55SettingsForRun } : {}),
             ...(gptImage25SettingsForRun?.kind === 'text_to_image' ? { gptImage25RunSettings: gptImage25SettingsForRun } : {}),
             ...(krea3SettingsForRun?.kind === 'text_to_image' ? { krea3RunSettings: krea3SettingsForRun } : {}),
             ...(grokImageSettingsForRun?.kind === 'text_to_image' ? { grokImageRunSettings: grokImageSettingsForRun } : {}),
             ...(recraftSettingsForRun ? { recraftRunSettings: recraftSettingsForRun } : {}),
-            ...(ideogram45SettingsForRun?.kind === 'text_to_image' ? { ideogram45RunSettings: ideogram45SettingsForRun } : {}),
-            ...(isSeedreamModel ? { imageSize: normalizedFalImageSizeSelectionForRun } : {}),
+            ...(ideogram46SettingsForRun?.kind === 'text_to_image' ? { ideogram46RunSettings: ideogram46SettingsForRun } : {}),
             ...(fluxTextSettings ? { flux3ImageRunSettings: fluxTextSettings } : {}),
             ...(!resolvedImageSettings ? { numImages: normalizedFalNumImages } : {}),
           }));
@@ -3792,16 +4074,15 @@ export const useGeneration = (args: UseGenerationArgs) => {
             onPhaseUpdate: handleFalPhaseUpdate,
             modelId: falModelIdForRun,
             ...(falAspectRatioSelectionForRun ? { aspectRatio: falAspectRatioSelectionForRun } : {}),
-            ...(!resolvedImageSettings && normalizedFalImageSizeSelectionForRun ? { imageSize: normalizedFalImageSizeSelectionForRun } : {}),
+            ...(!resolvedImageSettings && falImageSizeSelectionForRun ? { imageSize: falImageSizeSelectionForRun } : {}),
             ...(falResolutionSelectionForRun ? { resolution: falResolutionSelectionForRun } : {}),
             ...(nanoBananaSettingsForRun?.kind === 'image_edit' ? { nanoBananaRunSettings: nanoBananaSettingsForRun } : {}),
-            ...(gptImage2SettingsForRun?.kind === 'image_edit' ? { gptImage2RunSettings: gptImage2SettingsForRun } : {}),
             ...(gptImage26SettingsForRun?.kind === 'image_edit' ? { gptImage26RunSettings: gptImage26SettingsForRun } : {}),
             ...(seedream55SettingsForRun?.kind === 'image_edit' ? { seedream55RunSettings: seedream55SettingsForRun } : {}),
             ...(gptImage25SettingsForRun?.kind === 'image_edit' ? { gptImage25RunSettings: gptImage25SettingsForRun } : {}),
             ...(krea3SettingsForRun?.kind === 'image_edit' ? { krea3RunSettings: krea3SettingsForRun } : {}),
             ...(grokImageSettingsForRun?.kind === 'image_edit' ? { grokImageRunSettings: grokImageSettingsForRun } : {}),
-            ...(ideogram45SettingsForRun?.kind === 'image_edit' ? { ideogram45RunSettings: ideogram45SettingsForRun } : {}),
+            ...(ideogram46SettingsForRun?.kind === 'image_edit' ? { ideogram46RunSettings: ideogram46SettingsForRun } : {}),
             ...(flux3ImageSettingsForRun?.kind === 'image_edit' ? { flux3ImageRunSettings: flux3ImageSettingsForRun } : {}),
             ...(!resolvedImageSettings ? { numImages: normalizedFalNumImages } : {}),
             onQueueUpdate: handleImageQueueUpdate,
@@ -3875,6 +4156,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
                   editAppMode: editAppModeForRun,
                   editTool: editToolForRun,
                   editPaths: clonePathsForRetry(editPathsForRun),
+                  editPathSpace: 'picture' as const,
                 } : {}),
                 ...(videoLastFrameImageIdForRun ? { videoLastFrameImageId: videoLastFrameImageIdForRun } : {}),
                 ...(primaryImageIdForRun ? { originalSourceImageId: primaryImageIdForRun } : {}),
@@ -3909,9 +4191,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
       const preparedImages = await awaitActive(prepareGeneratedImages);
       if (!commitImagePlacement({
         images: preparedImages, isCurrent: isCurrentImageRun,
-        placeOn: canvasImages => placeImagesAfterCanvasTail(canvasImages, usingJimengCanvasImage
-          ? preparedImages.filter(image => !canvasImages.some(existing => existing.id === image.id)) : preparedImages,
-        isOriginatingDocumentOpen() ? fluxImagePlacementAnchor : undefined),
+        placeOn: canvasImages => placeImagesAfterCanvasTail(
+          canvasImages,
+          usingJimengCanvasImage
+            ? preparedImages.filter(image => !canvasImages.some(existing => existing.id === image.id))
+            : preparedImages,
+          isOriginatingDocumentOpen() ? fluxImagePlacementAnchor : undefined,
+        ),
         context: { source: generationProviderForRun, modelLabel: generationModelLabel, jobId: falJobId, requestId: generationResult.requestId },
       })) return;
       if (imageJob && missingTokenHubImages > 0) {
@@ -3981,6 +4267,13 @@ export const useGeneration = (args: UseGenerationArgs) => {
     klingV4Resolution,
     klingV4AspectRatio,
     klingV4Duration,
+    klingV45Resolution,
+    klingV45AspectRatio,
+    klingV45Duration,
+    museVideo2Variant,
+    museVideo2Resolution,
+    museVideo2AspectRatio,
+    museVideo2Duration,
     klingO3Variant,
     klingO3Duration,
     klingO3GenerateAudio,
@@ -3995,10 +4288,6 @@ export const useGeneration = (args: UseGenerationArgs) => {
     heygenEnableDynamicDuration,
     heygenDisableMusicTrack,
     heygenEnableSpeechEnhancement,
-    infinitalkResolution,
-    infinitalkSeed,
-    infinitalkAcceleration,
-    infinitalkDuration,
     veo31Variant,
     veo31Duration,
     veo31Resolution,
@@ -4049,12 +4338,17 @@ export const useGeneration = (args: UseGenerationArgs) => {
     recraftColors,
     nanoBananaWebSearch,
     nanoBananaThinkingLevel,
-    gptImage2Quality,
+    nanoBanana3,
     seedream55Background, seedream55OutputFormat,
     gptImage26Quality, gptImage26Background, gptImage26ReasoningEffort, gptImage26OutputFormat, gptImage26FrameDurationMs, gptImage26FrameCount,
     gptImage25Quality,
-    ideogram45Quality,
-    ideogram45EditPrecision,
+    ideogram46Quality,
+    ideogram46EditPrecision,
+    ideogram46Background,
+    ideogram46PromptExpansion,
+    ideogram46AnnotationMode,
+    ideogram46ContextWindow,
+    ideogram46ContextWindowBox,
     gptImage25Background,
     gptImage25Variant,
     tokenHubGptImage25Quality,
@@ -4078,7 +4372,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     activePrimaryImage,
     sourceVideoId,
     sourceAudioId,
-    setError,
+    reportError,
     confirmRepeatedSeedanceRequest,
     setIsLoading,
     setFalJobs,

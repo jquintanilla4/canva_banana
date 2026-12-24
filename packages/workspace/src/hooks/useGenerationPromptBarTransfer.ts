@@ -13,7 +13,7 @@ import type { SelectionStateResult } from './useSelectionState';
 import { useLocale } from '../localization/LocaleProvider';
 import type { Translate } from '../../../localization/index.mjs';
 import { isHappyWanVideoModel, resolveHappyWanSettings, type HappyWanPromptContext } from '../services/happyWanConfig';
-import { resolveGenerationTransferModelId } from '../utils/generationTransferSettings';
+import { resolveGenerationTransferModelId, restoreNanoBanana3Prompt } from '../utils/generationTransferSettings';
 
 type TransferSelectionSetters = Pick<
   SelectionStateResult,
@@ -37,8 +37,6 @@ interface UseGenerationPromptBarTransferArgs {
   setPrompt: Dispatch<SetStateAction<string>>;
   transferFluxImageLayout?: (regions: readonly FluxImageBoundingBox[], prompt: string) => void;
   setCameraSettings: Dispatch<SetStateAction<CameraSettingsSelection>>;
-  setActiveEmbeddedPromptBarId: Dispatch<SetStateAction<string | null>>;
-  setSelectedVideoPromptAreaId: Dispatch<SetStateAction<string | null>>;
   setVideoNegativePromptForModel: (modelId: FalVideoModelId, value: string) => void;
   setToastMessage: Dispatch<SetStateAction<string | null>>;
   resetEditContext: () => void;
@@ -46,7 +44,7 @@ interface UseGenerationPromptBarTransferArgs {
 }
 
 interface UseGenerationPromptBarTransferResult {
-  handleMetadataToPromptBar: (imageId: string) => void;
+  handleMetadataToPromptBar: (imageId: string) => boolean;
   promptFocusRequestToken: number;
   restoredHappyWanAction?: 'extend';
   setRestoredHappyWan: (context?: HappyWanPromptContext) => void;
@@ -76,8 +74,6 @@ export const useGenerationPromptBarTransfer = ({
   setPrompt,
   transferFluxImageLayout,
   setCameraSettings,
-  setActiveEmbeddedPromptBarId,
-  setSelectedVideoPromptAreaId,
   setVideoNegativePromptForModel,
   setToastMessage,
   resetEditContext,
@@ -120,23 +116,23 @@ export const useGenerationPromptBarTransfer = ({
     setSourceAudioId,
   } = selection;
 
-  const handleMetadataToPromptBar = useCallback((imageId: string) => {
+  const handleMetadataToPromptBar = useCallback((imageId: string): boolean => {
     const targetImage = displayedImages.find(image => image.id === imageId);
-    const generation = targetImage?.metadata?.generation;
-    if (!generation) {
+    const saved = targetImage?.metadata?.generation;
+    if (!saved) {
       showTransferToast(t('transfer.noMetadata'), 2000);
-      return;
+      return false;
     }
 
+    const generation = restoreNanoBanana3Prompt(saved);
     setCameraSettings(cloneCameraSelection(EMPTY_CAMERA_SELECTION)); // Saved prompts already include any camera prefix.
-    setActiveEmbeddedPromptBarId(null);
     setPromptFocusRequestToken(token => token + 1);
 
     const requestedApiProvider: ApiProviderId = generation.provider === 'google' ? 'google' : 'fal';
     if (getGenerationTransferBlockReason(generation, providerAvailability) || !applyGenerationSettings(generation)) {
       setPrompt(generation.prompt);
       showTransferToast(t('transfer.unavailable'), 3500); // The toolbar already blocks this, so it only backstops a settings apply that fails late.
-      return;
+      return false;
     }
 
     const restoredSelection = resolveGenerationInputSelection(generation, displayedImages);
@@ -155,7 +151,6 @@ export const useGenerationPromptBarTransfer = ({
     setVideoLastFrameImageId(restoredSelection.videoLastFrameImageId);
     setSourceVideoId(restoredSelection.sourceVideoId);
     setSourceAudioId(restoredSelection.sourceAudioId);
-    setSelectedVideoPromptAreaId(null);
 
     const normalizedModelId = generation.provider === 'fal' ? normalizeFalModelId(generation.modelId) : undefined;
     if (transferFluxImageLayout && getFlux3ImageSelectorModelId(normalizedModelId)) {
@@ -178,12 +173,12 @@ export const useGenerationPromptBarTransfer = ({
       skippedNegativePrompt,
       t,
     ), 3500);
+    return true;
   }, [
     applyGenerationSettings,
     displayedImages,
     providerAvailability,
     resetEditContext,
-    setActiveEmbeddedPromptBarId,
     setApiProvider,
     setCameraSettings,
     setElementImageIds,
@@ -194,7 +189,6 @@ export const useGenerationPromptBarTransfer = ({
     setReferenceVideoIds,
     setSeedanceReferenceOrderIds,
     setSelectedImageIds,
-    setSelectedVideoPromptAreaId,
     setSourceAudioId,
     setSourceVideoId,
     showTransferToast,

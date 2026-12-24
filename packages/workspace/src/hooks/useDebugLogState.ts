@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { getDebugLogs, subscribeToDebugLogs } from '../services/debugLog';
 import { writeClipboardText } from '../services/clipboardService';
 
+export type DebugLogView = { search: string; mediaOnly: boolean; revision: number };
+
 type UseDebugLogStateArgs = {
   onOpen?: () => void;
 };
@@ -9,7 +11,9 @@ type UseDebugLogStateArgs = {
 type UseDebugLogStateResult = {
   isDebugLogOpen: boolean;
   debugLogEntries: ReturnType<typeof getDebugLogs>;
+  debugLogView: DebugLogView;
   openDebugLogPanel: () => void;
+  showDebugLog: (view: Omit<DebugLogView, 'revision'>) => void;
   closeDebugLogPanel: () => void;
   copyLastEntry: () => void;
 };
@@ -21,6 +25,7 @@ const getStringId = (value: unknown): string | undefined => (
 export function useDebugLogState({ onOpen }: UseDebugLogStateArgs = {}): UseDebugLogStateResult {
   const [isDebugLogOpen, setIsDebugLogOpen] = useState(false);
   const [debugLogEntries, setDebugLogEntries] = useState(() => getDebugLogs());
+  const [debugLogView, setDebugLogView] = useState<DebugLogView>({ search: '', mediaOnly: false, revision: 0 });
 
   useEffect(() => {
     const unsubscribe = subscribeToDebugLogs(setDebugLogEntries);
@@ -42,10 +47,13 @@ export function useDebugLogState({ onOpen }: UseDebugLogStateArgs = {}): UseDebu
     };
   }, [isDebugLogOpen]);
 
-  const openDebugLogPanel = useCallback(() => {
+  const showDebugLog = useCallback((view: Omit<DebugLogView, 'revision'>) => {
+    setDebugLogView(current => ({ ...view, revision: current.revision + 1 }));
     setIsDebugLogOpen(true);
     onOpen?.();
   }, [onOpen]);
+
+  const openDebugLogPanel = useCallback(() => showDebugLog({ search: '', mediaOnly: false }), [showDebugLog]);
 
   const closeDebugLogPanel = useCallback(() => {
     setIsDebugLogOpen(false);
@@ -102,5 +110,5 @@ export function useDebugLogState({ onOpen }: UseDebugLogStateArgs = {}): UseDebu
     });
   }, [debugLogEntries]);
 
-  return { isDebugLogOpen, debugLogEntries, openDebugLogPanel, closeDebugLogPanel, copyLastEntry };
+  return { isDebugLogOpen, debugLogEntries, debugLogView, openDebugLogPanel, showDebugLog, closeDebugLogPanel, copyLastEntry };
 }

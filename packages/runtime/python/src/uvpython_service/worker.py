@@ -10,7 +10,7 @@ from volcenginesdkarkruntime import Ark
 from volcenginesdkarkruntime._exceptions import ArkAPIError, ArkAPIStatusError
 from volcenginesdkarkruntime.types.content_generation.content_generation_task_id import ContentGenerationTaskID
 
-from uvpython_service.config import Settings, get_settings, get_tokenhub_settings
+from uvpython_service.config import Settings, get_provider_settings as get_settings
 from uvpython_service.media import media_to_data_url, upload_video_to_tos, upload_media_to_tos
 from uvpython_service.models import (
     MediaInput,
@@ -418,9 +418,8 @@ def _execute_job(job_id: str, payload: SeedanceJobPayload, settings: Settings | 
 
 def create_job(payload: SeedanceJobPayload) -> JobState:
     _validate_payload(payload)  # Reject invalid jobs before the worker starts and before temp files linger.
-    settings = None
+    settings = get_settings()
     if is_tokenhub(payload.model_id):
-        settings = get_tokenhub_settings(get_settings())
         validate_configuration(settings, has_media=bool(payload.iter_media_inputs()))
     job_id = str(uuid4())  # Local queue id shown in the frontend list.
     created_at = _now_ms()
@@ -507,7 +506,7 @@ def resume_tokenhub_job(job_id: str) -> JobState | None:
     if job.status != "FAILED" or job.remote_failure or not job.remote_task_id:
         return job
 
-    settings = get_tokenhub_settings(get_settings())
+    settings = get_settings()
     client = TokenHubClient(settings)
     resumed = job_store.update(
         job_id,
@@ -522,7 +521,14 @@ def resume_tokenhub_job(job_id: str) -> JobState | None:
     return resumed
 
 
-def _track_remote_task(client: Ark, task: object, settings: Settings) -> JobState:
+def _track_remote_task(
+    client: Ark,
+    task: object,
+    settings: Settings,
+    *,
+    model_id: str = SEEDANCE25_STANDARD_MODEL_ID,
+    prompt: str = "Seedance 2.5 draft finalization",
+) -> JobState:
     remote_task_id = validate_ark_identifier(getattr(task, "id", None))
     for existing in job_store.list_jobs():
         if existing.remote_task_id == remote_task_id and (existing.status != "FAILED" or existing.remote_failure):
@@ -540,10 +546,10 @@ def _track_remote_task(client: Ark, task: object, settings: Settings) -> JobStat
     created_at = _now_ms()
     job = JobState(
         id=str(uuid4()),
-        model_id=SEEDANCE25_STANDARD_MODEL_ID,
-        model_label=MODEL_LABELS[SEEDANCE25_STANDARD_MODEL_ID],
+        model_id=model_id,
+        model_label=MODEL_LABELS[model_id],
         variant="smart",
-        prompt="Seedance 2.5 draft finalization",
+        prompt=prompt,
         status="IN_PROGRESS",
         created_at=created_at,
         updated_at=created_at,
@@ -562,6 +568,33 @@ def create_draft_finalization(payload: DraftFinalizationPayload) -> JobState:
     return _track_remote_task(client, remote_task, settings)
 
 
+def _get_finished_task(client: Ark, request_id: str) -> object:
+    try:
+        return client.content_generation.tasks.get(task_id=request_id)
+    except ArkAPIStatusError as exc:
+        if exc.status_code not in {404, 410}:
+            raise
+        raise DraftFinalizationUnavailable("Ark no longer has this final video.") from exc
+
+
+def resume_last_frame_task(request_id: str) -> JobState:
+    validate_ark_identifier(request_id)
+    settings = get_settings()
+    client = get_client(settings)
+    task = _get_finished_task(client, request_id)
+    if getattr(task, "id", None) != request_id:
+        raise ValueError("Ark returned a different task ID")
+    model_id = getattr(task, "model", None)
+    if model_id not in MODEL_LABELS or is_tokenhub(model_id):
+        raise ValueError("Only Volcengine Seedance videos have a last frame to fetch")
+    status = getattr(task, "status", None)
+    if status == "expired":
+        raise DraftFinalizationUnavailable("This Ark video task has expired.", confirmed_request_id=request_id)
+    if status != "succeeded":
+        raise ValueError("This video is not finished, so it has no last frame")
+    return _track_remote_task(client, task, settings, model_id=model_id, prompt="Seedance last frame")
+
+
 def resume_draft_finalization(
     request_id: str,
     *,
@@ -571,12 +604,7 @@ def resume_draft_finalization(
     validate_ark_identifier(request_id)
     settings = get_settings()
     client = get_client(settings)
-    try:
-        task = client.content_generation.tasks.get(task_id=request_id)
-    except ArkAPIStatusError as exc:
-        if exc.status_code not in {404, 410}:
-            raise
-        raise DraftFinalizationUnavailable("Ark no longer has this final video.") from exc
+    task = _get_finished_task(client, request_id)
     if getattr(task, "model", None) != SEEDANCE25_STANDARD_MODEL_ID or getattr(task, "draft", False):
         raise ValueError("Only standard Seedance 2.5 draft finalizations can be resumed")
     original_draft_id = validate_ark_identifier(getattr(task, "draft_task_id", None))

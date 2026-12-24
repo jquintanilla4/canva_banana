@@ -24,6 +24,10 @@ const storeFileNameVisibility = (isVisible: boolean): void => {
 
 export const useFileNameVisibility = () => {
   const [showFileName, setShowFileName] = useState(readStoredFileNameVisibility);
+  const setFileNameVisible = useCallback((isVisible: boolean) => {
+    storeFileNameVisibility(isVisible);
+    setShowFileName(isVisible);
+  }, []);
   const toggleFileName = useCallback(() => {
     setShowFileName(currentValue => {
       const nextValue = !currentValue;
@@ -32,5 +36,5 @@ export const useFileNameVisibility = () => {
     });
   }, []);
 
-  return { showFileName, toggleFileName };
+  return { showFileName, toggleFileName, setFileNameVisible };
 };

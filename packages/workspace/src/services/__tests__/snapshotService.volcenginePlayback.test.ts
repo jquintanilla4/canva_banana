@@ -3,6 +3,7 @@ import { Tool, type CanvasImage } from '../../types';
 import { createLazyVideoFromUrl, isVideoPlaybackUnavailable, markVideoPlaybackUnavailable, playVideoFromUserGesture } from '../mediaService';
 import { buildSnapshotBinaryFromState, restoreSnapshotFromFile, snapshotBinaryToBlob } from '../snapshotService';
 import { syncCanvasMediaElementPlayback } from '../../utils/canvasMediaPlayback';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -60,8 +61,7 @@ describe('Volcengine original video snapshot preservation', () => {
       images: [video],
       notes: [],
       paths: [],
-      videoPromptAreas: [],
-      videoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       meta: {
         appMode: 'CANVAS',
         tool: Tool.SELECTION,

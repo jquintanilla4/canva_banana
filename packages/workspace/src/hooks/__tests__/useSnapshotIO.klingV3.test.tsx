@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Tool, type CanvasImage } from '../../types';
 import { isSnapshotMediaBlob, parseBinarySnapshotFile, readSnapshotBlobPartAsArrayBuffer, type SnapshotByteSource, type SnapshotMetaState } from '../../services/snapshotService';
 import { createDesktopSnapshotSource } from '../../services/desktopSnapshotSource';
-import { FLUX_3_VIDEO_MODEL_ID, KLING_V3_VIDEO_MODEL_ID } from '../../services/modelConfig';
+import { DEFAULT_FAL_IMAGE_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, KLING_V3_VIDEO_MODEL_ID } from '../../services/modelConfig';
 import { KLING_V4_EDIT_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
 import { QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, resolveHappyWanSettings } from '../../services/happyWanConfig';
 import { beginWorkspaceSession } from '../../services/workspaceSession';
@@ -12,12 +12,16 @@ import type { SelectionStateResult } from '../useSelectionState';
 import type { UseFalSettingsResult } from '../useFalSettings';
 
 vi.mock('../../services/backupService', () => ({
+  SAFETY_BACKUP_LIMIT: 5,
+  listBackupSessions: async () => vi.mocked(saveBackupSessionBinary).mock.calls.map(([session]) => session),
+  pruneSafetyBackups: vi.fn(async () => {}),
   pruneBackupSessions: vi.fn(async () => {}),
   saveBackupSession: vi.fn(async () => {}),
   saveBackupSessionBinary: vi.fn(async () => {}),
 }));
 
-import { saveBackupSessionBinary } from '../../services/backupService';
+import { pruneSafetyBackups, saveBackupSessionBinary } from '../../services/backupService';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 const buildMeta = (): SnapshotMetaState => ({
   appMode: 'CANVAS',
@@ -324,8 +328,7 @@ const renderEmptySnapshotIO = (autosaveEnabled: boolean, options: {
     displayedImages: [],
     displayedNotes: [],
     displayedPaths: [],
-    displayedVideoPromptAreas: [],
-    displayedVideoPromptBars: [],
+    nodeGraph: EMPTY_NODE_GRAPH,
     resetHistory,
     providerAvailability: { google: true, fal: true },
     availableProviders: ['google', 'fal'],
@@ -413,6 +416,20 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(parsed.manifest.state.meta).not.toHaveProperty('fluxImageLayoutAnchor');
   });
 
+  it('restores annotations from a retired image model while a video model is active', async () => {
+    const fal = { falModelId: FLUX_3_VIDEO_MODEL_ID, setFalModelMode: vi.fn(), setFalImageModelId: vi.fn() };
+    const { result, resetHistory } = renderEmptySnapshotIO(false, { fal });
+    const paths = [{ tool: Tool.ANNOTATE, size: 10, color: '#ff0000', points: [{ x: 2, y: 3 }, { x: 9, y: 9 }] }];
+    const meta = { appMode: 'ANNOTATE', falModelId: 'openai/gpt-image-2/edit' };
+    const json = JSON.stringify({ version: 1, state: { paths, meta } });
+    const file = new File([json], 'annotation.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => json });
+    await act(async () => result.current.importSnapshotFromFile(file, { throwOnError: true }));
+    expect(fal.setFalModelMode).toHaveBeenCalledWith('image');
+    expect(fal.setFalImageModelId).toHaveBeenCalledWith(DEFAULT_FAL_IMAGE_MODEL_ID);
+    expect(resetHistory).toHaveBeenCalledWith(expect.objectContaining({ paths }));
+  });
+
   it('restores the FLUX image layout anchor and clears it for legacy and invalid imports', async () => {
     const { result, setError, resetHistory } = renderEmptySnapshotIO(false);
     const anchor = { x: -125, y: 240, width: 960 };
@@ -435,6 +452,181 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(resetHistory).toHaveBeenLastCalledWith(expect.objectContaining({ fluxImageLayout: undefined }));
     expect(resetHistory).toHaveBeenCalledTimes(4);
     expect(setError).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'snapshot.importFailed' }));
+  });
+
+  it('saves a labelled safety copy of a non-empty canvas and skips an empty one', async () => {
+    vi.mocked(saveBackupSessionBinary).mockClear();
+    const empty = renderEmptySnapshotIO(false);
+    expect(await empty.result.current.saveSafetyBackup()).toBe('skipped_empty');
+    expect(saveBackupSessionBinary).not.toHaveBeenCalled();
+
+    const { result } = renderEmptySnapshotIO(false, { snapshot: { displayedImages: [buildImage()] } });
+    let outcome: string | undefined;
+    await act(async () => {
+      outcome = await result.current.saveSafetyBackup(['restored-backup']);
+    });
+    expect(outcome).toBe('saved');
+    expect(saveBackupSessionBinary).toHaveBeenCalledWith(expect.objectContaining({ kind: 'safety', fileName: expect.stringMatching(/\.bcsnap$/) }), expect.anything());
+    const savedId = vi.mocked(saveBackupSessionBinary).mock.calls[0][0].id;
+    expect(pruneSafetyBackups).toHaveBeenCalledWith(5, [savedId, 'restored-backup']);
+
+    await act(async () => { outcome = await result.current.saveSafetyBackup(); });
+    expect(outcome).toBe('skipped_unchanged');
+    expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['SVG', 'image/svg+xml'], ['GIF', 'image/gif']])('identifies a missing %s source on manual save', async (format, type) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const file = new File(['missing'], 'scene.' + format.toLowerCase(), { type });
+    Object.defineProperty(file, 'slice', {
+      value: () => ({ size: 1, arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotFoundError')) }),
+    });
+    const { result, setError } = renderEmptySnapshotIO(false, { snapshot: { displayedImages: [buildImage({ file })] } });
+    await act(async () => result.current.importSnapshotFromFile(new File([buildEmptyBinarySnapshotFileBytes()], 'scene.bcsnap'), {
+      autosaveTarget: { kind: 'desktop', autosaveId: 'target' },
+    }));
+    expect(await result.current.saveSnapshotNow()).toEqual({ status: 'failed' });
+    const message = { key: 'snapshot.reconnectSource', values: { format, name: file.name } };
+    expect(setError).toHaveBeenLastCalledWith(message);
+    setError.mockClear();
+    await act(async () => { await result.current.exportSnapshot({ allowPicker: false }); });
+    expect(setError).toHaveBeenLastCalledWith(message);
+  });
+
+  it('refuses a safety copy that had to replace unreadable media with previews', async () => {
+    vi.mocked(saveBackupSessionBinary).mockClear();
+    const unreadable = new File(['missing'], 'missing.png', { type: 'image/png' });
+    Object.defineProperty(unreadable, 'slice', {
+      configurable: true,
+      value: vi.fn(() => ({ size: 1, arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotFoundError')) })),
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback: BlobCallback): void => {
+      callback(new Blob(['fallback-preview'], { type: 'image/png' }));
+    });
+    const { result } = renderEmptySnapshotIO(false, { snapshot: { displayedImages: [buildImage({ file: unreadable })] } });
+    await act(async () => {
+      await expect(result.current.saveSafetyBackup()).rejects.toThrow('1 media file could not be read, so the safety copy is incomplete.');
+    });
+    expect(saveBackupSessionBinary).toHaveBeenCalledWith(expect.objectContaining({ kind: 'safety' }), expect.anything());
+  });
+
+  it('keeps the open file as the save target when the agent downloads a copy', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const writable = { write: vi.fn(async () => {}), close: vi.fn(async () => {}), abort: vi.fn(async () => {}) };
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: vi.fn(async () => ({ name: 'scene.bcsnap', getFile: vi.fn(), createWritable: vi.fn(async () => writable) })),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:agent-copy') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    try {
+      const { result } = renderEmptySnapshotIO(false);
+      await act(async () => { await result.current.exportSnapshot(); });
+      expect(result.current.hasSnapshotFileTarget()).toBe(true);
+      expect(result.current.activeSnapshotFileName).toBe('scene.bcsnap');
+
+      let outcome: unknown;
+      await act(async () => { outcome = await result.current.exportSnapshot({ allowPicker: false }); });
+      expect(outcome).toMatchObject({ status: 'exported', via: 'download', savesToFile: true });
+      expect(result.current.hasSnapshotFileTarget()).toBe(true);
+      expect(result.current.activeSnapshotFileName).toBe('scene.bcsnap');
+
+      vi.mocked(saveBackupSessionBinary).mockRejectedValueOnce(new Error('quota'));
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      let saved: unknown;
+      await act(async () => { saved = await result.current.saveSnapshotNow(); });
+      expect(saved).toEqual({ status: 'saved', savedTo: 'file_only' });
+    } finally {
+      if (originalCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreateObjectURL });
+      else Reflect.deleteProperty(URL, 'createObjectURL');
+      if (originalRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevokeObjectURL });
+      else Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
+  });
+
+  it('prepares before a user load, stops quietly on cancel, and lets a newer load win', async () => {
+    const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+    const close = vi.fn(async () => {});
+    const makeFile = (name: string) => Object.assign(new File([buildEmptyBinarySnapshotFileBytes()], name), { close });
+
+    let imported: boolean | undefined;
+    await act(async () => { imported = await result.current.importSnapshotFromFile(makeFile('cancelled.bcsnap'), { beforeActivate: async () => false }); });
+    expect(imported).toBe(false);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(resetHistory).not.toHaveBeenCalled();
+    expect(setError).not.toHaveBeenCalled();
+
+    let finishCopy!: (value: boolean) => void;
+    let older: Promise<unknown> = Promise.resolve();
+    act(() => { older = result.current.importSnapshotFromFile(makeFile('older.bcsnap'), { beforeActivate: isCurrent => new Promise<boolean>(resolve => { finishCopy = answer => resolve(answer && isCurrent()); }) }); });
+    expect(result.current.isSnapshotImporting()).toBe(true);
+    await waitFor(() => expect(finishCopy).toBeTypeOf('function'));
+    await act(async () => { await result.current.importSnapshotFromFile(makeFile('newer.bcsnap'), { beforeActivate: async () => true }); });
+    await act(async () => { finishCopy(true); await older; });
+    expect(result.current.isSnapshotImporting()).toBe(false);
+    expect(resetHistory).toHaveBeenCalledTimes(1);
+    expect(result.current.activeSnapshotFileName).toBe('newer.bcsnap');
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a file fully before asking to protect the canvas, so a damaged file costs no copy', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+    const beforeActivate = vi.fn(async () => true);
+    await act(async () => { await result.current.importSnapshotFromFile(new File(['not a snapshot'], 'damaged.bcsnap'), { beforeActivate }); });
+    expect(setError).toHaveBeenCalled();
+    expect(beforeActivate).not.toHaveBeenCalled();
+    expect(resetHistory).not.toHaveBeenCalled();
+  });
+
+  it('stops an agent load without an app error when the canvas changed while the file was read', async () => {
+    const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+    const changed = new Error('canvas changed');
+    const close = vi.fn(async () => {});
+    await act(async () => {
+      await expect(result.current.importSnapshotFromFile(Object.assign(new File([buildEmptyBinarySnapshotFileBytes()], 'scene.bcsnap'), { close }), {
+        throwOnError: true,
+        beforeActivate: () => { throw changed; },
+      })).rejects.toBe(changed);
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(resetHistory).not.toHaveBeenCalled();
+    expect(setError).not.toHaveBeenCalled();
+    expect(result.current.isSnapshotImporting()).toBe(false);
+  });
+
+  it('runs the agent check after a file is picked and imports nothing when it fails', async () => {
+    const pickedFile = new File([buildEmptyBinarySnapshotFileBytes()], 'picked.bcsnap');
+    const showOpenFilePicker = vi.fn(async () => [{ kind: 'file', name: 'picked.bcsnap', getFile: async () => pickedFile, createWritable: vi.fn(), queryPermission: async () => 'denied', requestPermission: async () => 'denied' }]);
+    Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: showOpenFilePicker });
+    try {
+      const { result, resetHistory, setError } = renderEmptySnapshotIO(false);
+      const refused = new Error('safety copy failed');
+      await act(async () => {
+        await expect(result.current.importSnapshotWithPicker(vi.fn(), { forAgent: true, beforeImport: async () => { throw refused; } })).rejects.toBe(refused);
+      });
+      expect(resetHistory).not.toHaveBeenCalled();
+      expect(setError).not.toHaveBeenCalled();
+
+      const beforeImport = vi.fn(async () => {});
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current.importSnapshotWithPicker(vi.fn(), { forAgent: true, beforeImport });
+      });
+      expect(beforeImport).toHaveBeenCalledWith('picked.bcsnap');
+      expect(outcome).toEqual({ status: 'imported', fileName: 'picked.bcsnap' });
+      expect(resetHistory).toHaveBeenCalledTimes(1);
+
+      showOpenFilePicker.mockRejectedValueOnce(new DOMException('Must be handling a user gesture.', 'SecurityError'));
+      await act(async () => {
+        outcome = await result.current.importSnapshotWithPicker(vi.fn(), { forAgent: true, beforeImport });
+      });
+      expect(outcome).toEqual({ status: 'needs_user_click' });
+    } finally {
+      Reflect.deleteProperty(window, 'showOpenFilePicker');
+    }
   });
 
   it('drops queued autosaves after unmount while completing the active native write', async () => {
@@ -601,6 +793,41 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(requestPermission).toHaveBeenCalledWith({ mode: 'readwrite' });
     expect(requestPermission.mock.invocationCallOrder[0]).toBeLessThan(getFile.mock.invocationCallOrder[0]); // Permission is requested before import work can consume picker activation.
     expect(setError).toHaveBeenLastCalledWith(null); // Writable imports clear any stale read-only warning.
+  });
+
+  it('joins repeated saves of the same content and clears a failed save message once a save works', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    installBrowserSnapshotWorkingStorage();
+    const snapshotFile = new File([buildEmptyBinarySnapshotFileBytes()], 'browser-scene.bcsnap', { type: 'application/octet-stream' });
+    const createWritable = vi.fn(async () => ({ write: vi.fn(async () => {}), close: vi.fn(async () => {}), abort: vi.fn(async () => {}) }));
+    Object.defineProperty(window, 'showOpenFilePicker', {
+      configurable: true,
+      value: vi.fn(async () => [{
+        name: snapshotFile.name,
+        getFile: vi.fn(async () => snapshotFile),
+        createWritable,
+        requestPermission: vi.fn(async () => 'granted' as PermissionState),
+      }]),
+    });
+    const dismissError = vi.fn();
+    const { result, setError } = renderEmptySnapshotIO(false, { ui: { dismissError } });
+    await act(async () => { await result.current.importSnapshotWithPicker(vi.fn()); });
+
+    const saveTwice = () => act(async () => {
+      const first = result.current.saveSnapshotNow();
+      expect(result.current.saveSnapshotNow()).toBe(first);
+      await first;
+    });
+    await saveTwice();
+    expect(createWritable).toHaveBeenCalledTimes(1);
+
+    createWritable.mockRejectedValueOnce(new Error('EACCES: permission denied'));
+    await act(async () => { expect(await result.current.saveSnapshotNow()).toEqual({ status: 'failed' }); });
+    const failure = { key: 'snapshot.saveFailed', values: { name: 'browser-scene.bcsnap' } };
+    expect(setError).toHaveBeenLastCalledWith(failure);
+
+    await saveTwice();
+    expect(dismissError).toHaveBeenCalledExactlyOnceWith(failure);
   });
 
   it('keeps a writable browser import read-only when stable working storage is unavailable', async () => {
@@ -774,7 +1001,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       },
     };
     const { result } = renderEmptySnapshotIO(true);
-    let olderImport: Promise<void> = Promise.resolve();
+    let olderImport: Promise<unknown> = Promise.resolve();
 
     act(() => {
       olderImport = result.current.importSnapshotFromFile(olderSource, {
@@ -820,7 +1047,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       }]),
     });
     const { result, setError } = renderEmptySnapshotIO(true);
-    let olderImport: Promise<void> = Promise.resolve();
+    let olderImport: Promise<unknown> = Promise.resolve();
 
     act(() => {
       olderImport = result.current.importSnapshotWithPicker(vi.fn());
@@ -942,8 +1169,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       displayedImages: [],
       displayedNotes: [],
       displayedPaths: [],
-      displayedVideoPromptAreas: [],
-      displayedVideoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       resetHistory: vi.fn(),
       providerAvailability: { google: true, fal: true },
       availableProviders: ['google', 'fal'],
@@ -1051,8 +1277,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       displayedImages: [],
       displayedNotes: [],
       displayedPaths: [],
-      displayedVideoPromptAreas: [],
-      displayedVideoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       resetHistory: vi.fn(),
       providerAvailability: { google: true, fal: true },
       availableProviders: ['google', 'fal'],
@@ -1071,6 +1296,67 @@ describe('useSnapshotIO (Kling v3)', () => {
     expect(result.current.activeSnapshotFileName).toBe('browser.json');
     expect(retain).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('downloads instead of opening the browser picker when asked, then saves now with autosave off', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const showSaveFilePicker = vi.fn();
+    Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: showSaveFilePicker });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:agent-export') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    vi.mocked(saveBackupSessionBinary).mockClear();
+    try {
+      const { result } = renderHook(() => useSnapshotIO({
+        ui: {
+          appMode: 'CANVAS', tool: Tool.PAN, brushSize: 20, eraserSize: 20, brushColor: '#ff0000', prompt: '', apiProvider: 'fal',
+          setAppMode: vi.fn(), setTool: vi.fn(), setBrushSize: vi.fn(), setEraserSize: vi.fn(), setBrushColor: vi.fn(),
+          setPrompt: vi.fn(), setApiProvider: vi.fn(), setError: vi.fn(), setToastMessage: vi.fn(), setIsFileMenuOpen: vi.fn(),
+        },
+        fal: { setJimengSessionId: vi.fn(), setSeedanceArkSettings: vi.fn() } as unknown as UseFalSettingsResult,
+        selection: {
+          selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [],
+          seedanceReferenceOrderIds: [], elementImageIds: [], videoLastFrameImageId: null,
+        } as unknown as SelectionStateResult,
+        noteLabelCounterRef: { current: 1 },
+        displayedImages: [],
+        displayedNotes: [],
+        displayedPaths: [],
+        nodeGraph: EMPTY_NODE_GRAPH,
+        resetHistory: vi.fn(),
+        providerAvailability: { google: true, fal: true },
+        availableProviders: ['google', 'fal'],
+        autosaveEnabled: false,
+      }));
+
+      expect(await result.current.saveSnapshotNow()).toEqual({ status: 'no_target' });
+
+      let outcome: Awaited<ReturnType<typeof result.current.exportSnapshot>> | undefined;
+      await act(async () => {
+        outcome = await result.current.exportSnapshot({ allowPicker: false });
+      });
+      expect(showSaveFilePicker).not.toHaveBeenCalled();
+      expect(outcome).toEqual({ status: 'exported', fileName: expect.stringMatching(/\.bcsnap$/), via: 'download', savesToFile: false });
+      expect(result.current.hasSnapshotFileTarget()).toBe(false);
+      expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
+
+      result.current.autosaveSnapshot();
+      expect(saveBackupSessionBinary).toHaveBeenCalledTimes(1);
+
+      let saved: unknown;
+      await act(async () => {
+        saved = await result.current.saveSnapshotNow();
+      });
+      expect(saved).toEqual({ status: 'saved', savedTo: 'backups_only' });
+      expect(saveBackupSessionBinary).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(window, 'showSaveFilePicker');
+      if (originalCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreateObjectURL });
+      else Reflect.deleteProperty(URL, 'createObjectURL');
+      if (originalRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevokeObjectURL });
+      else Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
   });
 
   it('aborts a failed browser file-handle write without committing partial snapshot bytes', async () => {
@@ -1132,8 +1418,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       displayedImages: [],
       displayedNotes: [],
       displayedPaths: [],
-      displayedVideoPromptAreas: [],
-      displayedVideoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       resetHistory: vi.fn(),
       providerAvailability: { google: true, fal: true },
       availableProviders: ['google', 'fal'],
@@ -1240,8 +1525,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       displayedImages: [],
       displayedNotes: [],
       displayedPaths: [],
-      displayedVideoPromptAreas: [],
-      displayedVideoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       resetHistory,
       providerAvailability: { google: true, fal: true },
       availableProviders: ['google', 'fal'],
@@ -1391,8 +1675,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       displayedImages: [buildImage({ id: 'source-image-1', file: lazyFile })],
       displayedNotes: [],
       displayedPaths: [],
-      displayedVideoPromptAreas: [],
-      displayedVideoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       resetHistory: vi.fn(),
       providerAvailability: { google: true, fal: true },
       availableProviders: ['google', 'fal'],
@@ -1413,7 +1696,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       result.current.autosaveSnapshot(); // This source lease must begin before its queued writer starts.
     });
 
-    let importB: Promise<void> = Promise.resolve();
+    let importB: Promise<unknown> = Promise.resolve();
     act(() => {
       const browserFile = new File([snapshotJson], 'replacement.json', { type: 'application/json' }) as File & { text: () => Promise<string> };
       browserFile.text = () => Promise.resolve(snapshotJson);
@@ -1520,8 +1803,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       displayedImages: [],
       displayedNotes: [],
       displayedPaths: [],
-      displayedVideoPromptAreas: [],
-      displayedVideoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       resetHistory: vi.fn(),
       providerAvailability: { google: true, fal: true },
       availableProviders: ['google', 'fal'],
@@ -1663,8 +1945,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       ],
       displayedNotes: [],
       displayedPaths: [],
-      displayedVideoPromptAreas: [],
-      displayedVideoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       resetHistory: vi.fn(),
       providerAvailability: { google: true, fal: true },
       availableProviders: ['google', 'fal'],
@@ -1793,8 +2074,7 @@ describe('useSnapshotIO (Kling v3)', () => {
         })],
         displayedNotes: [],
         displayedPaths: [],
-        displayedVideoPromptAreas: [],
-        displayedVideoPromptBars: [],
+        nodeGraph: EMPTY_NODE_GRAPH,
         resetHistory: vi.fn(),
         providerAvailability: { google: true, fal: true },
         availableProviders: ['google', 'fal'],
@@ -1908,8 +2188,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       displayedImages: [audioImage],
       displayedNotes: [],
       displayedPaths: [],
-      displayedVideoPromptAreas: [],
-      displayedVideoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       resetHistory: vi.fn(),
       providerAvailability: { google: true, fal: true },
       availableProviders: ['google', 'fal'],
@@ -1958,8 +2237,6 @@ describe('useSnapshotIO (Kling v3)', () => {
     const displayedImages: CanvasImage[] = [];
     const displayedNotes: [] = [];
     const displayedPaths: [] = [];
-    const displayedVideoPromptAreas: [] = [];
-    const displayedVideoPromptBars: [] = [];
     const selectionSetters = {
       setSelectedImageIds: vi.fn(),
       setSelectedNoteIds: vi.fn(),
@@ -2029,8 +2306,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       displayedImages,
       displayedNotes,
       displayedPaths,
-      displayedVideoPromptAreas,
-      displayedVideoPromptBars,
+      nodeGraph: EMPTY_NODE_GRAPH,
       resetHistory,
       providerAvailability,
       availableProviders,
@@ -2149,8 +2425,7 @@ describe('useSnapshotIO (Kling v3)', () => {
       displayedImages: [sourceVideo],
       displayedNotes: [],
       displayedPaths: [],
-      displayedVideoPromptAreas: [],
-      displayedVideoPromptBars: [],
+      nodeGraph: EMPTY_NODE_GRAPH,
       resetHistory: vi.fn(),
       providerAvailability: { google: true, fal: true },
       availableProviders: ['google', 'fal'],

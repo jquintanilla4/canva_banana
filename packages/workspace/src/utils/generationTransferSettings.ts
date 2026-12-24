@@ -16,7 +16,6 @@ import {
   GROK_IMAGINE_IMAGE_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
-  INFINITALK_VIDEO_MODEL_ID,
   FAL_SEEDANCE_25_VIDEO_MODEL_ID,
   JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
   JIMENG_SEEDANCE_25_VIDEO_MODEL_ID,
@@ -39,28 +38,33 @@ import {
   WAN_ANIMATE_MODEL_ID,
   WAN_VISION_ENHANCER_MODEL_ID,
   isFalImageModelId,
-  isGptImage2Model,
   isGptImage25Model,
   isNanoBananaEditModelId,
   isRecraftV4ProModel,
   isSeedance2VideoModel as isSeedance2VideoModelId,
-  isSeedreamModelId,
-  isSeedreamV5LiteModelId,
-  isSeedreamV5ProModelId,
   type FalModelId,
 } from '../services/modelConfig';
 import { resolveFlux3Settings } from './flux3';
 import { resolveFlux3ImageRunSettings, serializeFlux3ImageGenerationOptions } from '../services/flux3ImageRunSettings';
-import { IDEOGRAM_45_DEFAULTS, isIdeogram45Model } from '../services/ideogram45Config';
-import { resolveIdeogram45RunSettings, serializeIdeogram45GenerationOptions } from '../services/ideogram45RunSettings';
+import { IDEOGRAM_46_DEFAULTS, IDEOGRAM_46_LEGACY_MODEL_IDS, isIdeogram46Model } from '../services/ideogram46Config';
+import { resolveIdeogram46RunSettings, serializeIdeogram46GenerationOptions } from '../services/ideogram46RunSettings';
 import { NANO_BANANA_DEFAULTS } from '../services/nanoBananaConfig';
 import { resolveNanoBananaRunSettings, serializeNanoBananaGenerationOptions } from '../services/nanoBananaRunSettings';
-import { GPT_IMAGE_2_DEFAULTS } from '../services/gptImage2Config';
+import { isNanoBanana3Model, parseNanoBanana3List, resolveNanoBanana3Settings } from '../services/nanoBanana3Config';
+import { resolveNanoBanana3RunSettings, serializeNanoBanana3GenerationOptions } from '../services/nanoBanana3RunSettings';
 import { GPT_IMAGE_25_DEFAULTS } from '../services/gptImage25Config';
 import { getHappyWanAction, isHappyWanVideoModel, migrateSavedHappyWanModelId, resolveHappyWanSettings } from '../services/happyWanConfig';
 import { KLING_V4_DEFAULTS, KLING_V4_EDIT_VIDEO_MODEL_ID, isKlingV4VideoModel, isKlingV4Duration, isKlingV4Variant } from '../services/klingV4Config';
 import { resolveKlingV4RunSettings, serializeKlingV4GenerationOptions } from '../services/klingV4RunSettings';
-import { resolveGptImage2RunSettings, serializeGptImage2GenerationOptions } from '../services/gptImage2RunSettings';
+import { KLING_V45_DEFAULTS, isKlingV45VideoModel } from '../services/klingV45Config';
+import { resolveKlingV45RunSettings, serializeKlingV45GenerationOptions } from '../services/klingV45RunSettings';
+import {
+  MUSE_VIDEO_2_CONTINUE_VIDEO_MODEL_ID,
+  MUSE_VIDEO_2_DEFAULTS,
+  isMuseVideo2Model,
+  isMuseVideo2Variant,
+} from '../services/museVideo2Config';
+import { resolveMuseVideo2RunSettings, serializeMuseVideo2GenerationOptions } from '../services/museVideo2RunSettings';
 import { resolveGptImage25RunSettings, serializeGptImage25GenerationOptions } from '../services/gptImage25RunSettings';
 import { TOKENHUB_GPT_IMAGE_25_DEFAULTS, isTokenHubGptImage25Model } from '../services/tokenHubGptImage25Config';
 import { resolveTokenHubGptImage25RunSettingsFromOptions, serializeTokenHubGptImage25GenerationOptions } from '../services/tokenHubGptImage25RunSettings';
@@ -84,6 +88,14 @@ type TransferDefaultsRule = {
 // One rule per model (family); the first match wins. Video rules return complete
 // option sets; image rules are layered on top of the shared { numImages: 1 } base.
 const VIDEO_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
+  {
+    matches: isKlingV45VideoModel,
+    defaults: KLING_V45_DEFAULTS,
+  },
+  {
+    matches: isMuseVideo2Model,
+    defaults: MUSE_VIDEO_2_DEFAULTS,
+  },
   {
     matches: isKlingV4VideoModel,
     defaults: restoredOptions => ({ ...KLING_V4_DEFAULTS, klingV4Duration: restoredOptions.klingV4Variant === 'edit' ? 'source' : KLING_V4_DEFAULTS.klingV4Duration }),
@@ -128,7 +140,6 @@ const VIDEO_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
       heygenEnableSpeechEnhancement: false,
     }, // HeyGen defaults.
   },
-  { matches: [INFINITALK_VIDEO_MODEL_ID], defaults: { infinitalkResolution: '480p', infinitalkSeed: '42', infinitalkAcceleration: 'regular', infinitalkDuration: '5s' } }, // Infinitalk defaults.
   { matches: [GROK_IMAGINE_VIDEO_MODEL_ID], defaults: { grokImagineVideoDuration: '6', grokImagineVideoResolution: '720p', grokImagineVideoAspectRatio: 'auto' } }, // Grok video defaults.
   { matches: [VEO_31_IMAGE_TO_VIDEO_MODEL_ID], defaults: { veo31Variant: 'i2v-fflf', veo31Duration: '8s', veo31Resolution: '720p', veo31AspectRatio: 'auto', veo31GenerateAudio: true } }, // Veo defaults.
   {
@@ -198,17 +209,12 @@ const IMAGE_TRANSFER_DEFAULT_RULES: readonly TransferDefaultsRule[] = [
   { matches: (modelId) => isTokenHubGptImage25Model(modelId), defaults: TOKENHUB_GPT_IMAGE_25_DEFAULTS },
   { matches: (modelId) => isGptImage25Model(modelId), defaults: GPT_IMAGE_25_DEFAULTS },
   { matches: (modelId) => isKrea3Model(modelId), defaults: KREA_3_DEFAULTS },
-  { matches: (modelId) => isIdeogram45Model(modelId), defaults: IDEOGRAM_45_DEFAULTS },
-  { matches: (modelId) => isGptImage2Model(modelId), defaults: GPT_IMAGE_2_DEFAULTS },
+  { matches: (modelId) => isIdeogram46Model(modelId), defaults: IDEOGRAM_46_DEFAULTS },
   {
     matches: (modelId) => isRecraftV4ProModel(modelId),
     defaults: () => serializeRecraftGenerationOptions(resolveRecraftRunSettings({}, 'restore')),
   },
-  {
-    matches: (modelId) => isSeedreamModelId(modelId),
-    defaults: (_restoredOptions, modelId) => ({ imageSizeSelection: isSeedreamV5LiteModelId(modelId) || isSeedreamV5ProModelId(modelId) ? 'auto_2K' : 'default' }), // Seedream defaults vary by generation.
-  },
-  { matches: (modelId) => isNanoBananaEditModelId(modelId), defaults: NANO_BANANA_DEFAULTS }, // Nano Banana defaults.
+  { matches: (modelId) => isNanoBananaEditModelId(modelId), defaults: NANO_BANANA_DEFAULTS },
   { matches: [GROK_IMAGINE_IMAGE_MODEL_ID], defaults: () => serializeGrokImageGenerationOptions(resolveGrokImageRunSettings({ kind: 'text_to_image' }, 'restore')) },
 ];
 
@@ -239,6 +245,27 @@ export const getGenerationTransferOptionDefaults = (
     : imageDefaults; // Models without visible controls only reset their output count.
 };
 
+export const restoreNanoBanana3Prompt = (generation: GenerationInputs): GenerationInputs => {
+  if (!isNanoBanana3Model(generation.modelId) || !generation.falOptions?.nanoBanana3) return generation;
+  const settings = resolveNanoBanana3Settings(generation.falOptions.nanoBanana3, generation.modelId);
+  const { mode, segmentObjects, layerDescriptions, perceptionTarget, perceptionTask } = settings;
+  if (!segmentObjects && !layerDescriptions && !perceptionTarget) return generation;
+  const items = parseNanoBanana3List(mode === 'segment' ? segmentObjects : mode === 'layers' ? layerDescriptions : '');
+  const target = mode === 'perception' && perceptionTask === 'instance_segmentation' ? perceptionTarget.trim() : '';
+  const lines = [...items];
+  if (target) lines.push(target);
+  if (items.length && generation.prompt.trim()) lines.push('---');
+  if (generation.prompt) lines.push(generation.prompt);
+  return {
+    ...generation,
+    prompt: lines.join('\n'),
+    falOptions: {
+      ...generation.falOptions,
+      nanoBanana3: { ...settings, segmentObjects: '', layerDescriptions: '', perceptionTarget: '' },
+    },
+  };
+};
+
 /** Saved options for the restored model, with defaults filling in anything legacy metadata omits. */
 export const resolveGenerationTransferOptions = (
   generation: GenerationInputs,
@@ -249,7 +276,9 @@ export const resolveGenerationTransferOptions = (
     : generation.provider === 'volcengine' && normalizedModelId !== SEEDREAM_55_VOLCENGINE_MODEL_ID
       ? generation.volcengineOptions
       : generation.falOptions) ?? {}; // Legacy generations may only contain provider and model metadata.
-  const inferredVariantOptions: GenerationTransferOptions = isKlingV4VideoModel(normalizedModelId)
+  const inferredVariantOptions: GenerationTransferOptions = isMuseVideo2Model(normalizedModelId)
+    ? { museVideo2Variant: generation.modelId === MUSE_VIDEO_2_CONTINUE_VIDEO_MODEL_ID ? 'continue' : 'generate' }
+    : isKlingV4VideoModel(normalizedModelId)
     ? { klingV4Variant: generation.modelId === KLING_V4_EDIT_VIDEO_MODEL_ID ? 'edit' : 'generate' }
     : normalizedModelId === KLING_O3_VIDEO_MODEL_ID
     ? { klingO3Variant: generation.modelId === KLING_O3_VIDEO_EDIT_MODEL_ID ? 'edit' : 'reference' }
@@ -289,6 +318,30 @@ export const resolveGenerationTransferOptions = (
   if (isHappyWanVideoModel(normalizedModelId)) {
     return { ...resolvedOptions, happyWan: resolveHappyWanSettings(resolvedOptions.happyWan, generation.modelId, getHappyWanAction(generation.prompt, Boolean(generation.sourceVideoId))) };
   }
+  if (isKlingV45VideoModel(normalizedModelId)) {
+    const settings = resolveKlingV45RunSettings({
+      resolution: resolvedOptions.klingV45Resolution,
+      aspectRatio: resolvedOptions.klingV45AspectRatio,
+      duration: resolvedOptions.klingV45Duration,
+    });
+    return {
+      ...resolvedOptions,
+      ...serializeKlingV45GenerationOptions(settings),
+    };
+  }
+  if (isMuseVideo2Model(normalizedModelId)) {
+    const settings = resolveMuseVideo2RunSettings({
+      modelId: isMuseVideo2Variant(resolvedOptions.museVideo2Variant) ? undefined : generation.modelId,
+      variant: resolvedOptions.museVideo2Variant,
+      resolution: resolvedOptions.museVideo2Resolution,
+      aspectRatio: resolvedOptions.museVideo2AspectRatio,
+      duration: resolvedOptions.museVideo2Duration,
+    });
+    return {
+      ...resolvedOptions,
+      ...serializeMuseVideo2GenerationOptions(settings),
+    };
+  }
   if (isKlingV4VideoModel(normalizedModelId)) {
     const settings = resolveKlingV4RunSettings({
       modelId: isKlingV4Variant(resolvedOptions.klingV4Variant) ? undefined : generation.modelId,
@@ -308,6 +361,18 @@ export const resolveGenerationTransferOptions = (
       generation.kind === 'image_edit' ? 'image_edit' : 'text_to_image', resolvedOptions, 'restore',
     );
     return { ...resolvedOptions, ...serializeTokenHubNanoBananaGenerationOptions(settings) };
+  }
+  if (isNanoBanana3Model(normalizedModelId)) {
+    const resolvedSettings = resolveNanoBanana3Settings(savedOptions.nanoBanana3, generation.modelId);
+    const runSettings = resolveNanoBanana3RunSettings({
+      settings: resolvedSettings,
+      endpointModelId: generation.modelId,
+      prompt: generation.prompt,
+      hasSourceImage: Boolean(generation.primaryImageId),
+      hasSourceVideo: Boolean(generation.sourceVideoId),
+      numImages: resolvedOptions.numImages,
+    }, 'restore');
+    return { ...resolvedOptions, ...serializeNanoBanana3GenerationOptions(runSettings) };
   }
   if (isNanoBananaEditModelId(normalizedModelId)) {
     const settings = resolveNanoBananaRunSettings({
@@ -367,26 +432,25 @@ export const resolveGenerationTransferOptions = (
       ...serializeGptImage25GenerationOptions(settings),
     }; // Restoring settings and retrying share the same defaults for missing or malformed controls.
   }
-  if (isGptImage2Model(normalizedModelId)) {
-    const settings = resolveGptImage2RunSettings({
+  if (isIdeogram46Model(normalizedModelId)) {
+    const rawOptions = generation.falOptions;
+    const isLegacyIdeogram45 = typeof generation.modelId === 'string'
+      && (IDEOGRAM_46_LEGACY_MODEL_IDS as readonly string[]).includes(generation.modelId);
+    const settings = resolveIdeogram46RunSettings({
       kind: generation.kind === 'image_edit' ? 'image_edit' : 'text_to_image',
-      quality: resolvedOptions.gptImage2Quality,
-      imageSizeSelection: resolvedOptions.imageSizeSelection,
-      numImages: resolvedOptions.numImages,
-    }, 'restore');
-    return { ...resolvedOptions, ...serializeGptImage2GenerationOptions(settings) };
-  }
-  if (isIdeogram45Model(normalizedModelId)) {
-    const settings = resolveIdeogram45RunSettings({
-      kind: generation.kind === 'image_edit' ? 'image_edit' : 'text_to_image',
-      quality: resolvedOptions.ideogram45Quality,
-      editPrecision: resolvedOptions.ideogram45EditPrecision,
+      quality: rawOptions?.ideogram46Quality ?? rawOptions?.ideogram45Quality ?? resolvedOptions.ideogram46Quality,
+      editPrecision: rawOptions?.ideogram46EditPrecision ?? rawOptions?.ideogram45EditPrecision ?? resolvedOptions.ideogram46EditPrecision,
+      background: resolvedOptions.ideogram46Background,
+      enablePromptExpansion: resolvedOptions.ideogram46PromptExpansion,
+      annotationMode: rawOptions?.ideogram46AnnotationMode ?? (isLegacyIdeogram45 ? 'reference' : resolvedOptions.ideogram46AnnotationMode),
+      contextWindow: resolvedOptions.ideogram46ContextWindow,
+      contextWindowBox: resolvedOptions.ideogram46ContextWindowBox,
       imageSizeSelection: resolvedOptions.imageSizeSelection,
       numImages: resolvedOptions.numImages,
     }, 'restore');
     return {
       ...resolvedOptions,
-      ...serializeIdeogram45GenerationOptions(settings),
+      ...serializeIdeogram46GenerationOptions(settings),
     };
   }
   return normalizedModelId === FLUX_3_VIDEO_MODEL_ID

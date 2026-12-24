@@ -17,6 +17,10 @@ import { readIsoBmffVideoFrameRate } from '../../utils/isoBmffVideoFrameRate';
 import { FLUX3_FPS, FLUX3_MAX_KEYFRAMES, getFlux3ModePolicy, normalizeFlux3PromptMentions } from '../../utils/flux3';
 import { isKlingV4VideoModel } from '../klingV4Config';
 import { generateKlingV4Video } from './klingV4';
+import { isKlingV45VideoModel } from '../klingV45Config';
+import { generateKlingV45Video } from './klingV45';
+import { isMuseVideo2Model } from '../museVideo2Config';
+import { generateMuseVideo2Video } from './museVideo2';
 import {
   SEEDANCE25_REFERENCE_AUDIO_LIMIT,
   SEEDANCE25_REFERENCE_AUDIO_MAX_BYTES,
@@ -33,12 +37,10 @@ import {
   GROK_IMAGINE_VIDEO_EDIT_MODEL_ID,
   GROK_IMAGINE_VIDEO_MODEL_ID,
   SYNC_LIPSYNC_MODEL_ID,
-  INFINITALK_DURATION_TO_NUM_FRAMES,
   isRemovedOneToAllAnimateModelId,
   isRetiredVideoModelId,
 } from '../modelConfig'; // Canonical model IDs.
 import {
-  INFINITALK_VIDEO_MODEL_ID,
   FAL_SEEDANCE_2_IMAGE_TO_VIDEO_MODEL_ID,
   FAL_SEEDANCE_2_REFERENCE_TO_VIDEO_MODEL_ID,
   FAL_SEEDANCE_2_TEXT_TO_VIDEO_MODEL_ID,
@@ -117,7 +119,7 @@ const subscribeForVideoUrl = async (
   }
 
   options.abortSignal?.throwIfAborted();
-  const data = result?.data as { video?: string | { url?: string }; draft_id?: unknown } | undefined;
+  const data = result?.data as { video?: string | { url?: string }; draft_id?: unknown; draft_expires_at?: unknown } | undefined;
   const videoEntry = data?.video;
   const videoUrl = typeof videoEntry === 'string'
     ? videoEntry
@@ -139,7 +141,15 @@ const subscribeForVideoUrl = async (
 
   const requestId = result?.requestId || latestRequestId;
   const draftId = typeof data?.draft_id === 'string' && data.draft_id ? data.draft_id : undefined;
-  return { videoUrl, requestId, ...(draftId ? { draftId } : {}) };
+  const draftExpiresAt = typeof data?.draft_expires_at === 'number' && Number.isSafeInteger(data.draft_expires_at) && data.draft_expires_at > 0
+    ? (data.draft_expires_at < 1e12 ? data.draft_expires_at * 1000 : data.draft_expires_at)
+    : undefined;
+  return {
+    videoUrl,
+    requestId,
+    ...(draftId ? { draftId } : {}),
+    ...(draftExpiresAt ? { draftExpiresAt } : {}),
+  };
 };
 
 export const generateImageToVideo = async (
@@ -162,6 +172,14 @@ export const generateImageToVideo = async (
 
   if (isHappyWanVideoModel(modelId)) {
     return generateHappyWanVideo(prompt, image, options, subscribeForVideoUrl);
+  }
+
+  if (isKlingV45VideoModel(modelId)) {
+    return generateKlingV45Video(prompt, image, options, subscribeForVideoUrl);
+  }
+
+  if (isMuseVideo2Model(modelId)) {
+    return generateMuseVideo2Video(prompt, image, options, subscribeForVideoUrl);
   }
 
   if (isKlingV4VideoModel(modelId)) {
@@ -568,46 +586,6 @@ export const generateImageToVideo = async (
       ...sharedPayload,
       aspect_ratio: aspectRatio,
     }, options);
-  }
-
-  const isInfinitalkModel = modelId === INFINITALK_VIDEO_MODEL_ID;
-  if (isInfinitalkModel) {
-    if (!options.sourceVideoUrl) {
-      throw new Error('Infinitalk requires a source video.');
-    }
-    if (!options.sourceAudioUrl) {
-      throw new Error('Infinitalk requires a source audio.');
-    }
-
-    const trimmedPrompt = prompt.trim();
-    if (!trimmedPrompt) {
-      throw new Error('Infinitalk requires a prompt.');
-    }
-
-    const resolution = options.resolution === '480p' || options.resolution === '720p'
-      ? options.resolution
-      : undefined;
-    const acceleration = options.acceleration === 'none' || options.acceleration === 'regular' || options.acceleration === 'high'
-      ? options.acceleration
-      : undefined;
-    const seed = typeof options.seed === 'number' && Number.isFinite(options.seed)
-      ? Math.floor(options.seed)
-      : undefined;
-    const numFrames = options.infinitalkDuration
-      ? INFINITALK_DURATION_TO_NUM_FRAMES[options.infinitalkDuration]
-      : undefined;
-
-    const inputPayload: Record<string, unknown> = {
-      video_url: options.sourceVideoUrl,
-      audio_url: options.sourceAudioUrl,
-      prompt: trimmedPrompt,
-      ...(resolution ? { resolution } : {}),
-      ...(seed !== undefined ? { seed } : {}),
-      ...(acceleration ? { acceleration } : {}),
-      ...(numFrames !== undefined ? { num_frames: numFrames } : {}),
-    };
-
-    return subscribeForVideoUrl(modelId, inputPayload, options);
   }
 
   const isLipsyncModel = modelId === SYNC_LIPSYNC_MODEL_ID; // Lip Sync requires video_url + audio_url.

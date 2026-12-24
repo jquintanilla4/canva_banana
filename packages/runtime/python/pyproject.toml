@@ -3,6 +3,7 @@ name = "canva-banana-uvpython-service"
 version = "0.1.0"
 description = "Local generation backend for Canva Banana"
 readme = "README.md"
+license = "AGPL-3.0-only"
 requires-python = ">=3.12"
 dependencies = [
   "ffprobe-binaries-only>=0.1.2",

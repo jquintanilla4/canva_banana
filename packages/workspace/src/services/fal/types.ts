@@ -14,12 +14,15 @@ import type {
   Tool,
   Path,
   ImageDimensions,
-  FalGptImage2QualityOption,
   GptImage25Variant,
   GptImage25Background,
   GptImage25Quality,
-  Ideogram45Quality,
-  Ideogram45EditPrecision,
+  Ideogram46Quality,
+  Ideogram46EditPrecision,
+  Ideogram46Background,
+  Ideogram46AnnotationMode,
+  Ideogram46ContextWindow,
+  Ideogram46ContextWindowBox,
   FalImageSizeOption,
   FalAspectRatioOption,
   FalResolutionOption,
@@ -35,6 +38,13 @@ import type {
   KlingV4Resolution,
   KlingV4AspectRatio,
   KlingV4Duration,
+  KlingV45Resolution,
+  KlingV45AspectRatio,
+  KlingV45Duration,
+  MuseVideo2Variant,
+  MuseVideo2Resolution,
+  MuseVideo2AspectRatio,
+  MuseVideo2Duration,
   Seedance25Resolution,
 } from '../../types'; // Shared app types.
 import type {
@@ -45,7 +55,6 @@ import type {
   KlingV3CfgScaleSelectionValue,
   KlingV3DurationSelectionValue,
   KlingV3ShotDurationSelectionValue,
-  InfinitalkDurationSelectionValue,
   LipsyncSyncMode,
   MiniMaxH3AspectRatioSelectionValue,
   MiniMaxH3DurationSelectionValue,
@@ -58,9 +67,8 @@ import type {
   Wan27VideoResolutionSelectionValue,
   Wan27VideoVariant,
 } from '../modelConfig'; // Model-specific option types.
-import type { Ideogram45EditRunSettings, Ideogram45TextRunSettings } from '../ideogram45RunSettings';
+import type { Ideogram46EditRunSettings, Ideogram46TextRunSettings } from '../ideogram46RunSettings';
 import type { NanoBananaRunSettings } from '../nanoBananaRunSettings';
-import type { GptImage2RunSettings } from '../gptImage2RunSettings';
 import type { GptImage25RunSettings } from '../gptImage25RunSettings';
 import type { RecraftRunSettings } from '../recraftRunSettings';
 import type { GrokImageRunSettings } from '../grokImageRunSettings';
@@ -68,7 +76,7 @@ import type { GrokImageRunSettings } from '../grokImageRunSettings';
 export type FalQueueStatus = 'IN_QUEUE' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'CANCELED'; // Fal queue status enum.
 export type FalQueueLogs = Array<{ message?: string }> | Record<string, unknown> | string | undefined; // Fal log payload shapes.
 
-export type FalVideoResult = { videoUrl: string; requestId?: string; draftId?: string };
+export type FalVideoResult = { videoUrl: string; requestId?: string; draftId?: string; draftExpiresAt?: number };
 
 export interface FalQueueUpdate {
   requestId?: string; // Server-generated request id.
@@ -82,6 +90,7 @@ export interface FalQueueUpdate {
 export interface FalPhaseUpdate {
   phase: FalJobPhase; // Current phase in the Fal flow.
   message?: string; // Short detail suitable for queue rows.
+  progress?: number;
   requestId?: string; // Fal request id when available.
   durationMs?: number; // Completed phase duration in milliseconds.
 }
@@ -134,8 +143,6 @@ export interface GenerateImageEditOptions extends FalPhaseOptions, Pick<Generati
   flux3ImageResolution?: Flux3ImageResolution;
   fluxImageBoundingBoxes?: readonly FluxImageBoundingBox[];
   flux2MaxImageSize?: string; // Legacy callers retain their aspect ratio when migrated.
-  gptImage2Quality?: FalGptImage2QualityOption;
-  gptImage2RunSettings?: GptImage2RunSettings<'image_edit'>;
   nanoBananaRunSettings?: NanoBananaRunSettings<'image_edit'>;
   nanoBananaWebSearch?: boolean;
   nanoBananaThinkingLevel?: NanoBananaThinkingLevel;
@@ -158,9 +165,15 @@ export interface GenerateImageEditOptions extends FalPhaseOptions, Pick<Generati
   krea3RunSettings?: Krea3RunSettings<'image_edit'>;
   grokImageRunSettings?: GrokImageRunSettings<'image_edit'>;
   flux3ImageRunSettings?: Flux3ImageRunSettings<'image_edit'>;
-  ideogram45Quality?: Ideogram45Quality;
-  ideogram45EditPrecision?: Ideogram45EditPrecision;
-  ideogram45RunSettings?: Ideogram45EditRunSettings; // Resolved settings take precedence over raw picker options.
+  seed?: number;
+  ideogram46Quality?: Ideogram46Quality;
+  ideogram46EditPrecision?: Ideogram46EditPrecision;
+  ideogram46Background?: Ideogram46Background;
+  ideogram46PromptExpansion?: boolean;
+  ideogram46AnnotationMode?: Ideogram46AnnotationMode;
+  ideogram46ContextWindow?: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox?: Ideogram46ContextWindowBox;
+  ideogram46RunSettings?: Ideogram46EditRunSettings;
 } // Optional controls for image edits.
 
 export interface GenerateImageOptions extends FalPhaseOptions, Pick<GenerationFalOptions,
@@ -175,8 +188,6 @@ export interface GenerateImageOptions extends FalPhaseOptions, Pick<GenerationFa
   seed?: number;
   resolution?: FalResolutionOption;
   referenceImages?: HTMLImageElement[];
-  gptImage2Quality?: FalGptImage2QualityOption;
-  gptImage2RunSettings?: GptImage2RunSettings<'text_to_image'>;
   nanoBananaRunSettings?: NanoBananaRunSettings<'text_to_image'>;
   nanoBananaWebSearch?: boolean;
   nanoBananaThinkingLevel?: NanoBananaThinkingLevel;
@@ -200,9 +211,14 @@ export interface GenerateImageOptions extends FalPhaseOptions, Pick<GenerationFa
   grokImageRunSettings?: GrokImageRunSettings<'text_to_image'>;
   flux3ImageRunSettings?: Flux3ImageRunSettings<'text_to_image'>;
   recraftRunSettings?: RecraftRunSettings;
-  ideogram45Quality?: Ideogram45Quality;
-  ideogram45EditPrecision?: Ideogram45EditPrecision;
-  ideogram45RunSettings?: Ideogram45TextRunSettings;
+  ideogram46Quality?: Ideogram46Quality;
+  ideogram46EditPrecision?: Ideogram46EditPrecision;
+  ideogram46Background?: Ideogram46Background;
+  ideogram46PromptExpansion?: boolean;
+  ideogram46AnnotationMode?: Ideogram46AnnotationMode;
+  ideogram46ContextWindow?: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox?: Ideogram46ContextWindowBox;
+  ideogram46RunSettings?: Ideogram46TextRunSettings;
   flux2MaxImageSize?: string;
   flux3ImageAspectRatio?: Flux3ImageAspectRatio;
   flux3ImageResolution?: Flux3ImageResolution;
@@ -230,7 +246,6 @@ export interface GenerateVideoOptions extends FalPhaseOptions {
   numInferenceSteps?: number;
   resolution?: '480p' | '580p' | '720p';
   seed?: number;
-  acceleration?: 'none' | 'regular' | 'high';
   shift?: number;
   videoQuality?: 'high' | 'maximum';
   useTurbo?: boolean;
@@ -255,6 +270,13 @@ export interface GenerateVideoOptions extends FalPhaseOptions {
   klingV4Resolution?: KlingV4Resolution;
   klingV4AspectRatio?: KlingV4AspectRatio;
   klingV4Duration?: KlingV4Duration;
+  klingV45Resolution?: KlingV45Resolution;
+  klingV45AspectRatio?: KlingV45AspectRatio;
+  klingV45Duration?: KlingV45Duration;
+  museVideo2Variant?: MuseVideo2Variant;
+  museVideo2Resolution?: MuseVideo2Resolution;
+  museVideo2AspectRatio?: MuseVideo2AspectRatio;
+  museVideo2Duration?: MuseVideo2Duration;
   sourceVideoUrl?: string;
   sourceAudioUrl?: string;
   keepAudio?: boolean;
@@ -269,7 +291,6 @@ export interface GenerateVideoOptions extends FalPhaseOptions {
   heygenEnableSpeechEnhancement?: boolean;
   heygenStartTime?: number;
   heygenEndTime?: number;
-  infinitalkDuration?: InfinitalkDurationSelectionValue;
   grokImagineVideoDuration?: GrokImagineVideoDurationSelectionValue;
   grokImagineVideoResolution?: GrokImagineVideoResolutionSelectionValue;
   grokImagineVideoAspectRatio?: GrokImagineVideoAspectRatioSelectionValue;

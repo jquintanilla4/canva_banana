@@ -11,7 +11,6 @@ export enum Tool {
   FREE_SELECTION = 'FREE_SELECTION',
   NOTE = 'NOTE',
   ERASE = 'ERASE',
-  VIDEO_PROMPT_AREA = 'VIDEO_PROMPT_AREA',
   BOUNDING_BOXES = 'BOUNDING_BOXES',
 }
 
@@ -39,6 +38,12 @@ export type CanvasImageSource = 'generated' | 'imported' | 'snapshot' | 'derived
 export type ApiProviderId = 'google' | 'fal';
 export type GenerationProviderId = ApiProviderId | 'volcengine' | 'jimeng' | 'tokenhub' | 'qianwen';
 
+export interface CanvasAudioStem {
+  label: string;
+  type?: string;
+  description?: string;
+}
+
 export interface CanvasImageMetadata {
   source: CanvasImageSource;
   prompt?: string;
@@ -48,6 +53,24 @@ export interface CanvasImageMetadata {
   creativity?: number;
   generation?: GenerationInputs;
   volcengineLastFrameTaskId?: string;
+  videoFrame?: { sourceVideoId: string; time: number };
+  transcript?: CanvasTranscript;
+  audioStem?: CanvasAudioStem;
+  revision?: string;
+}
+
+export interface CanvasTranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface CanvasTranscript {
+  text: string;
+  language?: string;
+  segments: CanvasTranscriptSegment[];
+  modelId: string;
+  createdAt: number;
 }
 
 export type CanvasMediaType = 'image' | 'video' | 'audio';
@@ -68,6 +91,9 @@ export type FalImageSizePreset =
   | '1152x2048'
   | '2560x1440'
   | '1440x2560'
+  | '4096x4096'
+  | '4096x2304'
+  | '2304x4096'
   | '2688x1152'
   | '2016x864'
   | '1344x576'
@@ -105,13 +131,68 @@ export type FalAspectRatioPreset =
 export type FalAspectRatioOption = 'default' | FalAspectRatioPreset;
 
 export type NanoBananaThinkingLevel = 'minimal' | 'medium' | 'high';
+export type NanoBanana3Mode = 'create' | 'upsample' | 'segment' | 'layers' | 'perception' | 'svg';
+export type NanoBanana3Resolution = '1K' | '2K' | '4K' | '8K';
+export type NanoBanana3UpsampleResolution = '2K' | '4K' | '8K';
+export type NanoBanana3AspectRatio =
+  | 'auto'
+  | '21:9'
+  | '16:9'
+  | '3:2'
+  | '4:3'
+  | '5:4'
+  | '1:1'
+  | '4:5'
+  | '3:4'
+  | '2:3'
+  | '9:16'
+  | '4:1'
+  | '1:4'
+  | '8:1'
+  | '1:8';
+export type NanoBanana3Background = 'auto' | 'transparent' | 'opaque';
+export type NanoBanana3OutputFormat = 'png' | 'jpeg' | 'webp';
+export type NanoBanana3AnnotationMode = 'mask' | 'reference';
+export type NanoBanana3SegmentPlacement = 'original' | 'centered';
+export type NanoBanana3PerceptionTask = 'instance_segmentation' | 'metric_depth' | 'surface_normals';
+export type NanoBanana3LayerCount = 3 | 4 | 5 | 6;
+
+export interface NanoBanana3Settings {
+  promptLayout?: 'inline';
+  mode: NanoBanana3Mode;
+  aspectRatio: NanoBanana3AspectRatio;
+  resolution: NanoBanana3Resolution;
+  thinkingLevel: NanoBananaThinkingLevel;
+  background: NanoBanana3Background;
+  outputFormat: NanoBanana3OutputFormat;
+  webSearch: boolean;
+  imageSearch: boolean;
+  annotationMode: NanoBanana3AnnotationMode;
+  systemPrompt: string;
+  videoUrl: string;
+  segmentPlacement: NanoBanana3SegmentPlacement;
+  segmentObjects: string;
+  numLayers: NanoBanana3LayerCount;
+  layerDescriptions: string;
+  perceptionTask: NanoBanana3PerceptionTask;
+  perceptionTarget: string;
+}
+
 export type FalResolutionOption = '1K' | '2K' | '4K';
-export type FalGptImage2QualityOption = 'low' | 'medium' | 'high';
 export type GptImage25Variant = 'flare' | 'sunburst';
 export type GptImage25Background = 'auto' | 'transparent' | 'opaque';
 export type GptImage25Quality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-export type Ideogram45Quality = 'very_low' | 'low' | 'medium' | 'high';
-export type Ideogram45EditPrecision = 'regular' | 'high';
+export type Ideogram46Quality = 'very_low' | 'low' | 'medium' | 'high';
+export type Ideogram46EditPrecision = 'regular' | 'high';
+export type Ideogram46Background = 'auto' | 'transparent' | 'opaque';
+export type Ideogram46AnnotationMode = 'mask' | 'reference';
+export type Ideogram46ContextWindow = 'none' | 'auto' | 'box';
+export interface Ideogram46ContextWindowBox {
+  xMin: number;
+  yMin: number;
+  xMax: number;
+  yMax: number;
+}
 export type Flux2MaxImageSizeOption = Extract<FalImageSizePreset, 'landscape_4_3' | 'landscape_16_9' | 'portrait_4_3' | 'portrait_16_9' | 'square' | 'square_hd'>;
 export type Flux3ImageAspectRatio = 'auto' | '21:9' | '2:1' | '16:9' | '3:2' | '7:5' | '4:3' | '5:4' | '1:1' | '4:5' | '3:4' | '5:7' | '2:3' | '9:16' | '1:2';
 export type Flux3ImageResolution = '1k' | '2k' | '4k';
@@ -129,6 +210,19 @@ export type KlingV4Variant = 'generate' | 'edit';
 export type KlingV4Resolution = '720p' | '1080p';
 export type KlingV4AspectRatio = 'auto' | '16:9' | '9:16' | '1:1' | '21:9';
 export type KlingV4Duration = 'source' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15' | '16' | '17' | '18' | '19' | '20' | '21' | '22' | '23' | '24' | '25' | '26' | '27' | '28' | '29' | '30';
+export type KlingV45Resolution = '480p' | '1080p';
+export type KlingV45AspectRatio = 'auto' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9';
+export type KlingV45Duration =
+  | 'auto'
+  | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15'
+  | '16' | '17' | '18' | '19' | '20' | '21' | '22' | '23' | '24' | '25' | '26' | '27' | '28' | '29' | '30'
+  | '31' | '32' | '33' | '34' | '35' | '36' | '37' | '38' | '39' | '40' | '41' | '42' | '43' | '44' | '45';
+export type MuseVideo2Variant = 'generate' | 'continue';
+export type MuseVideo2Resolution = '720p';
+export type MuseVideo2AspectRatio = 'auto' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9';
+export type MuseVideo2Duration =
+  | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15'
+  | '16' | '17' | '18' | '19' | '20' | '21' | '22' | '23' | '24' | '25' | '26' | '27' | '28' | '29' | '30';
 export type Flux3Variant = 'smart' | 'first-last-frame' | 'keyframes' | 'extend';
 export type Flux3AspectRatio = 'auto' | '21:9' | '2:1' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16';
 export type Flux3Resolution = '720p' | '1080p';
@@ -161,11 +255,11 @@ export type GenerationFalOptions = Partial<{
   krea3ReasoningLevel: import('./services/krea3Config').Krea3ReasoningLevel;
   nanoBananaWebSearch: boolean;
   nanoBananaThinkingLevel: NanoBananaThinkingLevel;
+  nanoBanana3: NanoBanana3Settings;
   flux2MaxImageSize: Flux2MaxImageSizeOption; // Legacy Flux 2 Max size, migrated to a Flux 3 aspect ratio.
   flux3ImageAspectRatio: Flux3ImageAspectRatio;
   flux3ImageResolution: Flux3ImageResolution;
   fluxImageBoundingBoxes: readonly FluxImageBoundingBox[];
-  gptImage2Quality: FalGptImage2QualityOption;
   gptImage26Quality: GptImage26Quality;
   gptImage26Background: GptImage26Background;
   gptImage26ReasoningEffort: GptImage26ReasoningEffort;
@@ -186,8 +280,15 @@ export type GenerationFalOptions = Partial<{
   grokImageOutputFormat: GrokImageOutputFormat;
   grokImagePassthrough: boolean;
   grokImageEnableSafetyChecker: boolean;
-  ideogram45Quality: Ideogram45Quality;
-  ideogram45EditPrecision: Ideogram45EditPrecision;
+  ideogram45Quality: Ideogram46Quality;
+  ideogram45EditPrecision: Ideogram46EditPrecision;
+  ideogram46Quality: Ideogram46Quality;
+  ideogram46EditPrecision: Ideogram46EditPrecision;
+  ideogram46Background: Ideogram46Background;
+  ideogram46PromptExpansion: boolean;
+  ideogram46AnnotationMode: Ideogram46AnnotationMode;
+  ideogram46ContextWindow: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox: Ideogram46ContextWindowBox;
   numImages: number;
   scaleFactor: number;
   noiseScale: number;
@@ -211,6 +312,13 @@ export type GenerationFalOptions = Partial<{
   klingV4Resolution: KlingV4Resolution;
   klingV4AspectRatio: KlingV4AspectRatio;
   klingV4Duration: KlingV4Duration;
+  klingV45Resolution: KlingV45Resolution;
+  klingV45AspectRatio: KlingV45AspectRatio;
+  klingV45Duration: KlingV45Duration;
+  museVideo2Variant: MuseVideo2Variant;
+  museVideo2Resolution: MuseVideo2Resolution;
+  museVideo2AspectRatio: MuseVideo2AspectRatio;
+  museVideo2Duration: MuseVideo2Duration;
   negativePrompt: string;
   wanTargetResolution: '720p' | '1080p';
   wanCreativity: 0 | 1 | 2 | 3 | 4;
@@ -230,10 +338,6 @@ export type GenerationFalOptions = Partial<{
   heygenEndTime: number;
   klingV3ControlKeepSound: boolean;
   klingV3ControlOrientation: 'video' | 'image';
-  infinitalkResolution: '480p' | '720p';
-  infinitalkSeed: '42' | 'random';
-  infinitalkAcceleration: 'none' | 'regular' | 'high';
-  infinitalkDuration: '5s' | '6s' | '10s' | '12s';
   grokImagineVideoDuration: '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15';
   grokImagineVideoResolution: '480p' | '720p';
   grokImagineVideoAspectRatio: 'auto' | '16:9' | '4:3' | '3:2' | '1:1' | '2:3' | '3:4' | '9:16';
@@ -268,7 +372,7 @@ export type GenerationFalOptions = Partial<{
   seedance2Duration: Seedance2VolcengineDuration;
   seedance2GenerateAudio: boolean;
   seedance2JimengModelVersion: JimengSeedance2ModelVersion;
-  seedance2VolcengineModel: Seedance2VolcengineModel; // Volcengine-only picker value; embedded bars mirror it into falOptions.
+  seedance2VolcengineModel: Seedance2VolcengineModel;
   seedance2OutputFormat: Seedance2OutputFormat; // Volcengine Seedance 2.5 only; ignored by 2.0 sub-models.
   seedanceArkSettings: import('./services/volcengineSettings').VolcengineSettings;
   seedance25Variant: Seedance25Variant;
@@ -323,6 +427,7 @@ export interface GenerationInputs {
   editAppMode?: AppMode; // App mode used when replaying an edit.
   editTool?: Tool.SELECTION | Tool.FREE_SELECTION | Tool.ANNOTATE; // Tool used to build the edit request.
   editPaths?: Path[]; // Saved edit strokes for retry.
+  editPathSpace?: 'picture';
   referenceVideoIds?: string[];
   referenceAudioIds?: string[];
   elementImageIds?: string[];
@@ -339,12 +444,12 @@ export interface GenerationInputs {
 
 export interface GenerationPlacedPayload {
   mediaIds: string[];
-  mediaType: 'image' | 'video';
+  mediaType: CanvasMediaType;
   modelLabel?: string;
   modelId?: string;
 }
 
-export type VideoPromptAreaMediaRole =
+export type VideoInputRole =
   | 'primary'
   | 'reference'
   | 'element'
@@ -368,6 +473,8 @@ export interface CanvasImage {
   file: File;
   isPlaying?: boolean;
   isFavorite?: boolean;
+  isCopy?: boolean;
+  addedAt?: number;
   hasAudio?: boolean;
   videoDuration?: number; // Saved seconds keep lazy snapshot videos metadata-free on restore.
   metadata?: CanvasImageMetadata;
@@ -381,7 +488,8 @@ export interface CanvasImage {
 export interface CanvasNote {
   id: string;
   text: string;
-  label?: number; // Sequential pin number — present iff anchored.
+  label?: number;
+  nodeId?: string;
   anchor?: Point; // World coords of the pin tip — present iff anchored.
 }
 
@@ -394,64 +502,14 @@ export interface CanvasRect {
 
 export type FluxImageLayoutAnchor = Pick<CanvasRect, 'x' | 'y' | 'width'>;
 
-export interface CanvasVideoPromptArea extends CanvasRect {
+export interface VideoModelInputProfile {
   id: string;
-  sequence: number;
-  label: string;
-  borderColor?: string; // Hex border color for the prompt area shell.
-  orderedMediaIds: string[]; // Preserves entry order even when some items are ignored.
-  mediaRoles?: Record<string, VideoPromptAreaMediaRole>; // Optional per-media role chosen by modifier keys.
-  promptBarId: string | null; // Each area can own at most one embedded prompt bar.
-}
-
-export interface CanvasVideoPromptBar extends CanvasRect {
-  id: string;
-  assignedAreaId: string | null; // Null means the bar is still a draggable draft.
-  modelId?: string; // Missing means the legacy Volcengine Seedance 2 bar.
-  prompt: string;
-  negativePrompt: string;
-  falOptions?: GenerationFalOptions; // Embedded bars store model-specific FAL controls here.
-  klingV3MultiPrompt?: string;
-  klingV3Duration?: '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15';
-  klingV3GenerateAudio?: boolean;
-  klingV3CfgScale?: '0' | '0.25' | '0.5' | '0.75' | '1';
-  klingV3MultiPromptEnabled?: boolean;
-  klingV3Shot1Duration?: '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15';
-  klingV3Shot2Duration?: '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15';
-  seedance2Variant: Seedance2Variant;
-  seedance2JimengModelVersion?: JimengSeedance2ModelVersion;
-  seedance2VolcengineModel: Seedance2VolcengineModel;
-  seedance2AspectRatio: GenerationVolcengineOptions['seedance2AspectRatio'];
-  seedance2Resolution: GenerationVolcengineOptions['seedance2Resolution'];
-  seedance2Duration: GenerationVolcengineOptions['seedance2Duration'];
-  seedance2GenerateAudio: boolean;
-  seedance2CameraFixed: boolean;
-  seedance2OutputFormat?: Seedance2OutputFormat; // Seedance 2.5 embedded bars keep their container choice.
-  seedanceArkSettings?: import('./services/volcengineSettings').VolcengineSettings;
-}
-
-export interface VideoPromptAreaMembership {
-  orderedMediaIds: string[];
-  primaryImageId?: string;
-  acceptedImageIds: string[];
-  acceptedVideoIds: string[];
-  acceptedAudioIds: string[];
-  elementImageIds: string[];
-  tailImageId?: string;
-  sourceVideoId?: string;
-  sourceAudioId?: string;
-  ignoredMediaIds: string[];
-  orderLabels: Record<string, string>;
-}
-
-export interface VideoModelCapabilityProfile {
-  id: string;
-  defaultImageRole: VideoPromptAreaMediaRole | null;
-  defaultVideoRole: VideoPromptAreaMediaRole | null;
+  defaultImageRole: VideoInputRole | null;
+  defaultVideoRole: VideoInputRole | null;
   videoReferencesAfterSource?: boolean;
-  defaultAudioRole: VideoPromptAreaMediaRole | null;
-  shiftImageRole: VideoPromptAreaMediaRole | null;
-  altImageRole: VideoPromptAreaMediaRole | null;
+  defaultAudioRole: VideoInputRole | null;
+  shiftImageRole: VideoInputRole | null;
+  altImageRole: VideoInputRole | null;
   supportedMediaTypes: ReadonlyArray<CanvasMediaType>;
   maxImages: number;
   maxVideos: number;
@@ -476,6 +534,7 @@ export interface FalQueueJob {
   status: FalJobStatus;
   phase?: FalJobPhase; // Current user-visible Fal phase.
   phaseMessage?: string; // Short phase detail for the queue row.
+  progress?: number;
   requestId?: string;
   logs: string[];
   phaseStartedAt?: number; // Timestamp when the current phase began.

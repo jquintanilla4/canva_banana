@@ -579,6 +579,7 @@ describe('volcengineService', () => {
   it.each([
     [{ kind: 'finalize', draftTaskId: 'draft-id', resolution: '4k', priority: 0 }, '/draft-finalizations', { draftTaskId: 'draft-id', resolution: '4k', priority: 0 }],
     [{ kind: 'resume', requestId: 'final-id' }, '/resume', { requestId: 'final-id' }],
+    [{ kind: 'last_frame', requestId: 'final-id' }, '/last-frames', { requestId: 'final-id' }],
   ] satisfies [Parameters<typeof renderVolcengineDraft>[0], string, object][])('sends only the Draft operation fields for %o', async (command, endpoint, expectedBody) => {
     const fetchMock = vi.fn().mockResolvedValue(createJsonResponse(createJobPayload({
       status: 'COMPLETED', outputUrl: 'https://example.com/final.mp4', requestId: 'final-id',

@@ -5,6 +5,7 @@ const BROWSER_SNAPSHOT_WORKING_DIRECTORY = 'snapshot-working-sources';
 const BROWSER_SNAPSHOT_WORKING_ENTRY_PREFIX = 'snapshot-v2-';
 const BROWSER_SNAPSHOT_WORKING_ENTRY_SUFFIX = '.bcsnap';
 const BROWSER_SNAPSHOT_LEGACY_STALE_MS = 24 * 60 * 60 * 1000;
+const VIDEO_TRIM_TEMP_ENTRY_PATTERN = /^video-trim-[0-9a-f-]+\.tmp$/i;
 
 type BrowserSnapshotWritable = {
   write: (data: Uint8Array<ArrayBuffer>) => Promise<void>;
@@ -18,7 +19,7 @@ type BrowserSnapshotFileHandle = {
 };
 
 type BrowserSnapshotDirectoryHandle = {
-  entries: () => AsyncIterableIterator<[string, BrowserSnapshotFileHandle]>;
+  entries?: () => AsyncIterableIterator<[string, BrowserSnapshotFileHandle | BrowserSnapshotDirectoryHandle]>;
   getDirectoryHandle: (name: string, options: { create: boolean }) => Promise<BrowserSnapshotDirectoryHandle>;
   getFileHandle: (name: string, options: { create: boolean }) => Promise<BrowserSnapshotFileHandle>;
   removeEntry: (name: string) => Promise<void>;
@@ -73,7 +74,23 @@ const assertSnapshotRange = (size: number, offset: number, length: number): void
 
 const getWorkingEntryLockName = (entryName: string): string => (
   `canva-banana:snapshot-working-source:${entryName}`
-); // Browser-wide locks distinguish live entries from crash leftovers.
+);
+
+export const getVideoTrimTempLockName = (entryName: string): string => (
+  `canva-banana:video-trim-temp:${entryName}`
+);
+
+const isVideoTrimTempEntry = (entryName: string): boolean => VIDEO_TRIM_TEMP_ENTRY_PATTERN.test(entryName);
+
+const isFileHandle = (handle: unknown): handle is BrowserSnapshotFileHandle => (
+  typeof (handle as BrowserSnapshotFileHandle | null)?.getFile === 'function'
+);
+
+export const retainBrowserTempLock = async (lockName: string): Promise<() => Promise<void>> => {
+  const lockManager = typeof navigator === 'undefined' ? undefined : (navigator as BrowserSnapshotNavigator).locks;
+  if (typeof lockManager?.request !== 'function') return async () => {};
+  return retainExclusiveLock(lockManager, lockName);
+};
 
 const isVersionedWorkingEntry = (entryName: string): boolean => (
   entryName.startsWith(BROWSER_SNAPSHOT_WORKING_ENTRY_PREFIX)
@@ -86,9 +103,9 @@ const isLegacyWorkingEntry = (entryName: string): boolean => (
   && !isVersionedWorkingEntry(entryName)
 );
 
-const retainWorkingEntryLock = async (
+const retainExclusiveLock = async (
   lockManager: BrowserSnapshotLockManager,
-  entryName: string,
+  lockName: string,
 ): Promise<() => Promise<void>> => {
   let resolveReady: () => void = () => {};
   let rejectReady: (error: unknown) => void = () => {};
@@ -101,13 +118,13 @@ const retainWorkingEntryLock = async (
   });
   const releaseSignal = new Promise<void>(resolve => { resolveRelease = resolve; });
   const lockRequest = lockManager.request(
-    getWorkingEntryLockName(entryName),
+    lockName,
     { mode: 'exclusive' },
     async lock => {
       if (!lock) throw new Error('Browser snapshot working storage lock is unavailable.');
       readySettled = true;
       resolveReady();
-      await releaseSignal; // Keep the entry owned until every lazy reader is done.
+      await releaseSignal;
     },
   ).catch(error => {
     if (!readySettled) {
@@ -124,28 +141,75 @@ const retainWorkingEntryLock = async (
   };
 };
 
-const reconcileWorkingDirectory = async (
+const reconcileTemporaryFiles = async (
   directory: BrowserSnapshotDirectoryHandle,
   lockManager: BrowserSnapshotLockManager,
-): Promise<void> => {
+  clean: boolean,
+  kind: 'snapshot' | 'trim',
+) => {
+  if (typeof directory.entries !== 'function') return { bytes: 0, failed: false };
   const legacyCutoff = Date.now() - BROWSER_SNAPSHOT_LEGACY_STALE_MS;
-  for await (const [entryName, fileHandle] of directory.entries()) {
-    let canRemove = isVersionedWorkingEntry(entryName); // Versioned entries are safe to remove whenever their lock is free.
-    if (!canRemove && isLegacyWorkingEntry(entryName)) {
-      try {
-        const file = await fileHandle.getFile();
-        canRemove = Number.isFinite(file.lastModified) && file.lastModified <= legacyCutoff;
-      } catch { /* Unreadable legacy entries stay untouched. */ }
-    }
-    if (!canRemove) continue;
+  let bytes = 0;
+  let failed = false;
+  for await (const [entryName, handle] of directory.entries()) {
+    if (!isFileHandle(handle)) continue;
+    const legacy = kind === 'snapshot' && isLegacyWorkingEntry(entryName);
+    if (kind === 'trim' ? !isVideoTrimTempEntry(entryName) : !legacy && !isVersionedWorkingEntry(entryName)) continue;
     await lockManager.request(
-      getWorkingEntryLockName(entryName),
+      kind === 'trim' ? getVideoTrimTempLockName(entryName) : getWorkingEntryLockName(entryName),
       { mode: 'exclusive', ifAvailable: true },
       async lock => {
-        if (!lock) return; // Another tab still owns this working source.
-        await directory.removeEntry(entryName);
+        if (!lock) return;
+        const file = await handle.getFile();
+        if (legacy && (!Number.isFinite(file.lastModified) || file.lastModified > legacyCutoff)) return;
+        if (clean) {
+          try {
+            await directory.removeEntry(entryName);
+            return;
+          } catch {
+            failed = true;
+          }
+        }
+        bytes += file.size;
       },
-    ).catch(() => undefined); // Cleanup failures must not block a new import attempt.
+    ).catch(() => { failed = true; });
+  }
+  return { bytes, failed };
+};
+
+export const hasBrowserTemporaryStorage = (): boolean => {
+  if (typeof navigator === 'undefined') return false;
+  const storage = navigator.storage as unknown as BrowserStorageManager | undefined;
+  const locks = (navigator as BrowserSnapshotNavigator).locks;
+  return typeof storage?.getDirectory === 'function' && typeof locks?.request === 'function';
+};
+
+export const manageBrowserTemporaryFiles = async (clean: boolean) => {
+  const storage = typeof navigator === 'undefined' ? undefined : navigator.storage as unknown as BrowserStorageManager | undefined;
+  const locks = typeof navigator === 'undefined' ? undefined : (navigator as BrowserSnapshotNavigator).locks;
+  if (!storage?.getDirectory || !locks?.request) return { bytes: null, failed: clean };
+  try {
+    const root = await storage.getDirectory();
+    let workingBytes: number | null = 0;
+    let workingFailed = false;
+    try {
+      const directory = await root.getDirectoryHandle(BROWSER_SNAPSHOT_WORKING_DIRECTORY, { create: false });
+      const result = await reconcileTemporaryFiles(directory, locks, clean, 'snapshot');
+      workingBytes = result.bytes;
+      workingFailed = result.failed;
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
+        workingBytes = null;
+        workingFailed = true;
+      }
+    }
+    const trimTemp = await reconcileTemporaryFiles(root, locks, clean, 'trim');
+    return {
+      bytes: workingBytes === null ? null : workingBytes + trimTemp.bytes,
+      failed: workingFailed || trimTemp.failed,
+    };
+  } catch {
+    return { bytes: null, failed: true };
   }
 };
 
@@ -181,9 +245,9 @@ export const createBrowserSnapshotWorkingSource = async (source: File): Promise<
   if (typeof directory.entries !== 'function') {
     throw new Error('Browser snapshot working storage cleanup is unavailable.');
   }
-  await reconcileWorkingDirectory(directory, lockManager); // Reclaim crash leftovers before reserving more quota.
+  await reconcileTemporaryFiles(directory, lockManager, true, 'snapshot'); // Reclaim crash leftovers before reserving more quota.
   const entryName = `${BROWSER_SNAPSHOT_WORKING_ENTRY_PREFIX}${crypto.randomUUID()}${BROWSER_SNAPSHOT_WORKING_ENTRY_SUFFIX}`;
-  const releaseEntryLock = await retainWorkingEntryLock(lockManager, entryName);
+  const releaseEntryLock = await retainExclusiveLock(lockManager, getWorkingEntryLockName(entryName));
   let stagedFile: File;
   try {
     const fileHandle = await directory.getFileHandle(entryName, { create: true });

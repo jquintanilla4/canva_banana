@@ -1,4 +1,4 @@
-import type { FalQueueUpdate } from './falService';
+import type { FalPhaseUpdate, FalQueueUpdate } from './falService';
 import type { FalJobPhase, FalJobStatus, FalQueueJob } from '../types';
 import { buildFalDisplayError, FAL_PROVIDER_DOWN_MESSAGE, formatFalLogMessage } from './falConstants';
 import { addDebugLog } from './debugLog';
@@ -65,6 +65,42 @@ export const mergeFalLogMessages = (existing: string[], incoming?: string[] | st
   return next;
 };
 
+const clampProgress = (value: number): number => Math.min(100, Math.max(0, Math.round(value)));
+
+const mapPhaseToJobStatus = (phase: FalJobPhase, fallback: FalJobStatus): FalJobStatus => {
+  switch (phase) {
+    case 'processing':
+    case 'downloading':
+      return 'IN_PROGRESS';
+    case 'completed':
+      return 'COMPLETED';
+    case 'failed':
+      return 'FAILED';
+    case 'uploading':
+    case 'submitting':
+    case 'queued':
+      return 'IN_QUEUE';
+    default:
+      return fallback;
+  }
+};
+
+export const applyFalPhaseUpdateToJob = (job: FalQueueJob, update: FalPhaseUpdate): FalQueueJob => {
+  const now = Date.now();
+  const nextProgress = update.progress === undefined ? job.progress : clampProgress(update.progress);
+  return {
+    ...job,
+    status: mapPhaseToJobStatus(update.phase, job.status),
+    phase: update.phase,
+    phaseMessage: update.message ?? job.phaseMessage,
+    progress: nextProgress,
+    requestId: update.requestId || job.requestId,
+    phaseStartedAt: job.phase === update.phase ? job.phaseStartedAt : now,
+    lastPhaseDurationMs: update.durationMs ?? (job.phase !== update.phase && job.phaseStartedAt ? now - job.phaseStartedAt : job.lastPhaseDurationMs),
+    updatedAt: now,
+  };
+};
+
 export const applyFalQueueUpdateToJob = (job: FalQueueJob, update: FalQueueUpdate): FalQueueJob => {
   const status = mapFalStatusToJobStatus(update.status);
   const phase = mapFalStatusToJobPhase(update.status);
@@ -103,11 +139,20 @@ export const applyFalQueueUpdateToJob = (job: FalQueueJob, update: FalQueueUpdat
     ?? FAL_PROVIDER_DOWN_MESSAGE
     : job.error;
 
+  const nextProgress = (() => {
+    if (status === 'COMPLETED') return job.progress === undefined ? undefined : 100;
+    if (job.progress === undefined) return undefined;
+    if (phase === 'processing') return Math.max(job.progress, 60);
+    if (phase === 'queued') return Math.max(job.progress, 45);
+    return job.progress;
+  })();
+
   return {
     ...job,
     status,
     phase,
     phaseMessage: phase === 'processing' ? 'Processing on provider...' : phase === 'queued' ? 'Waiting in Fal queue...' : job.phaseMessage,
+    progress: nextProgress,
     requestId: update.requestId || job.requestId,
     logs: mergedLogs,
     error,

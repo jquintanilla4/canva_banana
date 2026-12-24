@@ -1,5 +1,6 @@
 import type { PromptBarControlOption } from '../components/promptBarControls';
 import type { Seedance2VolcengineModel } from '../types';
+import type { UseFalSettingsResult } from '../hooks/useFalSettings';
 import { SEEDANCE_2_VIDEO_MODEL_ID } from './modelConfig';
 import { getSeedance2VolcengineModelCapabilities } from './volcengineModels';
 
@@ -34,3 +35,11 @@ export const withSelectedSeedanceVideoPickerOption = (
     ? [...options, { ...TOKENHUB_SEEDANCE_PICKER_OPTION, disabled: true }]
     : options
 );
+
+export type ModelPickerTarget = Pick<UseFalSettingsResult, 'seedance2VolcengineModel' | 'handleSeedance2VolcengineModelChange' | 'handleFalModelChange'>;
+
+export const applyModelPickerChoice = (fal: ModelPickerTarget, pickerId: string) => {
+  const seedance = resolveSeedanceVideoPickerSelection(pickerId, fal.seedance2VolcengineModel);
+  if (seedance && seedance.model !== fal.seedance2VolcengineModel) fal.handleSeedance2VolcengineModelChange(seedance.model);
+  fal.handleFalModelChange(seedance?.modelId ?? pickerId);
+};

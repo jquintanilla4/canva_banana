@@ -50,6 +50,39 @@ const renderSelection = (images: CanvasImage[], variant: KlingV4Variant = 'gener
 };
 
 describe('Kling v4 canvas selection', () => {
+  it('preserves a previous still when capturing another reference', () => {
+    const clip = buildMedia('clip', 'video');
+    const first = buildMedia('first');
+    const second = buildMedia('second');
+    const { result } = renderSelection([clip, first, second]);
+    act(() => result.current.selection.handleImageSelection(clip.id));
+    act(() => { result.current.selection.assignVideoFrame('start', first, clip.id); });
+    act(() => { result.current.selection.assignVideoFrame('reference', second, clip.id); });
+    expect(result.current.references.referenceImageIds).toEqual([first.id, second.id]);
+  });
+
+  it('removes individual frame roles without clearing unrelated inputs', () => {
+    const clip = buildMedia('clip', 'video');
+    const first = buildMedia('first');
+    const last = buildMedia('last');
+    const extra = buildMedia('extra');
+    const { result } = renderSelection([clip, first, last, extra]);
+    act(() => { result.current.selection.assignVideoFrame('start', first, clip.id); });
+    act(() => { result.current.selection.assignVideoFrame('end', last, clip.id); });
+    act(() => { expect(result.current.selection.removeVideoFrame('end', first.id)).toBe(false); });
+    act(() => { expect(result.current.selection.removeVideoFrame('end', last.id)).toBe(true); });
+    expect(result.current.selection.videoLastFrameImageId).toBeNull();
+    expect(result.current.selection.primaryImageId).toBe(first.id);
+
+    act(() => { result.current.selection.assignVideoFrame('reference', extra, clip.id); });
+    act(() => { expect(result.current.selection.removeVideoFrame('reference', extra.id)).toBe(true); });
+    expect(result.current.selection.referenceImageIds).toEqual([]);
+    expect(result.current.selection.primaryImageId).toBe(first.id);
+
+    act(() => { expect(result.current.selection.removeVideoFrame('start', first.id)).toBe(true); });
+    expect(result.current.selection.primaryImageId).toBeNull();
+  });
+
   it('keeps selected and tagged mixed references in the same order as autocomplete', () => {
     const { result } = renderSelection([buildMedia('first'), buildMedia('second'), buildMedia('clip', 'video')]);
     act(() => result.current.selection.handleImageSelection('second'));

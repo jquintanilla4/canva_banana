@@ -60,6 +60,12 @@ describe('secret-storage-state', () => {
     expect(describeSecretStorageState(reloaded)).toMatchObject({ unreadableKeys: ['ARK_API_KEY', 'GEMINI_API_KEY'], lockedKeys: [] });
   });
 
+  it('does not offer reset for recovered keys', () => {
+    const initial = createSecretStorageState({ managed: true, unreadableKeys: ['ARK_API_KEY'] });
+    const reloaded = withReloadedSecrets(initial, { recoveredKeys: ['ARK_API_KEY'], unreadableKeys: [], lockedKeys: [] });
+    expect(reloaded.unreadableKeys).toEqual([]);
+  });
+
   it('tracks migration retries', () => {
     const pending = withMigrationPending(createSecretStorageState({ managed: true }), true);
     expect(describeSecretStorageState(pending).migrationPending).toBe(true);

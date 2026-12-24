@@ -1,7 +1,15 @@
 import type { FalJobStatus, GenerationInputs, Seedance2OutputFormat } from '../../types';
+import { completeFalKlingV45Draft } from '../fal/klingV45Draft';
 import { completeFalSeedanceDraft } from '../fal/seedance25Draft';
+import { isKlingV45VideoModel } from '../klingV45Config';
 import { renderVolcengineDraft } from '../volcengineService';
-import { formatSeedanceFinalResolution, type SeedanceDraft, type SeedanceDraftProvider, type SeedanceFinalResolution } from './draft';
+import {
+  formatSeedanceFinalResolution,
+  SEEDANCE_FINAL_RESOLUTIONS,
+  type SeedanceDraft,
+  type SeedanceDraftProvider,
+  type SeedanceFinalResolution,
+} from './draft';
 
 export type SeedanceDraftRenderCommand =
   | { kind: 'finalize'; draft: SeedanceDraft; resolution: SeedanceFinalResolution; generation: GenerationInputs }
@@ -28,6 +36,8 @@ export type SeedanceDraftRenderResult = {
 
 export type SeedanceDraftFinalizer = {
   providerLabel: string;
+  fileNamePrefix: string;
+  resolutions: readonly SeedanceFinalResolution[];
   finalModelLabel: (resolution: SeedanceFinalResolution) => string;
   render: (command: SeedanceDraftRenderCommand, options: SeedanceDraftRenderOptions) => Promise<SeedanceDraftRenderResult>;
   outputFormat: (generation: GenerationInputs) => Seedance2OutputFormat;
@@ -36,8 +46,12 @@ export type SeedanceDraftFinalizer = {
   withFinalOptions: (generation: GenerationInputs, resolution: SeedanceFinalResolution) => GenerationInputs;
 };
 
+const KLING_V45_FINAL_RESOLUTIONS: readonly SeedanceFinalResolution[] = ['1080p'];
+
 const volcengineFinalizer: SeedanceDraftFinalizer = {
   providerLabel: 'Ark',
+  fileNamePrefix: 'seedance-final',
+  resolutions: SEEDANCE_FINAL_RESOLUTIONS,
   finalModelLabel: resolution => `Seedance 2.5 (VE) Final · ${formatSeedanceFinalResolution(resolution)}`,
   render: (command, options) => {
     if (command.kind === 'resume') return renderVolcengineDraft({ kind: 'resume', requestId: command.requestId }, options);
@@ -71,6 +85,8 @@ const volcengineFinalizer: SeedanceDraftFinalizer = {
 
 const falFinalizer: SeedanceDraftFinalizer = {
   providerLabel: 'fal',
+  fileNamePrefix: 'seedance-final',
+  resolutions: SEEDANCE_FINAL_RESOLUTIONS,
   finalModelLabel: resolution => `Seedance 2.5 (FAL) Final · ${formatSeedanceFinalResolution(resolution)}`,
   render: (command, options) => completeFalSeedanceDraft(
     command.kind === 'finalize'
@@ -87,10 +103,35 @@ const falFinalizer: SeedanceDraftFinalizer = {
   }),
 };
 
+const klingV45FalFinalizer: SeedanceDraftFinalizer = {
+  providerLabel: 'fal',
+  fileNamePrefix: 'kling-v45-final',
+  resolutions: KLING_V45_FINAL_RESOLUTIONS,
+  finalModelLabel: resolution => `Kling 4.5 Preview Final · ${formatSeedanceFinalResolution(resolution)}`,
+  render: (command, options) => completeFalKlingV45Draft(
+    command.kind === 'finalize'
+      ? { kind: 'finalize', draftId: command.draft.requestId }
+      : { kind: 'resume', requestId: command.requestId },
+    options,
+  ),
+  outputFormat: () => 'mp4',
+  hasAudio: () => true,
+  returnsLastFrame: () => false,
+  withFinalOptions: generation => ({
+    ...generation,
+    falOptions: generation.falOptions && { ...generation.falOptions, klingV45Resolution: '1080p' },
+  }),
+};
+
 const SEEDANCE_DRAFT_FINALIZERS: Record<SeedanceDraftProvider, SeedanceDraftFinalizer> = {
   volcengine: volcengineFinalizer,
   fal: falFinalizer,
 };
 
-export const getSeedanceDraftFinalizer = (provider: SeedanceDraftProvider): SeedanceDraftFinalizer =>
-  SEEDANCE_DRAFT_FINALIZERS[provider];
+export const getSeedanceDraftFinalizer = (provider: SeedanceDraftProvider, modelId?: string): SeedanceDraftFinalizer =>
+  provider === 'fal' && isKlingV45VideoModel(modelId)
+    ? klingV45FalFinalizer
+    : SEEDANCE_DRAFT_FINALIZERS[provider];
+
+export const getDraftFinalResolutions = (provider: SeedanceDraftProvider, modelId?: string): readonly SeedanceFinalResolution[] =>
+  getSeedanceDraftFinalizer(provider, modelId).resolutions;

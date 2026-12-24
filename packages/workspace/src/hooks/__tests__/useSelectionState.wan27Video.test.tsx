@@ -18,7 +18,6 @@ type TestFalSettings = Pick<
   | 'isKlingO3EditMode'
   | 'isLipsyncVideoModel'
   | 'isHeygenV3LipsyncVideoModel'
-  | 'isInfinitalkVideoModel'
   | 'isKlingV3ControlVideoModel'
   | 'isWan27VideoModel'
   | 'wan27VideoVariant'
@@ -58,7 +57,6 @@ const createWan27FalStub = (): TestFalSettings => ({
   isKlingO3EditMode: false,
     isLipsyncVideoModel: false,
   isHeygenV3LipsyncVideoModel: false,
-  isInfinitalkVideoModel: false,
   isKlingV3ControlVideoModel: false,
   isWan27VideoModel: true,
   wan27VideoVariant: 'smart',

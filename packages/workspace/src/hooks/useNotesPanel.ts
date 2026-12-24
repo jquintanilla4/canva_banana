@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { CanvasNote, Point } from '../types';
 import type { NotesPanelFocusRequest } from '../components/NotesPanel';
 import type { PanToAnchorRequest } from '../components/Canvas';
+import type { NotePlace } from '../services/nodeGraph/notePins';
 import type { CommitOverrides } from './useCanvasHistory';
 
 type UseNotesPanelArgs = {
@@ -33,19 +34,17 @@ export function useNotesPanel({ displayedNotes, setLiveNotes, handleCommit }: Us
     setNotesPanelFocusRequest(prev => ({ noteId, token: (prev?.token ?? 0) + 1 }));
   }, []);
 
-  // Creates a note and opens it in the panel. With an anchor (NOTE-tool canvas click) it
-  // becomes a numbered pin; without one ("+" in the panel) it lives only in the panel.
-  // Both mutations commit on top of displayedNotes so un-blurred textarea edits staged in
-  // liveNotes land in the same history entry instead of overwriting the mutation later.
-  const createNote = useCallback((anchor?: Point) => {
+  const createNote = useCallback((place?: NotePlace) => {
     const newNote: CanvasNote = {
       id: crypto.randomUUID(),
       text: '',
-      ...(anchor ? { label: noteLabelCounterRef.current++, anchor: { ...anchor } } : {}),
+      ...(place ? { label: noteLabelCounterRef.current++, ...place } : {}),
     };
     handleCommit({ notes: [...displayedNotes, newNote] });
     focusNoteInPanel(newNote.id);
   }, [displayedNotes, focusNoteInPanel, handleCommit]);
+
+  const createPin = useCallback(({ x, y }: Point) => createNote({ anchor: { x, y } }), [createNote]);
 
   const handleAddPanelNote = useCallback(() => {
     createNote();
@@ -67,12 +66,14 @@ export function useNotesPanel({ displayedNotes, setLiveNotes, handleCommit }: Us
 
   return {
     isNotesPanelOpen,
+    setIsNotesPanelOpen,
     notesPanelFocusRequest,
     panToAnchorRequest,
     noteLabelCounterRef,
     handleNoteTextChange,
     focusNoteInPanel,
     createNote,
+    createPin,
     handleAddPanelNote,
     handleDeleteNote,
     handleJumpToAnchor,

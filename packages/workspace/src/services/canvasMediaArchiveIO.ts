@@ -52,6 +52,8 @@ export const clickDownloadLink = (href: string, fileName: string): void => {
   document.body.removeChild(link);
 }; // A DOM-attached anchor preserves browser and Electron download behavior.
 
+const isActivationError = (error: unknown): boolean => ['SecurityError', 'NotAllowedError'].includes(String((error as { name?: unknown })?.name));
+
 const isAbortError = (error: unknown): boolean => (
   typeof DOMException !== 'undefined' && error instanceof DOMException
     ? error.name === 'AbortError'
@@ -116,30 +118,48 @@ const createBlobReadable = async (blob: Blob): Promise<ReadableStream<Uint8Array
   });
 }; // Legacy Blob implementations fall back to FileReader; modern browsers keep large files streaming.
 
+type OpenMedia = () => Promise<ReadableStream<Uint8Array>>;
+type UseMedia<Result> = (open: OpenMedia) => Promise<Result>;
+type ReadMedia = <Result>(use: UseMedia<Result>) => Promise<Result>;
+
+const listMediaReaders = (image: CanvasImage): ReadMedia[] => {
+  const readers: ReadMedia[] = [];
+  const { file } = image;
+  if (file instanceof Blob) {
+    readers.push(use => use(() => createBlobReadable(file)));
+  } else if (file) {
+    const lazyFile = file as unknown as SnapshotMediaBlob;
+    readers.push(use => withSnapshotMediaLease(lazyFile, () => use(async () => lazyFile.stream())));
+  }
+  const renderedSource = getRenderedCanvasMediaSource(image);
+  if (renderedSource) {
+    readers.push(use => use(async () => {
+      const response = await fetch(renderedSource);
+      if (!response.ok || !response.body) throw new Error('The rendered media source could not be read.');
+      return response.body;
+    }));
+  }
+  return readers;
+};
+
 const getStageCandidates = (
   image: CanvasImage,
   preferredFactory: () => TempStream | Promise<TempStream>,
   fallbackFactory: () => TempStream | Promise<TempStream>,
 ): Array<() => Promise<StagedMedia>> => {
-  const candidates: Array<() => Promise<StagedMedia>> = [];
-  if (image.file instanceof Blob) {
-    candidates.push(() => writeReadableToPreferredTemp(() => createBlobReadable(image.file!), preferredFactory, fallbackFactory));
-  } else if (image.file) {
-    const lazyFile = image.file as unknown as SnapshotMediaBlob;
-    candidates.push(() => withSnapshotMediaLease(
-      lazyFile,
-      () => writeReadableToPreferredTemp(async () => lazyFile.stream(), preferredFactory, fallbackFactory),
-    ));
+  return listMediaReaders(image).map(read => () => read(open => writeReadableToPreferredTemp(open, preferredFactory, fallbackFactory)));
+};
+
+export const readCanvasMedia = async <Result>(image: CanvasImage, use: UseMedia<Result>): Promise<Result> => {
+  let lastError: unknown;
+  for (const read of listMediaReaders(image)) {
+    try {
+      return await read(use);
+    } catch (error) {
+      lastError = error;
+    }
   }
-  const renderedSource = getRenderedCanvasMediaSource(image);
-  if (renderedSource) {
-    candidates.push(() => writeReadableToPreferredTemp(async () => {
-      const response = await fetch(renderedSource);
-      if (!response.ok || !response.body) throw new Error('The rendered media source could not be read.');
-      return response.body;
-    }, preferredFactory, fallbackFactory));
-  }
-  return candidates;
+  throw lastError instanceof Error ? lastError : new Error('No downloadable source found for this item.');
 };
 
 export const stageCanvasMedia = async (
@@ -158,6 +178,17 @@ export const stageCanvasMedia = async (
   throw lastError instanceof Error ? lastError : new Error('No downloadable source found for this item.');
 };
 
+export const createDesktopMediaWritable = (writeId: string): WritableStream<Uint8Array> => new WritableStream<Uint8Array>({
+  write: async chunk => {
+    const writeChunk = getDesktopBridge()?.fileMenu?.writeMediaArchiveChunk;
+    if (!writeChunk) throw new Error('This app version cannot save files.');
+    for (let offset = 0; offset < chunk.byteLength; offset += ARCHIVE_CHUNK_BYTES) {
+      const part = chunk.slice(offset, Math.min(chunk.byteLength, offset + ARCHIVE_CHUNK_BYTES));
+      await writeChunk({ writeId, data: part.buffer as ArrayBuffer });
+    }
+  },
+});
+
 const createDesktopArchiveDestination = async (archiveName: string): Promise<ArchiveDestination | null> => {
   const fileMenu = getDesktopBridge()?.fileMenu;
   if (!fileMenu?.beginMediaArchiveWrite || !fileMenu.writeMediaArchiveChunk || !fileMenu.finishMediaArchiveWrite || !fileMenu.abortMediaArchiveWrite) {
@@ -167,16 +198,8 @@ const createDesktopArchiveDestination = async (archiveName: string): Promise<Arc
   if (result.canceled === true) throw new CanvasMediaDownloadCancelledError();
   const writeId = result.writeId;
   let settled = false;
-  const writable = new WritableStream<Uint8Array>({
-    write: async (chunk) => {
-      for (let offset = 0; offset < chunk.byteLength; offset += ARCHIVE_CHUNK_BYTES) {
-        const part = chunk.slice(offset, Math.min(chunk.byteLength, offset + ARCHIVE_CHUNK_BYTES));
-        await fileMenu.writeMediaArchiveChunk!({ writeId, data: part.buffer as ArrayBuffer });
-      }
-    },
-  });
   return {
-    writer: writable,
+    writer: createDesktopMediaWritable(writeId),
     finish: async () => {
       await fileMenu.finishMediaArchiveWrite!({ writeId });
       settled = true;
@@ -193,7 +216,7 @@ const createWebArchiveDestination = async (
   zipModulePromise: Promise<ZipModule>,
 ): Promise<ArchiveDestination> => {
   const pickerWindow = window as FileSystemSavePickerWindow;
-  if (typeof pickerWindow.showSaveFilePicker === 'function') {
+  if (typeof pickerWindow.showSaveFilePicker === 'function' && navigator.userActivation?.isActive !== false) {
     try {
       const handle = await pickerWindow.showSaveFilePicker({
         suggestedName: archiveName,
@@ -222,7 +245,7 @@ const createWebArchiveDestination = async (
       };
     } catch (error) {
       if (isAbortError(error)) throw new CanvasMediaDownloadCancelledError();
-      throw error;
+      if (!isActivationError(error)) throw error;
     }
   }
   /*

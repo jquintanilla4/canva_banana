@@ -578,8 +578,14 @@ const followSeedanceJob = async (
 type DraftFinalizationCommand =
   | { kind: 'finalize'; draftTaskId: string; resolution: SeedanceFinalResolution; outputFormat?: Seedance2OutputFormat;
       returnLastFrame?: boolean; watermark?: boolean; priority?: number }
-  | { kind: 'resume'; requestId: string; draftTaskId?: never; resolution?: never }
+  | { kind: 'resume' | 'last_frame'; requestId: string; draftTaskId?: never; resolution?: never }
   | { kind: 'resume'; requestId: string; draftTaskId: string; resolution: SeedanceFinalResolution };
+
+const DRAFT_COMMAND_PATHS: Record<DraftFinalizationCommand['kind'], string> = {
+  finalize: '/api/volcengine/draft-finalizations',
+  resume: '/api/volcengine/resume',
+  last_frame: '/api/volcengine/last-frames',
+};
 
 export const renderVolcengineDraft = async (
   command: DraftFinalizationCommand,
@@ -587,7 +593,7 @@ export const renderVolcengineDraft = async (
 ): Promise<VolcengineVideoResult> => {
   const { kind, ...body } = command;
   const baseUrl = getVolcengineApiBaseUrl();
-  const path = kind === 'resume' ? '/api/volcengine/resume' : '/api/volcengine/draft-finalizations';
+  const path = DRAFT_COMMAND_PATHS[kind];
   options.abortSignal?.throwIfAborted();
   if (kind === 'finalize') {
     const health = await fetchVolcengine(baseUrl, '/health', 'health', { signal: options.abortSignal }, { requireOk: true });

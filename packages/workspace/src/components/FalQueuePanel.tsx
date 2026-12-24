@@ -1,14 +1,17 @@
 import { useLocale } from '../localization/LocaleProvider';
 import { localizeModelStatus } from '../localization/modelUiCopy';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { FalQueueJob } from '../types';
 import { isSuppressedFalLogMessage } from '../services/falConstants';
 import { getBlindTestModelLabel, getOpenSourceAliasLabel, type BlindTestMapping } from '../services/blindTestService';
+import { blindModelNames } from '../services/canvasAgent/modelNames';
 import { getFalModelLabel, isFalModelId } from '../services/modelConfig';
 import { getSeedream55ModelProvider } from '../services/seedream55Config';
+import { getStemSeparationModelLabel, isStemSeparationModelId } from '../services/stemSeparationConfig';
 import { getSeedance2VolcengineModelCapabilities } from '../services/volcengineModels';
 import { getJimengCanvasResumeId } from '../services/jimengCanvasRecovery';
-import { ChevronDownIcon, RerunIcon } from './Icons';
+import { ChevronDownIcon, QueueIcon, RerunIcon } from './Icons';
+import { Tooltip } from './Tooltip';
 import type { MessageKey } from '../../../localization/index.mjs';
 
 interface FalQueuePanelProps {
@@ -18,6 +21,10 @@ interface FalQueuePanelProps {
   blindTestEnabled: boolean;
   openSourceAliasEnabled: boolean;
   blindTestMapping: BlindTestMapping;
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
+  place?: { bottom: string; right: string };
+  isCompact?: boolean;
 }
 
 const statusStyles: Record<FalQueueJob['status'], string> = {
@@ -64,10 +71,19 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
   blindTestEnabled,
   openSourceAliasEnabled,
   blindTestMapping,
+  collapsed,
+  onCollapsedChange,
+  place,
+  isCompact = false,
 }) => {
   const { locale, t } = useLocale();
   const modelStatus = (source: string) => locale === 'en' ? source : localizeModelStatus(source, t);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [localCollapsed, setLocalCollapsed] = useState(false);
+  const isCollapsed = collapsed ?? localCollapsed;
+  const setIsCollapsed = useCallback((next: boolean) => {
+    setLocalCollapsed(next);
+    onCollapsedChange?.(next);
+  }, [onCollapsedChange]);
   const [retryingJobIds, setRetryingJobIds] = useState<ReadonlySet<string>>(() => new Set());
   const jobsRef = useRef(jobs); // Tracks latest rows during async retry cleanup.
   const hasActiveJob = jobs.some(job => job.status === 'IN_QUEUE' || job.status === 'IN_PROGRESS'); // Active jobs should keep progress visible.
@@ -89,9 +105,9 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
 
   useEffect(() => {
     if (jobs.length === 0 || hasActiveJob) {
-      setIsCollapsed(false);
+      setIsCollapsed(isCompact);
     }
-  }, [hasActiveJob, jobs.length]); // New or active queue sessions should reopen with visible progress.
+  }, [hasActiveJob, jobs.length, setIsCollapsed, isCompact]);
 
   useEffect(() => {
     setRetryingJobIds(prev => {
@@ -107,11 +123,34 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
 
   // Keep the latest requests at the top so users can watch active generations.
   const sortedJobs = [...jobs].sort((a, b) => b.createdAt - a.createdAt);
+  const hasFailedJob = jobs.some(job => job.status === 'FAILED');
+  const badgeStyle = hasFailedJob ? 'bg-red-500 text-white' : hasActiveJob ? 'bg-blue-500 text-white' : 'bg-[#4b5563] text-gray-100';
   const jobCountLabel = t(jobs.length === 1 ? 'queue.job' : 'queue.jobs', { count: jobs.length });
+
+  if (isCollapsed && isCompact) {
+    return (
+      <aside className="absolute z-20 flex" style={place} data-node-obstacle>
+        <Tooltip label={t('queue.heading')} detail={jobCountLabel} placement="left">
+          <button
+            type="button"
+            onClick={() => setIsCollapsed(false)}
+            aria-label={t('queue.expand')}
+            aria-expanded={false}
+            className="relative flex size-[32px] items-center justify-center rounded-[8px] border border-[#343a44] bg-[#15181e]/95 text-gray-200 transition-colors hover:bg-[#252a33] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300/70"
+          >
+            <QueueIcon className="size-[15px]" aria-hidden="true" />
+            <span className={`absolute -right-[5px] -top-[5px] flex h-[16px] min-w-[16px] items-center justify-center rounded-full px-[4px] text-[10px] font-semibold leading-none tabular-nums ${badgeStyle}`} data-testid="queue-count">
+              {jobs.length}
+            </span>
+          </button>
+        </Tooltip>
+      </aside>
+    );
+  }
 
   if (isCollapsed) {
     return (
-      <aside className="absolute bottom-28 right-4 z-20 w-80 max-w-[calc(100vw-2rem)]">
+      <aside className="absolute bottom-28 right-4 z-20 w-80 max-w-[calc(100vw-2rem)]" style={place}>
         <div className="rounded-lg border border-gray-700/60 bg-gray-900/80 p-3 shadow-2xl backdrop-blur-sm">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -134,7 +173,7 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
   }
 
   return (
-    <aside className="absolute bottom-28 right-4 z-20 w-80 max-w-[calc(100vw-2rem)]">
+    <aside className="absolute bottom-28 right-4 z-20 w-80 max-w-[calc(100vw-2rem)]" style={place} data-node-obstacle={isCompact || undefined}>
       <div className="rounded-lg border border-gray-700/60 bg-gray-900/80 p-3 shadow-2xl backdrop-blur-sm">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -151,12 +190,24 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
             <ChevronDownIcon className="h-3 w-3" aria-hidden="true" />
           </button>
         </div>
-        <ul className="max-h-[calc(100dvh-13rem)] space-y-2 overflow-y-auto pr-1">
+        <ul className="max-h-[calc(100dvh-13rem)] space-y-2 overflow-y-auto pr-1" style={place && { maxHeight: `calc(100dvh - 9.5rem - ${place.bottom})` }}>
           {sortedJobs.map(job => {
             const isRetrying = retryingJobIds.has(job.id);
             const blindSeedream = blindTestEnabled && Boolean(getSeedream55ModelProvider(job.modelId));
-            const lastLog = blindSeedream ? undefined : [...job.logs].reverse().find(log => !isSuppressedFalLogMessage(log));
+            const isStemModel = isStemSeparationModelId(job.modelId);
+            const scrubBlind = blindTestEnabled && isStemModel
+              ? (text: string) => blindModelNames(blindTestMapping).scrub(text)
+              : undefined;
+            const rawLastLog = blindSeedream ? undefined : [...job.logs].reverse().find(log => !isSuppressedFalLogMessage(log));
+            const localizedLastLog = rawLastLog ? modelStatus(rawLastLog) : undefined;
+            const lastLog = localizedLastLog ? (scrubBlind ? scrubBlind(localizedLastLog) : localizedLastLog) : undefined;
             const phaseMessage = blindSeedream && (job.phase === 'submitting' || job.phase === 'queued') ? undefined : job.phaseMessage;
+            const localizedError = job.error ? modelStatus(job.error) : undefined;
+            const errorMessage = localizedError ? (scrubBlind ? scrubBlind(localizedError) : localizedError) : undefined;
+            const isActiveJob = job.status === 'IN_QUEUE' || job.status === 'IN_PROGRESS';
+            const clampedProgress = typeof job.progress === 'number'
+              ? Math.min(100, Math.max(0, Math.round(job.progress)))
+              : undefined;
             const displayModelLabel = (() => {
               if (job.provider !== 'fal' && !blindSeedream) {
                 return job.modelLabel;
@@ -164,10 +215,14 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
               if (!blindTestEnabled && !openSourceAliasEnabled) {
                 return job.modelLabel;
               }
-              if (!isFalModelId(job.modelId)) {
+              const baseLabel = isStemSeparationModelId(job.modelId)
+                ? getStemSeparationModelLabel(job.modelId)
+                : isFalModelId(job.modelId)
+                  ? getFalModelLabel(job.modelId)
+                  : undefined;
+              if (!baseLabel) {
                 return job.modelLabel;
               }
-              const baseLabel = getFalModelLabel(job.modelId);
               const suffix = job.modelLabel.startsWith(baseLabel) ? job.modelLabel.slice(baseLabel.length) : '';
               if (blindTestEnabled) {
                 return `${getBlindTestModelLabel(job.modelId, blindTestMapping)}${suffix}`;
@@ -200,19 +255,43 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
                     {t(job.phase ? phaseLabels[job.phase] : statusLabels[job.status])}
                   </span>
                 </div>
-                {phaseMessage && (
-                  <p className="text-[11px] text-gray-300 mt-2 leading-snug">
-                    {modelStatus(phaseMessage)}
-                  </p>
+                {(phaseMessage || (isActiveJob && clampedProgress !== undefined)) && (
+                  <div className="mt-2 flex items-center justify-between gap-2 text-[11px] leading-snug text-gray-300">
+                    <p className="min-w-0 truncate">
+                      {phaseMessage ? modelStatus(phaseMessage) : ''}
+                    </p>
+                    {isActiveJob && clampedProgress !== undefined && (
+                      <span className="shrink-0 tabular-nums text-gray-400">{clampedProgress}%</span>
+                    )}
+                  </div>
+                )}
+                {isActiveJob && (
+                  <div
+                    role="progressbar"
+                    aria-label={displayModelLabel}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={clampedProgress}
+                    className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-700/80"
+                  >
+                    {clampedProgress !== undefined ? (
+                      <div
+                        className="h-full rounded-full bg-blue-400 transition-[width] duration-300 ease-out animate-pulse"
+                        style={{ width: `${Math.max(4, clampedProgress)}%` }}
+                      />
+                    ) : (
+                      <div className="h-full w-2/5 rounded-full bg-blue-400/80 animate-pulse" />
+                    )}
+                  </div>
                 )}
                 {lastLog && (
                   <p className="text-[11px] text-gray-300 mt-2 leading-snug">
-                    {modelStatus(lastLog)}
+                    {lastLog}
                   </p>
                 )}
-                {job.error && !blindSeedream && (
+                {errorMessage && !blindSeedream && (
                   <p className="text-[11px] text-red-300 mt-2 leading-snug">
-                    {modelStatus(job.error)}
+                    {errorMessage}
                   </p>
                 )}
                 {job.status === 'COMPLETED' && job.outputUrl && (

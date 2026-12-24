@@ -12,6 +12,7 @@ export const DESKTOP_SETTING_KEYS = [
   'FAL_API_KEY',
   'MOONSHOT_API_KEY',
   'OPENROUTER_API_KEY',
+  'DEEPSEEK_API_KEY',
   'TOKENHUB_API_KEY',
   'QIANWEN_API_KEY',
   'TOKENHUB_BASE_URL',
@@ -23,12 +24,13 @@ export const DESKTOP_SETTING_KEYS = [
   'JIMENG_CANVAS_CLI_PATH',
 ];
 
-export const REQUIRED_DESKTOP_SETTING_KEYS = DESKTOP_SETTING_KEYS.filter(key => !['JIMENG_CANVAS_CLI_PATH', 'OPENROUTER_API_KEY', 'TOKENHUB_API_KEY', 'TOKENHUB_BASE_URL', 'QIANWEN_API_KEY'].includes(key));
+export const REQUIRED_DESKTOP_SETTING_KEYS = DESKTOP_SETTING_KEYS.filter(key => !['JIMENG_CANVAS_CLI_PATH', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'TOKENHUB_API_KEY', 'TOKENHUB_BASE_URL', 'QIANWEN_API_KEY'].includes(key));
 export const SECRET_DESKTOP_SETTING_KEYS = [
   'GEMINI_API_KEY',
   'FAL_API_KEY',
   'MOONSHOT_API_KEY',
   'OPENROUTER_API_KEY',
+  'DEEPSEEK_API_KEY',
   'TOKENHUB_API_KEY',
   'QIANWEN_API_KEY',
   'ARK_API_KEY',
@@ -173,7 +175,7 @@ export const updateDesktopSettingLines = (content, updates) => {
   return remaining + separator + serializeDesktopEnvContent([], updates);
 };
 
-export const extractPlaintextSecrets = (content) => {
+export const extractPlaintextSecrets = (content, { includeEmpty = false } = {}) => {
   const secrets = {};
   const seenKeys = new Set();
   const preservedLines = [];
@@ -184,7 +186,7 @@ export const extractPlaintextSecrets = (content) => {
       continue;
     }
     const value = entry.value.trim();
-    if (value && !seenKeys.has(entry.key)) {
+    if ((value || includeEmpty) && !seenKeys.has(entry.key)) {
       secrets[entry.key] = value;
     }
     seenKeys.add(entry.key);

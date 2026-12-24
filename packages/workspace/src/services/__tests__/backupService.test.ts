@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteBackupSession,
+  deleteSelectedBackups,
   getBackupSession,
   listBackupSessions,
   pruneBackupSessions,
+  pruneOriginalBackups,
+  pruneSafetyBackups,
   saveBackupSessionBinary,
+  saveBackupSessionSource,
 } from '../backupService';
 import { mountWorkspaceRuntime } from '../runtimeConfig';
 import { SnapshotMediaReadError, type SnapshotBinary, type SnapshotImageManifest } from '../snapshotService';
@@ -22,6 +26,7 @@ describe('backupService', () => {
     updatedAt: number;
     fileName: string;
     size: number;
+    kind?: 'safety' | 'original';
   }>) => {
     const deleteBackupSnapshot = vi.fn(async ({ id }: { id: string }) => {
       const index = summaries.findIndex(summary => summary.id === id);
@@ -51,6 +56,30 @@ describe('backupService', () => {
     };
     return { deleteBackupSnapshot, openBackupSnapshot };
   };
+
+  it('continues after failures and reports each selected copy only once', async () => {
+    const selected = ['failed', 'changed', 'ok'].map(id => ({
+      id, origin: 'desktop' as const, revision: 'desktop:' + id, createdAt: 1, updatedAt: 1, fileName: 'scene.bcsnap', size: 100,
+    }));
+    const { deleteBackupSnapshot } = installDesktopBackupBridge([...selected]);
+    deleteBackupSnapshot.mockRejectedValueOnce(new Error('Disk busy')).mockResolvedValueOnce({ deleted: false });
+    expect(await deleteSelectedBackups([...selected, selected[2]])).toEqual({
+      deletedIds: ['ok'], changedIds: ['changed'], failedIds: ['failed'],
+    });
+    expect(deleteBackupSnapshot).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['desktop:123', 'host-version', undefined])('routes native revision %s to the bridge without touching a hidden browser copy', async revision => {
+    const selected = { id: 'shared', revision, createdAt: 1, updatedAt: 1, fileName: 'scene.bcsnap', size: 100 };
+    const { deleteBackupSnapshot } = installDesktopBackupBridge([selected]);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const listed = await listBackupSessions();
+    const open = vi.fn();
+    vi.stubGlobal('indexedDB', { open });
+    expect(await deleteSelectedBackups(listed)).toMatchObject({ deletedIds: ['shared'] });
+    expect(deleteBackupSnapshot).toHaveBeenCalledWith({ id: selected.id, expected: selected });
+    expect(open).not.toHaveBeenCalled();
+  });
 
   it('opens a pending backup through the bridge that listed it', async () => {
     const summaries = [{ id: 'shared-id', createdAt: 1, updatedAt: 1, fileName: 'project-a.bcsnap', size: 1 }];
@@ -91,6 +120,42 @@ describe('backupService', () => {
     } finally { release(); }
   });
 
+  it('keeps safety copies out of the normal backup limit and prunes them separately', async () => {
+    const summaries = [
+      { id: 'safety-3', createdAt: 9, updatedAt: 9, fileName: 's3.bcsnap', size: 1, kind: 'safety' as const },
+      { id: 'normal-2', createdAt: 8, updatedAt: 8, fileName: 'n2.bcsnap', size: 1 },
+      { id: 'safety-2', createdAt: 7, updatedAt: 7, fileName: 's2.bcsnap', size: 1, kind: 'safety' as const },
+      { id: 'normal-1', createdAt: 6, updatedAt: 6, fileName: 'n1.bcsnap', size: 1 },
+      { id: 'safety-1', createdAt: 5, updatedAt: 5, fileName: 's1.bcsnap', size: 1, kind: 'safety' as const },
+    ];
+    const { deleteBackupSnapshot } = installDesktopBackupBridge(summaries);
+    vi.stubGlobal('indexedDB', { open: vi.fn(() => { throw new Error('IndexedDB unavailable'); }) });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await pruneBackupSessions(1);
+    expect(deleteBackupSnapshot.mock.calls).toEqual([[{ id: 'normal-1' }]]);
+
+    await pruneSafetyBackups(1, ['safety-1']);
+    expect(deleteBackupSnapshot.mock.calls.slice(1)).toEqual([[{ id: 'safety-2' }]]);
+    expect(summaries.map(summary => summary.id)).toEqual(['safety-3', 'normal-2', 'safety-1']);
+  });
+
+  it('limits original copies on their own, without touching safety copies or normal backups', async () => {
+    const kinds = { safety: { kind: 'safety' as const }, original: { kind: 'original' as const }, normal: {} };
+    const summaries = [2, 1].flatMap(age => (['safety', 'original', 'normal'] as const).map(name => (
+      { id: `${name}-${age}`, createdAt: age, updatedAt: age, fileName: 'scene.bcsnap', size: 1, ...kinds[name] }
+    )));
+    installDesktopBackupBridge(summaries);
+    vi.stubGlobal('indexedDB', { open: vi.fn(() => { throw new Error('IndexedDB unavailable'); }) });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await pruneOriginalBackups(1);
+    expect(summaries.map(({ id }) => id)).toEqual(['safety-2', 'original-2', 'normal-2', 'safety-1', 'normal-1']);
+    await pruneSafetyBackups(0);
+    await pruneBackupSessions(0);
+    expect(summaries.map(({ id }) => id)).toEqual(['original-2']);
+  });
+
   it('lists native backups when legacy IndexedDB is unavailable', async () => {
     const summaries = [{
       id: 'native-1',
@@ -102,7 +167,7 @@ describe('backupService', () => {
     installDesktopBackupBridge(summaries);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    await expect(listBackupSessions()).resolves.toEqual(summaries);
+    await expect(listBackupSessions()).resolves.toEqual([{ ...summaries[0], origin: 'desktop' }]);
   });
 
   it('opens and deletes native backups without requiring legacy IndexedDB', async () => {
@@ -191,6 +256,24 @@ describe('backupService', () => {
     }, binary)).rejects.toBeInstanceOf(SnapshotMediaReadError);
 
     expect(abortSnapshotWrite).toHaveBeenCalledWith({ writeId: 'backup-write-1' });
+  });
+
+  it('copies the exact bytes of a project file, also from a desktop range source', async () => {
+    const bytes = new Uint8Array(9 * 1024 * 1024).fill(7, 100, 8_500_000);
+    const sources = [new File([bytes], 'old.bcsnap'), {
+      fileName: 'old.bcsnap', size: bytes.length, type: '',
+      readRange: async (offset: number, length: number) => bytes.slice(offset, offset + length).buffer,
+    }];
+    for (const source of sources) {
+      installDesktopBackupBridge([]);
+      const { beginBackupSnapshot, finishSnapshotWrite, writeSnapshotChunk } = window.canvaBananaDesktop!.fileMenu!;
+      await saveBackupSessionSource({ id: 'original', createdAt: 1, updatedAt: 1, fileName: 'old.bcsnap', size: 0, kind: 'safety' }, source);
+      expect(beginBackupSnapshot).toHaveBeenCalledWith({ id: 'original', createdAt: 1, updatedAt: 1, fileName: 'old.bcsnap', size: bytes.length, kind: 'safety' });
+      const chunks = vi.mocked(writeSnapshotChunk!).mock.calls.map(([{ data }]) => new Uint8Array(data as ArrayBuffer));
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(Buffer.concat(chunks).equals(Buffer.from(bytes))).toBe(true);
+      expect(finishSnapshotWrite).toHaveBeenCalledOnce();
+    }
   });
 
   it('composes real media Blobs zero-copy when materializing web backups', async () => {

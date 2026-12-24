@@ -12,7 +12,8 @@ export const SEEDREAM_55_ENDPOINTS = {
   layerize: `${SEEDREAM_55_MODEL_ID}/layerize`,
 } as const;
 export const isSeedream55LayerizeGeneration = (generation: GenerationInputs): boolean =>
-  generation.kind === 'layerize' || generation.modelId === SEEDREAM_55_ENDPOINTS.layerize;
+  generation.modelId === SEEDREAM_55_ENDPOINTS.layerize
+  || (generation.kind === 'layerize' && (!generation.modelId || Boolean(getSeedream55ModelProvider(generation.modelId))));
 export const SEEDREAM_55_MAX_OUTPUT_IMAGES = 6;
 export const SEEDREAM_55_NUM_IMAGE_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
 export const isSeedream55Model = (modelId: string | undefined): boolean =>

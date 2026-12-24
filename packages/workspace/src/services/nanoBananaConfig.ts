@@ -36,8 +36,8 @@ export const getNanoBananaSelectorModelId = (value: string | undefined): NanoBan
   return NANO_BANANA_EDIT_MODEL_IDS.find(id => endpoint === id || endpoint === NANO_BANANA_TEXT_TO_IMAGE_MAP[id]);
 };
 export const FAL_NANO_BANANA_ASPECT_RATIO_OPTIONS = [
-  { value: 'placeholder', label: 'Aspect Ratio' },
-  { value: 'default', label: 'Auto (default)' },
+  { value: 'placeholder', label: 'Aspect Ratio', labelKey: 'model.label.aspectRatio' },
+  { value: 'default', label: 'Auto (default)', labelKey: 'picker.autoDefault' },
   ...(['21:9', '1:1', '4:3', '3:2', '2:3', '5:4', '4:5', '3:4', '16:9', '9:16'] as const).map(value => ({ value, label: value })),
 ] as const;
 export const NANO_BANANA_21_ASPECT_RATIO_OPTIONS = [

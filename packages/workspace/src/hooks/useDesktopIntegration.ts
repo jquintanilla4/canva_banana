@@ -13,12 +13,15 @@ const shouldAutoOpenDesktopOnboarding = (status: DesktopSettingsStatus): boolean
 
 type DesktopMenuCommandHandlers = {
   importSnapshot: () => void;
+  saveSnapshot: () => Promise<void>;
   exportSnapshot: () => Promise<void>;
+  closeSnapshot: () => Promise<void>;
   openBackups: () => void;
   toggleAutosave: () => void;
   toggleZoomLevelBadge: () => void;
   toggleFileName: () => void;
   toggleTrackpadMode: () => void;
+  toggleSoundCaptions: () => void;
   openDebugLog: () => void;
   openJimengCanvasSetup: () => void;
 };
@@ -28,6 +31,7 @@ type DesktopFileMenuState = {
   showZoomLevelBadge: boolean;
   showFileName: boolean;
   trackpadMode: boolean;
+  soundCaptions: boolean;
 };
 
 type UseDesktopIntegrationArgs = {
@@ -53,16 +57,19 @@ export function useDesktopIntegration({
 }: UseDesktopIntegrationArgs) {
   const {
     importSnapshot,
+    saveSnapshot,
     exportSnapshot,
+    closeSnapshot,
     openBackups,
     toggleAutosave,
     toggleZoomLevelBadge,
     toggleFileName,
     toggleTrackpadMode,
+    toggleSoundCaptions,
     openDebugLog,
     openJimengCanvasSetup,
   } = menuCommands;
-  const { autosaveEnabled, showZoomLevelBadge, showFileName, trackpadMode } = fileMenuState;
+  const { autosaveEnabled, showZoomLevelBadge, showFileName, trackpadMode, soundCaptions } = fileMenuState;
 
   const [desktopSettingsStatus, setDesktopSettingsStatus] = useState<DesktopSettingsStatus | null>(null);
   const hasDesktopSettingsBridge = typeof window !== 'undefined' && Boolean(getDesktopBridge()?.getSettingsStatus);
@@ -135,8 +142,14 @@ export function useDesktopIntegration({
         case 'importSnapshot':
           importSnapshot();
           break;
+        case 'saveSnapshot':
+          void saveSnapshot();
+          break;
         case 'exportSnapshot':
           void exportSnapshot();
+          break;
+        case 'closeSnapshot':
+          void closeSnapshot();
           break;
         case 'openBackups':
           openBackups();
@@ -153,8 +166,14 @@ export function useDesktopIntegration({
         case 'toggleTrackpadMode':
           toggleTrackpadMode();
           break;
+        case 'toggleSoundCaptions':
+          toggleSoundCaptions();
+          break;
         case 'openDebugLog':
           openDebugLog();
+          break;
+        case 'openStorage':
+          openAppOwnedBlockingOverlay('storage');
           break;
         case 'openManageKeys':
           openDesktopSettings();
@@ -172,18 +191,22 @@ export function useDesktopIntegration({
       }
     });
   }, [
+    closeSnapshot,
     exportSnapshot,
     importSnapshot,
+    saveSnapshot,
     toggleAutosave,
     toggleZoomLevelBadge,
     hasNativeFileMenuBridge,
     openJimengCanvasSetup,
     openBackups,
+    openAppOwnedBlockingOverlay,
     openDesktopAppIcon,
     openDebugLog,
     openDesktopSettings,
     toggleFileName,
     toggleTrackpadMode,
+    toggleSoundCaptions,
   ]);
 
   useEffect(() => {
@@ -195,8 +218,9 @@ export function useDesktopIntegration({
       showZoomLevelBadge,
       showFileName,
       trackpadMode,
+      soundCaptions,
     });
-  }, [autosaveEnabled, hasNativeFileMenuBridge, showFileName, showZoomLevelBadge, trackpadMode]);
+  }, [autosaveEnabled, hasNativeFileMenuBridge, showFileName, showZoomLevelBadge, soundCaptions, trackpadMode]);
 
   return {
     desktopSettingsStatus,

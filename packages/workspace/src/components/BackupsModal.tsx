@@ -1,142 +1,107 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { LuTrash2 } from 'react-icons/lu';
+import { BackupDeleteConfirmation, BackupName } from './BackupDeleteConfirmation';
+import { StoragePanel } from './StoragePanel';
+import { backupBytes, matchesBackupSelection } from '../services/backupSelection';
 import { useLocale } from '../localization/LocaleProvider';
-import React, { useEffect } from 'react';
 import type { BackupSessionSummary } from '../services/backupService';
-import { OVERLAY_LAYER_CLASS_NAMES } from '../utils/overlayLayers';
-import type { Locale } from '../../../localization/index.mjs';
+import { formatBytes } from '../utils/formatBytes';
 
 type BackupsModalProps = {
   isOpen: boolean;
   isLoading: boolean;
+  isRestoring?: boolean;
+  isDeleting?: boolean;
+  backupError?: string | null;
   sessions: BackupSessionSummary[];
   onClose: () => void;
+  onBack?: () => void;
   onRestore: (sessionId: string) => void;
+  onDelete: (sessions: BackupSessionSummary[]) => void;
 };
 
-const formatBytes = (bytes: number, locale: Locale): string => {
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return '0 B';
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  const units = ['KB', 'MB', 'GB'];
-  let size = bytes / 1024;
-  let unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex += 1;
-  }
-  return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(size)} ${units[unitIndex]}`;
-};
-
-export const BackupsModal: React.FC<BackupsModalProps> = ({
-  isOpen,
-  isLoading,
-  sessions,
-  onClose,
-  onRestore,
-}) => {
+function BackupList({ isLoading, isRestoring, isDeleting, backupError, sessions, onClose, onBack, onRestore, onDelete }: BackupsModalProps) {
   const { locale, t } = useLocale();
-  const handleBackdropClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) {
-      onClose();
-    }
+  const [pending, setPending] = useState<BackupSessionSummary[] | null>(null);
+  const [selection, setSelection] = useState<BackupSessionSummary[]>([]);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const selected = sessions.filter(session => selection.some(item => matchesBackupSelection(item, session)));
+  const allSelected = selected.length > 0 && selected.length === sessions.length;
+  const busy = isRestoring || isDeleting || isLoading;
+  const review = (button: HTMLButtonElement, items: BackupSessionSummary[]) => {
+    trigger.current = button;
+    setPending(items);
   };
-
-  const handleBackdropKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      onClose();
+  const cancel = () => setPending(null);
+  useLayoutEffect(() => {
+    if (!pending) {
+      trigger.current?.focus({ preventScroll: true });
+      trigger.current = null;
     }
-  };
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleEscape);
-    return () => {
-      window.removeEventListener('keydown', handleEscape);
-    };
-  }, [isOpen, onClose]);
-
-  if (!isOpen) {
-    return null;
-  }
+  }, [pending]);
+  const confirmation = pending && (
+    <BackupDeleteConfirmation backups={pending} cancel={cancel} confirm={() => {
+      setPending(null);
+      setSelection(selected.filter(item => !pending.some(backup => item.id === backup.id)));
+      onDelete(pending);
+    }} />
+  );
 
   return (
-    <div
-      className={`fixed inset-0 ${OVERLAY_LAYER_CLASS_NAMES.blockingModal} flex items-center justify-center bg-black/60 px-4`}
-      // Close when clicking outside the modal panel.
-      onClick={handleBackdropClick}
-      onKeyDown={handleBackdropKeyDown}
-      role="button"
-      tabIndex={0}
-      aria-label={t('backups.closeModal')}
-    >
-      <div
-        className="w-full max-w-md rounded-lg border border-gray-700 bg-gray-900 text-white shadow-xl"
-        role="dialog"
-        aria-modal="true"
-      >
-        <div className="flex items-center justify-between border-b border-gray-700 px-4 py-3">
-          <h2 className="text-base font-semibold">{t('backups.heading')}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md px-2 py-1 text-sm text-gray-300 hover:text-white"
-            aria-label={t('backups.close')}
-          >
-            {t('menu.close')}
-          </button>
-        </div>
-        <div className="px-4 py-3">
-          {isLoading && (
-            <p className="text-sm text-gray-400">{t('backups.loading')}</p>
-          )}
-          {!isLoading && sessions.length === 0 && (
-            <p className="text-sm text-gray-400">
-              {t('backups.empty')}
-            </p>
-          )}
-          {!isLoading && sessions.length > 0 && (
-            <div className="flex flex-col gap-3">
-              {sessions.map(session => (
-                <div
-                  key={session.id}
-                  className="rounded-md border border-gray-700 bg-gray-800/60 p-3"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-medium">{session.fileName}</p>
-                      <p className="text-xs text-gray-400">
-                        {t('common.updated')} {new Date(session.updatedAt).toLocaleString(locale)}
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        {t('common.size')} {formatBytes(session.size, locale)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onRestore(session.id)}
-                      className="rounded-md border border-gray-600 px-3 py-1 text-xs font-semibold uppercase text-gray-200 hover:border-gray-400 hover:text-white"
-                    >
-                      {t('common.load')}
+    <StoragePanel title={t('storage.manage')} closeLabel={t('backups.close')} onClose={pending ? cancel : onClose}
+      closeDisabled={Boolean(isRestoring || isDeleting)}
+      onBack={isRestoring || isDeleting ? undefined : onBack} confirmation={confirmation}>
+      {backupError && <p role="alert" className="storage-note" data-warning="true">{backupError}</p>}
+      {(isLoading || isDeleting) && <p role="status" className="storage-note">{t(isDeleting ? 'backups.deleting' : 'backups.loading')}</p>}
+      {!isLoading && !isDeleting && !backupError && sessions.length === 0 && <p className="storage-note">{t('backups.empty')}</p>}
+      {!isLoading && sessions.length > 0 && (
+        <>
+          <div className="backup-toolbar">
+            <label>
+              <input type="checkbox" checked={allSelected} disabled={busy}
+                ref={input => { if (input) input.indeterminate = selected.length > 0 && !allSelected; }}
+                onChange={() => setSelection(allSelected ? [] : sessions)} />
+              {t('backups.selectAll')}
+            </label>
+            <span>{t(sessions.length === 1 ? 'backups.totalOne' : 'backups.totalMany', {
+              count: sessions.length, size: formatBytes(backupBytes(sessions), locale),
+            })}</span>
+          </div>
+          <ul className="backup-list">
+            {sessions.map(session => {
+              const label = { name: session.fileName, date: new Date(session.updatedAt).toLocaleString(locale) };
+              return (
+                <li key={session.id}>
+                  <label>
+                    <input type="checkbox" disabled={busy} checked={selected.includes(session)}
+                      aria-label={t('backups.selectLabel', label)}
+                      onChange={event => setSelection(event.target.checked ? [...selected, session] : selected.filter(item => item.id !== session.id))} />
+                    <BackupName session={session} />
+                  </label>
+                  <span className="backup-size">{formatBytes(session.size, locale)}</span>
+                  <div className="backup-actions">
+                    <button type="button" onClick={() => onRestore(session.id)} disabled={busy}>{t('common.load')}</button>
+                    <button type="button" onClick={event => review(event.currentTarget, [session])} disabled={busy}
+                      aria-label={t('backups.deleteLabel', label)} title={t('backups.deleteLabel', label)}>
+                      <LuTrash2 size={16} aria-hidden="true" />
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+                </li>
+              );
+            })}
+          </ul>
+          <footer className="backup-footer">
+            <span role="status">{t('backups.selection', { count: selected.length, size: formatBytes(backupBytes(selected), locale) })}</span>
+            <button type="button" disabled={busy || !selected.length} onClick={event => review(event.currentTarget, selected)}>
+              <LuTrash2 size={15} aria-hidden="true" />{t('backups.deleteSelected')}
+            </button>
+          </footer>
+        </>
+      )}
+    </StoragePanel>
   );
-};
+}
+
+export function BackupsModal(props: BackupsModalProps) {
+  return props.isOpen ? <BackupList {...props} /> : null;
+}

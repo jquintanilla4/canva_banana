@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import type { FluxImageBoundingBox } from '../../types';
 import { useCanvasHistory } from '../useCanvasHistory';
 import { useFluxImageLayout } from '../useFluxImageLayout';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 it('keeps the pinned frame while replacing the only region', () => {
   const anchor = { x: -320, y: 525, width: 850 };
@@ -13,7 +14,7 @@ it('keeps the pinned frame while replacing the only region', () => {
   const onDeleteLayout = vi.fn();
   const { result } = renderHook(() => {
     const history = useCanvasHistory({
-      images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [],
+      images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH,
       fluxImageLayout: { anchor, regions: [original] },
     });
     const layout = useFluxImageLayout({

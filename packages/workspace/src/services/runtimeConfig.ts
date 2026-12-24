@@ -1,3 +1,4 @@
+import type { DesktopStorageResult, StorageAction } from './storage';
 import { beginWorkspaceSession } from './workspaceSession';
 export type RuntimeConfig = {
   isDesktop: boolean;
@@ -18,6 +19,9 @@ export type RuntimeConfig = {
 export type SecureBackendMode = 'managed' | 'external' | 'devExternal';
 
 export type DesktopServiceState = 'stopped' | 'starting' | 'stopping' | 'ready' | 'external' | 'unavailable';
+
+export type DesktopFolderStatus = 'ready' | 'missing' | 'unknown';
+type DesktopChosenFolder = { status: 'cancelled' } | { status: 'chosen'; folder: { id: string; name: string } };
 
 export type DesktopServiceStatus = {
   secureBackend: {
@@ -43,6 +47,7 @@ export type DesktopSettingsKey =
   | 'QIANWEN_API_KEY'
   | 'MOONSHOT_API_KEY'
   | 'OPENROUTER_API_KEY'
+  | 'DEEPSEEK_API_KEY'
   | 'TOKENHUB_API_KEY'
   | 'TOKENHUB_BASE_URL'
   | 'ARK_API_KEY'
@@ -68,8 +73,24 @@ export type DesktopSecretStorageStatus = {
   storeReadFailed?: boolean;
 };
 
+export type DesktopKeyService = Extract<DesktopSettingsKey, `${string}_API_KEY`>;
+export type DesktopKeyProfile = {
+  id: string;
+  name: string;
+  fields: DesktopSettingsKey[];
+  suffix: string;
+};
+
+export type DesktopKeyGroup = {
+  activeId: string;
+  entries: DesktopKeyProfile[];
+  fields: DesktopSettingsKey[];
+  mode?: 'shell' | 'locked' | 'unreadable' | 'session';
+};
+
 export type DesktopSettingsStatus = {
   configPath: string;
+  profiles: Partial<Record<DesktopKeyService, DesktopKeyGroup>>;
   fields: Record<DesktopSettingsKey, DesktopSettingsFieldStatus>;
   missingKeys: DesktopSettingsKey[];
   isPackaged: boolean;
@@ -77,17 +98,35 @@ export type DesktopSettingsStatus = {
   secretStorage?: DesktopSecretStorageStatus;
 };
 
-export type DesktopSettingsPayload = Partial<Record<DesktopSettingsKey, string>>;
+type DesktopSettingsChange = DesktopSettingsStatus & { notApplied?: true };
+
+export type DesktopSettingValues = Partial<Record<DesktopSettingsKey, string>>;
+export type DesktopAdvancedKey = Exclude<DesktopSettingsKey, `${string}_KEY`>;
+export type DesktopSettingsPayload = Pick<DesktopSettingValues, DesktopAdvancedKey> & {
+  keyChanges?: {
+    service: DesktopKeyService;
+    activeId: string;
+    entries: { id: string; name: string; values?: DesktopSettingValues; clearFields?: DesktopSettingsKey[] }[];
+    removed: string[];
+    temporary?: true;
+    reset?: true;
+  }[];
+  clearFields?: DesktopSettingsKey[];
+};
 
 export type DesktopFileMenuCommand =
   | 'importSnapshot'
+  | 'saveSnapshot'
   | 'exportSnapshot'
+  | 'closeSnapshot'
   | 'openBackups'
   | 'toggleAutosave'
   | 'toggleZoomLevelBadge'
   | 'toggleFileName'
   | 'toggleTrackpadMode'
+  | 'toggleSoundCaptions'
   | 'openDebugLog'
+  | 'openStorage'
   | 'openManageKeys'
   | 'openChangeIcon'
   | 'openJimengCanvasSetup';
@@ -111,6 +150,7 @@ export type DesktopFileMenuState = {
   showZoomLevelBadge: boolean;
   showFileName: boolean;
   trackpadMode: boolean;
+  soundCaptions: boolean;
 };
 
 export type DesktopOpenSnapshotResult =
@@ -141,6 +181,7 @@ export type DesktopBeginBackupSnapshotPayload = {
   updatedAt: number;
   fileName: string;
   size: number;
+  kind?: 'safety' | 'original';
 };
 
 export type DesktopSnapshotWritePayload = {
@@ -175,11 +216,13 @@ export type DesktopSnapshotMediaUrlPayload = {
 };
 
 export type DesktopSnapshotBackupSummary = {
+  revision?: string;
   id: string;
   createdAt: number;
   updatedAt: number;
   fileName: string;
   size: number;
+  kind?: 'safety' | 'original';
 };
 
 export type DesktopSnapshotWriteResult = {
@@ -203,18 +246,37 @@ export type DesktopChatHistoryClearedPayload = {
   revision?: number;
 };
 
+export type ChatGPTAction = 'status' | 'login' | 'logout' | 'cancel' | 'reset';
+export type ChatGPTIssue = 'failed' | 'denied' | 'limit' | 'restricted' | 'incomplete' | 'revoked' | 'reconnect' | 'noModels' | 'localOnly' | 'storage' | 'unreadable';
+export type ChatGPTStatus = {
+  accounts: { id: string; label: string }[];
+  active: string | null;
+  warning?: ChatGPTIssue;
+  firstLogin?: boolean;
+};
+
+export interface ChatGPTBridge {
+  account(action: ChatGPTAction, id?: string): Promise<ChatGPTStatus | { error: ChatGPTIssue } & Partial<ChatGPTStatus>>;
+  usage(): void;
+  models(): Promise<{ models: { id: string; name: string }[] } | { error: ChatGPTIssue }>;
+  stream(request: { requestId: string; accountId: string; modelId: string; context: unknown; sessionId?: string }, onEvent: (event: unknown) => void): Promise<'done' | 'aborted' | ChatGPTIssue>;
+  stop(id: string): Promise<void>;
+}
+
 declare global {
   interface Window {
     canvaBananaDesktop?: {
       getRuntimeConfig?: () => Partial<RuntimeConfig>;
       getServiceStatus?: () => Promise<DesktopServiceStatus>;
+      chatGPT?: ChatGPTBridge;
+      manageStorage?: (action: StorageAction) => Promise<DesktopStorageResult>;
       getSettingsStatus?: () => Promise<DesktopSettingsStatus>;
-      saveSettings?: (payload: DesktopSettingsPayload) => Promise<DesktopSettingsStatus>;
-      clearSettings?: (keys: DesktopSettingsKey[]) => Promise<DesktopSettingsStatus>;
-      restartServices?: () => Promise<DesktopSettingsStatus>;
+      saveSettings?: (payload: DesktopSettingsPayload) => Promise<DesktopSettingsChange>;
+      restartServices?: () => Promise<DesktopSettingsChange>;
       onOpenManageKeys?: (callback: () => void) => () => void;
       locale?: {
         get: () => Promise<string>;
+        set?: (locale: string) => Promise<boolean>;
         onChange: (callback: (locale: string) => void) => () => void;
       };
       clipboard?: {
@@ -224,6 +286,9 @@ declare global {
         getState?: () => Promise<DesktopAppIconState>;
         setSelected?: (iconId: string) => Promise<DesktopAppIconState>;
       };
+      canvasAgent?: {
+        openCsv?: () => Promise<{ canceled: true } | ({ canceled: false } & DesktopSnapshotReadSource)>;
+      };
       fileMenu?: {
         isNativeWindowsMenu?: boolean;
         showTitleBarMenu?: (menuId: string, x: number, overflowFrom?: number, keyboard?: boolean) => Promise<boolean | void>;
@@ -231,6 +296,7 @@ declare global {
         onMediaDownloadFinished?: (callback: (payload: { url: string; state: 'completed' | 'cancelled' | 'interrupted' }) => void) => () => void;
         setState?: (state: DesktopFileMenuState) => Promise<unknown>;
         openSnapshotFile?: () => Promise<DesktopOpenSnapshotResult>;
+        reopenSnapshotFile?: (payload: DesktopBeginAutosaveSnapshotPayload) => Promise<DesktopOpenSnapshotResult>;
         beginSaveSnapshot?: (payload: DesktopBeginSaveSnapshotPayload) => Promise<DesktopBeginSnapshotWriteResult>;
         beginAutosaveSnapshot?: (payload: DesktopBeginAutosaveSnapshotPayload) => Promise<DesktopSnapshotWriteSession>;
         beginBackupSnapshot?: (payload: DesktopBeginBackupSnapshotPayload) => Promise<DesktopSnapshotWriteSession>;
@@ -242,18 +308,31 @@ declare global {
         downloadSnapshotMedia?: (payload: { url: string }) => Promise<{ started: boolean }>;
         beginMediaArchiveWrite?: (payload: { suggestedName: string }) => Promise<DesktopBeginMediaArchiveWriteResult>;
         writeMediaArchiveChunk?: (payload: DesktopMediaArchiveWritePayload) => Promise<{ written: number }>;
-        finishMediaArchiveWrite?: (payload: DesktopMediaArchiveWriteIdPayload) => Promise<{ saved: boolean }>;
+        finishMediaArchiveWrite?: (payload: DesktopMediaArchiveWriteIdPayload) => Promise<{ saved: boolean; fileName?: string }>;
         abortMediaArchiveWrite?: (payload: DesktopMediaArchiveWriteIdPayload) => Promise<{ aborted: boolean }>;
         retainSnapshotRead?: (payload: { sourceId: string }) => Promise<{ retained: boolean }>;
         closeSnapshotRead?: (payload: { sourceId: string }) => Promise<{ closed: boolean }>;
         listSnapshotBackups?: () => Promise<DesktopSnapshotBackupSummary[]>;
         openBackupSnapshot?: (payload: { id: string }) => Promise<DesktopSnapshotReadSource>;
-        deleteBackupSnapshot?: (payload: { id: string }) => Promise<{ deleted: boolean }>;
+        deleteBackupSnapshot?: (payload: { id: string; expected?: Omit<DesktopSnapshotBackupSummary, 'createdAt'> }) => Promise<{ deleted: boolean }>;
       };
       chatHistory?: {
         load?: () => Promise<unknown>;
         save?: (snapshot: unknown) => Promise<unknown>;
         onCleared?: (callback: (payload?: DesktopChatHistoryClearedPayload) => void) => () => void;
+      };
+      nodeRuns?: {
+        setRunning?: (isRunning: boolean) => void;
+        isLeaving?: () => Promise<boolean>;
+      };
+      autoDownload?: {
+        chooseFolder?: () => Promise<DesktopChosenFolder>;
+        checkFolder?: (payload: { folderId: string }) => Promise<{ status: DesktopFolderStatus }>;
+        beginWrite?: (payload: { folderId: string; fileName: string }) => Promise<{ status: 'missing' | 'unknown' } | { status: 'ready'; writeId: string }>;
+      };
+      nodeTemplates?: {
+        load?: () => Promise<unknown>;
+        save?: (templates: unknown) => Promise<unknown>;
       };
     };
   }

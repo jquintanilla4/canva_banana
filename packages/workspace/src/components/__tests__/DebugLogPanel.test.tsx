@@ -26,6 +26,14 @@ describe('DebugLogPanel', () => {
   beforeEach(() => vi.resetAllMocks());
   afterEach(() => cleanup());
 
+  it('starts with the search and media filter it was opened with', () => {
+    render(<DebugLogPanel {...callbacks} initialSearch="generation-abc" initialMediaOnly entries={[resultEntry(), resultEntry({ id: 'other', generationResult: undefined, title: 'Other model' })]} />);
+    expect((screen.getByRole('searchbox', { name: 'Search logs' }) as HTMLInputElement).value).toBe('generation-abc');
+    expect(screen.getByRole('button', { name: 'Media results' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Generation ID: generation-ABC')).toBeTruthy();
+    expect(screen.queryByText('Other model')).toBeNull();
+  });
+
   it('filters full diagnostics and media results live and keeps diagnostic controls working', () => {
     render(<DebugLogPanel {...callbacks} entries={[resultEntry(), resultEntry({ id: 'other', source: 'other', generationResult: undefined, title: 'Other model', message: 'Warning diagnostic' })]} />);
     expect(screen.getByText('Other model')).toBeTruthy();

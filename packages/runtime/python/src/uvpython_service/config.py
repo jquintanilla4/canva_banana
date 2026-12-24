@@ -8,11 +8,12 @@ from pathlib import Path
 from dotenv import dotenv_values, load_dotenv
 
 
+_DEFAULT_JIMENG_CANVAS_JOB_TTL_SECONDS = 7 * 24 * 60 * 60
 _TOKENHUB_DEFAULT_BASE_URL = "https://tokenhub.ctclouds.com/v1"
 _DEFAULT_TOS_BUCKET = "seedance-assets"
 _DEFAULT_TOS_REGION = "cn-beijing"
-_TOKENHUB_DEV_KEYS = ("TOKENHUB_API_KEY", "TOKENHUB_BASE_URL", "VOLCENGINE_ACCESS_KEY", "VOLCENGINE_SECRET_KEY", "TOS_BUCKET_NAME", "TOS_REGION")
-_tokenhub_shell_settings = {key: os.environ[key] for key in _TOKENHUB_DEV_KEYS if key in os.environ}
+_PROVIDER_DEV_KEYS = ("ARK_API_KEY", "TOKENHUB_API_KEY", "TOKENHUB_BASE_URL", "VOLCENGINE_ACCESS_KEY", "VOLCENGINE_SECRET_KEY", "TOS_BUCKET_NAME", "TOS_REGION")
+_provider_shell_settings = {key: os.environ[key] for key in _PROVIDER_DEV_KEYS if key in os.environ}
 
 
 def _read_int(name: str, default: int) -> int:
@@ -57,6 +58,7 @@ class Settings:
     max_terminal_jobs: int
     max_logs_per_job: int
     jimeng_canvas_root_dir: Path
+    jimeng_canvas_job_ttl_seconds: int = _DEFAULT_JIMENG_CANVAS_JOB_TTL_SECONDS
     tokenhub_api_key: str = ""
     tokenhub_base_url: str = _TOKENHUB_DEFAULT_BASE_URL
     tokenhub_poll_interval_seconds: int = 5
@@ -86,10 +88,12 @@ def get_settings() -> Settings:
         max_terminal_jobs=max(10, int(os.environ.get("VOLCENGINE_MAX_TERMINAL_JOBS", "400"))),  # Keep extra completed jobs around without growing forever.
         max_logs_per_job=max(10, int(os.environ.get("VOLCENGINE_MAX_LOGS_PER_JOB", "100"))),  # Preserve more queue history while still capping memory growth.
         jimeng_canvas_root_dir=Path(canvas_root_dir).expanduser() if canvas_root_dir else get_legacy_jimeng_work_dir().parent / ".jimeng-canvas",
+        jimeng_canvas_job_ttl_seconds=max(300, _read_int("JIMENG_CANVAS_JOB_TTL_SECONDS", _DEFAULT_JIMENG_CANVAS_JOB_TTL_SECONDS)),
     )
 
 
-def get_tokenhub_settings(settings: Settings) -> Settings:
+def get_provider_settings() -> Settings:
+    settings = get_settings()
     env_dir = os.environ.get("CANVA_BANANA_ENV_DIR", "").strip()
     if not env_dir or os.environ.get("CANVA_BANANA_DEV_TOKENHUB_ENV") != "1":
         return settings
@@ -97,10 +101,11 @@ def get_tokenhub_settings(settings: Settings) -> Settings:
     values = {
         **dotenv_values(root / ".env", interpolate=False),
         **dotenv_values(root / ".env.local", interpolate=False),
-        **_tokenhub_shell_settings,
+        **_provider_shell_settings,
     }
     return replace(
         settings,
+        ark_api_key=(values.get("ARK_API_KEY") or "").strip(),
         tokenhub_api_key=(values.get("TOKENHUB_API_KEY") or "").strip(),
         tokenhub_base_url=(values.get("TOKENHUB_BASE_URL") or "").strip() or _TOKENHUB_DEFAULT_BASE_URL,
         volcengine_access_key=(values.get("VOLCENGINE_ACCESS_KEY") or "").strip(),

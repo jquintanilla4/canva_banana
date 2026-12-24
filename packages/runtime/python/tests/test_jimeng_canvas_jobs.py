@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -526,3 +527,164 @@ def test_output_identity_uses_existing_file_identity(tmp_path):
     other = tmp_path / "other"
     other.write_bytes(b"media")
     assert not jobs._is_same_existing_file(str(other), target)
+
+
+def test_staged_references_are_removed_when_job_reaches_terminal_phase(canvas, tmp_path):
+    spec = request(mode="first_last_frame")
+    prepared = jobs.prepare_canvas_job(spec, [reference(tmp_path)])
+    assert prepared["phase"] == "awaiting_approval"
+    job_dir = jobs._job_dir(spec.requestId)
+    assert (job_dir / "reference-0.png").is_file()
+    canvas.state = "success"
+    jobs.approve_canvas_job(spec.requestId, prepared["quote"]["revision"])
+    assert jobs.get_canvas_job(spec.requestId)["phase"] == "completed"
+    assert not (job_dir / "reference-0.png").exists()
+
+
+def test_prune_canvas_jobs_removes_expired_and_failed_jobs_but_keeps_active_and_recent_completed(canvas, tmp_path):
+    canvas.state = "success"
+    old_completed_spec = request()
+    old_completed = prepare(old_completed_spec)
+    jobs.approve_canvas_job(old_completed_spec.requestId, old_completed["quote"]["revision"])
+    assert jobs.get_canvas_job(old_completed_spec.requestId)["phase"] == "completed"
+
+    jobs.dismiss_canvas_job(old_completed_spec.requestId)
+
+    recent_completed_spec = request()
+    recent_completed = prepare(recent_completed_spec)
+    jobs.approve_canvas_job(recent_completed_spec.requestId, recent_completed["quote"]["revision"])
+    assert jobs.get_canvas_job(recent_completed_spec.requestId)["phase"] == "completed"
+
+    jobs.dismiss_canvas_job(recent_completed_spec.requestId)
+
+    cancelled_spec = request()
+    prepare(cancelled_spec)
+    assert jobs.cancel_canvas_job(cancelled_spec.requestId)["phase"] == "cancelled"
+
+    active_spec = request()
+    prepare(active_spec)
+
+    now = 1_700_000_000.0
+    eight_days_ago = now - 8 * 86400
+    two_hours_ago = now - 7200
+    recent_time = now - 60
+
+    os.utime(jobs._job_dir(old_completed_spec.requestId) / "job.json", (eight_days_ago, eight_days_ago))
+    os.utime(jobs._job_dir(cancelled_spec.requestId) / "job.json", (two_hours_ago, two_hours_ago))
+    os.utime(jobs._job_dir(recent_completed_spec.requestId) / "job.json", (recent_time, recent_time))
+    os.utime(jobs._job_dir(active_spec.requestId) / "job.json", (eight_days_ago, eight_days_ago))
+
+    pruned = jobs.prune_canvas_jobs(now=now, completed_ttl_seconds=7 * 86400, terminal_ttl_seconds=3600)
+    assert pruned == 2
+    assert not jobs._job_dir(old_completed_spec.requestId).exists()
+    assert not jobs._job_dir(cancelled_spec.requestId).exists()
+    assert jobs._job_dir(recent_completed_spec.requestId).exists()
+    assert jobs._job_dir(active_spec.requestId).exists()
+
+
+def test_prune_canvas_jobs_skips_empty_uuid_dirs_and_symlinked_locks(canvas, tmp_path):
+    empty_dir = jobs._job_dir(uuid4())
+    empty_dir.mkdir(parents=True)
+
+    symlink_dir = jobs._job_dir(uuid4())
+    symlink_dir.mkdir(parents=True)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep", encoding="utf-8")
+    (symlink_dir / "job.lock").symlink_to(outside)
+
+    assert jobs.prune_canvas_jobs(now=1_700_000_000.0) == 0
+    assert not (empty_dir / "job.lock").exists()
+    assert outside.read_text(encoding="utf-8") == "keep"
+
+
+def test_completed_job_is_recoverable_until_dismissal_then_respects_retention_and_lock(canvas, monkeypatch):
+    spec = request()
+    canvas.state = "success"
+    jobs.approve_canvas_job(spec.requestId, prepare(spec)["quote"]["revision"])
+    assert jobs.get_canvas_job(spec.requestId)["phase"] == "completed"
+    directory = jobs._job_dir(spec.requestId)
+    meta = directory / "job.json"
+    day = 86400
+    assert jobs.prune_canvas_jobs(now=meta.stat().st_mtime + 31 * day, completed_ttl_seconds=7 * day) == 0
+    assert jobs.resume_canvas_preparation(spec.requestId)["phase"] == "completed"
+    jobs.dismiss_canvas_job(spec.requestId)
+    monkeypatch.setenv("JIMENG_CANVAS_JOB_TTL_SECONDS", str(30 * day))
+    jobs.get_settings.cache_clear()
+    try:
+        assert jobs.prune_canvas_jobs(now=meta.stat().st_mtime + 8 * day) == 0
+        expired = meta.stat().st_mtime + 31 * day
+        with jobs._locked(directory / "job.lock"):
+            assert jobs.prune_canvas_jobs(now=expired) == 0
+        assert jobs.prune_canvas_jobs(now=expired) == 1
+    finally:
+        jobs.get_settings.cache_clear()
+
+
+def test_dismiss_cancels_unsubmitted_job_and_protects_submitted_job(canvas, tmp_path):
+    spec = request(mode="first_last_frame")
+    jobs.prepare_canvas_job(spec, [reference(tmp_path)])
+    jobs.dismiss_canvas_job(spec.requestId)
+    assert jobs._load(spec.requestId).phase == "cancelled"
+    assert not (jobs._job_dir(spec.requestId) / "reference-0.png").exists()
+    submitted = request()
+    jobs.approve_canvas_job(submitted.requestId, prepare(submitted)["quote"]["revision"])
+    with pytest.raises(jobs.CanvasJobError):
+        jobs.dismiss_canvas_job(submitted.requestId)
+
+
+def test_failed_cancel_save_preserves_preparation_inputs(canvas, tmp_path, monkeypatch):
+    spec = request(mode="first_last_frame")
+
+    def interrupted(*args, **kwargs):
+        raise OSError("Interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "_prepare", interrupted)
+        assert jobs.prepare_canvas_job(spec, [reference(tmp_path)])["phase"] == "preparing"
+        patch.setattr(jobs, "_atomic_json", interrupted)
+        with pytest.raises(jobs.CanvasJobError):
+            jobs.cancel_canvas_job(spec.requestId)
+    assert jobs.resume_canvas_preparation(spec.requestId)["phase"] == "awaiting_approval"
+
+
+def test_prune_retries_when_an_asset_is_busy(canvas, monkeypatch):
+    spec = request()
+    canvas.state = "success"
+    jobs.approve_canvas_job(spec.requestId, prepare(spec)["quote"]["revision"])
+    jobs.get_canvas_job(spec.requestId)
+    jobs.dismiss_canvas_job(spec.requestId)
+    directory = jobs._job_dir(spec.requestId)
+    asset = next(directory.glob("asset-*"))
+    unlink = Path.unlink
+
+    def fail_asset(path, *args, **kwargs):
+        if path == asset:
+            raise PermissionError("Busy")
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", fail_asset)
+        assert jobs.prune_canvas_jobs(completed_ttl_seconds=0) == 0
+    assert (directory / "job.json").is_file()
+    assert jobs.prune_canvas_jobs(completed_ttl_seconds=0) == 1
+    assert not directory.exists()
+
+
+def test_prune_rejects_misplaced_job_records_and_unowned_reference_names(canvas, tmp_path):
+    spec = request(mode="first_last_frame")
+    jobs.prepare_canvas_job(spec, [reference(tmp_path)])
+    directory = jobs._job_dir(spec.requestId)
+    misplaced = jobs._job_dir(uuid4())
+    misplaced.mkdir()
+    record = json.loads((directory / "job.json").read_text())
+    record["phase"] = "cancelled"
+    (misplaced / "job.json").write_text(json.dumps(record))
+    jobs.prune_canvas_jobs()
+    assert (directory / "reference-0.png").is_file()
+
+    outside = directory.parent / "keep.png"
+    outside.write_bytes(b"keep")
+    record["references"][0]["name"] = "../keep.png"
+    (directory / "job.json").write_text(json.dumps(record))
+    jobs.prune_canvas_jobs()
+    assert outside.read_bytes() == b"keep"

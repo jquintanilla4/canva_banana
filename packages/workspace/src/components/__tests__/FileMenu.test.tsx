@@ -14,7 +14,10 @@ describe('FileMenu', () => {
         onToggle={vi.fn()}
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
+        onSaveSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, save: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -22,8 +25,12 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={vi.fn()}
         trackpadMode={false}
         onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenStorage={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -48,7 +55,10 @@ describe('FileMenu', () => {
         onToggle={vi.fn()}
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
+        onSaveSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, save: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -56,8 +66,12 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={vi.fn()}
         trackpadMode={false}
         onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenStorage={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -76,7 +90,10 @@ describe('FileMenu', () => {
         onToggle={vi.fn()}
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
+        onSaveSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, save: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -84,8 +101,12 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={handleToggleZoomLevelBadge}
         trackpadMode={false}
         onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenStorage={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -107,7 +128,10 @@ describe('FileMenu', () => {
         onToggle={vi.fn()}
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
+        onSaveSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, save: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -115,8 +139,12 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={vi.fn()}
         trackpadMode
         onToggleTrackpadMode={handleToggleTrackpadMode}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenStorage={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -138,7 +166,10 @@ describe('FileMenu', () => {
         onToggle={vi.fn()}
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
+        onSaveSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, save: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -146,8 +177,12 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={vi.fn()}
         trackpadMode={false}
         onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenJimengCanvasSetup={handleOpenJimengCanvasSetup}
+        onOpenStorage={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
@@ -165,7 +200,10 @@ describe('FileMenu', () => {
         onToggle={vi.fn()}
         onClose={vi.fn()}
         onImportSnapshot={vi.fn()}
+        onSaveSnapshot={vi.fn()}
         onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, save: true, export: true, close: false }}
         onOpenBackups={vi.fn()}
         autosaveEnabled
         onToggleAutosave={vi.fn()}
@@ -173,14 +211,87 @@ describe('FileMenu', () => {
         onToggleZoomLevelBadge={vi.fn()}
         trackpadMode={false}
         onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
         onOpenDebugLog={vi.fn()}
         onOpenDesktopSettings={handleOpenDesktopSettings}
         onOpenJimengCanvasSetup={vi.fn()}
+        onOpenStorage={vi.fn()}
+        onOpenAbout={vi.fn()}
       />
     );
 
     fireEvent.click(screen.getByRole('menuitem', { name: /manage keys/i }));
 
     expect(handleOpenDesktopSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows and toggles Sound Captions in the browser menu', () => {
+    const handleToggleSoundCaptions = vi.fn();
+    render(
+      <FileMenu
+        isOpen
+        onToggle={vi.fn()}
+        onClose={vi.fn()}
+        onImportSnapshot={vi.fn()}
+        onSaveSnapshot={vi.fn()}
+        onExportSnapshot={vi.fn()}
+        onCloseSnapshot={vi.fn()}
+        shortcuts={{ import: true, save: true, export: true, close: false }}
+        onOpenBackups={vi.fn()}
+        autosaveEnabled
+        onToggleAutosave={vi.fn()}
+        showZoomLevelBadge
+        onToggleZoomLevelBadge={vi.fn()}
+        trackpadMode={false}
+        onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={handleToggleSoundCaptions}
+        onOpenDebugLog={vi.fn()}
+        onOpenJimengCanvasSetup={vi.fn()}
+        onOpenStorage={vi.fn()}
+        onOpenAbout={vi.fn()}
+      />
+    );
+
+    const toggle = screen.getByRole('menuitemcheckbox', { name: /sound captions/i });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(toggle.textContent).toContain('Off');
+    fireEvent.click(toggle);
+    expect(handleToggleSoundCaptions).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the snapshot from the menu and shows a shortcut only where it works', () => {
+    const onCloseSnapshot = vi.fn();
+    render(
+      <FileMenu
+        isOpen
+        onToggle={vi.fn()}
+        onClose={vi.fn()}
+        onImportSnapshot={vi.fn()}
+        onSaveSnapshot={vi.fn()}
+        onExportSnapshot={vi.fn()}
+        onCloseSnapshot={onCloseSnapshot}
+        shortcuts={{ import: true, save: true, export: true, close: false }}
+        onOpenBackups={vi.fn()}
+        autosaveEnabled
+        onToggleAutosave={vi.fn()}
+        showZoomLevelBadge
+        onToggleZoomLevelBadge={vi.fn()}
+        trackpadMode={false}
+        onToggleTrackpadMode={vi.fn()}
+        soundCaptions={false}
+        onToggleSoundCaptions={vi.fn()}
+        onOpenDebugLog={vi.fn()}
+        onOpenJimengCanvasSetup={vi.fn()}
+        onOpenStorage={vi.fn()}
+        onOpenAbout={vi.fn()}
+      />
+    );
+    const closeItem = screen.getByRole('menuitem', { name: 'Close Snapshot' });
+    fireEvent.click(closeItem);
+    expect(onCloseSnapshot).toHaveBeenCalledOnce();
+    expect(closeItem.getAttribute('aria-keyshortcuts')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Import Snapshot' }).getAttribute('aria-keyshortcuts')).toMatch(/^(Meta|Control)\+O$/);
   });
 });

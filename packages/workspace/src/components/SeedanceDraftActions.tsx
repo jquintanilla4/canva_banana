@@ -1,9 +1,9 @@
+import type { Translate } from '../../../localization/index.mjs';
 import { useLocale } from '../localization/LocaleProvider';
 import { useEffect, useState } from 'react';
 import {
   formatSeedanceFinalResolution,
   isSeedanceTaskId,
-  SEEDANCE_FINAL_RESOLUTIONS,
   type SeedanceDraft,
   type SeedanceFinalResolution,
 } from '../services/seedanceDraft/draft';
@@ -12,14 +12,22 @@ import { getSavedDraftFinalization, hasSeedanceFinalVideo } from '../services/se
 import type { CanvasImage } from '../types';
 import { CANVAS_INTERACTION_BOUNDARY_PROPS } from '../utils/canvasInteractionBoundary';
 
-export const SeedanceDraftActions = ({ draft, images, onRender, onClearPending }: {
+const LOWERCASE_PROVIDER = /\bfal\b/g;
+
+export const SeedanceDraftActions = ({ draft, modelId, images, onRender, onClearPending, scrub }: {
   draft: SeedanceDraft;
+  modelId?: string;
   images: readonly CanvasImage[];
   onRender: (resolution: SeedanceFinalResolution, recoveryId?: string) => void;
   onClearPending?: (resolution: SeedanceFinalResolution) => void;
+  scrub?: (text: string) => string;
 }) => {
-  const { t } = useLocale();
-  const { providerLabel } = getSeedanceDraftFinalizer(draft.provider);
+  const { t: translate } = useLocale();
+  const t: Translate = (key, values) => {
+    const text = translate(key, values);
+    return scrub ? scrub(text.replace(LOWERCASE_PROVIDER, 'FAL')) : text;
+  };
+  const { providerLabel, resolutions } = getSeedanceDraftFinalizer(draft.provider, modelId);
   const taskIdLabel = t(draft.provider === 'volcengine' ? 'draft.arkTaskId' : 'draft.falRequestId');
   const [recovery, setRecovery] = useState<{ resolution: SeedanceFinalResolution; taskId: string; confirmClear?: boolean }>();
   const [now, updateTime] = useState(Date.now);
@@ -35,7 +43,7 @@ export const SeedanceDraftActions = ({ draft, images, onRender, onClearPending }
     <div {...CANVAS_INTERACTION_BOUNDARY_PROPS} className="relative">
       <div role="group" aria-label={t('draft.render')} className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-gray-800 px-2 py-1 text-xs text-white shadow-lg ring-1 ring-yellow-400/60">
         <span className="pr-1">{t('draft.final')}</span>
-        {SEEDANCE_FINAL_RESOLUTIONS.map(resolution => {
+        {resolutions.map(resolution => {
           const task = getSavedDraftFinalization(draft, resolution);
           const displayResolution = formatSeedanceFinalResolution(resolution);
           const expired = !task && now >= expiresAt;

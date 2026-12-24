@@ -34,7 +34,6 @@ interface BoundingBoxesGuideProps extends BoundingBoxesControls {
   pan: Point;
   images: readonly CanvasImage[];
   notes: readonly CanvasNote[];
-  promptAreas: readonly CanvasRect[];
   isToolActive: boolean;
   canDraw: boolean;
   canDeleteLayout?: boolean;
@@ -86,7 +85,7 @@ const getDefaultLabel = (regions: readonly FluxImageBoundingBox[]) => {
 };
 
 export function BoundingBoxesGuide({
-  containerRef, promptFooterRef, scale, pan, ratio, maxWidth, ratioLabel, images, notes, promptAreas, isToolActive, canDraw, canDeleteLayout = true,
+  containerRef, promptFooterRef, scale, pan, ratio, maxWidth, ratioLabel, images, notes, isToolActive, canDraw, canDeleteLayout = true,
   regions, frame: world, onChangeFrame, onMoveFrame, onSave, onDelete, onChangeBounds, onDeleteLayout,
 }: BoundingBoxesGuideProps) {
   const { t } = useLocale();
@@ -120,13 +119,12 @@ export function BoundingBoxesGuide({
       const { minX, minY, maxX, maxY } = getImageBounds(image);
       return toScreen({ x: minX, y: minY, width: maxX - minX, height: maxY - minY });
     });
-    occupied.push(...promptAreas.map(toScreen));
     for (const { anchor } of notes) {
       if (anchor) occupied.push({ x: anchor.x * scale + pan.x - 13, y: anchor.y * scale + pan.y - 28, width: 26, height: 28 });
     }
     const screen = getBoundingBoxFrame(getBoundingBoxLayoutViewport(width, height), ratio, occupied, maxWidth * scale);
     return { x: (screen.x - pan.x) / scale, y: (screen.y - pan.y) / scale, width: screen.width / scale };
-  }, [images, maxWidth, notes, pan, promptAreas, ratio, scale]);
+  }, [images, maxWidth, notes, pan, ratio, scale]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;

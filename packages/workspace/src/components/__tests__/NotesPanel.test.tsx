@@ -22,6 +22,8 @@ const renderPanel = (overrides: Partial<Parameters<typeof NotesPanel>[0]> = {}) 
     onAddNote: vi.fn(),
     onDeleteNote: vi.fn(),
     onJumpToAnchor: vi.fn(),
+    nodeNames: { text: 'Story' },
+    onJumpToNode: vi.fn(),
     ...overrides,
   };
   return { ...render(<NotesPanel {...props} />), props };
@@ -36,6 +38,18 @@ describe('NotesPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Go to pin 1 on canvas' }));
     expect(props.onJumpToAnchor).toHaveBeenCalledWith({ x: 10, y: 20 });
+  });
+
+  it('names the node a note is on, goes to it, and shows a plain note once that node is gone', () => {
+    const { props } = renderPanel({ notes: [
+      { id: 'on-node', text: 'On a node', label: 2, nodeId: 'text' },
+      { id: 'orphan', text: 'Its node was deleted', label: 3, nodeId: 'gone' },
+    ] });
+    fireEvent.click(screen.getByRole('button', { name: 'Go to the node of note 2: Story' }));
+    expect(props.onJumpToNode).toHaveBeenCalledWith('text');
+    expect(screen.getByRole('textbox', { name: 'Note 2 on Story' })).toBeTruthy();
+    expect(screen.getByDisplayValue('Its node was deleted').getAttribute('aria-label')).toBe('Note');
+    expect(screen.queryByRole('button', { name: /note 3/ })).toBeNull();
   });
 
   it('adds a note from the header icon button', () => {

@@ -14,6 +14,9 @@ const sharedModelCopy = new Map<string, MessageKey>([
   [english['canvas.noRunData'], 'canvas.noRunData'],
   [english['ark.draftModeHelp'], 'ark.draftModeHelp'],
   [english['ark.draftResolutionHelp'], 'ark.draftResolutionHelp'],
+  [english['nodes.tool.noAudio'], 'nodes.tool.noAudio'],
+  [english['nodes.tool.encoderFailed'], 'nodes.tool.encoderFailed'],
+  [english['nodes.stems.failed'], 'nodes.stems.failed'],
 ]);
 
 const modelFields = messages.filter(([key]) => key.startsWith('model.field.')).sort((a, b) => b[1].length - a[1].length);
