@@ -1,3 +1,4 @@
+import { deleteBackupSelection, matchesBackupSelection, type BackupSelection } from './backupSelection';
 import { workspaceStorageKey } from '../services/runtimeConfig';
 import { getDesktopBridge } from './runtimeConfig';
 import type { DesktopSnapshotReadSource } from './runtimeConfig';
@@ -15,6 +16,7 @@ import {
 } from './snapshotService';
 
 export type BackupSessionRecord = {
+  revision?: string;
   id: string;
   createdAt: number;
   updatedAt: number;
@@ -25,7 +27,7 @@ export type BackupSessionRecord = {
   source?: DesktopSnapshotReadSource;
 };
 
-export type BackupSessionSummary = Omit<BackupSessionRecord, 'blob' | 'source'>;
+export type BackupSessionSummary = Omit<BackupSessionRecord, 'blob' | 'source'> & { origin?: 'desktop' };
 
 const DB_NAME = 'banana-canvas-backups';
 const STORE_NAME = 'sessions';
@@ -258,8 +260,9 @@ const saveBackupSessionInStorage = async (record: BackupSessionRecord, storage: 
     return;
   }
   await withBackupStores('readwrite', ({ sessions, summaries }) => {
-    sessions.put(record);
-    summaries.put(toBackupSummary(record));
+    const versioned = { ...record, revision: crypto.randomUUID() };
+    sessions.put(versioned);
+    summaries.put(toBackupSummary(versioned));
   }, storage.databaseName);
 };
 
@@ -298,7 +301,7 @@ const listBackupSessionsInStorage = async (storage: BackupStorage): Promise<Back
     const desktopSessions = await storage.fileMenu!.listSnapshotBackups!();
     const indexedDbSessions = await listLegacyBackupSessionsBestEffort(storage.databaseName);
     const merged = new Map(indexedDbSessions.map(session => [session.id, session]));
-    desktopSessions.forEach(session => merged.set(session.id, session)); // Prefer desktop copies when both stores know the id.
+    desktopSessions.forEach(session => merged.set(session.id, { ...session, origin: 'desktop' })); // Prefer desktop copies when both stores know the id.
     return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt);
   }
   const sessions = await withStore(SUMMARY_STORE_NAME, 'readonly', store => store.getAll(), storage.databaseName);
@@ -313,8 +316,7 @@ export const getBackupSession = async (id: string): Promise<BackupSessionRecord 
     const desktopSummary = (await storage.fileMenu!.listSnapshotBackups!()).find(item => item.id === id);
     if (!desktopSummary) return getLegacyBackupSessionBestEffort(id, storage.databaseName);
     const source = await storage.fileMenu!.openBackupSnapshot!({ id });
-    return { id, createdAt: desktopSummary.createdAt, updatedAt: desktopSummary.updatedAt,
-      fileName: source.fileName, size: source.size, source };
+    return { ...desktopSummary, fileName: source.fileName, size: source.size, source };
   }
   const record = await withStore(STORE_NAME, 'readonly', store => store.get(id), storage.databaseName);
   return (record as BackupSessionRecord | undefined) ?? null;
@@ -333,6 +335,30 @@ const deleteBackupSessionInStorage = async (id: string, storage: BackupStorage):
 };
 
 export const deleteBackupSession = (id: string): Promise<void> => deleteBackupSessionInStorage(id, captureBackupStorage());
+
+const deleteSelectedBackup = async (expected: BackupSelection, { databaseName, fileMenu }: BackupStorage): Promise<boolean> => {
+  if (expected.origin === 'desktop') {
+    if (!fileMenu?.deleteBackupSnapshot) return false;
+    const { origin: _origin, ...version } = expected;
+    return (await fileMenu.deleteBackupSnapshot({ id: expected.id, expected: version })).deleted;
+  }
+  let deleted = false;
+  await withBackupStores('readwrite', ({ sessions, summaries }) => {
+    const request = summaries.get(expected.id);
+    request.onsuccess = () => {
+      if (!matchesBackupSelection(request.result, expected)) return;
+      sessions.delete(expected.id);
+      summaries.delete(expected.id);
+      deleted = true;
+    };
+  }, databaseName);
+  return deleted;
+};
+
+export const deleteSelectedBackups = (backups: readonly BackupSelection[]) => {
+  const storage = captureBackupStorage();
+  return deleteBackupSelection(backups, backup => deleteSelectedBackup(backup, storage));
+};
 
 export const SAFETY_BACKUP_LIMIT = 5;
 export const ORIGINAL_BACKUP_LIMIT = 5;

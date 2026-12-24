@@ -22,6 +22,7 @@ const buildHandlers = () => ({
   toggleSoundCaptions: vi.fn(),
   openDebugLog: vi.fn(),
   openManageKeys: vi.fn(),
+  openStorage: vi.fn(),
   openChangeIcon: vi.fn(),
   openJimengCanvasSetup: vi.fn(),
   clearChatHistory: vi.fn(),
@@ -94,6 +95,7 @@ describe('application menu template', () => {
     const labels = appMenu.submenu.filter(item => item.label).map(item => item.label);
 
     expect(labels).toContain('Manage Keys...');
+    expect(labels).toContain('Storage...');
     expect(labels).toContain('Change Icon...');
     expect(labels).not.toContain('Clear Chat History...');
   });
@@ -270,6 +272,7 @@ describe('Windows and Linux application menu template', () => {
       ['View', 'Display Zoom Level', 'toggleZoomLevelBadge', true],
       ['View', 'Trackpad Mode', 'toggleTrackpadMode', false],
       ['Help', 'Manage Keys...', 'openManageKeys'],
+      ['Help', 'Storage...', 'openStorage'],
       ['Help', 'Change Icon...', 'openChangeIcon'],
     ];
     for (const [menu, label, command, checked] of commands) {

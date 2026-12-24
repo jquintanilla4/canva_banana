@@ -1,5 +1,6 @@
 import { StringEnum } from '@earendil-works/pi-ai';
 import { bool, int, obj, opt, str } from '@earendil-works/pi-schema';
+import { keepsJimengCanvasQueueRow } from '../../jimengCanvasRecovery';
 import { describeCanvasItems, filterCanvasItems } from '../canvasItems';
 import { WRITING_PROVIDERS } from '../writingModels';
 import { newerFirst } from '../itemRecency';
@@ -168,6 +169,7 @@ export const listJobsTool = defineTool({
           return {
             jobId: job.id,
             status: job.status,
+            ...(keepsJimengCanvasQueueRow(job) && { recoverable: true }),
             model: host.describeModel(job.modelId, job.modelLabel),
             prompt: job.prompt.slice(0, 160),
             ...(placedMediaIds.length ? { placedMediaIds } : {}),

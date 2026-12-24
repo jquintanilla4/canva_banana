@@ -3,6 +3,11 @@ import { basename, dirname, join } from 'node:path';
 import { retryWhileFileIsShared } from './file-sharing-retry.mjs';
 import { removeFileAndStaleCopies } from './replace-file.mjs';
 
+export const matchesBackupVersion = (current, expected) => Boolean(current && expected
+  && current.id === expected.id && current.revision === expected.revision
+  && current.updatedAt === expected.updatedAt && current.size === expected.size
+  && current.fileName === expected.fileName && current.kind === expected.kind);
+
 export const getBackupRollbackPath = (dataPath, writeId) => `${dataPath}.${writeId}.rollback`;
 
 export const getBackupPendingMetaPath = (metaPath, writeId) => `${metaPath}.${writeId}.pending`;

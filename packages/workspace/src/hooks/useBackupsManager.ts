@@ -1,22 +1,23 @@
 import { getDesktopBridge } from '../services/runtimeConfig';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getBackupSession, listBackupSessions, type BackupSessionSummary } from '../services/backupService';
+import { useLocale } from '../localization/LocaleProvider';
+import { deleteSelectedBackups, getBackupSession, listBackupSessions, type BackupSessionSummary } from '../services/backupService';
 import { createDesktopSnapshotSource } from '../services/desktopSnapshotSource';
 import type { SnapshotByteSource } from '../services/snapshotService';
 
 type UseBackupsManagerArgs = {
   isBackupsOpen: boolean;
   setIsBackupsOpen: (open: boolean) => void;
-  importSnapshotFromFile: (file: SnapshotByteSource, backupId: string) => Promise<boolean | void>;
-  setError: (message: string | null) => void;
+  importSnapshotFromFile: (file: SnapshotByteSource, backup: BackupSessionSummary) => Promise<boolean | void>;
 };
 
-export const openBackupSource = async (sessionId: string): Promise<SnapshotByteSource | null> => {
+export const openBackupSource = async (sessionId: string): Promise<{ source: SnapshotByteSource; backup: BackupSessionSummary } | null> => {
   const fileMenu = getDesktopBridge()?.fileMenu;
   const session = await getBackupSession(sessionId);
   if (!session) return null;
-  if (session.source) return createDesktopSnapshotSource(session.source, fileMenu);
-  if (session.blob) return new File([session.blob], session.fileName, { type: session.blob.type || 'application/octet-stream' });
+  const { source, blob, ...backup } = session;
+  if (source) return { source: createDesktopSnapshotSource(source, fileMenu), backup: { ...backup, origin: 'desktop' } };
+  if (blob) return { source: new File([blob], backup.fileName, { type: blob.type || 'application/octet-stream' }), backup };
   return null;
 };
 
@@ -25,58 +26,82 @@ export function useBackupsManager({
   isBackupsOpen,
   setIsBackupsOpen,
   importSnapshotFromFile,
-  setError,
 }: UseBackupsManagerArgs) {
   const [backupSessions, setBackupSessions] = useState<BackupSessionSummary[]>([]);
   const [isBackupsLoading, setIsBackupsLoading] = useState(false);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
-  const restoringRef = useRef(false);
+  const { t } = useLocale();
+  const [isDeletingBackup, setIsDeletingBackup] = useState(false);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const loadId = useRef(0);
 
   const closeBackupsModal = useCallback(() => {
     setIsBackupsOpen(false);
   }, [setIsBackupsOpen]);
 
   const refreshBackups = useCallback(async () => {
+    const id = ++loadId.current;
     setIsBackupsLoading(true);
     try {
       const sessions = await listBackupSessions();
-      setBackupSessions(sessions);
+      if (id === loadId.current) setBackupSessions(sessions);
     } catch (err) {
       console.error(err);
-      const message = err instanceof Error ? err.message : 'Failed to load backups.';
-      setError(message);
+      if (id === loadId.current) setBackupError(t('backups.loadFailed'));
     } finally {
-      setIsBackupsLoading(false);
+      if (id === loadId.current) setIsBackupsLoading(false);
     }
-  }, [setError]);
+  }, [t]);
+
+  const handleDeleteBackups = useCallback(async (backups: BackupSessionSummary[]) => {
+    if (busyRef.current || !backups.length) return;
+    busyRef.current = true;
+    setIsDeletingBackup(true);
+    setBackupError(null);
+    try {
+      const { deletedIds, changedIds, failedIds } = await deleteSelectedBackups(backups);
+      setBackupSessions(current => current.filter(item => !deletedIds.includes(item.id)));
+      if (changedIds.length || failedIds.length) {
+        setBackupError(backups.length === 1
+          ? t(failedIds.length ? 'backups.deleteFailed' : 'backups.changed')
+          : t('backups.partialDelete', { deleted: deletedIds.length, count: backups.length, changed: changedIds.length, failed: failedIds.length }));
+      }
+    } finally {
+      await refreshBackups();
+      busyRef.current = false;
+      setIsDeletingBackup(false);
+    }
+  }, [refreshBackups, t]);
 
   const handleRestoreBackup = useCallback(async (sessionId: string) => {
-    if (restoringRef.current) return;
-    restoringRef.current = true;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setIsRestoringBackup(true);
+    setBackupError(null);
     try {
-      const source = await openBackupSource(sessionId);
-      if (!source) {
-        setError('Backup not found.');
+      const opened = await openBackupSource(sessionId);
+      if (!opened) {
+        setBackupError(t('backups.missing'));
         return;
       }
-      if (await importSnapshotFromFile(source, sessionId) === false) return;
+      if (await importSnapshotFromFile(opened.source, opened.backup) === false) return;
       setIsBackupsOpen(false);
     } catch (err) {
       console.error(err);
-      const message = err instanceof Error ? err.message : 'Failed to restore backup.';
-      setError(message);
+      setBackupError(err instanceof Error ? err.message : t('backups.restoreFailed'));
     } finally {
-      restoringRef.current = false;
+      busyRef.current = false;
       setIsRestoringBackup(false);
     }
-  }, [importSnapshotFromFile, setError, setIsBackupsOpen]);
+  }, [importSnapshotFromFile, setIsBackupsOpen, t]);
 
   useEffect(() => {
     if (!isBackupsOpen) {
       return;
     }
-    refreshBackups();
+    setBackupError(null);
+    void refreshBackups();
   }, [isBackupsOpen, refreshBackups]);
 
   return {
@@ -85,5 +110,6 @@ export function useBackupsManager({
     isRestoringBackup,
     closeBackupsModal,
     handleRestoreBackup,
+    handleDeleteBackups, isDeletingBackup, backupError,
   };
 }

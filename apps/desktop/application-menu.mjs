@@ -12,6 +12,7 @@ export const FILE_MENU_COMMANDS = Object.freeze({
   TOGGLE_TRACKPAD_MODE: 'toggleTrackpadMode',
   TOGGLE_SOUND_CAPTIONS: 'toggleSoundCaptions',
   OPEN_DEBUG_LOG: 'openDebugLog',
+  OPEN_STORAGE: 'openStorage',
   OPEN_MANAGE_KEYS: 'openManageKeys',
   OPEN_CHANGE_ICON: 'openChangeIcon',
   OPEN_JIMENG_CANVAS_SETUP: 'openJimengCanvasSetup',
@@ -168,6 +169,7 @@ const buildStandardApplicationMenuTemplate = ({ appName, handlers, nativeWindows
     label: t('menu.help'),
     submenu: [
       { label: `${t('menu.manageKeys')}...`, click: handlers.openManageKeys },
+      { label: `${t('menu.storage')}...`, click: handlers.openStorage },
       { label: `${t('menu.changeIcon')}...`, click: handlers.openChangeIcon },
       { type: 'separator' },
       { role: 'about', label: t('menu.about', { app: appName }) },
@@ -187,6 +189,7 @@ const buildMacApplicationMenuTemplate = ({
       { role: 'about', label: t('menu.about', { app: appName }) },
       { type: 'separator' },
       { label: `${t('menu.manageKeys')}...`, click: handlers.openManageKeys },
+      { label: `${t('menu.storage')}...`, click: handlers.openStorage },
       { label: `${t('menu.changeIcon')}...`, click: handlers.openChangeIcon },
       { type: 'separator' },
       { role: 'services', label: t('menu.services') },

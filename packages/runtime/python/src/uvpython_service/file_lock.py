@@ -23,6 +23,33 @@ def exclusive_file_lock(handle: IO[bytes]) -> Iterator[None]:
 
 
 @contextmanager
+def try_exclusive_file_lock(handle: IO[bytes]) -> Iterator[bool]:
+    if host_platform.is_windows():
+        if not _try_windows_lock(handle):
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            handle.seek(0)
+            import msvcrt
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            if error.errno in {errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES}:
+                yield False
+                return
+            raise
+        try:
+            yield True
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+@contextmanager
 def _posix_lock(handle: IO[bytes]) -> Iterator[None]:
     import fcntl
 

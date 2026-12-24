@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBrowserSnapshotWorkingSource } from '../browserSnapshotWorkingSource';
+import { createBrowserSnapshotWorkingSource, manageBrowserTemporaryFiles } from '../browserSnapshotWorkingSource';
 import {
   isSnapshotMediaBlob,
   parseBinarySnapshotFile,
@@ -180,6 +180,10 @@ describe('createBrowserSnapshotWorkingSource', () => {
       lockedEntryNames: [activeEntry],
     });
 
+    expect(await manageBrowserTemporaryFiles(false)).toEqual({ bytes: 9, failed: false });
+    expect(removeEntry).not.toHaveBeenCalled();
+    await manageBrowserTemporaryFiles(true);
+    expect(removeEntry).toHaveBeenCalledTimes(2);
     await createBrowserSnapshotWorkingSource(new File(['snapshot'], 'scene.bcsnap'));
 
     expect(removeEntry).toHaveBeenCalledWith(abandonedEntry);
@@ -323,5 +327,53 @@ describe('createBrowserSnapshotWorkingSource', () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:working-media');
     expect(removeEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('inspects and cleans abandoned root video-trim temp files while protecting locked trims', async () => {
+    const staleTrim = new File(['stale-trim'], 'video-trim-11111111-1111-1111-1111-111111111111.tmp');
+    const liveTrim = new File(['live-trim-bytes'], 'video-trim-22222222-2222-2222-2222-222222222222.tmp');
+    const unrelated = new File(['keep'], 'other.tmp');
+    const rootRemove = vi.fn(async () => {});
+    const root = {
+      getDirectoryHandle: vi.fn(async () => { throw new DOMException('Missing', 'NotFoundError'); }),
+      entries: vi.fn(() => (async function* () {
+        yield [staleTrim.name, { getFile: vi.fn(async () => staleTrim), createWritable: vi.fn() }] as const;
+        yield [liveTrim.name, { getFile: vi.fn(async () => liveTrim), createWritable: vi.fn() }] as const;
+        yield [unrelated.name, { getFile: vi.fn(async () => unrelated), createWritable: vi.fn() }] as const;
+      })()),
+      removeEntry: rootRemove,
+    };
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: { getDirectory: vi.fn(async () => root) },
+    });
+    installWorkingLocks(new Set([`canva-banana:video-trim-temp:${liveTrim.name}`]));
+
+    await expect(manageBrowserTemporaryFiles(false)).resolves.toEqual({ bytes: staleTrim.size, failed: false });
+    expect(rootRemove).not.toHaveBeenCalled();
+
+    await expect(manageBrowserTemporaryFiles(true)).resolves.toEqual({ bytes: 0, failed: false });
+    expect(rootRemove).toHaveBeenCalledTimes(1);
+    expect(rootRemove).toHaveBeenCalledWith(staleTrim.name);
+  });
+
+  it('still cleans root video-trim temp files when working snapshot directory inspection fails', async () => {
+    const staleTrim = new File(['stale-trim'], 'video-trim-33333333-3333-3333-3333-333333333333.tmp');
+    const rootRemove = vi.fn(async () => {});
+    const root = {
+      getDirectoryHandle: vi.fn(async () => { throw new Error('Permission denied'); }),
+      entries: vi.fn(() => (async function* () {
+        yield [staleTrim.name, { getFile: vi.fn(async () => staleTrim), createWritable: vi.fn() }] as const;
+      })()),
+      removeEntry: rootRemove,
+    };
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: { getDirectory: vi.fn(async () => root) },
+    });
+    installWorkingLocks();
+
+    await expect(manageBrowserTemporaryFiles(true)).resolves.toEqual({ bytes: null, failed: true });
+    expect(rootRemove).toHaveBeenCalledWith(staleTrim.name);
   });
 });

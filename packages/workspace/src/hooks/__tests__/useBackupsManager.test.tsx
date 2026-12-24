@@ -17,7 +17,7 @@ it('releases a backup source through its original bridge after a pending restore
     if ('close' in source) await source.close?.(); // A stale import releases the unactivated source.
   });
   const { result, unmount } = renderHook(() => useBackupsManager({
-    isBackupsOpen: false, setIsBackupsOpen: vi.fn(), importSnapshotFromFile, setError: vi.fn(),
+    isBackupsOpen: false, setIsBackupsOpen: vi.fn(), importSnapshotFromFile,
   }));
   const restoring = result.current.handleRestoreBackup('backup-a');
   unmount();
@@ -34,7 +34,7 @@ it('ignores a second click while a backup is still loading', async () => {
   service.get.mockResolvedValue({ id: 'backup-a', createdAt: 1, updatedAt: 1, fileName: 'a.bcsnap', size: 1, blob: new Blob(['x']) });
   let finish!: (imported: boolean) => void;
   const importSnapshotFromFile = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
-  const { result } = renderHook(() => useBackupsManager({ isBackupsOpen: false, setIsBackupsOpen: vi.fn(), importSnapshotFromFile, setError: vi.fn() }));
+  const { result } = renderHook(() => useBackupsManager({ isBackupsOpen: false, setIsBackupsOpen: vi.fn(), importSnapshotFromFile }));
   let first!: Promise<void>;
   await act(async () => {
     first = result.current.handleRestoreBackup('backup-a');
@@ -47,12 +47,19 @@ it('ignores a second click while a backup is still loading', async () => {
   expect(result.current.isRestoringBackup).toBe(false);
 });
 
+it('reports a missing backup in the open window', async () => {
+  service.get.mockResolvedValue(null);
+  const { result } = renderHook(() => useBackupsManager({ isBackupsOpen: true, setIsBackupsOpen: vi.fn(), importSnapshotFromFile: vi.fn() }));
+  await act(() => result.current.handleRestoreBackup('removed'));
+  expect(result.current.backupError).toBe('This backup is no longer available.');
+});
+
 it('keeps the Backups window open when the user cancels a load', async () => {
   service.get.mockResolvedValue({ id: 'backup-a', createdAt: 1, updatedAt: 1, fileName: 'a.bcsnap', size: 1, blob: new Blob(['x']) });
   const setIsBackupsOpen = vi.fn();
   const importSnapshotFromFile = vi.fn(async () => false);
-  const { result } = renderHook(() => useBackupsManager({ isBackupsOpen: false, setIsBackupsOpen, importSnapshotFromFile, setError: vi.fn() }));
+  const { result } = renderHook(() => useBackupsManager({ isBackupsOpen: false, setIsBackupsOpen, importSnapshotFromFile }));
   await result.current.handleRestoreBackup('backup-a');
-  expect(importSnapshotFromFile).toHaveBeenCalledWith(expect.any(File), 'backup-a');
+  expect(importSnapshotFromFile).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ id: 'backup-a' }));
   expect(setIsBackupsOpen).not.toHaveBeenCalled();
 });

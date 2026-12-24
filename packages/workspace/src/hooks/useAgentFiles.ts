@@ -1,4 +1,4 @@
-import { listBackupSessions } from '../services/backupService';
+import { deleteSelectedBackups, listBackupSessions } from '../services/backupService';
 import type { AgentFiles } from '../services/canvasAgent/types';
 import { prepareSnapshotSource } from '../services/snapshotSourcePreparation';
 import { openBackupSource } from './useBackupsManager';
@@ -24,7 +24,8 @@ export const useAgentFiles = ({
   saveNow,
   exportSnapshot: () => exportSnapshot({ allowPicker: false }),
   setAutosave: setAutosaveEnabled,
-  listBackups: async () => (await listBackupSessions()).map(({ id, fileName, updatedAt, size, kind }) => ({ id, fileName, updatedAt, size, ...(kind ? { kind } : {}) })),
+  listBackups: () => listBackupSessions(),
+  deleteBackups: backups => deleteSelectedBackups(backups),
   saveSafetyBackup,
   isImporting: isSnapshotImporting,
   getContentToken: getCanvasContent,
@@ -50,10 +51,10 @@ export const useAgentFiles = ({
     }
     const backup = (await listBackupSessions()).find(session => session.id === request.backupId);
     if (!backup) return { status: 'not_found' };
-    const source = await openBackupSource(backup.id);
-    if (!source) return { status: 'not_found' };
-    await prepareSnapshotSource(source, () => beforeReplace(backup.fileName));
-    await importSnapshotFromFile(source, { throwOnError: true, beforeActivate: assertUnchanged });
+    const opened = await openBackupSource(backup.id);
+    if (!opened) return { status: 'not_found' };
+    await prepareSnapshotSource(opened.source, () => beforeReplace(backup.fileName));
+    await importSnapshotFromFile(opened.source, { backup: opened.backup, throwOnError: true, beforeActivate: assertUnchanged });
     return { status: 'replaced', fileName: backup.fileName };
   },
 });

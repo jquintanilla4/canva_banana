@@ -13,6 +13,8 @@ const META_TEMP_FILE_PATTERN = new RegExp(`^(${BACKUP_ID_PATTERN})\\.json\\.[A-F
 const PENDING_META_FILE_PATTERN = new RegExp(`^(${BACKUP_ID_PATTERN})\\.json\\.(${BACKUP_ID_PATTERN})\\.pending$`);
 const ROLLBACK_FILE_PATTERN = new RegExp(`^(${BACKUP_ID_PATTERN})\\.bcsnap\\.(${BACKUP_ID_PATTERN})\\.rollback$`);
 
+export const isBackupTempFile = name => DATA_TEMP_FILE_PATTERN.test(name) || META_TEMP_FILE_PATTERN.test(name);
+
 const defaultRecoveryFs = Object.freeze({ readFile, rm });
 
 const removeFile = (filePath, fsImpl) => retryWhileFileIsShared(() => fsImpl.rm(filePath, { force: true }));
@@ -195,7 +197,7 @@ export const reconcileSnapshotBackupDirectory = async (backupDir, { fsImpl = def
       getRecord(rollbackMatch[1]).rollbackFiles.push({ fileName: entry.name, writeId: rollbackMatch[2] });
       return;
     }
-    if (DATA_TEMP_FILE_PATTERN.test(entry.name) || META_TEMP_FILE_PATTERN.test(entry.name)) {
+    if (isBackupTempFile(entry.name)) {
       staleTempFiles.push(entry.name); // Startup has no active write sessions, so matching temp files are stale.
     }
   });

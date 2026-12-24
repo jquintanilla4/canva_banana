@@ -1,10 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { createFakeAgentHost, createToolContext, fakeCanvasItem, fakeNode } from '../../../test/fakeAgentHost';
-import { appChromeTool } from '../tools/chromeTools';
+import { appChromeTool, storageTool } from '../tools/chromeTools';
 
 const run = (fake: ReturnType<typeof createFakeAgentHost>, args: Parameters<typeof appChromeTool.run>[0]) => appChromeTool.run(args, createToolContext(fake.host).context);
 
 describe('app_chrome', () => {
+  it('opens Storage and uses the host for every storage action without approvals', async () => {
+    const fake = createFakeAgentHost();
+    expect((await run(fake, { action: 'open_panel', panel: 'storage' })).result).toMatchObject({ hidesChat: true });
+    expect(fake.state.chrome.panels.storage).toBe(true);
+    const calls: string[] = [];
+    const manage = fake.host.manageStorage;
+    fake.host.manageStorage = action => {
+      calls.push(action);
+      return manage(action);
+    };
+    for (const action of ['inspect', 'clear_cache', 'clean_temporary'] as const) {
+      const { result } = await storageTool.run({ action }, createToolContext(fake.host).context);
+      expect(result).toMatchObject({ action, cacheType: 'preview_memory', failed: false });
+    }
+    expect(calls).toEqual(['inspect', 'clear_cache', 'clean_temporary']);
+  });
+
   it('reports panels, presentation, language and drawing without key details', async () => {
     const fake = createFakeAgentHost();
     fake.state.chrome = { ...fake.state.chrome, availablePanels: [...fake.state.chrome.availablePanels, 'manage_keys'] };

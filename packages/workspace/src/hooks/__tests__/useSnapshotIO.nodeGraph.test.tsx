@@ -13,6 +13,7 @@ import type { UseFalSettingsResult } from '../useFalSettings';
 
 vi.mock('../../services/backupService', () => ({
   SAFETY_BACKUP_LIMIT: 5,
+  listBackupSessions: async () => vi.mocked(saveBackupSessionBinary).mock.calls.map(([session]) => session),
   pruneSafetyBackups: vi.fn(async () => {}),
   pruneBackupSessions: vi.fn(async () => {}),
   saveBackupSessionBinary: vi.fn(async () => {}),

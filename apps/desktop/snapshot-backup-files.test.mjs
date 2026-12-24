@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { removeFileAndStaleCopies } from './replace-file.mjs';
-import { deleteBackupFiles, settleAllBackupTasks } from './snapshot-backup-files.mjs';
+import { deleteBackupFiles, matchesBackupVersion, settleAllBackupTasks } from './snapshot-backup-files.mjs';
 import { reconcileSnapshotBackupDirectory } from './snapshot-backup-recovery.mjs';
 
 const lockedError = () => Object.assign(new Error('locked'), { code: 'EBUSY' });
@@ -84,4 +84,12 @@ describe('snapshot backup files', () => {
     ])).rejects.toBe(failed);
     expect(slow).toHaveBeenCalledTimes(1);
   });
+});
+
+it('rejects a missing or newer version of the same backup', () => {
+  const expected = { id: 'same', fileName: 'scene.bcsnap', size: 30, updatedAt: 1, revision: 'desktop:a' };
+  expect(matchesBackupVersion({ ...expected }, expected)).toBe(true);
+  expect(matchesBackupVersion(undefined, expected)).toBe(false);
+  expect(matchesBackupVersion({ ...expected, revision: 'desktop:b' }, expected)).toBe(false);
+  expect(matchesBackupVersion({ ...expected, kind: 'safety' }, expected)).toBe(false);
 });

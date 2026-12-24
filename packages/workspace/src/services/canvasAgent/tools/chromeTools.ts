@@ -24,6 +24,7 @@ const PANEL_NOTES: Record<AgentPanel, string> = {
   manage_keys: 'the Manage Keys window, where the user enters API keys or signs in with ChatGPT. Only the user handles credentials.',
   app_icon: 'the app icon picker',
   jimeng_setup: 'the Jimeng Canvas sign-in and setup window',
+  storage: 'the Storage window with disk usage, cache and temporary file cleanup, and a link to Backups',
   about: 'the About window, with the app version, who makes it and open-source credits',
 };
 
@@ -226,10 +227,10 @@ const setDrawing = async (host: CanvasAgentHost, request: AgentDrawingChange) =>
 export const appChromeTool = defineTool({
   name: 'app_chrome',
   toolClass: 'free',
-  description: 'Control the app around the canvas the way the user would. "status" shows which panels are open, the open view, presentation mode, the language and the drawing tool. "open_panel"/"close_panel" open or close a panel (notes, queue, backups, debug_log, manage_keys, app_icon, jimeng_setup, about); windows like backups and manage_keys cover the chat until the user closes them, and you never see or set API keys. For ChatGPT sign-in open manage_keys and let the user sign in. "set_presentation" turns presentation mode on or off; the chat is hidden while it is on. "set_language" changes the app language. "set_view_mode" switches between the canvas, the split view and the node view with viewMode, and focusItemId opens the node that made an item and dims everything that did not lead to it (an empty focusItemId clears that); highlighted in the result lists every node that stays bright, sources first. "set_node_view" changes the node view: showSettings true opens every node with its settings and false folds them all (for one node use edit_nodes fold or unfold). "set_map" sets the small overview map in the bottom right corner, in the canvas and the node view: map open or off. Use off when the user asks to minimize, hide or close it; the map button at the bottom right opens it again. "set_drawing" sets up the drawing tool for the user: appMode (CANVAS or ANNOTATE), tool (BRUSH and ERASE switch to ANNOTATE by themselves), brushSize and eraserSize (1-100), brushColor (#rrggbb). To draw strokes yourself, use draw_strokes. "start_node_edit" opens an editing tool for a node beside it, as its buttons do: nodeId with nodeTool mask (draw mask), regions or contextWindow on its source image, or freeSelect, crop, transform, svg or timeline on an item of the node (itemId); drawAgain clears the old drawing first. The user then draws. "finish_node_edit" is the Done button.',
+  description: 'Control the app around the canvas the way the user would. "status" shows which panels are open, the open view, presentation mode, the language and the drawing tool. "open_panel"/"close_panel" open or close a panel (notes, queue, backups, debug_log, manage_keys, app_icon, jimeng_setup, storage, about); windows like backups and manage_keys cover the chat until the user closes them, and you never see or set API keys. For ChatGPT sign-in open manage_keys and let the user sign in. "set_presentation" turns presentation mode on or off; the chat is hidden while it is on. "set_language" changes the app language. "set_view_mode" switches between the canvas, the split view and the node view with viewMode, and focusItemId opens the node that made an item and dims everything that did not lead to it (an empty focusItemId clears that); highlighted in the result lists every node that stays bright, sources first. "set_node_view" changes the node view: showSettings true opens every node with its settings and false folds them all (for one node use edit_nodes fold or unfold). "set_map" sets the small overview map in the bottom right corner, in the canvas and the node view: map open or off. Use off when the user asks to minimize, hide or close it; the map button at the bottom right opens it again. "set_drawing" sets up the drawing tool for the user: appMode (CANVAS or ANNOTATE), tool (BRUSH and ERASE switch to ANNOTATE by themselves), brushSize and eraserSize (1-100), brushColor (#rrggbb). To draw strokes yourself, use draw_strokes. "start_node_edit" opens an editing tool for a node beside it, as its buttons do: nodeId with nodeTool mask (draw mask), regions or contextWindow on its source image, or freeSelect, crop, transform, svg or timeline on an item of the node (itemId); drawAgain clears the old drawing first. The user then draws. "finish_node_edit" is the Done button.',
   parameters: obj({
     action: StringEnum(CHROME_ACTIONS),
-    panel: opt(StringEnum(['notes', 'queue', 'backups', 'debug_log', 'manage_keys', 'app_icon', 'jimeng_setup', 'about'] as const)),
+    panel: opt(StringEnum(['notes', 'queue', 'backups', 'debug_log', 'manage_keys', 'app_icon', 'jimeng_setup', 'storage', 'about'] as const)),
     enabled: opt(bool()),
     language: opt(str({ maxLength: 16 })),
     viewMode: opt(StringEnum(['canvas', 'split', 'nodes'] as const)),
@@ -265,4 +266,28 @@ export const appChromeTool = defineTool({
   },
 });
 
-export const chromeTools = [appChromeTool];
+export const storageTool = defineTool({
+  name: 'app_storage',
+  toolClass: 'free',
+  description: 'Inspect storage usage in bytes, clear regenerable cache, or clean abandoned temporary files. The web cache is preview memory, separate from disk. Missing sizes are unknown. Backups, settings and projects are preserved. For the Storage or Backups window use app_chrome open_panel.',
+  parameters: obj({ action: StringEnum(['inspect', 'clear_cache', 'clean_temporary'] as const) }),
+  run: async ({ action }, { host }) => {
+    try {
+      const report = await host.manageStorage(action);
+      const web = report.platform === 'web';
+      return {
+        result: {
+          action, ...report,
+          cacheType: web ? 'preview_memory' : 'disk',
+          safeToClear: web ? ['preview_memory', 'temporary'] : ['code', 'http', 'gpu', 'temporary'],
+          keep: ['backups', 'other'],
+          ...(report.failed ? { warning: 'Some files could not be measured or cleared.' } : {}),
+        },
+      };
+    } catch {
+      throw new AgentToolError('storage_unavailable', 'Storage could not be checked. Inspect again before reporting changes.');
+    }
+  },
+});
+
+export const chromeTools = [appChromeTool, storageTool];

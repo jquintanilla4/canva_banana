@@ -1,4 +1,5 @@
 import type { ConversionOptions, Input, InputTrack, OutputFormat } from 'mediabunny';
+import { getVideoTrimTempLockName, retainBrowserTempLock } from './browserSnapshotWorkingSource';
 import { withSnapshotMediaLease } from './snapshotService';
 
 type MediaBunny = typeof import('mediabunny');
@@ -43,7 +44,14 @@ async function createTrimTarget({ BufferTarget, StreamTarget }: MediaBunny) {
   }
 
   const name = `video-trim-${crypto.randomUUID()}.tmp`;
-  const dispose = () => directory.removeEntry(name).catch(() => {});
+  const releaseLock = await retainBrowserTempLock(getVideoTrimTempLockName(name));
+  const dispose = async () => {
+    try {
+      await directory.removeEntry(name).catch(() => {});
+    } finally {
+      await releaseLock().catch(() => {});
+    }
+  };
   try {
     const handle = await directory.getFileHandle(name, { create: true });
     const writable = await handle.createWritable();

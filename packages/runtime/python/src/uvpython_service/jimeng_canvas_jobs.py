@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import stat
+import time
 from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
@@ -17,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from uvpython_service import host_platform
 from uvpython_service.config import get_settings
-from uvpython_service.file_lock import exclusive_file_lock
+from uvpython_service.file_lock import exclusive_file_lock, try_exclusive_file_lock
 from uvpython_service.jimeng_canvas_cli import CanvasCliError, get_canvas_account_scope, get_canvas_catalog, run_canvas
 from uvpython_service.models import MediaInput
 
@@ -109,6 +110,7 @@ class JobRecord(BaseModel):
     references: list[StagedReference] = Field(default_factory=list)
     phase: Literal["preparing", "awaiting_approval", "submitting", "running", "recovering", "completed", "failed", "cancelled"] = "preparing"
     saved: bool = False
+    dismissed: bool = False
     approval_round: int = 0
     quote: Quote | None = None
     assets: list[Asset] = Field(default_factory=list)
@@ -179,8 +181,21 @@ def _job_dir(job_id: UUID) -> Path:
     return _root() / "jobs" / str(UUID(str(job_id)))
 
 
+def _cleanup_staged_references(job: JobRecord) -> None:
+    if job.phase not in {"completed", "failed", "cancelled"}:
+        return
+    directory = _job_dir(job.id)
+    for index, reference in enumerate(job.references):
+        if any(reference.name == f"reference-{index}{suffix}" for _, suffix in _MEDIA_TYPES.values()):
+            (directory / reference.name).unlink(missing_ok=True)
+
+
 def _save(job: JobRecord) -> None:
     _atomic_json(_job_dir(job.id) / "job.json", job.model_dump(mode="json"))
+    try:
+        _cleanup_staged_references(job)
+    except OSError:
+        pass
 
 
 def _load(job_id: UUID) -> JobRecord:
@@ -659,20 +674,38 @@ def get_canvas_job(job_id: UUID) -> dict[str, object]:
         return _dto(job)
 
 
+def _cancel_unsubmitted_job(job: JobRecord) -> None:
+    if job.phase in {"preparing", "awaiting_approval"}:
+        job.phase = "cancelled"
+        job.quote = None
+        job.message = None
+        _save(job)
+    elif job.phase != "cancelled":
+        raise ValueError("A submitted Canvas generation cannot be cancelled here. Keep its job ID to recover it.")
+
+
 @_public
 def cancel_canvas_job(job_id: UUID) -> dict[str, object]:
     job_id = UUID(str(job_id))
     with _locked(_job_dir(job_id) / "job.lock"):
         job = _load(job_id)
         _scope(job)
-        if job.phase in {"preparing", "awaiting_approval"}:
-            job.phase = "cancelled"
-            job.quote = None
-            job.message = None
-            _save(job)
-        elif job.phase != "cancelled":
-            raise ValueError("A submitted Canvas generation cannot be cancelled here. Keep its job ID to recover it.")
+        _cancel_unsubmitted_job(job)
         return _dto(job)
+
+
+@_public
+def dismiss_canvas_job(job_id: UUID) -> None:
+    if not (_job_dir(job_id) / "job.json").exists():
+        return
+    with _locked(_job_dir(job_id) / "job.lock"):
+        job = _load(job_id)
+        _scope(job)
+        if job.phase not in {"completed", "failed"}:
+            _cancel_unsubmitted_job(job)
+        elif job.phase == "completed" and not job.dismissed:
+            job.dismissed = True
+            _save(job)
 
 
 @_public
@@ -688,3 +721,78 @@ def get_canvas_asset(job_id: UUID, asset_id: UUID) -> tuple[Path, str]:
                 if path.is_file() and not path.is_symlink():
                     return path, asset.content_type
         raise FileNotFoundError("Canvas output was not found.")
+
+
+_JOB_TEMP_PATTERN = re.compile(r"^\.job\.json\.[0-9a-f-]+\.tmp$", re.IGNORECASE)
+
+
+def _prune_job_directory(directory: Path, *, current_time: float, completed_ttl_seconds: int, terminal_ttl_seconds: int) -> bool:
+    lock_path = directory / "job.lock"
+    meta_path = directory / "job.json"
+    if lock_path.is_symlink() or (not meta_path.is_file() and not lock_path.exists()):
+        return False
+    try:
+        with lock_path.open("a+b") as handle:
+            os.chmod(lock_path, 0o600)
+            with try_exclusive_file_lock(handle) as acquired:
+                if not acquired:
+                    return False
+                for child in list(directory.iterdir()):
+                    if child.is_symlink() or not child.is_file():
+                        continue
+                    if _JOB_TEMP_PATTERN.match(child.name):
+                        if current_time - child.stat().st_mtime >= terminal_ttl_seconds:
+                            child.unlink(missing_ok=True)
+                if not meta_path.is_file() or meta_path.is_symlink():
+                    return False
+                job = _load(UUID(directory.name))
+                _cleanup_staged_references(job)
+                age_seconds = max(0.0, current_time - meta_path.stat().st_mtime)
+                should_prune = (
+                    (job.phase == "completed" and job.dismissed and age_seconds >= completed_ttl_seconds)
+                    or (job.phase in {"failed", "cancelled"} and age_seconds >= terminal_ttl_seconds)
+                )
+                if not should_prune:
+                    return False
+                for asset in job.assets:
+                    (directory / f"asset-{asset.id}").unlink(missing_ok=True)
+                meta_path.unlink()
+        lock_path.unlink(missing_ok=True)
+        directory.rmdir()
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def prune_canvas_jobs(
+    *,
+    now: float | None = None,
+    completed_ttl_seconds: int | None = None,
+    terminal_ttl_seconds: int = 3600,
+) -> int:
+    jobs_root = _root() / "jobs"
+    if not jobs_root.is_dir() or jobs_root.is_symlink():
+        return 0
+    current_time = time.time() if now is None else now
+    completed_ttl = get_settings().jimeng_canvas_job_ttl_seconds if completed_ttl_seconds is None else completed_ttl_seconds
+    pruned = 0
+    try:
+        entries = list(jobs_root.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        try:
+            if str(UUID(entry.name)) != entry.name:
+                continue
+        except ValueError:
+            continue
+        if _prune_job_directory(
+            entry,
+            current_time=current_time,
+            completed_ttl_seconds=completed_ttl,
+            terminal_ttl_seconds=terminal_ttl_seconds,
+        ):
+            pruned += 1
+    return pruned

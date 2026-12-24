@@ -172,6 +172,9 @@ export function useDesktopIntegration({
         case 'openDebugLog':
           openDebugLog();
           break;
+        case 'openStorage':
+          openAppOwnedBlockingOverlay('storage');
+          break;
         case 'openManageKeys':
           openDesktopSettings();
           break;
@@ -197,6 +200,7 @@ export function useDesktopIntegration({
     hasNativeFileMenuBridge,
     openJimengCanvasSetup,
     openBackups,
+    openAppOwnedBlockingOverlay,
     openDesktopAppIcon,
     openDebugLog,
     openDesktopSettings,

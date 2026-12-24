@@ -23,7 +23,7 @@ import type { LastFrameOutcome } from '../../hooks/useSeedanceDraftFinalization'
 import type { SeparateItemStems } from '../../hooks/useStemSeparation';
 import type { StemSeparationModelId, StemSeparationSettings } from '../stemSeparationConfig';
 
-export const AGENT_PANELS = ['notes', 'queue', 'backups', 'debug_log', 'manage_keys', 'app_icon', 'jimeng_setup', 'about'] as const;
+export const AGENT_PANELS = ['notes', 'queue', 'backups', 'debug_log', 'manage_keys', 'app_icon', 'jimeng_setup', 'storage', 'about'] as const;
 export type AgentPanel = typeof AGENT_PANELS[number];
 
 export const AGENT_DRAWING_TOOLS = ['SELECTION', 'FREE_SELECTION', 'PAN', 'NOTE', 'BOUNDING_BOXES', 'BRUSH', 'ERASE'] as const;
@@ -65,13 +65,7 @@ export type AgentFileState = {
   autosave: boolean;
 };
 
-export type AgentBackupSummary = {
-  id: string;
-  fileName: string;
-  updatedAt: number;
-  size: number;
-  kind?: 'safety' | 'original';
-};
+export type AgentBackupSummary = import('../backupSelection').BackupSelection;
 
 export type AgentExportOutcome =
   | { status: 'exported'; fileName: string; via: 'dialog' | 'download'; savesToFile: boolean }
@@ -97,6 +91,7 @@ export type AgentFiles = {
   exportSnapshot: () => Promise<AgentExportOutcome>;
   setAutosave: (enabled: boolean) => void;
   listBackups: () => Promise<AgentBackupSummary[]>;
+  deleteBackups: (backups: readonly AgentBackupSummary[]) => Promise<import('../backupSelection').BackupDeletion>;
   saveSafetyBackup: (keepIds: readonly string[]) => Promise<AgentSafetyCopyOutcome>;
   replaceCanvas: (request: AgentReplaceRequest, beforeReplace: AgentBeforeReplace, assertUnchanged: () => void) => Promise<AgentReplaceOutcome>;
   isImporting: () => boolean;
@@ -515,9 +510,10 @@ export type CanvasAgentHost = ReturnType<typeof import('./svgLayerActions').svgL
   getLayerizeState: () => { sourceId: string | null; modelIds: string[] };
   layerize: (observer: GenerationRunObserver) => Promise<void>;
   renderSeedanceDraft: (id: string, resolution: SeedanceFinalResolution, observer: GenerationRunObserver) => Promise<void>;
-  dismissJobs: (jobIds: string[]) => void;
+  dismissJob: (jobId: string) => Promise<boolean>;
   getBatchCapabilities: () => { batches: boolean; pickCsv: boolean };
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
+  manageStorage: typeof import('../storage').manageStorage;
   getDebugLogEntries: () => readonly DebugLogEntry[];
   openDebugLog: (view: AgentDebugLogView) => void;
   getChromeState: () => AgentChromeState;
@@ -530,6 +526,7 @@ export type CanvasAgentHost = ReturnType<typeof import('./svgLayerActions').svgL
   exportSnapshot: () => Promise<AgentExportOutcome>;
   setAutosave: (enabled: boolean) => void;
   listBackups: () => Promise<AgentBackupSummary[]>;
+  deleteBackups: (backups: readonly AgentBackupSummary[]) => Promise<import('../backupSelection').BackupDeletion>;
   saveSafetyBackup: (keepIds: readonly string[]) => Promise<AgentSafetyCopyOutcome>;
   replaceCanvas: (request: AgentReplaceRequest, beforeReplace: AgentBeforeReplace, assertUnchanged: () => void) => Promise<AgentReplaceOutcome>;
   isFileOperationBusy: () => boolean;

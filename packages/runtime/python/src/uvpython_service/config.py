@@ -8,6 +8,7 @@ from pathlib import Path
 from dotenv import dotenv_values, load_dotenv
 
 
+_DEFAULT_JIMENG_CANVAS_JOB_TTL_SECONDS = 7 * 24 * 60 * 60
 _TOKENHUB_DEFAULT_BASE_URL = "https://tokenhub.ctclouds.com/v1"
 _DEFAULT_TOS_BUCKET = "seedance-assets"
 _DEFAULT_TOS_REGION = "cn-beijing"
@@ -57,6 +58,7 @@ class Settings:
     max_terminal_jobs: int
     max_logs_per_job: int
     jimeng_canvas_root_dir: Path
+    jimeng_canvas_job_ttl_seconds: int = _DEFAULT_JIMENG_CANVAS_JOB_TTL_SECONDS
     tokenhub_api_key: str = ""
     tokenhub_base_url: str = _TOKENHUB_DEFAULT_BASE_URL
     tokenhub_poll_interval_seconds: int = 5
@@ -86,6 +88,7 @@ def get_settings() -> Settings:
         max_terminal_jobs=max(10, int(os.environ.get("VOLCENGINE_MAX_TERMINAL_JOBS", "400"))),  # Keep extra completed jobs around without growing forever.
         max_logs_per_job=max(10, int(os.environ.get("VOLCENGINE_MAX_LOGS_PER_JOB", "100"))),  # Preserve more queue history while still capping memory growth.
         jimeng_canvas_root_dir=Path(canvas_root_dir).expanduser() if canvas_root_dir else get_legacy_jimeng_work_dir().parent / ".jimeng-canvas",
+        jimeng_canvas_job_ttl_seconds=max(300, _read_int("JIMENG_CANVAS_JOB_TTL_SECONDS", _DEFAULT_JIMENG_CANVAS_JOB_TTL_SECONDS)),
     )
 
 

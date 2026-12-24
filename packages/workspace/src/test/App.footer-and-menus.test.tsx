@@ -1294,7 +1294,7 @@ describe('App footer, menus and panels', () => {
     const assertUnchanged = vi.fn();
     await expect(host.replaceCanvas({ source: 'backup', backupId: 'backup-1' }, beforeReplace, assertUnchanged)).resolves.toEqual({ status: 'replaced', fileName: 'scene.bcsnap' });
     expect(beforeReplace).toHaveBeenCalledWith('scene.bcsnap');
-    expect(mockState.importSnapshotFromFile).toHaveBeenCalledWith(expect.any(File), { throwOnError: true, beforeActivate: assertUnchanged });
+    expect(mockState.importSnapshotFromFile).toHaveBeenCalledWith(expect.any(File), { backup: expect.objectContaining({ id: 'backup-1' }), throwOnError: true, beforeActivate: assertUnchanged });
     await expect(host.replaceCanvas({ source: 'backup', backupId: 'gone' }, beforeReplace, assertUnchanged)).resolves.toEqual({ status: 'not_found' });
   });
 

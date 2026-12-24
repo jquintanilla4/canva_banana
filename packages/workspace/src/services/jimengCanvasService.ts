@@ -344,6 +344,10 @@ export const approveJimengCanvasJob = (options: JimengCanvasRequestOptions & { j
 export const cancelJimengCanvasJob = (options: JimengCanvasRequestOptions & { jobId: string }): Promise<JimengCanvasJob> =>
   requestJson(`/jobs/${encodeURIComponent(options.jobId)}/cancel`, parseJob, { method: 'POST', signal: options.signal });
 
+export const dismissJimengCanvasJob = async (jobId: string): Promise<void> => {
+  await request(`/jobs/${encodeURIComponent(jobId)}/dismiss`, { method: 'POST' });
+};
+
 export const fetchJimengCanvasAsset = async (options: JimengCanvasRequestOptions & { jobId: string; assetId: string }): Promise<Blob> =>
   (await request(`/jobs/${encodeURIComponent(options.jobId)}/assets/${encodeURIComponent(options.assetId)}`, { signal: options.signal })).blob();
 

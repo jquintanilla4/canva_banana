@@ -33,7 +33,8 @@ import {
   type SnapshotStreamingWritable,
   restoreSnapshotFromFile,
 } from '../services/snapshotService';
-import { pruneBackupSessions, pruneSafetyBackups, SAFETY_BACKUP_LIMIT, saveBackupSessionBinary } from '../services/backupService';
+import { matchesBackupSelection, type BackupSelection } from '../services/backupSelection';
+import { listBackupSessions, pruneBackupSessions, pruneSafetyBackups, SAFETY_BACKUP_LIMIT, saveBackupSessionBinary } from '../services/backupService';
 import { createDesktopSnapshotSource } from '../services/desktopSnapshotSource';
 import { createBrowserSnapshotWorkingSource } from '../services/browserSnapshotWorkingSource';
 import { isHappyWanVideoModel, resolveHappyWanSettings, type HappyWanPromptContext, type HappyWanSettings } from '../services/happyWanConfig';
@@ -227,6 +228,7 @@ type DesktopAutosaveTarget = {
 
 type AutosavePrimaryTarget = FileSystemFileHandle | DesktopAutosaveTarget | null;
 type SnapshotImportOptions = {
+  backup?: BackupSelection;
   beforeActivate?: SnapshotBeforeActivate;
   throwOnError?: boolean;
   hostManagedPersistence?: boolean;
@@ -406,7 +408,7 @@ export function useSnapshotIO({
   const [activeSnapshotFileName, setActiveSnapshotFileName] = useState<string | null>(null);
   const activeImportCountRef = useRef(0);
   const pendingExport = useRef<Promise<SnapshotExportOutcome> | null>(null);
-  const storedContentRef = useRef<CanvasContent | null>(null);
+  const storedContentRef = useRef<{ content: CanvasContent; backup?: BackupSelection | { id: string } } | null>(null);
   const closingFilesRef = useRef(new Set<ClosingFile>());
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
   const dropSaveNoticeRef = useRef<() => void>(() => {});
@@ -1341,7 +1343,8 @@ export function useSnapshotIO({
 
       const meta = restored.meta;
       nodeViewPlace?.restore(meta?.nodeView);
-      storedContentRef.current = !options?.hostManagedPersistence && typeof meta?.prompt === 'string' ? { ...nextState, prompt: meta.prompt } : null;
+      storedContentRef.current = !options?.hostManagedPersistence && typeof meta?.prompt === 'string'
+        ? { content: { ...nextState, prompt: meta.prompt }, backup: options?.backup } : null;
       const fluxImageSettings = resolveFlux3ImageSettings(meta);
       setFlux3ImageAspectRatio?.(fluxImageSettings.flux3ImageAspectRatio);
       setFlux3ImageResolution?.(fluxImageSettings.flux3ImageResolution);
@@ -2017,7 +2020,13 @@ export function useSnapshotIO({
       fluxImageLayout,
       prompt,
     };
-    if (storedContentRef.current && isSameCanvasContent(storedContentRef.current, content)) return 'skipped_unchanged';
+    const stored = storedContentRef.current;
+    if (stored && isSameCanvasContent(stored.content, content)) {
+      const { backup } = stored;
+      if (!backup) return 'skipped_unchanged';
+      const current = (await listBackupSessions()).find(session => session.id === backup.id);
+      if (current && (!('fileName' in backup) || matchesBackupSelection(current, backup))) return 'skipped_unchanged';
+    }
     assertWorkspaceOpen();
     const id = crypto.randomUUID();
     const savedAt = Date.now();
@@ -2036,7 +2045,7 @@ export function useSnapshotIO({
     if (fallbackCount > 0) {
       throw new Error(`${fallbackCount} media file${fallbackCount === 1 ? '' : 's'} could not be read, so the safety copy is incomplete.`);
     }
-    storedContentRef.current = content;
+    storedContentRef.current = { content, backup: { id } };
     return 'saved';
   }, [
     assertWorkspaceOpen,

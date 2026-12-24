@@ -1,3 +1,4 @@
+import type { DesktopStorageResult, StorageAction } from './storage';
 import { beginWorkspaceSession } from './workspaceSession';
 export type RuntimeConfig = {
   isDesktop: boolean;
@@ -125,6 +126,7 @@ export type DesktopFileMenuCommand =
   | 'toggleTrackpadMode'
   | 'toggleSoundCaptions'
   | 'openDebugLog'
+  | 'openStorage'
   | 'openManageKeys'
   | 'openChangeIcon'
   | 'openJimengCanvasSetup';
@@ -214,6 +216,7 @@ export type DesktopSnapshotMediaUrlPayload = {
 };
 
 export type DesktopSnapshotBackupSummary = {
+  revision?: string;
   id: string;
   createdAt: number;
   updatedAt: number;
@@ -266,6 +269,7 @@ declare global {
       getRuntimeConfig?: () => Partial<RuntimeConfig>;
       getServiceStatus?: () => Promise<DesktopServiceStatus>;
       chatGPT?: ChatGPTBridge;
+      manageStorage?: (action: StorageAction) => Promise<DesktopStorageResult>;
       getSettingsStatus?: () => Promise<DesktopSettingsStatus>;
       saveSettings?: (payload: DesktopSettingsPayload) => Promise<DesktopSettingsChange>;
       restartServices?: () => Promise<DesktopSettingsChange>;
@@ -310,7 +314,7 @@ declare global {
         closeSnapshotRead?: (payload: { sourceId: string }) => Promise<{ closed: boolean }>;
         listSnapshotBackups?: () => Promise<DesktopSnapshotBackupSummary[]>;
         openBackupSnapshot?: (payload: { id: string }) => Promise<DesktopSnapshotReadSource>;
-        deleteBackupSnapshot?: (payload: { id: string }) => Promise<{ deleted: boolean }>;
+        deleteBackupSnapshot?: (payload: { id: string; expected?: Omit<DesktopSnapshotBackupSummary, 'createdAt'> }) => Promise<{ deleted: boolean }>;
       };
       chatHistory?: {
         load?: () => Promise<unknown>;

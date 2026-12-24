@@ -41,6 +41,7 @@ import { getCanvasWheelZoomMultiplier } from './canvas/wheelZoom';
 import { isAudioImage, isVideoImage } from './canvas/mediaGuards';
 import { createCanvasRenderCache, drawCanvas, drawDotGridLayer } from './canvas/render/drawCanvas';
 import { cancelMediaScrub, getVideoScrubTime } from './canvas/render/videoScrub';
+import { registerPreviewCache } from '../services/previewMemory';
 import { createImageLodCache, disposeImageLodCache, prewarmImageLodCache, pruneImageLodCache, type ImageLodCache } from './canvas/render/imageLodCache';
 import { drainCanvasPerfStats, isCanvasPerfHudEnabled, recordCanvasDraw } from './canvas/render/perfHud';
 import { useCanvasInteractions } from './canvas/hooks/useCanvasInteractions';
@@ -345,7 +346,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   const isTimelineOpen = Boolean(timelineVideo && !isPresentationMode && !cropMode && !transformMode);
   const timelineOpenRef = useRef(isTimelineOpen);
   const onTimelineOpenChangeRef = useRef(onTimelineOpenChange);
-  onTimelineOpenChangeRef.current = onTimelineOpenChange;
+  useLayoutEffect(() => { onTimelineOpenChangeRef.current = onTimelineOpenChange; }, [onTimelineOpenChange]);
   useLayoutEffect(() => {
     const wasOpen = timelineOpenRef.current;
     timelineOpenRef.current = isTimelineOpen;
@@ -967,7 +968,16 @@ export const Canvas: React.FC<CanvasProps> = ({
       prewarmImageLodCache(imageLodCacheRef.current, imagesRef.current); // The replacement cache starts cold even though its elements are unchanged.
       scheduleFrameRef.current();
     }
+    const unregister = registerPreviewCache({
+      bytes: () => imageLodCacheRef.current?.totalBytes ?? 0,
+      clear: () => {
+        if (imageLodCacheRef.current) disposeImageLodCache(imageLodCacheRef.current);
+        imageLodCacheRef.current = buildImageLodCache();
+        scheduleFrameRef.current();
+      },
+    });
     return () => {
+      unregister();
       previousMediaImagesRef.current.forEach(img => {
         const clip = getClipElement(img);
         if (clip) cancelMediaScrub(clip);

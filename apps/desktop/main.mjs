@@ -35,6 +35,7 @@ import {
 } from './secret-storage-state.mjs';
 import { SecretStoreReadError, createSettingsSecretStore, resolveDesktopSecretsPath } from './settings-secret-store.mjs';
 import { discardStaleSettingsCopies, migratePlaintextSecrets, removeOrphanedSettingsTempFiles } from './settings-secret-migration.mjs';
+import { createDesktopStorage } from './storage.mjs';
 import { buildAboutPanelOptions } from './about-panel.mjs';
 import { APPLICATION_MENU_ITEM_IDS, FILE_MENU_COMMANDS, buildApplicationMenuTemplate } from './application-menu.mjs';
 import { readLocalePreference, writeLocalePreference } from './locale-preference.mjs';
@@ -61,7 +62,7 @@ import { createSnapshotBackupCoordinator } from './snapshot-backup-coordinator.m
 import { openSnapshotBackupSource } from './snapshot-backup-open.mjs';
 import { reconcileSnapshotBackupDirectory } from './snapshot-backup-recovery.mjs';
 import { commitSnapshotBackup } from './snapshot-backup-commit.mjs';
-import { deleteBackupFiles, settleAllBackupTasks } from './snapshot-backup-files.mjs';
+import { deleteBackupFiles, matchesBackupVersion, settleAllBackupTasks } from './snapshot-backup-files.mjs';
 import { retryWhileFileIsShared } from './file-sharing-retry.mjs';
 import { createSnapshotMediaStreamController, isSnapshotMediaStreamBusyError } from './snapshot-media-stream-controller.mjs';
 import { createFileHandleRangeStream } from './file-handle-range-stream.mjs';
@@ -401,6 +402,7 @@ const handleSnapshotMediaProtocolRequest = async (request) => {
     // The renderer origin (file:// packaged, http://localhost in dev) is cross-origin to this
     // scheme; without CORS, restored media taints every canvas it is drawn into.
     'Access-Control-Allow-Origin': '*',
+    'Cache-Control': 'no-store',
     'Content-Length': String(fileEnd - fileStart + 1),
     'Content-Type': media.type,
   });
@@ -469,7 +471,7 @@ const listSnapshotBackupSummariesUnlocked = async () => {
       if (!dataStats.isFile()) {
         continue;
       }
-      summaries.push(normalizeBackupSummary(summary, dataStats.size));
+      summaries.push({ ...normalizeBackupSummary(summary, dataStats.size), revision: `desktop:${summary.commitId ?? 'legacy'}` });
     } catch {
       continue;
     }
@@ -484,7 +486,14 @@ const deleteSnapshotBackupFiles = async (id) => {
   await deleteBackupFiles({ dataPath: getSnapshotBackupDataPath(backupId), metaPath: getSnapshotBackupMetaPath(backupId) });
 };
 
-const deleteSnapshotBackup = id => snapshotBackupCoordinator.runExclusive(() => deleteSnapshotBackupFiles(id)); // A requested delete runs after any active streamed backup commits or aborts.
+const deleteSnapshotBackup = (id, expected) => snapshotBackupCoordinator.runExclusive(async () => {
+  if (expected !== undefined) {
+    const current = (await listSnapshotBackupSummariesUnlocked()).find(backup => backup.id === id);
+    if (!matchesBackupVersion(current, expected)) return { deleted: false };
+  }
+  await deleteSnapshotBackupFiles(id);
+  return { deleted: true };
+});
 
 const pruneSnapshotBackupsUnlocked = async (limits) => {
   const summaries = await listSnapshotBackupSummariesUnlocked();
@@ -1555,6 +1564,7 @@ const installApplicationMenu = () => {
       toggleTrackpadMode: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_TRACKPAD_MODE),
       toggleSoundCaptions: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.TOGGLE_SOUND_CAPTIONS),
       openDebugLog: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_DEBUG_LOG),
+      openStorage: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_STORAGE),
       openManageKeys: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_MANAGE_KEYS),
       openChangeIcon: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_CHANGE_ICON),
       openJimengCanvasSetup: () => void sendFileMenuCommand(FILE_MENU_COMMANDS.OPEN_JIMENG_CANVAS_SETUP),
@@ -1712,6 +1722,21 @@ const settleStaleReplacedFilesAtStartup = async () => {
   logStaleReplacedFileFailures(await settleStartupStaleFiles(getStartupStaleFileDirectories()));
 };
 
+const desktopStorage = createDesktopStorage({
+  root: app.getPath('userData'),
+  session: () => session.defaultSession,
+  coordinator: snapshotBackupCoordinator,
+  backupDirectory: snapshotBackupDirName,
+});
+
+ipcMain.handle('canva-banana:storage', (event, action) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents
+    || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isAllowedNavigationUrl(event.senderFrame.url)) {
+    throw new Error('Invalid sender');
+  }
+  return desktopStorage.manage(action);
+});
+
 const startDesktopApp = async () => {
   await settleStaleReplacedFilesAtStartup();
   localization = await import(app.isPackaged ? './generated/localization/index.mjs' : '../../packages/localization/index.mjs');
@@ -1719,6 +1744,7 @@ const startDesktopApp = async () => {
   if (!await desktopTrialGate.initialize()) return;
   await loadDesktopEnv();
   await reconcileSnapshotBackupDirectory(getSnapshotBackupDir()).catch(error => console.error('Snapshot backup recovery failed.', error));
+  await desktopStorage.cleanAtStartup().catch(error => console.warn('Temporary file cleanup failed.', error));
   await pruneSnapshotBackups({ safetyLimit: MAX_SNAPSHOT_SAFETY_BACKUP_COUNT, originalLimit: MAX_SNAPSHOT_ORIGINAL_BACKUP_COUNT }).catch(error => console.error('Snapshot backup pruning failed.', error));
   session.defaultSession.protocol.handle(SNAPSHOT_MEDIA_PROTOCOL, handleSnapshotMediaProtocolRequest);
   session.defaultSession.on('will-download', (_event, item, webContents) => {
@@ -2097,8 +2123,7 @@ ipcMain.handle('canva-banana:file-menu-open-backup-snapshot', async (event, payl
 });
 
 ipcMain.handle('canva-banana:file-menu-delete-backup-snapshot', async (event, payload) => {
-  await deleteSnapshotBackup(payload?.id);
-  return { deleted: true };
+  return deleteSnapshotBackup(payload?.id, payload?.expected);
 });
 
 ipcMain.handle('canva-banana:load-chat-history', () => chatHistoryStore.read());

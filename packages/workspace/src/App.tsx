@@ -1,3 +1,4 @@
+import { cleanBrowserStorageAtStartup } from './services/storage';
 import { useSeedanceDraftFinalization } from './hooks/useSeedanceDraftFinalization';
 import { useLocale } from './localization/LocaleProvider';
 import { renderUiMessage, type UiMessage } from './localization/uiMessage';
@@ -19,6 +20,7 @@ import { useCloseSnapshot } from './hooks/useCloseSnapshot';
 import { useSaveSnapshot } from './hooks/useSaveSnapshot';
 import { SaveProgressLine } from './components/SaveProgressLine';
 import { useSnapshotShortcuts } from './hooks/useSnapshotShortcuts';
+import type { BackupSessionSummary } from './services/backupService';
 import type { SnapshotByteSource } from './services/snapshotService';
 import { KEYBOARD_SHORTCUT_LABELS } from './utils/keyboardShortcutLabels';
 import { localeOptions, normalizeLocale } from '../../localization/index.mjs';
@@ -178,6 +180,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   const displayMessage = (message: UiMessage) => (
     typeof message === 'string' && locale !== 'en' ? localizeModelStatus(message, t) : renderUiMessage(message, t)
   );
+  useEffect(cleanBrowserStorageAtStartup, []);
   const [runtimeConfig] = useState(getRuntimeConfig); // Shared Vite/Electron configuration snapshot.
   const [batchCapabilities] = useState(() => ({
     batches: Boolean(runtimeConfig.secureBackendAuthToken),
@@ -359,6 +362,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     setIsDesktopSettingsOpen,
     isDesktopAppIconOpen,
     setIsDesktopAppIconOpen,
+    isStorageOpen,
+    setIsStorageOpen,
     isAboutOpen,
     setIsAboutOpen,
     desktopSettingsMode,
@@ -607,8 +612,8 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
   });
   const [nodeRunStore] = useState(createNodeRunStore);
   const protectCanvas = useCanvasLoadGuard({ getCanvasContent, saveSafetyBackup, setToastMessage, areNodesRunning: nodeRunStore.hasUnfinishedWork });
-  const restoreBackupSource = useCallback((source: SnapshotByteSource, backupId: string) => (
-    handleImportSnapshotFromFile(source, { beforeActivate: isCurrent => protectCanvas(isCurrent, [backupId]) })
+  const restoreBackupSource = useCallback((source: SnapshotByteSource, backup: BackupSessionSummary) => (
+    handleImportSnapshotFromFile(source, { backup, throwOnError: true, beforeActivate: isCurrent => protectCanvas(isCurrent, [backup.id]) })
   ), [handleImportSnapshotFromFile, protectCanvas]);
 
   // Canvas media utilities: uploads, cropping, transforms, downloads, and background removal.
@@ -922,6 +927,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
     openAppOwnedBlockingOverlay('backups');
   }, [openAppOwnedBlockingOverlay]); // Backup listing/restore state lives inside AppModals.
 
+  const openStorage = useCallback(() => openAppOwnedBlockingOverlay('storage'), [openAppOwnedBlockingOverlay]);
   const openAbout = useCallback(() => openAppOwnedBlockingOverlay('about'), [openAppOwnedBlockingOverlay]);
   const closeAbout = useCallback(() => setIsAboutOpen(false), [setIsAboutOpen]);
 
@@ -1675,6 +1681,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         manage_keys: isDesktopSettingsOpen,
         app_icon: isDesktopAppIconOpen,
         jimeng_setup: isJimengCanvasSetupOpen,
+        storage: isStorageOpen,
         about: isAboutOpen,
       },
       availablePanels: [
@@ -1685,9 +1692,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         ...(hasDesktopSettingsBridge ? ['manage_keys' as const] : []),
         ...(hasDesktopAppIconBridge ? ['app_icon' as const] : []),
         'jimeng_setup',
+        'storage',
         'about',
       ],
-      blockingPanels: ['backups', 'debug_log', 'manage_keys', 'app_icon', 'about'],
+      blockingPanels: ['backups', 'debug_log', 'manage_keys', 'app_icon', 'storage', 'about'],
       presentation: isPresentationMode,
       language: locale,
       languages: localeOptions.map(option => ({ id: option.id, name: option.name })),
@@ -1721,6 +1729,9 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
       } else if (panel === 'manage_keys') {
         if (open) openDesktopSettings();
         else setIsDesktopSettingsOpen(false);
+      } else if (panel === 'storage') {
+        if (open) openStorage();
+        else setIsStorageOpen(false);
       } else if (panel === 'about') {
         if (open) openAbout();
         else closeAbout();
@@ -1916,6 +1927,7 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
                 onOpenDebugLog={openDebugLogPanel}
                 onOpenDesktopSettings={hasDesktopSettingsBridge ? openDesktopSettings : undefined}
                 onOpenJimengCanvasSetup={openJimengCanvasSetup}
+                onOpenStorage={openStorage}
                 onOpenAbout={openAbout}
               />
             )}
@@ -2155,6 +2167,10 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         />
       )}
       <AppModals
+        isStorageOpen={isStorageOpen}
+        setIsStorageOpen={setIsStorageOpen}
+        openBackups={openBackupsModal}
+        openStorage={openStorage}
         isAboutOpen={isAboutOpen}
         closeAbout={closeAbout}
         isImageExportOpen={isImageExportOpen}
@@ -2162,7 +2178,6 @@ export default function App({ editorRef, standalone = true, onStateChange }: { e
         isBackupsOpen={isBackupsOpen}
         setIsBackupsOpen={setIsBackupsOpen}
         importSnapshotFromFile={restoreBackupSource}
-        setError={setError}
         isDesktopSettingsOpen={isDesktopSettingsOpen}
         setIsDesktopSettingsOpen={setIsDesktopSettingsOpen}
         desktopSettingsStatus={desktopSettingsStatus}

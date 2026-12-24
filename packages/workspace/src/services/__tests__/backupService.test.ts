@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteBackupSession,
+  deleteSelectedBackups,
   getBackupSession,
   listBackupSessions,
   pruneBackupSessions,
@@ -55,6 +56,30 @@ describe('backupService', () => {
     };
     return { deleteBackupSnapshot, openBackupSnapshot };
   };
+
+  it('continues after failures and reports each selected copy only once', async () => {
+    const selected = ['failed', 'changed', 'ok'].map(id => ({
+      id, origin: 'desktop' as const, revision: 'desktop:' + id, createdAt: 1, updatedAt: 1, fileName: 'scene.bcsnap', size: 100,
+    }));
+    const { deleteBackupSnapshot } = installDesktopBackupBridge([...selected]);
+    deleteBackupSnapshot.mockRejectedValueOnce(new Error('Disk busy')).mockResolvedValueOnce({ deleted: false });
+    expect(await deleteSelectedBackups([...selected, selected[2]])).toEqual({
+      deletedIds: ['ok'], changedIds: ['changed'], failedIds: ['failed'],
+    });
+    expect(deleteBackupSnapshot).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['desktop:123', 'host-version', undefined])('routes native revision %s to the bridge without touching a hidden browser copy', async revision => {
+    const selected = { id: 'shared', revision, createdAt: 1, updatedAt: 1, fileName: 'scene.bcsnap', size: 100 };
+    const { deleteBackupSnapshot } = installDesktopBackupBridge([selected]);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const listed = await listBackupSessions();
+    const open = vi.fn();
+    vi.stubGlobal('indexedDB', { open });
+    expect(await deleteSelectedBackups(listed)).toMatchObject({ deletedIds: ['shared'] });
+    expect(deleteBackupSnapshot).toHaveBeenCalledWith({ id: selected.id, expected: selected });
+    expect(open).not.toHaveBeenCalled();
+  });
 
   it('opens a pending backup through the bridge that listed it', async () => {
     const summaries = [{ id: 'shared-id', createdAt: 1, updatedAt: 1, fileName: 'project-a.bcsnap', size: 1 }];
@@ -142,7 +167,7 @@ describe('backupService', () => {
     installDesktopBackupBridge(summaries);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    await expect(listBackupSessions()).resolves.toEqual(summaries);
+    await expect(listBackupSessions()).resolves.toEqual([{ ...summaries[0], origin: 'desktop' }]);
   });
 
   it('opens and deletes native backups without requiring legacy IndexedDB', async () => {

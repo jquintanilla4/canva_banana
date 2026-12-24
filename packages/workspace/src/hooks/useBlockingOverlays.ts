@@ -2,7 +2,7 @@ import type { SvgDownloadFormat } from '../services/imageOperations';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDebugLogState } from './useDebugLogState';
 
-export type AppBlockingOverlay = 'backups' | 'desktopSettings' | 'desktopAppIcon' | 'about';
+export type AppBlockingOverlay = 'storage' | 'backups' | 'desktopSettings' | 'desktopAppIcon' | 'about';
 
 // Coordinates the app-owned blocking overlays (file menu, backups, desktop settings,
 // app icon, debug log) so only one dialog owns focus and pointer input at a time.
@@ -23,6 +23,7 @@ export function useBlockingOverlays() {
   const [isBackupsOpen, setIsBackupsOpen] = useState(false);
   const [isDesktopSettingsOpen, setIsDesktopSettingsOpen] = useState(false);
   const [isDesktopAppIconOpen, setIsDesktopAppIconOpen] = useState(false);
+  const [isStorageOpen, setIsStorageOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [desktopSettingsMode, setDesktopSettingsMode] = useState<'onboarding' | 'manage'>('manage'); // Auto-open hides advanced setup fields.
 
@@ -32,6 +33,7 @@ export function useBlockingOverlays() {
     setIsBackupsOpen(false);
     setIsDesktopSettingsOpen(false);
     setIsDesktopAppIconOpen(false);
+    setIsStorageOpen(false);
     setIsAboutOpen(false);
   }, [resolveSvgExportFormat]);
 
@@ -54,6 +56,8 @@ export function useBlockingOverlays() {
       setIsBackupsOpen(true);
     } else if (overlay === 'desktopSettings') {
       setIsDesktopSettingsOpen(true);
+    } else if (overlay === 'storage') {
+      setIsStorageOpen(true);
     } else if (overlay === 'about') {
       setIsAboutOpen(true);
     } else {
@@ -68,7 +72,7 @@ export function useBlockingOverlays() {
     return new Promise(resolve => { pendingExport.current = resolve; });
   }, [closeDebugLogPanel, closeAppOwnedBlockingOverlays]);
 
-  const hasBlockingOverlay = isImageExportOpen || isFileMenuOpen || isBackupsOpen || isDesktopSettingsOpen || isDesktopAppIconOpen || isAboutOpen || isDebugLogOpen;
+  const hasBlockingOverlay = isImageExportOpen || isFileMenuOpen || isBackupsOpen || isDesktopSettingsOpen || isDesktopAppIconOpen || isStorageOpen || isAboutOpen || isDebugLogOpen;
 
   const closeFileMenu = useCallback(() => {
     setIsFileMenuOpen(false);
@@ -91,6 +95,8 @@ export function useBlockingOverlays() {
     setIsDesktopSettingsOpen,
     isDesktopAppIconOpen,
     setIsDesktopAppIconOpen,
+    isStorageOpen,
+    setIsStorageOpen,
     isAboutOpen,
     setIsAboutOpen,
     desktopSettingsMode,

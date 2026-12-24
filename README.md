@@ -154,7 +154,7 @@ A project snapshot stores the complete workspace in one `.bcsnap` file, includin
 - Import a `.bcsnap` file to reopen it.
 - After a writable `.bcsnap` snapshot is exported or imported, automatic backups begin for that project.
 - Legacy JSON snapshots, including ones renamed to `.bcsnap`, and read-only imports must be exported before autosave can update them.
-- Use `File > Backups` to browse and restore available backups.
+- Use `File > Backups` or `Storage > Manage backups` to browse and restore backups. Choose Delete on one backup, or check several backups and choose Delete selected. Review the count, estimated space freed and list of copies before confirming. This permanently removes the selected copies and leaves your project file and other backups in place.
 
 Snapshots support large media projects. Saving or opening one may take longer when it contains large videos or many files.
 

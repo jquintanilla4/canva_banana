@@ -170,7 +170,7 @@ export const ChatApprovalCard: React.FC<{ entry: ApprovalEntry; actions: Approva
           onClick={() => actions.decide(entry.requestId, 'approved')}
           className={`rounded-md px-3 py-1.5 text-xs font-semibold text-white transition-colors ${destructive ? 'bg-red-600 hover:bg-red-500' : 'bg-green-600 hover:bg-green-500'}`}
         >
-          {getConfirmLabel(summary.tool, t)}
+          {getConfirmLabel(summary.tool, t, summary.outputCount)}
         </button>
         <button
           type="button"

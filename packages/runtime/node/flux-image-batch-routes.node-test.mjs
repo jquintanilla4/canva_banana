@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -220,4 +222,68 @@ test('a cancelled batch reconciles a previously submitted request after restart'
   } while (Date.now() < deadline);
   assert.equal(cancelled, 2);
   assert.deepEqual(requests, [[`${requestUrl}/cancel`, 'PUT']]);
+});
+
+test('startup keeps old paid results and request identities while cleaning partial downloads', async t => {
+  const input = {
+    requestId: 'old-confirmation',
+    rows: [{ ...row, input: { ...row.input, safety_tolerance: 4, output_format: 'png', sync_mode: false } }],
+  };
+  const { base, requests, initial } = await prepareBackend(t, {
+    async prepare(directory) {
+      const database = join(directory, 'batches.sqlite');
+      const store = openFluxImageBatchStore(database);
+      const batch = store.createBatch(input);
+      const claimed = store.claimNext();
+      store.recordReceipt(claimed.id, claimed.attemptId, receipt);
+      const fileName = `${claimed.attemptId}.png`;
+      store.markReady(claimed.id, claimed.attemptId, { fileName, contentType: 'image/png' });
+      store.close();
+      const db = new DatabaseSync(database);
+      db.prepare('UPDATE flux_image_batches SET updated_at = 0').run();
+      db.close();
+      const images = join(directory, 'images');
+      await mkdir(images);
+      for (const name of [fileName, 'poster.png', `${randomUUID()}.png.part`]) {
+        await writeFile(join(images, name), png);
+      }
+      return { batch, images, fileName };
+    },
+  });
+  const { batch, images, fileName } = initial;
+  assert.deepEqual((await readdir(images)).sort(), [fileName, 'poster.png'].sort());
+  const image = await fetch(`${base}${root}/${batch.id}/rows/${batch.rows[0].id}/image`, { headers: auth });
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+  const replay = await fetch(`${base}${root}`, {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
+  assert.equal((await replay.json()).id, batch.id);
+  assert.deepEqual(requests, []);
+});
+
+test('startup preserves completed FLUX images when the database is missing', async t => {
+  const { initial } = await prepareBackend(t, {
+    async prepare(directory) {
+      const images = join(directory, 'images');
+      await mkdir(images);
+      const image = join(images, `${randomUUID()}.png`);
+      await writeFile(image, png);
+      return image;
+    },
+  });
+  assert.deepEqual(await readFile(initial), png);
+});
+
+test('startup never sweeps a linked FLUX image directory', async t => {
+  const { initial } = await prepareBackend(t, {
+    async prepare(directory) {
+      const library = join(directory, 'library');
+      await mkdir(library);
+      await symlink(library, join(directory, 'images'), 'junction');
+      const names = ['poster.png', `${randomUUID()}.png`, `${randomUUID()}.png.part`];
+      for (const name of names) await writeFile(join(library, name), png);
+      return { library, names };
+    },
+  });
+  assert.deepEqual((await readdir(initial.library)).sort(), initial.names.sort());
 });

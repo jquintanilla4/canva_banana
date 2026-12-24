@@ -11,6 +11,7 @@ import type { NodeRunOutcome } from '../hooks/useNodeRunner';
 import type { EditStart } from '../hooks/useNodeEditSession';
 import type { AgentBackupSummary, AgentBoundingBoxes, AgentChromeState, AgentDebugLogView, AgentFileState, AgentMode, AgentOption, AgentPlayback, AgentSettingsControl, AgentView, AgentViewOption, AgentViewRequest, AgentChainRequest, AgentNodeChain, AgentNodeDetail, AgentNodeEdit, AgentNodeEditing, AgentNodeEditRequest, AgentNodeEditResult, AgentNodeGroup, AgentNodeProblem, AgentNodeView, AgentWorkflow, AgentWorkspaceView, CanvasAgentHost, CanvasAgentSnapshot } from '../services/canvasAgent/types';
 import type { LastFrameOutcome } from '../hooks/useSeedanceDraftFinalization';
+import { deleteBackupSelection, matchesBackupSelection } from '../services/backupSelection';
 import type { DebugLogEntry } from '../services/debugLog';
 import type { ApprovalDecision } from '../services/canvasAgent/approvals';
 import type { ApprovalSummary } from '../services/canvasAgent/transcriptTypes';
@@ -202,9 +203,9 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     safetyBackups: 0,
     fileBusy: false,
     chrome: {
-      panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false, about: false },
-      availablePanels: ['notes', 'queue', 'backups', 'debug_log', 'jimeng_setup', 'about'],
-      blockingPanels: ['backups', 'debug_log', 'manage_keys', 'app_icon', 'about'],
+      panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false, storage: false, about: false },
+      availablePanels: ['notes', 'queue', 'backups', 'debug_log', 'jimeng_setup', 'storage', 'about'],
+      blockingPanels: ['backups', 'debug_log', 'manage_keys', 'app_icon', 'storage', 'about'],
       presentation: false,
       language: 'en',
       languages: [{ id: 'en', name: 'English' }, { id: 'ja', name: '日本語' }],
@@ -564,7 +565,13 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       return { status: 'exported', fileName, via: 'download', savesToFile: false };
     },
     setAutosave: enabled => { state.files = { ...state.files, autosave: enabled }; },
-    listBackups: async () => state.backups,
+    listBackups: async () => state.backups.map(backup => ({ ...backup })),
+    deleteBackups: backups => deleteBackupSelection(backups, async expected => {
+      const index = state.backups.findIndex(backup => matchesBackupSelection(backup, expected));
+      if (index < 0) return false;
+      state.backups.splice(index, 1);
+      return true;
+    }),
     saveSafetyBackup: async () => {
       if (state.safetyBackupError) throw state.safetyBackupError;
       if (state.items.length === 0) return 'skipped_empty';
@@ -607,9 +614,10 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
     getLayerizeState: () => ({ sourceId: null, modelIds: [] }),
     layerize: async () => {},
     renderSeedanceDraft: async () => {},
-    dismissJobs: jobIds => {
-      state.dismissedJobs.push(...jobIds);
-      state.jobs = state.jobs.filter(job => !jobIds.includes(job.id));
+    dismissJob: async jobId => {
+      state.dismissedJobs.push(jobId);
+      state.jobs = state.jobs.filter(job => job.id !== jobId);
+      return true;
     },
     getBatchCapabilities: () => state.batchCapabilities,
     placeBatchImage: async (batchId, row) => {
@@ -639,6 +647,7 @@ export const createFakeAgentHost = (overrides: Partial<FakeAgentHostState> = {})
       const item = state.items.find(candidate => candidate.id === id);
       return item ? { mediaType: item.mediaType, src: `blob:${id}` } : null;
     },
+    manageStorage: async () => ({ platform: 'web', diskBytes: { backups: 0, other: 0, temporary: 0 }, cacheBytes: 0, totalBytes: 0, failed: false }),
     getDebugLogEntries: () => state.debugLog,
     describeModel: (modelId, label) => label ?? modelId,
     modelNamesHidden: () => false,

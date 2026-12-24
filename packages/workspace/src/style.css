@@ -1,6 +1,7 @@
 @layer theme, base, xyflow, components, utilities;
 @import "tailwindcss";
 @import "@xyflow/react/base.css";
+@import "./components/storageDialogs.css";
 
 .react-flow__nodesselection { display: none; }
 

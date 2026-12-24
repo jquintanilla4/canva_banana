@@ -260,6 +260,7 @@ contextBridge.exposeInMainWorld('canvaBananaDesktop', {
       }
     },
   },
+  manageStorage: action => ipcRenderer.invoke('canva-banana:storage', action),
   getSettingsStatus: () => ipcRenderer.invoke('canva-banana:get-settings-status'), // Expose presence-only saved settings.
   saveSettings: payload => ipcRenderer.invoke('canva-banana:save-settings', payload), // Main process owns secret writes.
   restartServices: () => ipcRenderer.invoke('canva-banana:restart-services'), // QA can retry local services after edits.

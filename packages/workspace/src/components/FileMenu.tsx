@@ -27,6 +27,7 @@ type FileMenuProps = {
   onOpenDebugLog: () => void;
   onOpenDesktopSettings?: () => void;
   onOpenJimengCanvasSetup: () => void;
+  onOpenStorage: () => void;
   onOpenAbout: () => void;
 };
 
@@ -64,6 +65,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
   onOpenDebugLog,
   onOpenDesktopSettings,
   onOpenJimengCanvasSetup,
+  onOpenStorage,
   onOpenAbout,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -132,6 +134,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
         <div
           ref={itemsRef}
           role="menu"
+          tabIndex={-1}
           onKeyDown={event => {
             const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > button'));
             focusMenuOption(event, options);
@@ -203,6 +206,7 @@ export const FileMenu: React.FC<FileMenuProps> = ({
           >
             {t('menu.debugLog')}
           </button>
+          <SnapshotMenuItem label={t('menu.storage')} onClick={onOpenStorage} />
           {onOpenDesktopSettings && (
             <button
               type="button"

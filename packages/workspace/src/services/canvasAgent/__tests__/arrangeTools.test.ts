@@ -106,6 +106,29 @@ describe('clear_failed_jobs', () => {
     expect(approvals).toHaveLength(2);
   });
 
+  it('leaves recoverable Jimeng jobs out of failed job cleanup', async () => {
+    const restored = { ...job('restored', 'FAILED'), provider: 'jimeng' as const, providerJobId: 'restored' };
+    const fake = createFakeAgentHost({ jobs: [job('failed', 'FAILED'), restored] });
+    const { context, approvals } = createToolContext(fake.host);
+    await clearFailedJobsTool.run({}, context);
+    expect(approvals[0].outputCount).toBe(1);
+    expect(fake.state.dismissedJobs).toEqual(['failed']);
+  });
+
+  it('requires separate approval for a recovery and reports whether dismissal succeeded', async () => {
+    const restored = { ...job('restored', 'COMPLETED'), provider: 'jimeng' as const, providerJobId: 'saved' };
+    const fake = createFakeAgentHost({ jobs: [restored] });
+    const args = { dismissRecoveryId: restored.id };
+    const denied = createToolContext(fake.host, 'denied');
+    expect((await clearFailedJobsTool.run(args, denied.context)).denied).toBe(true);
+    expect(denied.approvals[0].tool).toBe('dismiss_recovery');
+    expect(fake.state.dismissedJobs).toEqual([]);
+    const offline = createToolContext({ ...fake.host, dismissJob: async () => false });
+    expect((await clearFailedJobsTool.run(args, offline.context)).result).toMatchObject({ dismissed: 0 });
+    expect((await clearFailedJobsTool.run(args, createToolContext(fake.host).context)).result).toMatchObject({ dismissed: 1 });
+    expect(fake.state.dismissedJobs).toEqual(['restored']);
+  });
+
   it('keeps the jobs when the user declines', async () => {
     const fake = createFakeAgentHost({ jobs: [job('a', 'FAILED')] });
     const { context } = createToolContext(fake.host, 'denied');

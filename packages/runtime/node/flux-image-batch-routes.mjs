@@ -1,4 +1,4 @@
-import { createReadStream, mkdirSync } from 'node:fs';
+import { createReadStream, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -11,6 +11,7 @@ import { openFluxImageBatchStore } from './flux-image-batch-store.mjs';
 const root = '/api/flux-image-batches';
 const validId = /^[A-Za-z0-9_-]{1,128}$/;
 const artifactFileName = /^[A-Za-z0-9_-]{1,128}\.png$/;
+const partialDownload = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.png\.part$/;
 const resolutions = new Set(['1k', '2k', '4k']);
 const aspectRatios = new Set(['auto', '21:9', '2:1', '16:9', '3:2', '7:5', '4:3', '5:4', '1:1', '4:5', '3:4', '5:7', '2:3', '9:16', '1:2']);
 
@@ -85,6 +86,15 @@ export const createFluxImageBatchRoutes = ({ directory, fetchImpl, getApiKey, se
   const runner = createFluxImageBatchRunner({
     store, provider, artifactDirectory, fetchImpl, canRun: () => Boolean(getApiKey()?.trim()),
   });
+
+  const cleanupStorage = () => {
+    if (!lstatSync(directory).isDirectory() || !lstatSync(artifactDirectory).isDirectory()) return;
+    for (const entry of readdirSync(artifactDirectory, { withFileTypes: true })) {
+      if (entry.isFile() && partialDownload.test(entry.name)) {
+        rmSync(join(artifactDirectory, entry.name), { force: true });
+      }
+    }
+  };
 
   const getArtifact = async (batchId, rowId, response, corsHeaders) => {
     const row = store.getBatchRow(batchId, rowId);
@@ -190,7 +200,14 @@ export const createFluxImageBatchRoutes = ({ directory, fetchImpl, getApiKey, se
     listBatches: store.listBatches,
     getBatch: store.getBatch,
     getSourceRow: store.getSourceRow,
-    start: runner.start,
+    start() {
+      try {
+        cleanupStorage();
+      } catch (error) {
+        console.warn('Could not clean up FLUX batch files.', error);
+      }
+      runner.start();
+    },
     async stop() {
       await runner.stop();
       store.close();

@@ -1,5 +1,7 @@
 import { arr, obj, opt, str } from '@earendil-works/pi-schema';
 import { findUnknownIds } from '../canvasItems';
+import { getJimengCanvasRecoveryId, keepsJimengCanvasQueueRow } from '../../jimengCanvasRecovery';
+import type { CanvasAgentHost } from '../types';
 import { AgentToolError, defineTool } from './defineTool';
 
 const MAX_DELETE_IDS = 100;
@@ -31,15 +33,39 @@ export const deleteItemsTool = defineTool({
   },
 });
 
+const failedJobIds = (host: CanvasAgentHost) => host.getSnapshot().jobs
+  .filter(job => job.status === 'FAILED' && !keepsJimengCanvasQueueRow(job))
+  .map(job => job.id);
+
 export const clearFailedJobsTool = defineTool({
   name: 'clear_failed_jobs',
   toolClass: 'destructive',
-  description: 'Dismiss failed jobs from the queue list, which also drops their retry inputs. Pass jobIds to dismiss only those; otherwise every failed job is dismissed. The user always confirms first. This cannot be undone, but it never touches the canvas.',
+  description: 'Dismiss failed jobs and their retry inputs, keeping recoverable Jimeng jobs. Pass jobIds to limit the selection. Only when explicitly asked to discard a specific recovery, pass dismissRecoveryId alone with its queue ID. The user always confirms first.',
   parameters: obj({
     jobIds: opt(arr(str({ maxLength: 128 }), { maxItems: 100 })),
+    dismissRecoveryId: opt(str({ minLength: 1, maxLength: 128 })),
   }),
-  run: async ({ jobIds }, { host, signal, requestApproval }) => {
-    const failed = host.getSnapshot().jobs.filter(job => job.status === 'FAILED').map(job => job.id);
+  run: async ({ jobIds, dismissRecoveryId }, { host, signal, requestApproval }) => {
+    if (dismissRecoveryId) {
+      const job = host.getJob(dismissRecoveryId);
+      const recoveryId = job && getJimengCanvasRecoveryId(job);
+      if (!job || !recoveryId || !['FAILED', 'COMPLETED'].includes(job.status) || jobIds) {
+        throw new AgentToolError('invalid_job', 'Select one inactive recovery from list_jobs and pass only dismissRecoveryId.');
+      }
+      const decision = await requestApproval({
+        tool: 'dismiss_recovery', toolClass: 'destructive', inputIds: [], prompt: job.prompt,
+        details: [{ key: 'ID', value: job.id }],
+      });
+      if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
+      if (decision !== 'approved') return { result: { denied: true }, denied: true };
+      const current = host.getJob(job.id);
+      if (!current || current.status !== job.status || getJimengCanvasRecoveryId(current) !== recoveryId) {
+        throw new AgentToolError('job_changed', 'The job changed during approval. Check list_jobs again.');
+      }
+      const dismissed = await host.dismissJob(job.id);
+      return { result: { jobId: job.id, dismissed: dismissed ? 1 : 0, ...(!dismissed && { message: 'Recovery kept. Check the queue for the error.' }) } };
+    }
+    const failed = failedJobIds(host);
     const targets = jobIds ? failed.filter(id => jobIds.includes(id)) : failed;
     const skipped = jobIds ? jobIds.filter(id => !targets.includes(id)) : [];
     const skippedPart = skipped.length ? { notFailedOrMissing: skipped } : {};
@@ -47,9 +73,9 @@ export const clearFailedJobsTool = defineTool({
     const decision = await requestApproval({ tool: 'clear_failed_jobs', toolClass: 'destructive', inputIds: [], outputCount: targets.length, details: [] });
     if (signal?.aborted) throw new AgentToolError('aborted', 'The turn was stopped.');
     if (decision !== 'approved') return { result: { denied: true, message: 'The user kept the failed jobs.' }, denied: true };
-    const stillFailed = new Set(host.getSnapshot().jobs.filter(job => job.status === 'FAILED').map(job => job.id));
+    const stillFailed = new Set(failedJobIds(host));
     const dismissed = targets.filter(id => stillFailed.has(id));
-    host.dismissJobs(dismissed);
+    await Promise.all(dismissed.map(id => host.dismissJob(id)));
     return { result: { dismissed: dismissed.length, ...skippedPart, undoable: false } };
   },
 });

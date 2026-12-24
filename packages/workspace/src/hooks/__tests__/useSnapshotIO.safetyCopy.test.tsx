@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Tool, type CanvasNote } from '../../types';
 import { materializeSnapshotBinary } from '../../services/snapshotService';
-import { saveBackupSessionBinary } from '../../services/backupService';
+import { listBackupSessions, saveBackupSessionBinary } from '../../services/backupService';
 import { useCanvasHistory } from '../useCanvasHistory';
 import { useSnapshotIO } from '../useSnapshotIO';
 import type { SelectionStateResult } from '../useSelectionState';
@@ -10,6 +10,7 @@ import type { UseFalSettingsResult } from '../useFalSettings';
 
 vi.mock('../../services/backupService', () => ({
   SAFETY_BACKUP_LIMIT: 5,
+  listBackupSessions: vi.fn(async () => vi.mocked(saveBackupSessionBinary).mock.calls.map(([session]) => session)),
   pruneSafetyBackups: vi.fn(async () => {}),
   pruneBackupSessions: vi.fn(async () => {}),
   saveBackupSessionBinary: vi.fn(async () => {}),
@@ -40,6 +41,19 @@ const renderCanvas = () => renderHook(() => {
     autosaveEnabled: false,
   });
   return { history, io };
+});
+
+it.each(['deleted', 'overwritten'])('makes a safety copy after the restored backup is %s', async change => {
+  const { result } = renderCanvas();
+  act(() => { result.current.history.setState(state => ({ ...state, notes: [note] })); });
+  let bytes = new Blob();
+  vi.mocked(saveBackupSessionBinary).mockImplementationOnce(async (_, binary) => { bytes = await materializeSnapshotBinary(binary); });
+  await act(() => result.current.io.saveSafetyBackup());
+  const backup = vi.mocked(saveBackupSessionBinary).mock.calls[0][0];
+  await act(() => result.current.io.importSnapshotFromFile(new File([bytes], 'scene.bcsnap'), { backup, throwOnError: true }));
+  expect(await act(() => result.current.io.saveSafetyBackup())).toBe('skipped_unchanged');
+  vi.mocked(listBackupSessions).mockResolvedValueOnce(change === 'deleted' ? [] : [{ ...backup, revision: 'other' }]);
+  expect(await act(() => result.current.io.saveSafetyBackup())).toBe('saved');
 });
 
 it('copies only work that is not already stored, including a note still being typed and the prompt', async () => {

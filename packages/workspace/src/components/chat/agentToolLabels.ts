@@ -64,7 +64,9 @@ const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   edit_svg_layers: 'agent.tool.edit_svg_layers',
   layerize_image: 'agent.tool.layerize_image',
   remove_background: 'agent.tool.remove_background',
+  app_storage: 'agent.tool.app_storage',
   app_chrome: 'agent.tool.app_chrome',
+  delete_backup: 'agent.tool.delete_backup',
   snapshot_file: 'agent.tool.snapshot_file',
   replace_canvas: 'agent.tool.replace_canvas',
   node_graph: 'agent.tool.node_graph',
@@ -92,6 +94,7 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   edit_svg_layers: 'agent.tool.running.edit_svg_layers',
   layerize_image: 'agent.tool.running.layerize_image',
   remove_background: 'agent.tool.running.remove_background',
+  app_storage: 'agent.tool.running.app_storage',
   app_chrome: 'agent.tool.running.app_chrome',
   view_grid: 'agent.tool.running.view_items',
   video_frame: 'agent.tool.running.video_frame',
@@ -99,6 +102,7 @@ const RUNNING_LABEL_KEYS: Record<string, TranslationKey> = {
   separate_stems: 'agent.tool.running.separate_stems',
   draw_strokes: 'agent.tool.running.draw_strokes',
   bounding_boxes: 'agent.tool.running.bounding_boxes',
+  delete_backup: 'agent.tool.running.delete_backup',
   snapshot_file: 'agent.tool.running.snapshot_file',
   replace_canvas: 'agent.tool.running.replace_canvas',
   edit_nodes: 'agent.tool.running.edit_nodes',
@@ -118,6 +122,7 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   start_csv_batch: 'agent.approval.title.start_csv_batch',
   cancel_csv_batch: 'agent.approval.title.cancel_csv_batch',
   retry_csv_row: 'agent.approval.title.retry_csv_row',
+  dismiss_recovery: 'agent.approval.title.dismiss_recovery',
   clear_failed_jobs: 'agent.approval.title.clear_failed_jobs',
   clear_debug_log: 'agent.approval.title.clear_debug_log',
   replace_canvas: 'agent.approval.title.replace_canvas',
@@ -134,6 +139,7 @@ const APPROVAL_TITLE_KEYS: Record<string, TranslationKey> = {
   remove_background: 'agent.approval.title.remove_background',
   run_node: 'agent.approval.title.run_node',
   remove_nodes: 'agent.approval.title.remove_nodes',
+  delete_backup: 'backups.deleteTitle',
   delete_workflow: 'agent.approval.title.delete_workflow',
 };
 
@@ -142,38 +148,45 @@ const CONFIRM_LABEL_KEYS: Record<string, TranslationKey> = {
   delete_note: 'agent.approval.confirmDelete',
   clear_strokes: 'agent.approval.confirm.clear_strokes',
   cancel_csv_batch: 'agent.approval.confirm.cancel_csv_batch',
+  dismiss_recovery: 'common.dismiss',
   clear_failed_jobs: 'agent.approval.confirm.clear_failed_jobs',
   clear_debug_log: 'agent.approval.confirm.clear_debug_log',
   replace_canvas: 'agent.approval.confirm.replace_canvas',
   open_canvas_file: 'agent.approval.confirm.open_canvas_file',
   close_canvas: 'agent.approval.confirm.close_canvas',
   remove_nodes: 'agent.approval.confirm.remove_nodes',
+  delete_backup: 'backups.confirmDelete',
   delete_workflow: 'agent.approval.confirmDelete',
 };
 
 const DESCRIPTION_KEYS: Record<string, TranslationKey> = {
   open_canvas_file: 'agent.approval.description.open_canvas_file',
   cancel_csv_batch: 'agent.approval.description.cancel_csv_batch',
+  dismiss_recovery: 'agent.approval.description.dismiss_recovery',
   clear_failed_jobs: 'agent.approval.description.clear_failed_jobs',
   clear_debug_log: 'agent.approval.description.clear_debug_log',
   clear_strokes: 'agent.approval.description.clear_strokes',
   remove_nodes: 'agent.approval.description.remove_nodes',
+  delete_backup: 'backups.deleteWarning',
   delete_workflow: 'agent.approval.description.delete_workflow',
 };
 
 const RETIRED_AREA_TOOL = /^(video_(areas|bar)|(submit|remove)_video_bar)$/;
 
-export const getConfirmLabel = (name: string, t: Translate): string => {
+export const getConfirmLabel = (name: string, t: Translate, count = 0): string => {
+  if (name === 'delete_backup' && count > 1) return t('backups.confirmMany', { count });
   const key = CONFIRM_LABEL_KEYS[name];
   return key ? t(key) : t('agent.approval.approve');
 };
 
 export const getApprovalDescription = (name: string, count: number, t: Translate): string | null => {
+  if (name === 'delete_backup' && count > 1) return t('backups.deleteManyWarning');
   const key = DESCRIPTION_KEYS[name];
   return key ? t(key, { count }) : null;
 };
 
 export const getApprovalTitle = (name: string, t: Translate, stepCount = 0): string => {
+  if (name === 'delete_backup' && stepCount > 1) return t('backups.deleteManyTitle', { count: stepCount });
   if (name === 'run_node' && stepCount > 0) return t(stepCount === 1 ? 'agent.approval.steps.title.one' : 'agent.approval.steps.title', { count: stepCount });
   if (RETIRED_AREA_TOOL.test(name)) return t('agent.tool.promptArea');
   const key = APPROVAL_TITLE_KEYS[name];

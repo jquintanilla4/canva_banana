@@ -12,11 +12,12 @@ const IDLE_TIMEOUT_MS = 500;
 export type ThumbnailSource = Pick<CanvasImage, 'element' | 'file'>;
 export type DrawThumbnail = (element: CanvasImage['element']) => Promise<Blob | null>;
 
-type ThumbnailEntry = { url?: string; state: 'idle' | 'waiting' | 'queued' | 'ready' | 'failed'; listeners: Set<() => void> };
+type ThumbnailEntry = { bytes?: number; url?: string; state: 'idle' | 'waiting' | 'queued' | 'ready' | 'failed'; listeners: Set<() => void> };
 
 type ThumbnailCache = {
   read: (source: ThumbnailSource) => string | undefined;
   watch: (source: ThumbnailSource, listener: () => void) => () => void;
+  unusedBytes: () => number;
   release: () => void;
 };
 
@@ -97,6 +98,7 @@ export const createThumbnailCache = ({
   const finish = (entry: ThumbnailEntry, blob: Blob | null): void => {
     entry.state = blob ? 'ready' : 'failed';
     if (blob) {
+      entry.bytes = blob.size;
       entry.url = URL.createObjectURL(blob);
       recent.add(entry);
     }
@@ -150,6 +152,7 @@ export const createThumbnailCache = ({
         evictUnwatched();
       };
     },
+    unusedBytes: () => Array.from(recent).reduce((sum, entry) => sum + (entry.listeners.size ? 0 : entry.bytes ?? 0), 0),
     release: () => {
       kept = 0;
       evictUnwatched();

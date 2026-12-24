@@ -145,4 +145,56 @@ describe('cutting a video', () => {
     await expect(exportClip({ source: await writeVideo(), start: 0, output: 'video', signal: controller.signal })).rejects.toThrow('Stopped');
     expect(cancel).toHaveBeenCalled();
   });
+
+  it('holds an exclusive Web Lock for an OPFS trim temp file and releases it on dispose', async () => {
+    const heldLocks = new Set<string>();
+    const requestedLocks: string[] = [];
+    const removeEntry = vi.fn(async () => {});
+    const chunks: Uint8Array[] = [];
+    const writable = new WritableStream({
+      write(chunk: { data?: Uint8Array } | Uint8Array) {
+        const bytes = chunk instanceof Uint8Array ? chunk : chunk.data;
+        if (bytes) chunks.push(new Uint8Array(bytes));
+      },
+    });
+    const directory = {
+      getFileHandle: vi.fn(async () => ({
+        createWritable: vi.fn(async () => writable),
+        getFile: vi.fn(async () => new NodeFile(chunks, 'trim.tmp')),
+      })),
+      removeEntry,
+    };
+    const originalStorage = navigator.storage;
+    const originalLocks = (navigator as Navigator & { locks?: unknown }).locks;
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: { getDirectory: vi.fn(async () => directory) },
+    });
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: vi.fn(async (name: string, _options: unknown, callback: (lock: { name: string }) => Promise<unknown>) => {
+          requestedLocks.push(name);
+          heldLocks.add(name);
+          try {
+            return await callback({ name });
+          } finally {
+            heldLocks.delete(name);
+          }
+        }),
+      },
+    });
+    try {
+      const cut = await exportMediaClip({ source: wave(2), start: 0.5, end: 1.5, output: 'audio', signal: signal() });
+      expect(cut.name).toBe('song.v2-trimmed.wav');
+      expect(requestedLocks).toHaveLength(1);
+      expect(requestedLocks[0]).toMatch(/^canva-banana:video-trim-temp:video-trim-[0-9a-f-]+\.tmp$/i);
+      expect(heldLocks.size).toBe(0);
+      expect(removeEntry).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(navigator, 'storage', { configurable: true, value: originalStorage });
+      if (originalLocks === undefined) Reflect.deleteProperty(navigator, 'locks');
+      else Object.defineProperty(navigator, 'locks', { configurable: true, value: originalLocks });
+    }
+  });
 });

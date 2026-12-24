@@ -24,6 +24,7 @@ import type { ApprovalDetail } from '../services/canvasAgent/transcriptTypes';
 import type { useFalSettings } from './useFalSettings';
 import type { NodeEditSession } from './useNodeEditSession';
 import type { useSelectionState } from './useSelectionState';
+import { manageStorage } from '../services/storage';
 import { clearDebugLogs, getDebugLogs } from '../services/debugLog';
 import { getMediaDurationSeconds, type TranscribeItemResult } from './useItemTranscription';
 import type { SeparateItemStems } from './useStemSeparation';
@@ -94,7 +95,7 @@ export type CanvasAgentHostInput = {
     show: (note: CanvasNote) => void;
   };
   getHistoryNeighbors?: () => { undo?: AppState; redo?: AppState };
-  dismissJob: (jobId: string) => void;
+  dismissJob: (jobId: string) => Promise<boolean>;
   placeBatchImage: (batchId: string, row: FluxBatchResultRow) => Promise<boolean>;
   batchCapabilities: { batches: boolean; pickCsv: boolean };
   runInputs: AgentRunInputs;
@@ -146,7 +147,7 @@ const keepPlacedCopies = (copies: ReadonlyMap<string, readonly string[]>, images
 };
 
 const NO_CHROME_STATE: AgentChromeState = {
-  panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false, about: false },
+  panels: { notes: false, queue: false, backups: false, debug_log: false, manage_keys: false, app_icon: false, jimeng_setup: false, storage: false, about: false },
   availablePanels: [],
   blockingPanels: [],
   presentation: false,
@@ -557,6 +558,9 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     saveSnapshotNow: async () => latest.current.files ? latest.current.files.saveNow() : { status: 'no_target' },
     exportSnapshot: async () => latest.current.files ? latest.current.files.exportSnapshot() : { status: 'failed' },
     setAutosave: enabled => latest.current.files?.setAutosave(enabled),
+    deleteBackups: async backups => latest.current.files?.deleteBackups(backups) ?? {
+      deletedIds: [], changedIds: [], failedIds: backups.map(backup => backup.id),
+    },
     listBackups: async () => latest.current.files ? latest.current.files.listBackups() : [],
     saveSafetyBackup: async keepIds => {
       if (!latest.current.files) throw new Error('Backups are unavailable.');
@@ -582,7 +586,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
     renderSeedanceDraft: async (id, resolution, observer) => {
       await latest.current.renderSeedanceDraft?.(id, resolution, jobTracker.wrap(observer));
     },
-    dismissJobs: jobIds => jobIds.forEach(jobId => latest.current.dismissJob(jobId)),
+    dismissJob: jobId => latest.current.dismissJob(jobId),
     getBatchCapabilities: () => latest.current.batchCapabilities,
     placeBatchImage: (batchId, row) => latest.current.placeBatchImage(batchId, row),
     setLastFrame: id => {
@@ -604,6 +608,7 @@ export const useCanvasAgentHost = (input: CanvasAgentHostInput): CanvasAgentHost
       const { modelControls, t, locale } = latest.current;
       return scrubDetails(modelNamesOf(latest.current), [...describeRunInputs(latest.current), ...describeSettingsForDisplay(modelControls, t, locale)]);
     },
+    manageStorage,
     getDebugLogEntries: getDebugLogs,
     openDebugLog: view => latest.current.openDebugLog(view),
     clearDebugLog: clearDebugLogs,
