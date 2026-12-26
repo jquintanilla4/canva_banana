@@ -6,7 +6,7 @@ A team of 6 to 15 creatives works in one project at the same time, in the canvas
 
 - **Branch.** `feat/multiplayer`, cut from `codex/canvas-agent` at `9e518e1`.
 - **Status.** Planned on 26 December 2026. Yjs and Hocuspocus were [checked again](#why-yjs-and-hocuspocus) the same day with small local scripts. Nothing is built.
-- **Next action.** Run the two tests, [T1](#t1-sync) and [T2](#t2-files). They are throwaway code. No milestone starts until both have a result, because the choice to keep media off the cloud depends on T2.
+- **Next action.** Run the two tests, [T1](#t1-sync) and [T2](#t2-files). They are throwaway code. Nobody else is available to test over the holidays, so both start with [simulated teammates](#simulated-teammates). M0 to M2 can start once T1 passes, because they do not depend on how files travel. M6 waits for T2 on real networks.
 - **Baseline.** Not measured yet. M0 records test, lint and type check results before any change.
 - **House rules.** Follow [AGENTS.md](../AGENTS.md): no code comments, stable translation keys in every locale, all three views, and no paid generation without the owner's approval.
 - **Paths.** Unless a path starts with `apps/`, `packages/` or `docs/`, it is relative to `packages/workspace/src/`.
@@ -275,6 +275,19 @@ Hocuspocus confirms an edit when it arrives, but by default saves the whole docu
 
 Both live outside the app, in a temporary folder, with sample files. They make no paid requests.
 
+### Simulated teammates
+
+One person runs both tests for now.
+
+| Real situation | How it is simulated | What it cannot show |
+| --- | --- | --- |
+| Teammates in other cities | Scripts on small exe.dev servers in other regions, connecting to the sync server over the real internet | Home and office internet, which is slower and less steady than a data centre |
+| Slow or spotty internet | A small proxy on the Mac that adds delay, limits speed and cuts connections | Every way a real network misbehaves |
+| Several people on one project | Separate app windows and scripts, each with its own data folder and identity | How it feels to work together |
+| Home and office routers that block direct connections | Virtual networks on one Linux machine, including the strict router types | How common each type is among real teams |
+
+Simulation can show that the design is wrong. It cannot show how often direct connections work for real teams, so that number stays open until real people test.
+
 ### T1: Sync
 
 **Setup.** A Hocuspocus server on exe.dev, and small windows showing a document with 1,000 items, 300 nodes and 2,000 strokes.
@@ -285,7 +298,8 @@ Both live outside the app, in a temporary folder, with sample files. They make n
 | Ana undoes after Ben edits | Only Ana's change is undone |
 | Ana deletes and undoes while Ben edits | Every window ends the same |
 | One window works offline for an hour, then reconnects | Merges with nothing lost |
-| 15 connections with moving cursors | A move shows within 200 ms for people in the server's region |
+| 15 connections with moving cursors, from two or three regions | A move shows within 200 ms for people in the server's region. Record the other regions. |
+| The same with added delay, low speed and repeated cuts | Slower, but every window ends the same and nothing is lost |
 | Connections stay open for 8 hours through exe.dev | Drops recover without help within 10 seconds |
 | The server is killed during edits, and again just after the last person leaves | No edit shown as saved is lost |
 | Two people add the first result to the same node at once | Both results stay |
@@ -293,13 +307,15 @@ Both live outside the app, in a temporary folder, with sample files. They make n
 
 ### T2: Files
 
-**Setup.** The real Electron version, on at least three computers and two networks, on Mac and Windows. Include an office or hotel network, and any country where teams work. Mainland China needs its own test.
+**Part 1, simulated, now.** The real Electron version in several windows on one Mac, plus virtual networks with different router types. This covers every check below except how often real networks connect directly. Speeds are measured against the simulated limits.
+
+**Part 2, real, when people are available.** At least three computers and two networks, on Mac and Windows. Include an office or hotel network, and any country where teams work. Mainland China needs its own test. A phone hotspot counts as a second network.
 
 Compare plain WebRTC with WebTorrent, using files of 10 MB, 500 MB and 4 GB.
 
 | Check | Pass |
 | --- | --- |
-| Direct connection between each pair of networks | Record how often it works. Below 90%, add a relay to the plan. |
+| Direct connection between each pair of networks | Part 1: works or fails as expected for each router type, and says so clearly. Part 2: record how often it works. Below 90%, add a relay to the plan. |
 | 500 MB to one person | At least 70% of the sender's upload speed |
 | 500 MB to four people | The sender uploads less than twice the file size |
 | Connection lost halfway | Continues without starting over |
@@ -319,7 +335,7 @@ Each one ends with a working app, passing tests, and a try in all three views.
 - [ ] **M3: Media.** Local store, fingerprints, kept links, and the downloading and missing states.
 - [ ] **M4: Server and joining.** `apps/sync-server`, create, invite, join, reset, offline and reconnect.
 - [ ] **M5: Working together.** Cursors, names, selections and live drags in all three views.
-- [ ] **M6: File transfer.** The design chosen by T2, the "only on this computer" warning, and speed limits.
+- [ ] **M6: File transfer.** Starts after T2 part 2. The design chosen by T2, the "only on this computer" warning, and speed limits.
 - [ ] **M7: Generating together.** Claims, shared progress, Run all, and interrupted runs.
 - [ ] **M8: Convert, export and assistant.** Team projects from existing files, saving a team project as a file, and the assistant's tools.
 - [ ] **M9: Trial.** A real team uses it for a week. Restore the server from a backup. Fix what they find.
@@ -344,6 +360,7 @@ If accounts, billing or team dashboards come later, a database such as Convex co
 | Risk | What we do |
 | --- | --- |
 | Direct connections fail too often | T2 measures it. Teammates pass files on, and a relay can be added. |
+| Simulated tests look better than real use | T2 part 2 before M6, and a real team in M9 |
 | A file exists on one computer that is offline or lost | Save on arrival, warn early, and suggest leaving one computer on |
 | Undo changes break the solo app | M1 and M2 keep the current undo tests and add new ones before switching |
 | Two people pay for the same run | The server gives out claims |
