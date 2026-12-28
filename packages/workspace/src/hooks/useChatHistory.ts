@@ -17,6 +17,7 @@ export type ConversationUpdate = {
   model: CanvasAgentModelId;
   entries?: ChatTranscriptEntry[];
   autoApprove?: boolean;
+  skillsEnabled?: boolean;
   blindTestKey: string | null;
 };
 
@@ -68,12 +69,14 @@ const applyConversationUpdate = (
       updatedAt: now,
       ...entries,
       ...(update.autoApprove ? { autoApprove: true } : {}),
+      ...(update.skillsEnabled ? { skillsEnabled: true } : {}),
       ...(update.blindTestKey ? { blindTestKey: update.blindTestKey } : {}),
     }, ...previous];
   }
   const prev = previous[existingIndex];
-  const { entries: _staleEntries, autoApprove: previousAutoApprove, blindTestKey: _previousBlindTestKey, ...rest } = prev;
+  const { entries: _staleEntries, autoApprove: previousAutoApprove, skillsEnabled: previousSkillsEnabled, blindTestKey: _previousBlindTestKey, ...rest } = prev;
   const autoApprove = update.autoApprove ?? previousAutoApprove;
+  const skillsEnabled = update.skillsEnabled ?? previousSkillsEnabled;
   const updated: ChatConversation = {
     ...rest,
     title: prev.titleCustomized ? prev.title : deriveConversationTitle(update.messages),
@@ -82,6 +85,7 @@ const applyConversationUpdate = (
     updatedAt: now,
     ...entries,
     ...(autoApprove ? { autoApprove: true } : {}),
+    ...(skillsEnabled ? { skillsEnabled: true } : {}),
     ...(update.blindTestKey ? { blindTestKey: update.blindTestKey } : {}),
   };
   return [updated, ...previous.filter((_, index) => index !== existingIndex)];

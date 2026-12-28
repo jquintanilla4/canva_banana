@@ -22,6 +22,7 @@ export type ChatConversation = {
   titleCustomized?: boolean; // true => user renamed the chat; suppress title auto-derivation.
   entries?: ChatTranscriptEntry[];
   autoApprove?: boolean;
+  skillsEnabled?: boolean;
   blindTestKey?: string;
 };
 
@@ -157,6 +158,9 @@ const normalizeConversation = (value: unknown): ChatConversation | null => {
   }
   if (value.autoApprove === true) {
     conversation.autoApprove = true;
+  }
+  if (value.skillsEnabled === true) {
+    conversation.skillsEnabled = true;
   }
   if (typeof value.blindTestKey === 'string' && value.blindTestKey) {
     conversation.blindTestKey = value.blindTestKey;

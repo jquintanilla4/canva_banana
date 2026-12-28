@@ -1,10 +1,12 @@
 import { Agent, type AgentMessage, type AgentTool, type PrepareNextTurnContext, type StreamFn } from '@earendil-works/pi-agent-core';
-import type { Api, AssistantMessage, Model, UserMessage } from '@earendil-works/pi-ai';
+import { toToolDeclaration, type Api, type AssistantMessage, type Model, type UserMessage } from '@earendil-works/pi-ai';
 import { addReplyLanguage } from './replyLanguage';
+import { applyInvokedPromptSkills, buildPromptSkillsSystemNote, isPromptSkillNamed, type PromptSkill } from './promptSkills';
 import { CANVAS_AGENT_SYSTEM_PROMPT } from './systemPrompt';
 import type { ChatTextMessage } from './transcriptTypes';
 import { groupOfTool, LOAD_TOOLS_NAME, TOOL_GROUP_NAMES } from './tools/toolGroups';
 import { createLoadToolsSpec } from './tools/loadTools';
+import { createLoadPromptSkillSpec } from './tools/loadPromptSkill';
 import { toAgentTool, type AgentToolContext } from './tools/defineTool';
 
 export const MAX_TOOL_CALLS_PER_MESSAGE = 24;
@@ -21,6 +23,7 @@ export type CanvasAgentRuntime = {
   agent: Agent;
   resetToolBudget: () => void;
   getLoadedGroups: () => string[];
+  setSkillsEnabled: (enabled: boolean) => void;
 };
 
 export type CanvasAgentToolLoadout = {
@@ -180,7 +183,11 @@ export const clampContextText = (messages: AgentMessage[], maxChars = MAX_CONTEX
 export const prepareAgentContext = (
   messages: AgentMessage[],
   trim: (messages: AgentMessage[]) => AgentMessage[] = trimAgentContext,
-) => addReplyLanguage(clampContextText(limitContextImages(trim(messages))));
+  skills?: ReadonlySet<PromptSkill>,
+) => {
+  const prepared = addReplyLanguage(clampContextText(limitContextImages(trim(messages))));
+  return skills ? applyInvokedPromptSkills(prepared, skills, MAX_CONTEXT_TEXT_CHARS) : prepared;
+};
 
 export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, loadedGroups = [], history = [], sessionId }: CanvasAgentToolLoadout & {
   model: Model<Api>;
@@ -190,6 +197,7 @@ export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, load
 }): CanvasAgentRuntime => {
   let calls = 0;
   let loads = 0;
+  let promptSkills: Set<PromptSkill> | undefined;
   const trimContext = createContextTrimmer();
   const loaded = new Set(loadedGroups.filter(group => TOOL_GROUP_NAMES.includes(group)));
   const loadedInOrder = () => TOOL_GROUP_NAMES.filter(group => loaded.has(group));
@@ -207,13 +215,23 @@ export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, load
       tools: groups.flatMap(group => (groupTools[group] ?? []).map(tool => tool.name)),
     };
   }), () => ({}) as AgentToolContext) as unknown as AgentTool;
-  const activeTools = (): AgentTool[] => [...coreTools, loadTool, ...loadedInOrder().flatMap(group => groupTools[group] ?? [])];
+  const promptSkillTool = toAgentTool(createLoadPromptSkillSpec(skill => {
+    if (!promptSkills || !isPromptSkillNamed(agent.state.messages, skill)) return false;
+    promptSkills.add(skill);
+    return true;
+  }), () => ({}) as AgentToolContext) as unknown as AgentTool;
+  const activeTools = (): AgentTool[] => [
+    ...coreTools,
+    loadTool,
+    ...(promptSkills ? [promptSkillTool] : []),
+    ...loadedInOrder().flatMap(group => groupTools[group] ?? []),
+  ];
   const agent = new Agent({
     initialState: { model, systemPrompt: CANVAS_AGENT_SYSTEM_PROMPT, tools: activeTools(), messages: history, thinkingLevel: 'off' },
     streamFn,
     sessionId,
     toolExecution: 'sequential',
-    transformContext: async messages => prepareAgentContext(messages, trimContext),
+    transformContext: async messages => prepareAgentContext(messages, trimContext, promptSkills),
     finishTurn: turn => {
       calls += turn.toolResults.filter(result => result.isError && !turn.context.tools?.some(tool => tool.name === result.toolName)).length;
       return calls > MAX_TOOL_CALLS_PER_MESSAGE + 1 ? { action: 'end' } : undefined;
@@ -240,5 +258,24 @@ export const createCanvasAgent = ({ model, streamFn, coreTools, groupTools, load
       };
     },
   });
-  return { agent, resetToolBudget: () => { calls = 0; loads = 0; }, getLoadedGroups: loadedInOrder };
+  agent.subscribe(event => {
+    if (event.type === 'agent_start') promptSkills?.clear();
+  });
+  const setSkillsEnabled = (enabled: boolean) => {
+    if (Boolean(promptSkills) === enabled) return;
+    promptSkills = enabled ? new Set() : undefined;
+    agent.state.tools = activeTools();
+    const [system, ...history] = agent.state.messages;
+    if (system.role !== 'system') return;
+    const toolsAdded = (system.toolsAdded ?? []).filter(tool => tool.name !== promptSkillTool.name);
+    if (enabled) toolsAdded.push(toToolDeclaration(promptSkillTool));
+    const content = enabled ? `${CANVAS_AGENT_SYSTEM_PROMPT}\n\n${buildPromptSkillsSystemNote()}` : CANVAS_AGENT_SYSTEM_PROMPT;
+    agent.state.messages = [{ ...system, content, toolsAdded }, ...history];
+  };
+  return {
+    agent,
+    resetToolBudget: () => { calls = 0; loads = 0; },
+    getLoadedGroups: loadedInOrder,
+    setSkillsEnabled,
+  };
 };

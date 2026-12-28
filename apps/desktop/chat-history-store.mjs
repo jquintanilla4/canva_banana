@@ -94,6 +94,9 @@ const normalizeConversation = (value) => {
   if (value.autoApprove === true) {
     conversation.autoApprove = true;
   }
+  if (value.skillsEnabled === true) {
+    conversation.skillsEnabled = true;
+  }
   return conversation;
 };
 

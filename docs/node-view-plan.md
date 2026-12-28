@@ -527,7 +527,7 @@ Each of these stays an item action, an edit session or a canvas control.
 | CSV batch results | Placed items appear as derived nodes with no extra work | `useFluxBatchCanvasPlacement` | M4 ✓ |
 | Notes pane | See [Notes](#notes) | | M4 ✓, M7 ✓ |
 | Write with AI | Workflow step in node and split views | Choose OpenRouter, direct DeepSeek Flash or a ChatGPT model per node. ChatGPT shares the desktop assistant sign-in and is disabled when signed out. The assistant can list writing models by provider, create, edit and run these nodes from any view. | M10 ✓ |
-| Assistant pane | See [Assistant](#assistant) | The same assistant provider and model picker works in every view and either split pane. Users can choose OpenRouter or direct DeepSeek Flash on desktop and web. Desktop users can also sign in with ChatGPT in the pane or Manage Keys. Only the user handles authentication. The AI text node saves its own provider and model. | M4 onward ✓ |
+| Assistant pane | See [Assistant](#assistant) | The same assistant provider, model picker, and opt-in prompting Skills toggle (`$kling-4.5`, `$seedance-2.5`, `$seedance-2.6`, `$happywan`, hidden in blind test) work in every view and either split pane. Users can choose OpenRouter or direct DeepSeek Flash on desktop and web. Desktop users can also sign in with ChatGPT in the pane or Manage Keys. Only the user handles authentication. The AI text node saves its own provider and model. | M4 onward ✓ |
 
 ### Deferred rows
 

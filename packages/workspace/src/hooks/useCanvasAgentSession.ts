@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { createConversationId, type ChatConversation } from '../services/chatHistoryService';
-import { DEFAULT_CANVAS_AGENT_MODEL_ID, type CanvasAgentModelId } from '../services/openRouterChatService';
+import type { CanvasAgentModelId } from '../services/openRouterChatService';
 import { readAssistantModel } from '../services/canvasAgent/assistantPreference';
 import { getCanvasAgentModel } from '../services/canvasAgent/agentModel';
 import { applyAgentEvent, interruptRunningTools, type AgentEventState } from '../services/canvasAgent/agentEvents';
@@ -24,7 +24,6 @@ import { useChatGPT } from './useChatGPT';
 import type { ChatHistory } from './useChatHistory';
 
 const MAX_CACHED_RUNTIMES = 8;
-const DEFAULT_MODEL: CanvasAgentModelId = DEFAULT_CANVAS_AGENT_MODEL_ID;
 
 export type CanvasAgentSessionMessages = {
   stopped: string;
@@ -52,7 +51,14 @@ type ActiveRun = {
   stopped: boolean;
 };
 
-type ConversationSettings = { model: CanvasAgentModelId; autoApprove: boolean; blindTestKey: string | null };
+type ConversationPreferences = { model: CanvasAgentModelId; autoApprove: boolean; skillsEnabled: boolean };
+type ConversationSettings = ConversationPreferences & { blindTestKey: string | null };
+
+const preferencesFor = (model: CanvasAgentModelId, conversation?: ChatConversation): ConversationPreferences => ({
+  model,
+  autoApprove: conversation?.autoApprove === true,
+  skillsEnabled: conversation?.skillsEnabled === true,
+});
 
 export const isHiddenByBlindTest = (conversation: ChatConversation, blindTestKey: string | null) => (
   blindTestKey !== null && conversation.blindTestKey !== blindTestKey
@@ -79,16 +85,14 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [entries, setEntries] = useState<ChatTranscriptEntry[]>([]);
   const [streamingText, setStreamingText] = useState('');
-  const [model, setModel] = useState<CanvasAgentModelId>(() => readAssistantModel());
-  const [autoApprove, setAutoApproveState] = useState(false);
+  const [preferences, setPreferences] = useState(() => preferencesFor(readAssistantModel()));
+  const preferencesRef = useRef(preferences);
   const [runningConversationId, setRunningConversationId] = useState<string | null>(null);
   const activeIdRef = useRef<string | null>(null);
   const entriesRef = useRef<ChatTranscriptEntry[]>([]);
-  const modelRef = useRef(model);
-  const autoApproveRef = useRef(autoApprove);
   const runtimesRef = useRef(new Map<string, CanvasAgentRuntime>());
   const runRef = useRef<ActiveRun | null>(null);
-  const runSettingsRef = useRef<ConversationSettings>({ model: DEFAULT_MODEL, autoApprove: false, blindTestKey: null });
+  const runSettingsRef = useRef<ConversationSettings>({ ...preferences, blindTestKey });
   const blindTestKeyRef = useRef(blindTestKey);
   const startingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -96,7 +100,6 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
   const [csv] = useState(createCsvAttachmentStore);
   useLayoutEffect(() => {
     latest.current = { host, history, toolSpecs, createStreamFn, messages };
-    modelRef.current = model;
   });
 
   const showEntries = useCallback((next: ChatTranscriptEntry[]) => {
@@ -111,6 +114,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       model: settings.model,
       entries: capped,
       autoApprove: settings.autoApprove,
+      skillsEnabled: settings.skillsEnabled,
       blindTestKey: settings.blindTestKey,
     });
   }, []);
@@ -146,7 +150,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       runtimesRef.current.set(conversationId, cached);
       return cached;
     }
-    const agentModel = getCanvasAgentModel(modelRef.current);
+    const agentModel = getCanvasAgentModel(preferencesRef.current.model);
     const runtime = createCanvasAgent({
       model: agentModel,
       streamFn: latest.current.createStreamFn(),
@@ -196,7 +200,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     }
     const conversationId = activeIdRef.current ?? createConversationId();
     const clearGeneration = latest.current.history.getClearGeneration();
-    runSettingsRef.current = { model: modelRef.current, autoApprove: autoApproveRef.current, blindTestKey: blindTestKeyRef.current };
+    runSettingsRef.current = { ...preferencesRef.current, blindTestKey: blindTestKeyRef.current };
     const persistRun = (nextEntries: ChatTranscriptEntry[]) => {
       if (mountedRef.current && latest.current.history.getClearGeneration() === clearGeneration) persist(conversationId, nextEntries, runSettingsRef.current);
     };
@@ -206,7 +210,8 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
       setActiveConversationId(conversationId);
     }
     const runtime = getRuntime(conversationId, entriesRef.current);
-    runtime.agent.state.model = getCanvasAgentModel(modelRef.current, accountId);
+    runtime.agent.state.model = getCanvasAgentModel(preferencesRef.current.model, accountId);
+    runtime.setSkillsEnabled(runSettingsRef.current.skillsEnabled);
     runtime.resetToolBudget();
     let state: AgentEventState = {
       entries: [...entriesRef.current, { kind: 'user', id: createConversationId(), text: content }],
@@ -265,24 +270,25 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     runRef.current?.approvals.decide(requestId, decision) ?? false
   ), []);
 
-  const setAutoApprove = useCallback((value: boolean) => {
-    autoApproveRef.current = value;
-    setAutoApproveState(value);
+  const applyPreferences = useCallback((next: ConversationPreferences) => {
+    const value = blindTestKeyRef.current === null ? next : { ...next, skillsEnabled: false };
+    preferencesRef.current = value;
+    setPreferences(value);
+    return value;
+  }, []);
+
+  const updatePreferences = useCallback((change: Partial<ConversationPreferences>) => {
+    const next = applyPreferences({ ...preferencesRef.current, ...change });
     const conversationId = activeIdRef.current;
-    if (runRef.current && runRef.current.conversationId === conversationId) runSettingsRef.current = { ...runSettingsRef.current, autoApprove: value };
-    if (conversationId && entriesRef.current.length > 0) persist(conversationId, entriesRef.current, { model: modelRef.current, autoApprove: value, blindTestKey: blindTestKeyRef.current });
-  }, [persist]);
+    if (!conversationId) return;
+    const settings = { ...next, blindTestKey: blindTestKeyRef.current };
+    if (runRef.current?.conversationId === conversationId) runSettingsRef.current = settings;
+    if (!('model' in change) && entriesRef.current.length > 0) persist(conversationId, entriesRef.current, settings);
+  }, [applyPreferences, persist]);
 
-  const chooseModel = useCallback((value: CanvasAgentModelId) => {
-    modelRef.current = value;
-    setModel(value);
-    if (runRef.current && runRef.current.conversationId === activeIdRef.current) runSettingsRef.current = { ...runSettingsRef.current, model: value };
-  }, []);
-
-  const applyConversationAutoApprove = useCallback((value: boolean) => {
-    autoApproveRef.current = value;
-    setAutoApproveState(value);
-  }, []);
+  const setAutoApprove = useCallback((autoApprove: boolean) => updatePreferences({ autoApprove }), [updatePreferences]);
+  const setSkillsEnabled = useCallback((skillsEnabled: boolean) => updatePreferences({ skillsEnabled }), [updatePreferences]);
+  const chooseModel = useCallback((model: CanvasAgentModelId) => updatePreferences({ model }), [updatePreferences]);
 
   const leaveConversation = useCallback(() => {
     stop();
@@ -295,9 +301,9 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     csv.set(null);
     activeIdRef.current = null;
     setActiveConversationId(null);
-    applyConversationAutoApprove(false);
+    applyPreferences(preferencesFor(preferencesRef.current.model));
     showEntries([]);
-  }, [applyConversationAutoApprove, csv, leaveConversation, showEntries]);
+  }, [applyPreferences, csv, leaveConversation, showEntries]);
 
   const openConversation = useCallback((conversation: ChatConversation) => {
     if (conversation.id === activeIdRef.current || isHiddenByBlindTest(conversation, blindTestKeyRef.current)) return;
@@ -306,10 +312,9 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     latest.current.history.restoreDeleted(conversation.id);
     activeIdRef.current = conversation.id;
     setActiveConversationId(conversation.id);
-    setModel(conversation.model);
-    applyConversationAutoApprove(conversation.autoApprove === true);
+    applyPreferences(preferencesFor(conversation.model, conversation));
     showEntries(conversation.entries ?? entriesFromLegacyMessages(conversation.messages, createConversationId));
-  }, [applyConversationAutoApprove, csv, leaveConversation, showEntries]);
+  }, [applyPreferences, csv, leaveConversation, showEntries]);
 
   useLayoutEffect(() => {
     const previous = blindTestKeyRef.current;
@@ -334,10 +339,10 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     runtimesRef.current.clear();
     activeIdRef.current = null;
     setActiveConversationId(null);
-    applyConversationAutoApprove(false);
+    applyPreferences(preferencesFor(preferencesRef.current.model));
     setStreamingText('');
     showEntries([]);
-  }, [applyConversationAutoApprove, csv, showEntries, stop]);
+  }, [applyPreferences, csv, showEntries, stop]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -353,10 +358,10 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     activeConversationId,
     entries,
     streamingText,
-    model,
+    ...preferences,
     setModel: chooseModel,
-    autoApprove,
     setAutoApprove,
+    setSkillsEnabled,
     isRunning,
     isActiveRunning: isRunning && runningConversationId === activeConversationId,
     send,
@@ -367,7 +372,7 @@ export const useCanvasAgentSession = ({ host, history, toolSpecs, createStreamFn
     openConversation,
     deleteConversation,
     resetAll,
-  }), [activeConversationId, autoApprove, chooseModel, csv, decideApproval, deleteConversation, entries, isRunning, model, openConversation, resetAll, runningConversationId, send, setAutoApprove, startNewChat, stop, streamingText]);
+  }), [activeConversationId, chooseModel, csv, decideApproval, deleteConversation, entries, isRunning, openConversation, preferences, resetAll, runningConversationId, send, setAutoApprove, setSkillsEnabled, startNewChat, stop, streamingText]);
 };
 
 export type CanvasAgentSession = ReturnType<typeof useCanvasAgentSession>;

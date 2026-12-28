@@ -1,3 +1,5 @@
+import { contentText } from '@earendil-works/pi-ai';
+import { appendUserNote } from './appendUserNote';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 
 const HAN = /\p{Script=Han}/gu;
@@ -25,26 +27,14 @@ export const detectReplyLanguage = (text: string): ReplyLanguage | null => {
   return kana > 0 ? 'Japanese' : 'Chinese';
 };
 
-const textOf = (content: unknown): string => {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content.map(part => (typeof part?.text === 'string' ? part.text : '')).join('\n');
-};
-
-const withNote = (message: AgentMessage, note: string): AgentMessage => {
-  if (!('content' in message)) return message;
-  const content = typeof message.content === 'string' ? `${message.content}\n\n${note}` : [...(message.content as unknown[]), { type: 'text', text: note }];
-  return { ...message, content } as AgentMessage;
-};
-
 export const addReplyLanguage = (messages: AgentMessage[]): AgentMessage[] => {
   let changed = false;
   const annotated = messages.map(entry => {
-    if (entry.role !== 'user' || !('content' in entry)) return entry;
-    const language = detectReplyLanguage(textOf(entry.content));
+    if (entry.role !== 'user') return entry;
+    const language = detectReplyLanguage(contentText(entry.content));
     if (!language) return entry;
     changed = true;
-    return withNote(entry, LANGUAGE_NOTES[language]);
+    return appendUserNote(entry, LANGUAGE_NOTES[language]);
   });
   return changed ? annotated : messages;
 };

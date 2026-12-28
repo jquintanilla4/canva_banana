@@ -131,12 +131,15 @@ describe('chat-history-store', () => {
 
     await store.save({
       revision: 0,
-      conversations: [conversation('agent', { entries, autoApprove: true }), conversation('legacy', { autoApprove: 'yes' })],
+      conversations: [conversation('agent', { entries, autoApprove: true, skillsEnabled: true }), conversation('legacy', { autoApprove: 'yes', skillsEnabled: 'yes' })],
       folders: [],
     });
 
     const parsed = JSON.parse(await readFile(historyPath, 'utf8'));
     expect(parsed.conversations[0].autoApprove).toBe(true);
+    const { conversations } = await store.read();
+    expect(conversations[0].skillsEnabled).toBe(true);
+    expect(conversations[1].skillsEnabled).toBeUndefined();
     expect(parsed.conversations[0].entries).toHaveLength(CHAT_HISTORY_LIMITS.entriesPerConversation);
     expect(parsed.conversations[0].entries.some(entry => entry.id === 'big' || entry.kind === 'unknown')).toBe(false);
     expect(parsed.conversations[0].messages).toEqual([{ role: 'user', content: 'hello agent' }]);

@@ -2,6 +2,8 @@ import React, { useCallback, useLayoutEffect, useRef } from 'react';
 import { useLocale } from '../../localization/LocaleProvider';
 import { LayerUpIcon, StopIcon } from '../Icons';
 import { resizeTextareaToContent } from '../../utils/textareaAutosize';
+import { usePromptSkillAutocomplete } from './usePromptSkillAutocomplete';
+import { PromptSkillsMenu } from './PromptSkillsBar';
 
 type ChatComposerProps = {
   draft: string;
@@ -10,6 +12,7 @@ type ChatComposerProps = {
   onStop: () => void;
   isRunning: boolean;
   disabled?: boolean;
+  skillsEnabled?: boolean;
   maxHeight: number;
   children?: React.ReactNode;
   accessory?: React.ReactNode;
@@ -18,9 +21,22 @@ type ChatComposerProps = {
 
 const ACTION_BUTTON_CLASS = 'absolute bottom-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-full text-white transition-colors disabled:cursor-not-allowed disabled:bg-gray-600';
 
-export const ChatComposer: React.FC<ChatComposerProps> = ({ draft, onDraftChange, onSubmit, onStop, isRunning, disabled = false, maxHeight, children, accessory, onDropFiles }) => {
+export const ChatComposer: React.FC<ChatComposerProps> = ({
+  draft,
+  onDraftChange,
+  onSubmit,
+  onStop,
+  isRunning,
+  disabled = false,
+  skillsEnabled = false,
+  maxHeight,
+  children,
+  accessory,
+  onDropFiles,
+}) => {
   const { t } = useLocale();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { input, menu } = usePromptSkillAutocomplete(textareaRef, draft, onDraftChange, skillsEnabled && !disabled && !isRunning);
 
   const resize = useCallback(() => {
     if (textareaRef.current) resizeTextareaToContent(textareaRef.current, maxHeight);
@@ -44,12 +60,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({ draft, onDraftChange
       }}
     >
       {children}
+      {menu && <PromptSkillsMenu {...menu} />}
       <textarea
         ref={textareaRef}
         value={draft}
-        onChange={event => onDraftChange(event.target.value)}
+        {...input}
         onKeyDown={event => {
           if (event.nativeEvent.isComposing) return;
+          input.onKeyDown(event);
+          if (event.defaultPrevented) return;
           if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();

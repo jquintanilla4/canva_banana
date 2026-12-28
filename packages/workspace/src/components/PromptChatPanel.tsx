@@ -17,6 +17,7 @@ import { ChatAnnouncer } from './chat/ChatAnnouncer';
 import { ChatTranscript, type TranscriptActions } from './chat/ChatTranscript';
 import { ChatComposer } from './chat/ChatComposer';
 import { CsvAttachButton, CsvChip, useCsvAttachment } from './chat/CsvAttachment';
+import { SkillsCheckbox } from './chat/PromptSkillsBar';
 import { createBatchCardActions } from './chat/batchCardActions';
 import { OVERLAY_LAYER_CLASS_NAMES } from '../utils/overlayLayers';
 import {
@@ -51,7 +52,7 @@ const AutoApproveSwitch: React.FC<{ checked: boolean; onChange: (value: boolean)
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       title={t('chat.autoApproveHint')}
-      className={`ml-auto flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition-colors ${checked ? 'text-amber-100' : 'text-gray-400 hover:text-gray-200'}`}
+      className={`flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors ${checked ? 'text-amber-100' : 'text-gray-400 hover:text-gray-200'}`}
     >
       <span aria-hidden="true" className={`relative h-3.5 w-6 rounded-full transition-colors ${checked ? 'bg-amber-400/80' : 'bg-white/15'}`}>
         <span className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-[left] ${checked ? 'left-3' : 'left-0.5'}`} />
@@ -63,7 +64,10 @@ const AutoApproveSwitch: React.FC<{ checked: boolean; onChange: (value: boolean)
 
 export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSuppressed = false, onToggle, agentHost, blindTestKey = null }) => {
   const { t } = useLocale();
-  const [draft, setDraft] = useState('');
+  const [regularDraft, setRegularDraft] = useState('');
+  const [blindDraft, setBlindDraft] = useState('');
+  const draft = blindTestKey === null ? regularDraft : blindDraft;
+  const setDraft = blindTestKey === null ? setRegularDraft : setBlindDraft;
   const [error, setError] = useState<string | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [panelHeight, setPanelHeight] = useState(0);
@@ -71,9 +75,16 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
   const transcriptRef = useRef<HTMLDivElement>(null);
   const resetSessionRef = useRef<() => void>(() => {});
 
+  useLayoutEffect(() => {
+    if (blindTestKey === null && blindDraft.trim()) setRegularDraft(blindDraft);
+    setBlindDraft('');
+    setError(null);
+  }, [blindTestKey]);
+
   const handleHistoryCleared = useCallback(() => {
     resetSessionRef.current();
-    setDraft('');
+    setRegularDraft('');
+    setBlindDraft('');
     setError(null);
   }, []);
   const history = useChatHistory({ onCleared: handleHistoryCleared, defaultFolderName: t('chat.newFolder') });
@@ -214,7 +225,12 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
                 <PlusIcon className="h-3.5 w-3.5" />
                 {t('chat.newChat')}
               </button>
-              <AutoApproveSwitch checked={session.autoApprove} onChange={session.setAutoApprove} />
+              <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                {blindTestKey === null && (
+                  <SkillsCheckbox checked={session.skillsEnabled} onChange={session.setSkillsEnabled} />
+                )}
+                <AutoApproveSwitch checked={session.autoApprove} onChange={session.setAutoApprove} />
+              </div>
             </header>
             {!isHistoryOpen && (
               <>
@@ -272,6 +288,7 @@ export const PromptChatPanel: React.FC<PromptChatPanelProps> = ({ isOpen, isSupp
                   {error && <p className="mb-2 rounded-md border border-red-300/25 bg-red-400/10 px-3 py-2 text-xs text-red-100">{error}</p>}
                   <ChatComposer
                     disabled={!assistant.canSend}
+                    skillsEnabled={blindTestKey === null && session.skillsEnabled}
                     accessory={csvEnabled ? <CsvAttachButton csv={csv} disabled={session.isActiveRunning} /> : undefined}
                     onDropFiles={csvEnabled ? csv.attachFiles : undefined}
                     draft={draft}
