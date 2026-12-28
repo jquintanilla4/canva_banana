@@ -2,9 +2,11 @@ import { isGifImage } from './gifMedia';
 import { preservesOriginalImage } from './stillImagePolicy';
 import type { CanvasImage } from '../types';
 import { getNaturalSize, loadMediaFromBlob } from './mediaService';
+import { registerImageElementSourceFile } from './imageSourceRegistry';
 import { ensureRealSnapshotFile } from './snapshotService';
 import { decodeSvgBytes, isSvgImage, normalizeImageFile, parseSvg, readBlobBytes, SVG_MIME_TYPE } from './svgMedia';
 import { removeBackground as removeFalBackground } from './falService';
+import { getFalUploadCache, seedFalUploadedUrl } from './fal/uploadCache';
 import { getTurnMatrix, isQuarterTurn, resolveRotatedSize, type RotateOptions } from './nodeGraph/toolGeometry';
 
 export type RasterImageExportFormat = 'image/png' | 'image/jpeg' | 'image/webp';
@@ -209,6 +211,7 @@ export const resizeCanvasImage = async (
   const baseName = img.file?.name?.replace(/\.[^.]+$/, '') || 'image';
   const extension = RESIZE_EXTENSIONS.find(([fragment]) => blob.type.includes(fragment))?.[1] ?? '.png';
   const resizedFile = new File([blob], `${baseName}-resized${extension}`, { type: blob.type });
+  registerImageElementSourceFile(element, resizedFile);
   return {
     ...img,
     element,
@@ -283,12 +286,22 @@ const placeBackgroundResult = (source: CanvasImage, result: CanvasImage, placeme
 
 export const removeImageBackground = async (image: CanvasImage, placement: BackgroundPlacement): Promise<BackgroundResult> => {
   if (image.mediaType !== 'image' || !(image.element instanceof HTMLImageElement)) throw new Error('Background removal is only available for images.');
-  const { imageBase64 } = await removeFalBackground(image.element);
+  registerImageElementSourceFile(image.element, image.file);
+  const uploadCacheScope = getFalUploadCache().getScopeGeneration();
+  const { imageBase64, imageUrl } = await removeFalBackground(image.element);
   const blob = await (await fetch(`data:image/png;base64,${imageBase64}`)).blob();
   const element = await loadMediaFromBlob(blob, 'image');
   const { naturalWidth, naturalHeight } = getNaturalSize(element);
   const fileNameBase = image.file?.name?.replace(/\.[^.]+$/, '') || 'image';
   const file = new File([blob], `${fileNameBase}-nobg.png`, { type: blob.type || image.file.type || 'image/png' });
+  registerImageElementSourceFile(element, file);
+  if (imageUrl) {
+    seedFalUploadedUrl(file, imageUrl, {
+      element: element instanceof HTMLImageElement ? element : undefined,
+      size: file.size,
+      expectedScopeGeneration: uploadCacheScope,
+    });
+  }
   return placeBackgroundResult(image, {
     ...image, element, file, naturalWidth, naturalHeight,
     width: element.width || naturalWidth,

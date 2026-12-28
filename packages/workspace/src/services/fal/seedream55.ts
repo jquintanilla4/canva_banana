@@ -3,6 +3,7 @@ import { SEEDREAM_55_ENDPOINTS, SEEDREAM_55_LAYERIZE_MAX_BYTES, validateSeedream
 import { resolveSeedream55RunSettings, type Seedream55RunSettings } from '../seedream55RunSettings';
 import { getWorkspaceSignal } from '../workspaceSession';
 import { ensureFalClientConfigured } from './client';
+import { isTrustedFalMediaUrl } from './uploadCache';
 import { uploadBlobToFal, uploadImageElementToFal } from './media';
 import { ensureRealSnapshotFile } from '../snapshotService';
 import { mapWithConcurrency } from '../../utils/mapWithConcurrency';
@@ -103,7 +104,7 @@ export const layerizeSeedream55Image = async (
       downloads.abort(error);
       throw error;
     });
-    return { dataUrl, bounds: layer.bounds, ...(layer.name ? { name: layer.name } : {}) };
+    return { dataUrl, bounds: layer.bounds, ...(layer.name ? { name: layer.name } : {}), ...(isTrustedFalMediaUrl(layer.url) ? { url: layer.url } : {}) };
   }));
   return { requestId, layers: downloadedLayers };
 };

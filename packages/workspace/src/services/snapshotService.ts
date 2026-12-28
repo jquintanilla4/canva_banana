@@ -1,4 +1,5 @@
 import { SnapshotContentError } from './snapshotContentError';
+import { registerImageElementSourceFile } from './imageSourceRegistry';
 import { normalizeFlux3ImageResolution, normalizeFluxImageBoundingBoxes, resolveFlux3ImageSettings } from './flux3ImageConfig';
 import { isArkIdentifier, normalizeVolcengineSettings, type VolcengineSettings } from './volcengineSettings';
 import { isSeedanceFinalResolution, normalizeSeedanceDraft, normalizeSeedanceFinal, type SeedanceFinal } from './seedanceDraft/draft';
@@ -1462,6 +1463,7 @@ export const restoreSnapshotFromFile = async (
           ? (await loadVolcengineVideoFromBlob(blob as Blob)).element
           : await loadMediaFromBlob(blob as Blob, mediaType);
         if (restoreUnavailableVideo && element instanceof HTMLVideoElement) markVideoPlaybackUnavailable(element);
+        if (mediaType === 'image') registerImageElementSourceFile(element, snapshotFile);
         const { naturalWidth, naturalHeight } = getNaturalSize(element);
         const width = typeof imageManifest.width === 'number' ? imageManifest.width : naturalWidth;
         const height = typeof imageManifest.height === 'number' ? imageManifest.height : naturalHeight;

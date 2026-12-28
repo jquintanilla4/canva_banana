@@ -88,11 +88,11 @@ export interface FalQueueUpdate {
 } // Normalized Fal queue update event.
 
 export interface FalPhaseUpdate {
-  phase: FalJobPhase; // Current phase in the Fal flow.
-  message?: string; // Short detail suitable for queue rows.
-  progress?: number;
-  requestId?: string; // Fal request id when available.
-  durationMs?: number; // Completed phase duration in milliseconds.
+  phase: FalJobPhase;
+  message?: string;
+  progress?: number | null;
+  requestId?: string;
+  durationMs?: number;
 }
 
 export interface FalPhaseOptions {
@@ -341,7 +341,7 @@ export interface RemoveBackgroundOptions extends FalPhaseOptions {
 
 export interface FalLayerizeResult {
   requestId?: string;
-  layers: Array<{ dataUrl: string; bounds: CanvasRect | null; name?: string }>;
+  layers: Array<{ dataUrl: string; bounds: CanvasRect | null; name?: string; url?: string }>;
 }
 
 export interface LayerizeSeedream55Options extends FalPhaseOptions {

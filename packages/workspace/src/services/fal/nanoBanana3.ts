@@ -16,6 +16,7 @@ import {
   buildBinaryMaskCanvas,
   collectReferenceUploadUrls,
   hasAnnotationPaths,
+  mapUploadsWithConcurrency,
   uploadCanvasToFal,
   uploadImageElementToFal,
   uploadVideoToFal,
@@ -252,13 +253,32 @@ export const runNanoBanana3 = async (
     };
     const maskCanvas = usesMask ? buildNanoBanana3MaskCanvas(primaryImage, paths, dimensions) : undefined;
     const annotationCanvas = usesAnnotationRef ? buildAnnotationCanvas(primaryImage, [...paths], dimensions, 'composite') : undefined;
-    const [baseImageUrl, maskUrl, annotationUrl, referenceUrls] = await Promise.all([
-      uploadImageElementToFal(primaryImage, { ...uploadOptions, label: 'source image' }),
-      maskCanvas ? uploadCanvasToFal(maskCanvas, { ...uploadOptions, label: 'mask image' }) : Promise.resolve(undefined),
-      annotationCanvas ? uploadCanvasToFal(annotationCanvas, { ...uploadOptions, label: 'annotation image' }) : Promise.resolve(undefined),
-      referenceImages.length > 0 ? collectReferenceUploadUrls(referenceImages, uploadOptions) : Promise.resolve([]),
-    ]);
-    uploaded.imageUrls = [baseImageUrl, ...(annotationUrl ? [annotationUrl] : []), ...referenceUrls];
+    const tasks: Array<(signal: AbortSignal) => Promise<string | undefined>> = [
+      signal => uploadImageElementToFal(primaryImage, { ...uploadOptions, abortSignal: signal, label: 'source image' }),
+      signal => maskCanvas
+        ? uploadCanvasToFal(maskCanvas, { ...uploadOptions, abortSignal: signal, label: 'mask image' })
+        : Promise.resolve(undefined),
+      signal => annotationCanvas
+        ? uploadCanvasToFal(annotationCanvas, { ...uploadOptions, abortSignal: signal, label: 'annotation image' })
+        : Promise.resolve(undefined),
+      ...referenceImages.map((img, index) => (
+        (signal: AbortSignal) => uploadImageElementToFal(img, {
+          ...uploadOptions,
+          abortSignal: signal,
+          label: `reference image ${index + 1}`,
+        })
+      )),
+    ];
+    const [baseImageUrl, maskUrl, annotationUrl, ...referenceUrls] = await mapUploadsWithConcurrency(
+      tasks,
+      uploadOptions,
+      (task, _index, signal) => task(signal),
+    );
+    uploaded.imageUrls = [
+      baseImageUrl as string,
+      ...(annotationUrl ? [annotationUrl] : []),
+      ...referenceUrls.filter((url): url is string => Boolean(url)),
+    ];
     if (maskUrl) uploaded.maskUrl = maskUrl;
   } else if (settings.route === 'videoToImage') {
     if (referenceImages.length > NANO_BANANA_3_MAX_INPUT_IMAGES) {
@@ -267,19 +287,32 @@ export const runNanoBanana3 = async (
     if (!sourceVideoFile && !settings.videoUrl) {
       throw new Error(englishMessage('model.status.nb3InvalidVideoUrl'));
     }
-    const [videoUrl, referenceUrls] = await Promise.all([
-      sourceVideoFile
+    const tasks: Array<(signal: AbortSignal) => Promise<string | undefined>> = [
+      signal => sourceVideoFile
         ? uploadVideoToFal(sourceVideoFile, {
             ...uploadOptions,
+            abortSignal: signal,
             label: 'source video',
             maxBytes: NANO_BANANA_3_MAX_VIDEO_BYTES,
             maxBytesError: englishMessage('model.status.nb3VideoTooLarge'),
           })
         : Promise.resolve(settings.videoUrl),
-      referenceImages.length > 0 ? collectReferenceUploadUrls(referenceImages, uploadOptions) : Promise.resolve([]),
-    ]);
+      ...referenceImages.map((img, index) => (
+        (signal: AbortSignal) => uploadImageElementToFal(img, {
+          ...uploadOptions,
+          abortSignal: signal,
+          label: `reference image ${index + 1}`,
+        })
+      )),
+    ];
+    const [videoUrl, ...referenceUrls] = await mapUploadsWithConcurrency(
+      tasks,
+      uploadOptions,
+      (task, _index, signal) => task(signal),
+    );
     uploaded.videoUrl = videoUrl;
-    if (referenceUrls.length > 0) uploaded.imageUrls = referenceUrls;
+    const resolvedReferenceUrls = referenceUrls.filter((url): url is string => Boolean(url));
+    if (resolvedReferenceUrls.length > 0) uploaded.imageUrls = resolvedReferenceUrls;
   } else if (settings.route === 'svgLayering') {
     const inputs = primaryImage ? [primaryImage, ...referenceImages] : referenceImages;
     const error = validateNanoBanana3Svg(prompt, settings.systemPrompt, inputs.length);
@@ -300,10 +333,17 @@ export const runNanoBanana3 = async (
           height: primaryImage.naturalHeight || primaryImage.height || 1,
         }, 'composite')
       : undefined;
-    const [baseImageUrl, markedImageUrl] = await Promise.all([
-      uploadImageElementToFal(primaryImage, { ...uploadOptions, label: 'source image' }),
-      markedCanvas ? uploadCanvasToFal(markedCanvas, { ...uploadOptions, label: 'marked image' }) : Promise.resolve(undefined),
-    ]);
+    const tasks: Array<(signal: AbortSignal) => Promise<string | undefined>> = [
+      signal => uploadImageElementToFal(primaryImage, { ...uploadOptions, abortSignal: signal, label: 'source image' }),
+      signal => markedCanvas
+        ? uploadCanvasToFal(markedCanvas, { ...uploadOptions, abortSignal: signal, label: 'marked image' })
+        : Promise.resolve(undefined),
+    ];
+    const [baseImageUrl, markedImageUrl] = await mapUploadsWithConcurrency(
+      tasks,
+      uploadOptions,
+      (task, _index, signal) => task(signal),
+    );
     uploaded.baseImageUrl = baseImageUrl;
     if (markedImageUrl) uploaded.markedImageUrl = markedImageUrl;
   }

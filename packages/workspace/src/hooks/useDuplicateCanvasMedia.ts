@@ -3,6 +3,7 @@ import type { CanvasImage } from '../types';
 import { loadAudioFromBlob, loadAudioFromUrl, revokeAudioObjectUrl } from '../services/audioService';
 import { createLazyVideoFromUrl, isVideoPlaybackUnavailable, loadMediaFromBlob, loadMediaFromUrl, markVideoPlaybackUnavailable, revokeVideoObjectUrl } from '../services/mediaService';
 import { ensureRealSnapshotFile, getSnapshotMediaObjectUrl } from '../services/snapshotService';
+import { registerImageElementSourceFile } from '../services/imageSourceRegistry';
 import { recordCopies } from '../services/nodeGraph/graphEdits';
 import type { AppState } from './useCanvasHistory';
 
@@ -94,6 +95,9 @@ export function useDuplicateCanvasMedia({
     const element = snapshotObjectUrl
       ? await loadMediaFromUrl(snapshotObjectUrl, mediaType)
       : await loadMediaFromBlob(realFile, mediaType);
+    if (mediaType === 'image') {
+      registerImageElementSourceFile(element, realFile);
+    }
     if (element instanceof HTMLVideoElement) {
       element.currentTime = 0;
       element.pause();

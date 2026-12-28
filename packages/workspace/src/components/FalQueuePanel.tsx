@@ -202,6 +202,10 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
             const localizedLastLog = rawLastLog ? modelStatus(rawLastLog) : undefined;
             const lastLog = localizedLastLog ? (scrubBlind ? scrubBlind(localizedLastLog) : localizedLastLog) : undefined;
             const phaseMessage = blindSeedream && (job.phase === 'submitting' || job.phase === 'queued') ? undefined : job.phaseMessage;
+            const localizedPhaseMessage = phaseMessage ? modelStatus(phaseMessage) : undefined;
+            const displayPhaseMessage = localizedPhaseMessage && blindTestEnabled
+              ? blindModelNames(blindTestMapping).scrub(localizedPhaseMessage)
+              : localizedPhaseMessage;
             const localizedError = job.error ? modelStatus(job.error) : undefined;
             const errorMessage = localizedError ? (scrubBlind ? scrubBlind(localizedError) : localizedError) : undefined;
             const isActiveJob = job.status === 'IN_QUEUE' || job.status === 'IN_PROGRESS';
@@ -255,10 +259,10 @@ export const FalQueuePanel: React.FC<FalQueuePanelProps> = ({
                     {t(job.phase ? phaseLabels[job.phase] : statusLabels[job.status])}
                   </span>
                 </div>
-                {(phaseMessage || (isActiveJob && clampedProgress !== undefined)) && (
+                {(displayPhaseMessage || (isActiveJob && clampedProgress !== undefined)) && (
                   <div className="mt-2 flex items-center justify-between gap-2 text-[11px] leading-snug text-gray-300">
                     <p className="min-w-0 truncate">
-                      {phaseMessage ? modelStatus(phaseMessage) : ''}
+                      {displayPhaseMessage ?? ''}
                     </p>
                     {isActiveJob && clampedProgress !== undefined && (
                       <span className="shrink-0 tabular-nums text-gray-400">{clampedProgress}%</span>

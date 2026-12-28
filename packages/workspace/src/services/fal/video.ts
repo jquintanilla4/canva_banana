@@ -8,9 +8,8 @@ import { FalPhaseError } from './errors'; // Phase-aware error wrapper.
 import { normalizeQueueLogs, resolveQueueRequestId } from './queue'; // Queue normalizers.
 import { logFalEvent, logFalResult } from './logging'; // Fal debug logging.
 import { emitFalPhase } from './phase'; // Phase update helper.
-import { collectReferenceUploadUrls, REFERENCE_UPLOAD_CONCURRENCY, uploadImageElementToFal, uploadVideoToFal } from './media'; // Media upload helpers.
+import { collectReferenceUploadUrls, mapUploadsWithConcurrency, uploadImageElementToFal, uploadVideoToFal } from './media';
 import { convertReferencePromptMentionsToOrderedLabels, normalizeSeedanceReferencePromptMentions } from '../../utils/seedancePromptMentions';
-import { mapWithConcurrency } from '../../utils/mapWithConcurrency';
 import { ensureRealSnapshotFile } from '../snapshotService';
 import { convertAudioBlobToWav } from '../audioService';
 import { readIsoBmffVideoFrameRate } from '../../utils/isoBmffVideoFrameRate';
@@ -214,10 +213,14 @@ export const generateImageToVideo = async (
 
     if (policy.inputKind === 'first-last-images') {
       if (!image || !options.tailImage) throw new Error('Flux 3 First & Last Frame requires exactly two still images.');
-      const [startImageUrl, endImageUrl] = await Promise.all([
-        uploadImageElementToFal(image, { ...options, label: 'Flux 3 first frame' }),
-        uploadImageElementToFal(options.tailImage, { ...options, label: 'Flux 3 last frame' }),
-      ]);
+      const [startImageUrl, endImageUrl] = await mapUploadsWithConcurrency(
+        [
+          { image, label: 'Flux 3 first frame' },
+          { image: options.tailImage, label: 'Flux 3 last frame' },
+        ],
+        options,
+        (entry, _index, signal) => uploadImageElementToFal(entry.image, { ...options, abortSignal: signal, label: entry.label }),
+      );
       return subscribeForVideoUrl(FLUX_3_FIRST_LAST_FRAME_VIDEO_MODEL_ID, {
         ...sharedPayload,
         start_image_url: startImageUrl,
@@ -345,10 +348,14 @@ export const generateImageToVideo = async (
     if (variant === 'reference') {
       const imageUrls = referenceImages.length > 0 ? await collectReferenceUploadUrls(referenceImages, options) : [];
       const videoUrls = options.referenceVideos?.length
-        ? await Promise.all(options.referenceVideos.map(file => uploadVideoToFal(file, options)))
+        ? await mapUploadsWithConcurrency(options.referenceVideos, options, (file, index, signal) => (
+            uploadVideoToFal(file, { ...options, abortSignal: signal, label: `reference video ${index + 1}` })
+          ))
         : [];
       const audioUrls = options.referenceAudios?.length
-        ? await Promise.all(options.referenceAudios.map(file => uploadVideoToFal(file, options)))
+        ? await mapUploadsWithConcurrency(options.referenceAudios, options, (file, index, signal) => (
+            uploadVideoToFal(file, { ...options, abortSignal: signal, label: `reference audio ${index + 1}` })
+          ))
         : [];
       const totalReferenceFiles = imageUrls.length + videoUrls.length + audioUrls.length;
 
@@ -441,8 +448,9 @@ export const generateImageToVideo = async (
       const uploads = [
         ...referenceImages.map((referenceImage, index) => ({
           kind: 'image' as const,
-          upload: () => uploadImageElementToFal(referenceImage, {
+          upload: (signal: AbortSignal) => uploadImageElementToFal(referenceImage, {
             ...options,
+            abortSignal: signal,
             label: `Seedance 2.5 reference image ${index + 1}`,
             maxBytes: SEEDANCE25_REFERENCE_IMAGE_MAX_BYTES,
             maxBytesError: 'Seedance 2.5 reference images must be 30 MB or smaller.',
@@ -450,29 +458,36 @@ export const generateImageToVideo = async (
         })),
         ...referenceVideos.map((referenceVideo, index) => ({
           kind: 'video' as const,
-          upload: async () => uploadVideoToFal(
-            await ensureRealSnapshotFile(referenceVideo),
-            {
+          upload: async (signal: AbortSignal) => {
+            signal.throwIfAborted();
+            const realFile = await ensureRealSnapshotFile(referenceVideo);
+            signal.throwIfAborted();
+            return uploadVideoToFal(realFile, {
               ...options,
+              abortSignal: signal,
               label: `Seedance 2.5 reference video ${index + 1}`,
               maxBytes: SEEDANCE25_REFERENCE_VIDEO_MAX_BYTES,
               maxBytesError: 'Seedance 2.5 reference videos must be 200 MB or smaller.',
-            },
-          ),
+            });
+          },
         })),
         ...referenceAudios.map((referenceAudio, index) => ({
           kind: 'audio' as const,
-          upload: async () => {
+          upload: async (signal: AbortSignal) => {
+            signal.throwIfAborted();
             const realFile = await ensureRealSnapshotFile(referenceAudio);
+            signal.throwIfAborted();
             const uploadFile = isSeedance25AudioReferenceFormatSupported(realFile)
               ? realFile
               : new File([await convertAudioBlobToWav(realFile)], `seedance25-fal-reference-audio-${index + 1}.wav`, { type: 'audio/wav' });
+            signal.throwIfAborted();
             const uploadFileError = getSeedance25AudioReferenceFileError(uploadFile);
             if (uploadFileError) {
               throw new Error(uploadFileError);
             }
             return uploadVideoToFal(uploadFile, {
               ...options,
+              abortSignal: signal,
               label: `Seedance 2.5 reference audio ${index + 1}`,
               maxBytes: SEEDANCE25_REFERENCE_AUDIO_MAX_BYTES,
               maxBytesError: 'Seedance 2.5 reference audio files must be 15 MB or smaller.',
@@ -480,10 +495,10 @@ export const generateImageToVideo = async (
           },
         })),
       ];
-      const uploadedReferences = await mapWithConcurrency(uploads, REFERENCE_UPLOAD_CONCURRENCY, async upload => ({
+      const uploadedReferences = await mapUploadsWithConcurrency(uploads, options, async (upload, _index, signal) => ({
         kind: upload.kind,
-        url: await upload.upload(),
-      })); // One pool preserves support for 50 refs without saturating the browser.
+        url: await upload.upload(signal),
+      }));
       const imageUrls = uploadedReferences.filter(upload => upload.kind === 'image').map(upload => upload.url);
       const videoUrls = uploadedReferences.filter(upload => upload.kind === 'video').map(upload => upload.url);
       const audioUrls = uploadedReferences.filter(upload => upload.kind === 'audio').map(upload => upload.url);
@@ -557,10 +572,14 @@ export const generateImageToVideo = async (
 
       const imageUrls = referenceImages.length > 0 ? await collectReferenceUploadUrls(referenceImages, options) : [];
       const videoUrls = options.referenceVideos?.length
-        ? await Promise.all(options.referenceVideos.map(file => uploadVideoToFal(file, options)))
+        ? await mapUploadsWithConcurrency(options.referenceVideos, options, (file, index, signal) => (
+            uploadVideoToFal(file, { ...options, abortSignal: signal, label: `reference video ${index + 1}` })
+          ))
         : [];
       const audioUrls = options.referenceAudios?.length
-        ? await Promise.all(options.referenceAudios.map(file => uploadVideoToFal(file, options)))
+        ? await mapUploadsWithConcurrency(options.referenceAudios, options, (file, index, signal) => (
+            uploadVideoToFal(file, { ...options, abortSignal: signal, label: `reference audio ${index + 1}` })
+          ))
         : [];
 
       return subscribeForVideoUrl(MINIMAX_H3_REFERENCE_TO_VIDEO_MODEL_ID, {

@@ -12,7 +12,7 @@ import { extractInlineData, runFalDownloadStep } from './responses'; // Response
 export const removeBackground = async (
   image: HTMLImageElement,
   options: RemoveBackgroundOptions = {},
-): Promise<{ imageBase64: string; requestId?: string }> => { // Remove background from an image.
+): Promise<{ imageBase64: string; imageUrl?: string; requestId?: string }> => {
   options = { ...options, abortSignal: options.abortSignal ?? getWorkspaceSignal() };
   options.abortSignal?.throwIfAborted();
   ensureFalClientConfigured();
@@ -107,5 +107,5 @@ export const removeBackground = async (
 
   const requestId = result?.requestId || latestRequestId;
 
-  return { imageBase64: base64, requestId };
+  return { imageBase64: base64, imageUrl: outputUrl, requestId };
 };

@@ -86,8 +86,20 @@ const mapPhaseToJobStatus = (phase: FalJobPhase, fallback: FalJobStatus): FalJob
 };
 
 export const applyFalPhaseUpdateToJob = (job: FalQueueJob, update: FalPhaseUpdate): FalQueueJob => {
+  if (job.status === 'FAILED') {
+    return job;
+  }
+  if (job.status === 'COMPLETED' && update.phase !== 'downloading' && update.phase !== 'completed') {
+    return job;
+  }
   const now = Date.now();
-  const nextProgress = update.progress === undefined ? job.progress : clampProgress(update.progress);
+  const nextProgress = update.progress === null
+    ? undefined
+    : update.progress !== undefined
+      ? clampProgress(update.progress)
+      : job.phase === 'uploading' && update.phase !== 'uploading'
+        ? undefined
+        : job.progress;
   return {
     ...job,
     status: mapPhaseToJobStatus(update.phase, job.status),

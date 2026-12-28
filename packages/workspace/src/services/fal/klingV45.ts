@@ -1,5 +1,5 @@
 import type { FalVideoResult, GenerateVideoOptions } from './types';
-import { uploadImageElementToFal } from './media';
+import { mapUploadsWithConcurrency, uploadImageElementToFal } from './media';
 import { resolveKlingV45RunSettings, type KlingV45RunSettings } from '../klingV45RunSettings';
 import {
   KLING_V45_IMAGE_MAX_BYTES,
@@ -76,10 +76,19 @@ export const generateKlingV45Video = async (
       maxBytes: KLING_V45_IMAGE_MAX_BYTES,
       maxBytesError: 'Kling 4.5 Preview input images must be 30 MB or smaller.',
     };
-    const [startImageUrl, endImageUrl] = await Promise.all([
-      image ? uploadImageElementToFal(image, { ...uploadOptions, label: 'Kling 4.5 Preview start frame' }) : Promise.resolve(undefined),
-      options.tailImage ? uploadImageElementToFal(options.tailImage, { ...uploadOptions, label: 'Kling 4.5 Preview end frame' }) : Promise.resolve(undefined),
-    ]);
+    const frameTasks: Array<(signal: AbortSignal) => Promise<string | undefined>> = [
+      signal => image
+        ? uploadImageElementToFal(image, { ...uploadOptions, abortSignal: signal, label: 'Kling 4.5 Preview start frame' })
+        : Promise.resolve(undefined),
+      signal => options.tailImage
+        ? uploadImageElementToFal(options.tailImage, { ...uploadOptions, abortSignal: signal, label: 'Kling 4.5 Preview end frame' })
+        : Promise.resolve(undefined),
+    ];
+    const [startImageUrl, endImageUrl] = await mapUploadsWithConcurrency(
+      frameTasks,
+      uploadOptions,
+      (task, _index, signal) => task(signal),
+    );
 
     const normalizedPrompt = trimmedPrompt ? normalizeKlingV45PromptMentions(trimmedPrompt) : '';
     const input: Record<string, unknown> = {

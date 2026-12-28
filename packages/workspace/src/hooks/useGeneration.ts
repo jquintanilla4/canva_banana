@@ -238,8 +238,11 @@ import type {
 import { Tool } from '../types';
 import { findNonOverlappingPlacement, getImageBounds, isOverlapping, placeImagesAfterCanvasTail } from '../utils/canvasGeometry';
 import { getNaturalSize, getVideoFileExtension, isVideoFileType, isVideoPlaybackUnavailable, loadMediaFromBlob, loadVolcengineVideoFromBlob, prepareGeneratedImage, rasterizeImages, revokeVideoObjectUrl } from '../services/mediaService';
+import { registerImageElementSourceFile } from '../services/imageSourceRegistry';
 import { ensureRealSnapshotFile } from '../services/snapshotService';
-import { applyFalQueueUpdateToJob } from '../services/falQueueUtils';
+import { applyFalPhaseUpdateToJob, applyFalQueueUpdateToJob } from '../services/falQueueUtils';
+import { isFalDirectUploadImageMimeType } from '../services/fal/imageSourceFile';
+import { getFalUploadCache, seedFalUploadedUrl } from '../services/fal/uploadCache';
 import { convertAudioBlobToWav } from '../services/audioService';
 import { generateSeedanceVideo, TokenHubSeedanceJobUnavailable, type VolcengineQueueUpdate } from '../services/volcengineService';
 import { extractHeygenClipIntent } from '../services/moonshotIntentService';
@@ -468,22 +471,6 @@ const applyVolcengineQueueUpdateToJob = (
   error: update.status === 'FAILED' ? update.error || job.error : job.error,
   updatedAt: Date.now(),
 });
-
-const applyFalPhaseUpdateToJob = (
-  job: FalQueueJob,
-  update: FalPhaseUpdate,
-): FalQueueJob => {
-  const now = Date.now();
-  return {
-    ...job,
-    phase: update.phase,
-    phaseMessage: update.message ?? job.phaseMessage,
-    requestId: update.requestId || job.requestId,
-    phaseStartedAt: job.phase === update.phase ? job.phaseStartedAt : now,
-    lastPhaseDurationMs: update.durationMs ?? (job.phase !== update.phase && job.phaseStartedAt ? now - job.phaseStartedAt : job.lastPhaseDurationMs),
-    updatedAt: now,
-  };
-}; // Apply service-level phase changes to the queue row.
 
 const buildSeedance2ModelLabel = (baseLabel: string, variant: Seedance2Variant): string =>
   `${baseLabel} ${variant === 'reference' ? 'Reference' : variant === 'edit' ? 'Edit' : variant === 'extend' ? 'Extend' : 'Smart'}`; // Surface the active variant in the queue.
@@ -2745,7 +2732,12 @@ export const useGeneration = (args: UseGenerationArgs) => {
             : job
         )));
       }; // Persist refinements made after upload progress creates the queue row.
+      let videoRunSettled = false;
+      const videoUploadCacheScope = getFalUploadCache().getScopeGeneration();
       const handleFalPhaseUpdate = (update: FalPhaseUpdate) => {
+        if (videoRunSettled || workspaceSignal?.aborted) {
+          return;
+        }
         notifyQueued(falJobId);
         const wasJobQueued = jobQueued;
         if (!jobQueued) {
@@ -2754,7 +2746,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
         setFalJobs(prev => {
           const hasJob = prev.some(job => job.id === falJobId);
           if (!hasJob) {
-            const newJob: FalQueueJob = {
+            if (wasJobQueued) {
+              return prev;
+            }
+            const newJob: FalQueueJob = applyFalPhaseUpdateToJob({
               id: falJobId,
               prompt: videoPromptForRequest,
               modelId: falModelIdForRun,
@@ -2762,14 +2757,11 @@ export const useGeneration = (args: UseGenerationArgs) => {
               provider: videoQueueProvider,
               retryInputs: buildFalVideoRetryInputs(),
               status: 'IN_QUEUE',
-              phase: update.phase,
-              phaseMessage: update.message,
-              requestId: update.requestId,
               logs: [],
               phaseStartedAt: Date.now(),
               createdAt: Date.now(),
               updatedAt: Date.now(),
-            };
+            }, update);
             return appendQueueJob(prev, newJob);
           }
           return prev.map(job => (
@@ -3032,11 +3024,20 @@ export const useGeneration = (args: UseGenerationArgs) => {
           : (isHappyWanForRun || isMultimodalReferenceModeForRun || isKlingV4EditModeForRun || isMuseVideo2ContinueModeForRun || isKlingO3VideoModel || isWan27ReferenceModeForRun || isWan27EditModeForRun) ? referenceImageIdsForRun
           .map(id => images.find(img => img.id === id))
           .filter(isImageCanvasMedia) : [];
-        const referenceImagesForRun = referenceImageCanvasItemsForRun.map(image => image.element);
+        const referenceImagesForRun = referenceImageCanvasItemsForRun.map(image => {
+          registerImageElementSourceFile(image.element, image.file);
+          return image.element;
+        });
         const elementImageCanvasItemsForRun = isKlingO3VideoModel ? elementImageIdsForRun
           .map(id => images.find(img => img.id === id))
           .filter(isImageCanvasMedia) : [];
-        const elementImagesForRun = elementImageCanvasItemsForRun.map(image => image.element);
+        const elementImagesForRun = elementImageCanvasItemsForRun.map(image => {
+          registerImageElementSourceFile(image.element, image.file);
+          return image.element;
+        });
+        if (videoSourceImage && activePrimary?.mediaType === 'image') {
+          registerImageElementSourceFile(activePrimary.element, activePrimary.file);
+        }
         if (isFlux3KeyframesModeForRun && referenceImagesForRun.length !== referenceImageIdsForRun.length) {
           const message = 'Flux 3 Keyframes supports still images only.';
           failQueuedJob(message);
@@ -3104,6 +3105,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
           videoTailImage = tailFrame;
         }
         const videoTailImageElement = videoTailImage?.element ?? null;
+        if (videoTailImage) {
+          registerImageElementSourceFile(videoTailImage.element, videoTailImage.file);
+        }
         if (!resumeQianwenTaskId && !confirmRasterCopies([
           ...(videoSourceImage && activePrimary ? [activePrimary] : []),
           ...referenceImageCanvasItemsForRun, ...elementImageCanvasItemsForRun,
@@ -3666,6 +3670,14 @@ export const useGeneration = (args: UseGenerationArgs) => {
             || (isHappyWanForRun && happyWanForRun.audio)
             || (isFlux3VideoModelForRun && flux3GenerateAudioForRun); // Saved audio settings cover browsers without track introspection.
 
+          const videoFile = new File([videoBlob], videoFileName, { type: fileType });
+          if (videoQueueProvider === 'fal') {
+            seedFalUploadedUrl(videoFile, videoResult.videoUrl, {
+              size: videoFile.size,
+              expectedScopeGeneration: videoUploadCacheScope,
+            });
+          }
+
           const newVideo: CanvasImage = {
             id: crypto.randomUUID(),
             element: videoElement,
@@ -3677,7 +3689,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
             rotation: 0,
             naturalWidth,
             naturalHeight,
-            file: new File([videoBlob], videoFileName, { type: fileType }),
+            file: videoFile,
             isPlaying,
             hasAudio,
             metadata: {
@@ -3739,9 +3751,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
             };
           }));
           notifyPlaced({ mediaIds: [newVideo.id], mediaType: 'video', modelLabel: jobModelLabel });
-          // Let autosave know a generation completed successfully.
+          videoRunSettled = true;
           onGenerationComplete?.();
         } catch (loadErr) {
+          videoRunSettled = true;
           if (workspaceSignal?.aborted) return;
           if (loadErr instanceof QianwenHappyWanError) throw loadErr;
           if (usingQianwenHappyWan) {
@@ -3768,6 +3781,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
           setTimeout(() => setToastMessage(null), 2000);
         }
       } catch (err) {
+        videoRunSettled = true;
         if (workspaceSignal?.aborted) return;
         const message = err instanceof Error ? err.message : 'An unknown error occurred.';
         const errorPhase = getFalErrorPhase(err);
@@ -3922,6 +3936,7 @@ export const useGeneration = (args: UseGenerationArgs) => {
     const imageJob = tracksImageJob ? startImageJob(imageRetryInputs, jobPromptDescription, canvasImageJob) : undefined;
     const isCurrentImageRun = usingJimengCanvasImage ? isOriginatingDocumentOpen : usingVolcengineImage ? acceptsImageResult : () => true;
     const falJobId = imageJob?.id;
+    const imageUploadCacheScope = getFalUploadCache().getScopeGeneration();
     const handleFalPhaseUpdate = imageJob?.onPhaseUpdate;
     const handleImageQueueUpdate = imageJob?.onQueueUpdate;
     if (!imageJob && usesGlobalLoadingLock) setIsLoading(true);
@@ -3942,6 +3957,9 @@ export const useGeneration = (args: UseGenerationArgs) => {
       let generationResult: FalImageGenerationResult;
 
       const editSource = isTextToImage || resumeJimengImageJobId ? null : activePrimary;
+      if (editSource) {
+        registerImageElementSourceFile(editSource.element, editSource.file);
+      }
       const editParams = editSource ? {
         prompt: trimmedPrompt,
         image: editSource.element,
@@ -3956,7 +3974,10 @@ export const useGeneration = (args: UseGenerationArgs) => {
       let editReferenceImages: HTMLImageElement[] | undefined;
       if (referenceCanvasImages.length > 0 && !usingJimengCanvasImage) {
         editReferenceImages = await awaitActive(() => Promise.all(referenceCanvasImages.map(async img => {
-          if ((img.rotation ?? 0) === 0) return img.element;
+          if ((img.rotation ?? 0) === 0) {
+            registerImageElementSourceFile(img.element, img.file);
+            return img.element;
+          }
           const rasterized = await awaitActive(() => rasterizeImages([img]));
           return rasterized.element;
         })));
@@ -4118,6 +4139,20 @@ export const useGeneration = (args: UseGenerationArgs) => {
         const newImages: CanvasImage[] = [];
         for (const [index, dataUrl] of generatedImageSources.entries()) {
           const { image: img, file } = await awaitActive(() => prepareGeneratedImage(dataUrl, outputImageFormatPolicy));
+          const generatedImageUrl = generationProviderForRun === 'fal'
+            ? generationResult.imagesMetadata?.[index]?.url
+            : undefined;
+          const preservedRemoteBytes = outputImageFormatPolicy === 'preserve-original'
+            || /^data:image\/png(?:;[^,]*)?;base64,/i.test(dataUrl);
+          if (generatedImageUrl && preservedRemoteBytes && isFalDirectUploadImageMimeType(file.type)) {
+            const remoteSize = generationResult.imagesMetadata?.[index]?.fileSize;
+            seedFalUploadedUrl(file, generatedImageUrl, {
+              element: img,
+              size: typeof remoteSize === 'number' && remoteSize > 0 ? remoteSize : file.size,
+              representation: 'original',
+              expectedScopeGeneration: imageUploadCacheScope,
+            });
+          }
 
           const { naturalWidth, naturalHeight } = getNaturalSize(img);
           const displayWidth = naturalWidth || 512;

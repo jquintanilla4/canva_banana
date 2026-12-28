@@ -1,6 +1,5 @@
 import type { FalVideoResult, GenerateVideoOptions } from './types';
-import { collectReferenceUploadUrls, REFERENCE_UPLOAD_CONCURRENCY, uploadBlobToFal, uploadImageElementToFal } from './media';
-import { mapWithConcurrency } from '../../utils/mapWithConcurrency';
+import { collectReferenceUploadUrls, mapUploadsWithConcurrency, uploadBlobToFal, uploadImageElementToFal } from './media';
 import { getSeedanceReferencePromptMentionError, normalizeSeedanceReferencePromptMentions } from '../../utils/seedancePromptMentions';
 import { ensureRealSnapshotFile } from '../snapshotService';
 import { resolveMuseVideo2RunSettings, type MuseVideo2RunSettings } from '../museVideo2RunSettings';
@@ -156,12 +155,13 @@ export const generateMuseVideo2Video = async (
     ...referenceAudios.map((file, index): ReferenceFile => ({ kind: 'audio', file, index })),
   ];
   if (referenceFiles.length > 0) {
-    const uploadedFiles = await mapWithConcurrency(referenceFiles, REFERENCE_UPLOAD_CONCURRENCY, async reference => {
-      options.abortSignal?.throwIfAborted();
+    const uploadedFiles = await mapUploadsWithConcurrency(referenceFiles, options, async (reference, _index, signal) => {
+      signal.throwIfAborted();
       const realFile = await ensureRealSnapshotFile(reference.file);
-      options.abortSignal?.throwIfAborted();
+      signal.throwIfAborted();
       const url = await uploadBlobToFal(realFile, {
         ...options,
+        abortSignal: signal,
         label: `Muse Video 2 reference ${reference.kind} ${reference.index + 1}`,
       });
       return { kind: reference.kind, url };

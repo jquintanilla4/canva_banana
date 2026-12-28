@@ -63,13 +63,53 @@ export const localizeModelText = (source: string, t: Translate): string => {
   return source;
 };
 
+const STATIC_UPLOAD_LABEL_KEYS = new Map<string, MessageKey>([
+  ['source image', 'model.uploadLabel.sourceImage'],
+  ['source video', 'model.uploadLabel.sourceVideo'],
+  ['source audio', 'model.uploadLabel.sourceAudio'],
+  ['mask image', 'model.uploadLabel.maskImage'],
+  ['annotation image', 'model.uploadLabel.annotationImage'],
+  ['marked image', 'model.uploadLabel.markedImage'],
+  ['image', 'model.uploadLabel.image'],
+  ['video', 'model.uploadLabel.video'],
+  ['Fal media', 'model.uploadLabel.media'],
+]);
+
+const localizeUploadLabel = (rawLabel: string, t: Translate): string => {
+  const staticKey = STATIC_UPLOAD_LABEL_KEYS.get(rawLabel);
+  if (staticKey) return t(staticKey);
+  const referenceMatch = /(?:^|\s)reference (image|video|audio) (\d+)$/i.exec(rawLabel);
+  if (referenceMatch) {
+    const kind = referenceMatch[1].toLowerCase();
+    const key: MessageKey = kind === 'image'
+      ? 'model.uploadLabel.referenceImage'
+      : kind === 'video'
+        ? 'model.uploadLabel.referenceVideo'
+        : 'model.uploadLabel.referenceAudio';
+    return t(key, { count: referenceMatch[2] });
+  }
+  if (/(?:^|\s)(?:start(?:ing)?|first) (?:frame|image)$/i.test(rawLabel)) {
+    return t('model.uploadLabel.startFrame');
+  }
+  if (/(?:^|\s)(?:end(?:ing)?|last) (?:frame|image)$/i.test(rawLabel)) {
+    return t('model.uploadLabel.endFrame');
+  }
+  return rawLabel;
+};
+
 export const localizeModelStatus = (source: string, t: Translate): string => {
   const key = modelCopy.get(source) ?? sharedModelCopy.get(source);
   if (key) return t(key);
 
   for (const { key: templateKey, names, pattern } of statusTemplates) {
     const match = pattern.exec(source);
-    if (match) return t(templateKey, Object.fromEntries(names.map((name, index) => [name, match[index + 1]])));
+    if (match) {
+      const values = Object.fromEntries(names.map((name, index) => [
+        name,
+        name === 'label' ? localizeUploadLabel(match[index + 1], t) : match[index + 1],
+      ]));
+      return t(templateKey, values);
+    }
   }
   return source;
 };
