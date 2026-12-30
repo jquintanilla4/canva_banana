@@ -4,8 +4,10 @@ import { Tool, type CanvasImage, type Path } from '../../types';
 import { useCanvasReferenceLabels } from '../../hooks/useCanvasReferenceLabels';
 import { getModelUiCapabilities } from '../../services/modelCapabilities';
 import { KLING_V4_VIDEO_MODEL_ID } from '../../services/klingV4Config';
+import { MUSE_VIDEO_2_MODEL_ID } from '../../services/museVideo2Config';
 import { SEEDREAM_55_ENDPOINTS, SEEDREAM_55_MODEL_ID, SEEDREAM_55_VOLCENGINE_MODEL_ID } from '../../services/seedream55Config';
 import { createCanvasRenderCache, drawCanvas } from '../canvas/render/drawCanvas';
+import { cancelMediaScrub, requestMediaScrub } from '../canvas/render/videoScrub';
 
 const buildContext = (): CanvasRenderingContext2D => ({
   clearRect: vi.fn(),
@@ -202,8 +204,7 @@ describe('drawCanvas frame role labels', () => {
       referenceImageIds: tagged ? [second.id] : [], referenceVideoIds: [], referenceAudioIds: [], elementImageIds: [],
       primaryImageId: first.id, primarySelectionMediaType: 'image', sourceVideoId: null,
       videoLastFrameImageId: referenceMode ? null : second.id,
-      flux3CanvasLabels: {}, videoPromptAreaLabelMap: {}, acceptedVideoPromptImageIds: [],
-      acceptedVideoPromptVideoIds: [], acceptedVideoPromptAudioIds: [], acceptedVideoPromptElementIds: [],
+      flux3CanvasLabels: {},
     }));
     drawCanvas({
       canvas: buildCanvas(), ctx, pan: { x: 0, y: 0 }, scale: 1, images: [first, second], notes: [], paths: [],
@@ -229,6 +230,35 @@ describe('drawCanvas frame role labels', () => {
       expect(labels).toContain('First frame');
       expect(labels).toContain('Last frame');
     }
+  });
+
+  it('labels merged selected references alongside the source video in Muse Video 2 Continue mode', () => {
+    const { selection } = getModelUiCapabilities(MUSE_VIDEO_2_MODEL_ID, { museVideo2Variant: 'continue' });
+    const { result } = renderHook(() => useCanvasReferenceLabels({
+      capabilitySelection: selection,
+      klingSuggestionsEnabled: true,
+      isKlingO3VideoModel: false,
+      prompt: 'Continue @Video1 with @Image1 and @Audio1',
+      effectiveSeedanceReferenceImageIds: ['ref-img'],
+      effectiveSeedanceReferenceVideoIds: [],
+      effectiveSeedanceReferenceAudioIds: ['ref-audio'],
+      referenceImageIds: [],
+      referenceVideoIds: [],
+      referenceAudioIds: [],
+      elementImageIds: [],
+      primaryImageId: 'clip',
+      primarySelectionMediaType: 'video',
+      sourceVideoId: 'clip',
+      videoLastFrameImageId: null,
+      flux3CanvasLabels: {},
+    }));
+    expect(result.current.canvasReferenceOrderLabels).toEqual({
+      'ref-img': '@Image1',
+      'ref-audio': '@Audio1',
+      clip: '@Video1',
+    });
+    expect(result.current.canvasReferenceImageIds).toEqual(['ref-img']);
+    expect(result.current.canvasReferenceAudioIds).toEqual(['ref-audio']);
   });
 
   it('does not label ordinary selected stills outside first-last-frame modes', () => {
@@ -608,4 +638,71 @@ describe('drawCanvas culling and path cache', () => {
 
     expect(vi.mocked(ctx.moveTo)).toHaveBeenCalledWith(-50 + 20, -20);
   });
+
+  it('draws the active audio scrub target while paused until scrubbing settles', () => {
+    const ctx = buildContext();
+    const audioElement = document.createElement('audio');
+    Object.defineProperties(audioElement, {
+      duration: { value: 10, configurable: true },
+      readyState: { value: 4, configurable: true },
+    });
+    const image = buildAudioImage({ isPlaying: false, currentPlaybackTime: 2, audioElement });
+    requestMediaScrub(audioElement, 7, vi.fn());
+    try {
+      drawBase({ ctx, images: [image] });
+      expect(vi.mocked(ctx.moveTo)).toHaveBeenCalledWith(-50 + 70, -20);
+    } finally {
+      cancelMediaScrub(audioElement);
+    }
+    vi.mocked(ctx.moveTo).mockClear();
+    drawBase({ ctx, images: [image] });
+    expect(vi.mocked(ctx.moveTo)).toHaveBeenCalledWith(-50 + 20, -20);
+  });
+});
+
+it('draws the sound badge only on items the Sound Captions setting marks', () => {
+  const ctx = buildContext();
+  const args: Parameters<typeof drawCanvas>[0] = {
+    canvas: buildCanvas(640, 480), ctx, pan: { x: 0, y: 0 }, scale: 1,
+    images: [{ ...buildImage('loud', 10), width: 300, height: 200 }, { ...buildImage('quiet', 330), width: 300, height: 200 }],
+    notes: [], paths: [], selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [],
+    elementImageIds: [], videoLastFrameImageId: null, sourceVideoId: null, tailSelectionEnabled: false,
+    isKlingO3VideoInputMode: false, isKlingO3ReferenceMode: false, isSeedance15FflfMode: false,
+    isKlingV3ControlVideoInputMode: false, isVeo31ExtendMode: false, isWanAnimateVideoInputMode: false,
+    isWan27VideoMode: false, showMetadataOverlay: false, cropMode: null, transformMode: null,
+  };
+  const labels = vi.mocked(ctx.fillText);
+
+  drawCanvas(args);
+  expect(labels.mock.calls.map(([label]) => label)).not.toContain('Sound');
+  drawCanvas({ ...args, soundItemIds: new Set(['loud']) });
+  expect(labels.mock.calls.filter(([label]) => label === 'Sound')).toHaveLength(1);
+  labels.mockClear();
+  drawCanvas({ ...args, soundItemIds: new Set(['loud']), isPresentationMode: true });
+  expect(labels.mock.calls.map(([label]) => label)).not.toContain('Sound');
+});
+
+it('draws the caption line for the playback time only while Sound Captions is on', () => {
+  const ctx = buildContext();
+  const transcript = { text: 'Hello there. Goodbye.', segments: [{ start: 0, end: 2, text: 'Hello there.' }, { start: 2, end: 4, text: 'Goodbye.' }], modelId: 'fal-ai/wizper', createdAt: 1 };
+  const audio = { ...buildAudioImage({ currentPlaybackTime: 2.5 }), width: 400, height: 300, metadata: { source: 'generated' as const, transcript } };
+  const args: Parameters<typeof drawCanvas>[0] = {
+    canvas: buildCanvas(640, 480), ctx, pan: { x: 0, y: 0 }, scale: 1,
+    images: [audio], notes: [], paths: [], selectedImageIds: [], referenceImageIds: [], referenceVideoIds: [], referenceAudioIds: [],
+    elementImageIds: [], videoLastFrameImageId: null, sourceVideoId: null, tailSelectionEnabled: false,
+    isKlingO3VideoInputMode: false, isKlingO3ReferenceMode: false, isSeedance15FflfMode: false,
+    isKlingV3ControlVideoInputMode: false, isVeo31ExtendMode: false, isWanAnimateVideoInputMode: false,
+    isWan27VideoMode: false, showMetadataOverlay: false, cropMode: null, transformMode: null,
+  };
+  const labels = vi.mocked(ctx.fillText);
+  const drawnText = () => labels.mock.calls.map(([label]) => label);
+
+  drawCanvas(args);
+  expect(drawnText()).not.toContain('Goodbye.');
+  drawCanvas({ ...args, soundItemIds: new Set(['audio-1']), audioPlaybackTimes: { 'audio-1': 2.5 } });
+  expect(drawnText()).toContain('Goodbye.');
+  expect(drawnText()).toContain('CC');
+  labels.mockClear();
+  drawCanvas({ ...args, images: [{ ...audio, isPlaying: false }], soundItemIds: new Set(['audio-1']) });
+  expect(drawnText()).not.toContain('Goodbye.');
 });

@@ -14,7 +14,7 @@ from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import FormParser, MultiPartException, MultiPartParser
 from starlette.requests import Request
 
-from uvpython_service.config import get_settings
+from uvpython_service.config import get_provider_settings as get_settings
 from uvpython_service.worker import ARK_BASE_URL
 
 SEEDREAM55_MODEL_ID = "doubao-seedream-5-5-261028"

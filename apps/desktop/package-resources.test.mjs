@@ -46,6 +46,8 @@ describe('package resources verifier', () => {
       await stageSecureBackend(directory);
       execFileSync(process.execPath, ['--input-type=module', '-e', [
         "import { createSecureBackendServer } from './server.mjs';",
+        "import { createChatGPTAssistant } from './chatgpt-assistant.mjs';",
+        "if (typeof createChatGPTAssistant !== 'function') process.exit(1);",
         "import OpenAI from 'openai';",
         "const server = createSecureBackendServer({ env: {} });",
         "const client = new OpenAI({ apiKey: 'package-smoke-test' });",

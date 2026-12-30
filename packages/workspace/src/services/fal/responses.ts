@@ -94,6 +94,60 @@ const resolveImageContentType = (contentType: string, options: ImageDownloadOpti
   return effectiveMime;
 };
 
+export const fetchFalBlob = async (
+  url: string,
+  signal = getWorkspaceSignal(),
+  options?: { fallbackContentType?: string; label?: string },
+): Promise<Blob> => {
+  signal?.throwIfAborted();
+  const label = options?.label ?? 'file';
+  if (url.startsWith('data:')) {
+    const response = await workspaceFetch(url, { signal });
+    const blob = await response.blob();
+    signal?.throwIfAborted();
+    if (!blob.type && options?.fallbackContentType) return blob.slice(0, blob.size, options.fallbackContentType);
+    return blob;
+  }
+
+  let requestUrl = url;
+  const hostedByFal = FAL_HOSTED_URL_REGEX.test(url);
+  if (hostedByFal) {
+    requestUrl = getFalAssetFetchUrl(url);
+    logFalEvent('outbound', 'fal-storage', `Fetching hosted ${label}`, { hosted: true });
+  }
+
+  let response: Response;
+  try {
+    response = await fetchImageWithRetry(requestUrl, hostedByFal, signal);
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (hostedByFal) {
+      logFalEvent('error', 'fal-storage', `Failed to fetch hosted ${label}`, {
+        hosted: true,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Failed to fetch ${label} from Fal.ai response. ${message}`);
+  }
+
+  signal?.throwIfAborted();
+  if (!response.ok) {
+    if (hostedByFal) {
+      logFalEvent('error', 'fal-storage', `Failed to fetch hosted ${label}`, { hosted: true, status: response.status });
+    }
+    await discardResponseBody(response);
+    throw new Error(`Failed to download ${label} from Fal.ai response. HTTP ${response.status}`);
+  }
+  if (hostedByFal) {
+    logFalEvent('inbound', 'fal-storage', `Fetched hosted ${label}`, { hosted: true, status: response.status });
+  }
+  const blob = await response.blob();
+  signal?.throwIfAborted();
+  const effectiveMime = resolveImageContentType(blob.type, { fallbackContentType: options?.fallbackContentType });
+  return effectiveMime && blob.type !== effectiveMime ? blob.slice(0, blob.size, effectiveMime) : blob;
+};
+
 export const extractInlineData = async (url: string, signal = getWorkspaceSignal(), options?: ImageDownloadOptions): Promise<string> => { // Convert URLs to data URIs.
   signal?.throwIfAborted();
   if (url.startsWith('data:')) { // Data URLs are already inline.

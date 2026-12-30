@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { GenerationInputs } from '../../types';
 import { useFalSettings } from '../../hooks/useFalSettings';
 import { resolveGenerationTransferOptions } from '../../utils/generationTransferSettings';
-import { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_2_EDIT_MODEL_ID } from '../modelConfig';
+import { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_26_MODEL_ID } from '../modelConfig';
 import { buildPromptBarModelControls, getPromptBarModelOptions, type PromptBarControlsInput } from '../promptBarConfig';
 import { buildSnapshotBinaryFromState, normalizeSnapshotImageMetadata, restoreSnapshotFromFile, snapshotBinaryToBlob, type SnapshotMetaState } from '../snapshotService';
 import { TOKENHUB_GPT_IMAGE_25_MODEL_ID } from '../tokenHubGptImage25Config';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 const generation: GenerationInputs = {
   kind: 'text_to_image', prompt: 'A subject', provider: 'tokenhub', modelId: TOKENHUB_GPT_IMAGE_25_MODEL_ID, modelMode: 'image',
@@ -37,7 +38,7 @@ describe('TokenHub GPT Image 2.5 controls and saved settings', () => {
     expect(controls.some(control => control.id === 'fal-num-images-select')).toBe(true);
     if ('onChange' in selects[0]) selects[0].onChange('flare');
     expect(onVariant).toHaveBeenCalledWith('flare');
-    for (const falModelId of [GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_2_EDIT_MODEL_ID]) {
+    for (const falModelId of [GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_26_MODEL_ID]) {
       expect((buildPromptBarModelControls({ ...input, falModelId }) ?? []).some(control => control.id.startsWith('tokenhub-gpt-image-25-'))).toBe(false);
     }
   });
@@ -112,7 +113,7 @@ describe('TokenHub GPT Image 2.5 controls and saved settings', () => {
           rotation: 0, naturalWidth: 1024, naturalHeight: 1024, file: new File(['image'], 'image.png', { type: 'image/png' }),
           metadata: { source: 'generated', generation: savedGeneration },
         }],
-        notes: [], paths: [], videoPromptAreas: [], videoPromptBars: [], meta: {} as SnapshotMetaState,
+        notes: [], paths: [], nodeGraph: EMPTY_NODE_GRAPH, meta: {} as SnapshotMetaState,
       });
       const restored = await restoreSnapshotFromFile(new File([snapshotBinaryToBlob(binary)], 'tokenhub.bcsnap', { type: 'application/octet-stream' }), {
         brushSize: 20, eraserSize: 20, brushColor: '#000000',

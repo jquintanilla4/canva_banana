@@ -1,3 +1,24 @@
+const graphemeSegmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+
+const splitIntoGraphemes = (word: string): string[] => (
+  graphemeSegmenter ? Array.from(graphemeSegmenter.segment(word), part => part.segment) : Array.from(word)
+);
+
+const splitLongWord = (context: CanvasRenderingContext2D, word: string, maxWidth: number): string[] => {
+  const pieces: string[] = [];
+  let piece = '';
+  splitIntoGraphemes(word).forEach(grapheme => {
+    if (piece && context.measureText(piece + grapheme).width > maxWidth) {
+      pieces.push(piece);
+      piece = grapheme;
+    } else {
+      piece += grapheme;
+    }
+  });
+  if (piece) pieces.push(piece);
+  return pieces;
+};
+
 const getWrappedLines = (context: CanvasRenderingContext2D, text: string, maxWidth: number): string[] => {
   const lines: string[] = [];
   const paragraphs = text.split(/\r?\n/);
@@ -14,14 +35,21 @@ const getWrappedLines = (context: CanvasRenderingContext2D, text: string, maxWid
     words.forEach(word => {
       const appendWord = word === '' ? ' ' : `${word} `;
       const testLine = line + appendWord;
-      const testWidth = context.measureText(testLine).width;
-
-      if (testWidth > maxWidth && line) {
-        lines.push(line.trimEnd());
-        line = appendWord;
-      } else {
+      if (context.measureText(testLine).width <= maxWidth) {
         line = testLine;
+        return;
       }
+      if (line) {
+        lines.push(line.trimEnd());
+        line = '';
+      }
+      if (context.measureText(word).width <= maxWidth) {
+        line = appendWord;
+        return;
+      }
+      const pieces = splitLongWord(context, word, maxWidth);
+      lines.push(...pieces.slice(0, -1));
+      line = `${pieces[pieces.length - 1] ?? ''} `;
     });
 
     if (line) {

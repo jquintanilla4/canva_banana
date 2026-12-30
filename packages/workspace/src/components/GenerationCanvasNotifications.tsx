@@ -12,12 +12,46 @@ type GenerationCanvasNotificationsProps = {
   onDismiss: (notificationId: string) => void;
 };
 
+type GenerationNoticePillProps = Omit<GenerationCanvasNotificationsProps, 'blindTestMapping'>;
+
 const getNotificationTitle = (notification: GenerationCanvasNotification, t: Translate): string => {
   const count = notification.mediaIds.length;
   if (notification.mediaType === 'video') {
     return t('queue.videoAdded');
   }
   return count === 1 ? t('queue.imageAdded') : t('queue.imagesAdded', { count });
+};
+
+export const GenerationNoticePill: React.FC<GenerationNoticePillProps> = ({ notifications, onActivate, onDismiss }) => {
+  const { t } = useLocale();
+  const [newest, ...older] = notifications;
+  const title = newest && getNotificationTitle(newest, t);
+  return (
+    <div className="pointer-events-auto flex min-w-0 shrink" aria-live="polite" aria-label={t('queue.canvasHeading')} role="region">
+      {newest && (
+        <div className="flex h-9 min-w-0 items-center rounded-full border border-emerald-300/35 bg-gray-950/95 text-[12.5px] text-emerald-50 shadow-lg shadow-black/40" data-testid="generation-notice-pill">
+          <button
+            type="button"
+            onClick={() => onActivate(newest)}
+            title={title}
+            className="flex h-full min-w-0 items-center gap-2 rounded-l-full pl-3 pr-1.5 font-medium transition-colors hover:bg-emerald-300/10 focus-visible:outline-2 focus-visible:outline-emerald-300"
+          >
+            <CrosshairIcon className="h-3 w-3 shrink-0 text-emerald-200" aria-hidden="true" />
+            <span className="truncate">{title}</span>
+            {older.length > 0 && <span className="shrink-0 tabular-nums text-emerald-200/80">+{older.length}</span>}
+          </button>
+          <button
+            type="button"
+            onClick={() => onDismiss(newest.id)}
+            aria-label={t('queue.dismiss')}
+            className="flex h-full w-7 shrink-0 items-center justify-center rounded-r-full pr-1 text-base leading-none text-gray-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-emerald-300"
+          >
+            &times;
+          </button>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export const GenerationCanvasNotifications: React.FC<GenerationCanvasNotificationsProps> = ({

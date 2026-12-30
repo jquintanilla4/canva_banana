@@ -3,6 +3,7 @@ import { exportCanvasImage } from '../services/imageOperations';
 import { normalizeImageFile, isSvgFile } from '../services/svgMedia';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
 import type { AppState } from './useCanvasHistory';
+import { EMPTY_NODE_GRAPH } from '../services/nodeGraph/types';
 import type { WorkspaceCheckpoint, WorkspaceHandle, WorkspaceProps } from '../workspaceTypes';
 import { getNaturalSize, loadMediaFromBlob } from '../services/mediaService';
 import type { SnapshotByteSource, SnapshotStreamingWritable, SnapshotSourceLeaseProvider } from '../services/snapshotService';
@@ -79,7 +80,7 @@ export const useWorkspaceApi = (options: WorkspaceApiOptions): void => {
         current.current.detachSnapshotTarget();
         current.current.replaceState({ images: [{ id: crypto.randomUUID(), element, mediaType: 'image', x: 0, y: 0, rotation: 0,
           width: naturalWidth, height: naturalHeight, naturalWidth, naturalHeight, file, metadata: { source: 'imported' } }],
-          notes: [], paths: [], videoPromptAreas: [], videoPromptBars: [] });
+          notes: [], paths: [], nodeGraph: EMPTY_NODE_GRAPH });
         current.current.clearSelection();
         current.current.setPrompt(settings.prompt ?? '');
         current.current.zoomToFit();

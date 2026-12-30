@@ -1,4 +1,5 @@
 import { normalizeImageFile, SVG_MIME_TYPE } from './svgMedia';
+import { registerImageElementSourceFile } from './imageSourceRegistry';
 import { readMp4VideoDimensions } from './mp4VideoDimensions';
 import { CanvasMediaType, CanvasImage } from '../types';
 import { getImageBounds, getImageRotation } from '../utils/canvasGeometry';
@@ -192,9 +193,14 @@ export const loadMediaFromBlob = (
 ): Promise<HTMLImageElement | HTMLVideoElement> => {
   const objectUrl = URL.createObjectURL(blob);
   const revokeOnLoad = mediaType !== 'video';
-  return loadMediaFromUrl(objectUrl, mediaType, revokeOnLoad).catch(error => {
+  return loadMediaFromUrl(objectUrl, mediaType, revokeOnLoad).then(element => {
+    if (mediaType === 'image' && blob instanceof File) {
+      registerImageElementSourceFile(element, blob);
+    }
+    return element;
+  }).catch(error => {
     if (!revokeOnLoad) {
-      URL.revokeObjectURL(objectUrl); // loadMediaFromUrl only revokes when revokeOnLoad is set.
+      URL.revokeObjectURL(objectUrl);
     }
     throw error;
   });
@@ -307,7 +313,9 @@ export const prepareGeneratedImage = async (
       ? Uint8Array.from(atob(payload), character => character.charCodeAt(0))
       : new TextEncoder().encode(decodeURIComponent(payload));
     const file = await normalizeImageFile(new File([bytes], 'generated.svg', { type: SVG_MIME_TYPE }));
-    return { image: await loadImageFromDataUrl(src.replace(/^data:[^;,]*/i, 'data:image/svg+xml')), file };
+    const svgImage = await loadImageFromDataUrl(src.replace(/^data:[^;,]*/i, 'data:image/svg+xml'));
+    registerImageElementSourceFile(svgImage, file);
+    return { image: svgImage, file };
   }
   let image = await loadImageFromDataUrl(src);
   const originalMimeType = formatPolicy === 'preserve-original' || /^data:image\/svg\+xml[;,]/i.test(src)
@@ -343,7 +351,9 @@ export const prepareGeneratedImage = async (
 
   const mimeType = originalMimeType ?? 'image/png';
   const file = new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], `generated.${mimeType === 'image/svg+xml' ? 'svg' : mimeType.split('/')[1]}`, { type: mimeType });
-  return { image, file: await normalizeImageFile(file) };
+  const normalizedFile = await normalizeImageFile(file);
+  registerImageElementSourceFile(image, normalizedFile);
+  return { image, file: normalizedFile };
 };
 
 export const dataUrlToFile = async (dataUrl: string, fileName: string, fileType: string): Promise<File> => {
@@ -424,6 +434,7 @@ export const rasterizeImages = (imagesToCompose: CanvasImage[]): Promise<{
       try {
         const blob = await (await fetch(newImg.src)).blob();
         const newFile = new File([blob], 'composite.png', { type: 'image/png' });
+        registerImageElementSourceFile(newImg, newFile);
         const naturalWidth = newImg.naturalWidth || newImg.width || width;
         const naturalHeight = newImg.naturalHeight || newImg.height || height;
         const displayWidth = newImg.width || naturalWidth;

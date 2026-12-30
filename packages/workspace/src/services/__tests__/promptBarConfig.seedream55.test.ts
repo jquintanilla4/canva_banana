@@ -11,7 +11,7 @@ import { normalizeSnapshotImageMetadata } from '../snapshotService';
 const guardArgs: GenerationGuardsArgs = {
   apiProvider: 'fal', appMode: 'CANVAS', tool: Tool.SELECTION, prompt: '',
   isKlingO3EditMode: false, hasSourceVideo: false, hasSourceAudio: false, isVideoMode: false,
-  isUpscaleModel: false, isSeedreamModel: false, isNanoBananaModel: false, isGrokModel: false,
+  isUpscaleModel: false, isNanoBananaModel: false, isGrokModel: false,
   isGrokImagineVideoModel: false, isKlingVideoModel: false, isKlingO3VideoModel: false,
   isKlingV3ControlVideoModel: false, isVeo31VideoModel: false, isSeedance2VideoModel: false,
   seedance2Variant: 'smart', seedance2ReferenceAssetCount: 0, veo31Variant: 'i2v-fflf',

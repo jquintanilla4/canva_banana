@@ -1,6 +1,8 @@
 import type { CanvasImage, GenerationInputs } from '../types';
 import { findNonOverlappingPlacement, getImageBounds } from '../utils/canvasGeometry';
 import type { LayerizeSeedream55Options } from './fal/types';
+import { getFalUploadCache, seedFalUploadedUrl } from './fal/uploadCache';
+import { isFalDirectUploadImageMimeType } from './fal/imageSourceFile';
 import { layerizeSeedream55Image } from './falService';
 import { getNaturalSize, prepareGeneratedImage } from './mediaService';
 import { getFalModelLabel } from './modelConfig';
@@ -57,12 +59,20 @@ export const resolveSeedream55LayerizeOperation = ({
     source,
     generation,
     async execute(options) {
+      const uploadCacheScope = getFalUploadCache().getScopeGeneration();
       const layerize = isVolcengine ? layerizeVolcengineSeedream55Image : layerizeSeedream55Image;
       const result = await layerize({ image, sourceFile: source.file, prompt }, options);
       const layers: CanvasImage[] = [];
-      for (const { dataUrl, bounds } of result.layers) {
+      for (const { dataUrl, bounds, url } of result.layers) {
         options.abortSignal?.throwIfAborted();
         const { image: element, file } = await prepareGeneratedImage(dataUrl, 'preserve-original');
+        if (!isVolcengine && url && isFalDirectUploadImageMimeType(file.type)) {
+          seedFalUploadedUrl(file, url, {
+            element,
+            size: file.size,
+            expectedScopeGeneration: uploadCacheScope,
+          });
+        }
         const { naturalWidth, naturalHeight } = getNaturalSize(element);
         layers.push({
           id: crypto.randomUUID(), mediaType: 'image', element, file, rotation: 0,

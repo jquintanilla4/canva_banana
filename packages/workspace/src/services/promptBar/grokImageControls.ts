@@ -42,12 +42,12 @@ export const buildGrokImageControls = (input: GrokImageControlsInput): ReadonlyA
   }, {
     id: 'grok-image-passthrough-select', prefixLabel: 'Image passthrough', ariaLabel: 'Enable Grok image passthrough',
     options: BOOLEAN_OPTIONS, value: String(settings.imagePassthrough),
-    tooltip: 'Keep provider originals without Fal re-encoding. The returned format may differ from Format.',
+    tooltip: { key: 'model.hint.grokOriginal' },
     onChange: value => input.onImagePassthroughChange(value === 'true'), disabled: input.isLoading,
   }, {
     id: 'grok-image-safety-checker-select', prefixLabel: 'Safety checker', ariaLabel: 'Enable Grok image safety checker',
     options: BOOLEAN_OPTIONS, value: String(settings.enableSafetyChecker),
-    tooltip: 'Disabling the safety checker requires authorization on your Fal account.',
+    tooltip: { key: 'model.hint.grokSafety' },
     onChange: value => input.onEnableSafetyCheckerChange(value === 'true'), disabled: input.isLoading,
   }, {
     id: 'grok-image-num-images-select', prefixLabel: { key: 'model.label.images' },

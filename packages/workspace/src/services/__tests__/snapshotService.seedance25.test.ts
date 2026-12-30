@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeSnapshotImageMetadata, restoreSnapshotFromFile } from '../snapshotService';
+import { normalizeSnapshotImageMetadata } from '../snapshotService';
 
 describe('snapshotService (Seedance 2.5)', () => {
   it('preserves a saved last-frame task ID without accepting an arbitrary URL', () => {
@@ -160,20 +160,6 @@ describe('snapshotService (Seedance 2.5)', () => {
       generation: { kind: 'video', prompt: 'final', provider: 'fal', seedanceFinal: { draftId: 'fal-draft', resolution: '1080p' } },
     });
     expect(final?.generation?.seedanceFinal).toEqual({ draftId: 'fal-draft', resolution: '1080p' });
-  });
-
-  it.each([
-    ['not an array', undefined],
-    [[null, { mediaType: 'other', assetId: 'bad' }, { mediaType: 'image', assetId: 'asset://image-1' }], [{ mediaType: 'image', assetId: 'image-1' }]],
-  ])('normalizes fallback embedded Ark assets from snapshots', async (assets, expected) => {
-    const json = JSON.stringify({ version: 1, createdAt: new Date(0).toISOString(), state: {
-      images: [], notes: [], paths: [],
-      videoPromptBars: [{ id: 'ark-bar', falOptions: { seedanceArkSettings: { seed: 0, assets } } }],
-    } });
-    const file = new File([json], 'ark.json', { type: 'application/json' });
-    if (typeof file.text !== 'function') Object.defineProperty(file, 'text', { value: () => Promise.resolve(json) });
-    const restored = await restoreSnapshotFromFile(file, { brushSize: 20, eraserSize: 20, brushColor: '#000000' });
-    expect(restored.videoPromptBars[0].falOptions?.seedanceArkSettings).toEqual(expected ? { assets: expected } : {});
   });
 
   it('keeps Auto but drops other 2.5-only replay values for a 2.0 pick', () => {

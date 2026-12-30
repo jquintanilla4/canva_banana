@@ -1,4 +1,3 @@
-import type { CanvasVideoPromptBar } from '../types';
 
 export const HAPPY_WAN_VIDEO_MODEL_ID = 'alibaba/happy-wan';
 export const QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID = 'qianwen/happy-wan';
@@ -103,11 +102,6 @@ export const getHappyWanAction = (prompt: string, hasSourceVideo: boolean, resto
     || (hasSourceVideo && HAPPY_WAN_CONTINUATION_PROMPTS.some(pattern => pattern.test(text)))) return 'extend';
   if (/^(?:please\s+)?edit\s+(?:this video|the source (?:video|clip)|@video\s*1)\b/iu.test(text)) return 'edit';
   return hasSourceVideo ? restoredAction === 'extend' ? 'extend' : 'edit' : 'generate';
-};
-
-export const resolveEmbeddedHappyWanSettings = (bar: CanvasVideoPromptBar, hasSource: boolean): HappyWanSettings => {
-  const settings = resolveHappyWanSettings(bar.falOptions?.happyWan, bar.modelId);
-  return { ...settings, action: getHappyWanAction(bar.prompt, hasSource, settings.action) };
 };
 
 export const HAPPY_WAN_SUBMIT_LABELS = {

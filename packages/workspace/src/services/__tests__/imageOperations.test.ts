@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cropCanvasImage, exportCanvasImage } from '../imageOperations';
 import { normalizeImageFile, readBlobBytes } from '../svgMedia';
 import type { CanvasImage } from '../../types';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 30 200 100"><text>日本語 ☀</text></svg>';
 const text = async (file: Blob) => new TextDecoder().decode(await readBlobBytes(file));
@@ -78,7 +79,7 @@ describe('SVG image operations', () => {
     const cropped = await cropCanvasImage(image(), { x: 80, y: 10, width: 200, height: 50 });
     expect(cropped.x).toBeCloseTo(125);
     expect(cropped.y).toBeCloseTo(25);
-    const binary = await buildSnapshotBinaryFromState({ images: [cropped], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [], meta: {} as SnapshotMetaState });
+    const binary = await buildSnapshotBinaryFromState({ images: [cropped], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH, meta: {} as SnapshotMetaState });
     const restored = await restoreSnapshotFromFile(new File([snapshotBinaryToBlob(binary)], 'crop.bcsnap'), { brushSize: 20, eraserSize: 20, brushColor: '#000000' });
     expect(restored.images[0]).toMatchObject({ x: 125, y: 25, width: 200, height: 50, rotation: Math.PI / 2 });
     const recropped = await cropCanvasImage(restored.images[0], { x: 10, y: 5, width: 100, height: 20 });
@@ -87,7 +88,7 @@ describe('SVG image operations', () => {
   });
 
   it('never replaces an unreadable SVG snapshot source with a PNG preview', async () => {
-    await expect(buildSnapshotBinaryFromState({ images: [image()], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [], meta: {} as SnapshotMetaState }, { fallbackMediaIds: new Set(['svg']) })).rejects.toThrow('SVG cannot be replaced by a preview');
+    await expect(buildSnapshotBinaryFromState({ images: [image()], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH, meta: {} as SnapshotMetaState }, { fallbackMediaIds: new Set(['svg']) })).rejects.toThrow('SVG cannot be replaced by a preview');
   });
 
   it('uses identical current SVG output for single and ZIP downloads while leaving mixed raster bytes unchanged', async () => {

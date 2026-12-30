@@ -13,15 +13,15 @@ import {
   type FocalLengthOption,
 } from '../utils/cameraSettings';
 
-type CameraSettingsPopoverProps = {
-  isOpen: boolean;
+type CameraSettingsPanelProps = {
   selection: CameraSettingsSelection;
   onApply: (selection: CameraSettingsSelection) => void;
   onClose: () => void;
 };
 
-export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
-  isOpen,
+type CameraSettingsPopoverProps = CameraSettingsPanelProps & { isOpen: boolean };
+
+export const CameraSettingsPanel: React.FC<CameraSettingsPanelProps> = ({
   selection,
   onApply,
   onClose,
@@ -30,17 +30,10 @@ export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
   const [draft, setDraft] = useState<CameraSettingsSelection>(() => cloneCameraSelection(selection));
 
   useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
     setDraft(cloneCameraSelection(selection));
-  }, [isOpen, selection]);
+  }, [selection]);
 
   const summary = useMemo(() => buildCameraSelectionSummary(draft), [draft]);
-
-  if (!isOpen) {
-    return null;
-  }
 
   const updateCamera = (cameraId: CameraSettingsSelection['cameraId']) => {
     setDraft(prev => ({ ...prev, cameraId }));
@@ -75,11 +68,7 @@ export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-label={t('camera.accessible')}
-      className="absolute left-1/2 top-full z-30 mt-4 w-[min(92vw,1200px)] -translate-x-1/2 rounded-2xl border border-amber-700/40 bg-black/95 shadow-[0_30px_80px_rgba(0,0,0,0.6)] backdrop-blur-xl"
-    >
+    <>
       <div className="flex items-start justify-between gap-4 border-b border-amber-700/30 px-6 py-4">
         <div>
           <h2 className="text-xl font-semibold text-white">{t('camera.heading')}</h2>
@@ -257,6 +246,20 @@ export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({
           </button>
         </div>
       </div>
+    </>
+  );
+};
+
+export const CameraSettingsPopover: React.FC<CameraSettingsPopoverProps> = ({ isOpen, ...panel }) => {
+  const { t } = useLocale();
+  if (!isOpen) return null;
+  return (
+    <div
+      role="dialog"
+      aria-label={t('camera.accessible')}
+      className="absolute left-1/2 top-full z-30 mt-4 w-[min(92vw,1200px)] -translate-x-1/2 rounded-2xl border border-amber-700/40 bg-black/95 shadow-[0_30px_80px_rgba(0,0,0,0.6)] backdrop-blur-xl"
+    >
+      <CameraSettingsPanel {...panel} />
     </div>
   );
 };

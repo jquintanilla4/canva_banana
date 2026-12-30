@@ -25,6 +25,8 @@ interface PromptBarPickerProps {
   disabled: boolean;
   displayLabel?: string;
   title?: string;
+  leadingLabel?: React.ReactNode;
+  triggerClassName?: string;
 }
 
 interface PickerPosition {
@@ -88,6 +90,8 @@ const hasEnabledTypeaheadPrefix = (
   ));
 }; // Lets typeahead separators continue only while they can reach an option.
 
+const DEFAULT_TRIGGER_CLASS_NAME = 'inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-transparent px-[0.4rem] py-[0.34rem] text-sm text-white focus:outline-none focus:ring-0 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-900 disabled:cursor-not-allowed disabled:text-gray-400';
+
 export const PromptBarPicker: React.FC<PromptBarPickerProps> = ({
   id,
   ariaLabel,
@@ -97,6 +101,8 @@ export const PromptBarPicker: React.FC<PromptBarPickerProps> = ({
   disabled,
   displayLabel,
   title,
+  leadingLabel,
+  triggerClassName = DEFAULT_TRIGGER_CLASS_NAME,
 }) => {
   const { t } = useLocale();
   const listboxId = useId();
@@ -397,10 +403,11 @@ export const PromptBarPicker: React.FC<PromptBarPickerProps> = ({
           }
         }}
         onKeyDown={handleKeyDown}
-        className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-transparent px-[0.4rem] py-[0.34rem] text-sm text-white focus:outline-none focus:ring-0 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-900 disabled:cursor-not-allowed disabled:text-gray-400"
+        className={triggerClassName}
         style={selectedColor ? { color: selectedColor } : undefined}
       >
-        <span>{selectedLabel}</span>
+        {leadingLabel}
+        <span className={leadingLabel ? 'min-w-0 truncate' : undefined}>{selectedLabel}</span>
         <ChevronDownIcon className="shrink-0 text-white/80" aria-hidden="true" />
       </button>
       {open && canRenderPortal && createPortal(

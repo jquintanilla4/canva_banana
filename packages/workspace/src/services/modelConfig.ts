@@ -5,13 +5,14 @@ export { isSeedance2VolcengineModel, SEEDANCE2_VOLCENGINE_MODEL_OPTIONS } from '
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_MAX_OUTPUT_IMAGES, GPT_IMAGE_26_NUM_IMAGE_OPTIONS, isGptImage26Model } from './gptImage26Config';
 export { GPT_IMAGE_26_MODEL_ID, isGptImage26Model } from './gptImage26Config';
 import { NANO_BANANA_PRO_EDIT_MODEL_ID, NANO_BANANA_21_EDIT_MODEL_ID, getNanoBananaSelectorModelId, NANO_BANANA_MAX_OUTPUT_IMAGES, NANO_BANANA_21_ASPECT_RATIO_OPTIONS, FAL_RESOLUTION_OPTIONS } from './nanoBananaConfig';
+import { NANO_BANANA_3_MODEL_ID, NANO_BANANA_3_MAX_INPUT_IMAGES, NANO_BANANA_3_MAX_OUTPUT_IMAGES, getNanoBanana3SelectorModelId, isNanoBanana3Model } from './nanoBanana3Config';
+export { NANO_BANANA_3_MODEL_ID, NANO_BANANA_3_ENDPOINTS, isNanoBanana3Model, getNanoBanana3SelectorModelId } from './nanoBanana3Config';
 export { NANO_BANANA_PRO_EDIT_MODEL_ID, NANO_BANANA_PRO_TEXT_TO_IMAGE_MODEL_ID, NANO_BANANA_21_EDIT_MODEL_ID, NANO_BANANA_21_TEXT_TO_IMAGE_MODEL_ID, NANO_BANANA_EDIT_MODEL_IDS, NANO_BANANA_TEXT_TO_IMAGE_MAP, NANO_BANANA_TEXT_TO_IMAGE_MODEL_IDS, isNanoBananaEditModelId, isNanoBananaTextToImageModelId, getNanoBananaTextToImageModelId, FAL_NANO_BANANA_ASPECT_RATIO_OPTIONS } from './nanoBananaConfig';
 export type { NanoBananaEditModelId } from './nanoBananaConfig';
 export { FAL_RESOLUTION_OPTIONS } from './nanoBananaConfig';
 import type {
   ApiProviderId,
   FalAspectRatioOption,
-  FalGptImage2QualityOption,
   FalImageSizePreset,
   FalResolutionOption,
   FalVideoDuration,
@@ -26,14 +27,15 @@ import type {
   JimengSeedance2ModelVersion,
   Seedance2VolcengineModel,
 } from '../types';
-import { IDEOGRAM_45_MODEL_ID, IDEOGRAM_45_EDIT_MODEL_ID, IDEOGRAM_45_MAX_OUTPUT_IMAGES, isIdeogram45Model } from './ideogram45Config';
-import { GPT_IMAGE_2_EDIT_MODEL_ID, GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID, GPT_IMAGE_2_IMAGE_SIZE_OPTIONS, GPT_IMAGE_2_MAX_OUTPUT_IMAGES, GPT_IMAGE_2_NUM_IMAGE_OPTIONS } from './gptImage2Config';
+import { IDEOGRAM_46_MODEL_ID, IDEOGRAM_46_IMAGE_SIZE_OPTIONS, IDEOGRAM_46_MAX_OUTPUT_IMAGES, getIdeogram46SelectorModelId, isIdeogram46Model } from './ideogram46Config';
 import { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_25_IMAGE_SIZE_OPTIONS, GPT_IMAGE_25_MAX_OUTPUT_IMAGES, GPT_IMAGE_25_NUM_IMAGE_OPTIONS, isGptImage25Model } from './gptImage25Config';
 import { TOKENHUB_GPT_IMAGE_25_MODEL_ID, TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS, TOKENHUB_GPT_IMAGE_25_MAX_OUTPUT_IMAGES, TOKENHUB_GPT_IMAGE_25_NUM_IMAGE_OPTIONS, isTokenHubGptImage25Model } from './tokenHubGptImage25Config';
 import { TOKENHUB_NANO_BANANA_21_MODEL_ID, TOKENHUB_NANO_BANANA_MAX_OUTPUT_IMAGES, TOKENHUB_NANO_BANANA_NUM_IMAGE_OPTIONS, isTokenHubNanoBananaModel } from './tokenHubNanoBananaConfig';
 import { KREA_3_MODEL_ID, KREA_3_MAX_INPUTS, getKrea3SelectorModelId } from './krea3Config';
 export { KREA_3_MODEL_ID, isKrea3Model } from './krea3Config';
 import { KLING_V4_VIDEO_MODEL_ID, isKlingV4VideoModel } from './klingV4Config';
+import { KLING_V45_VIDEO_MODEL_ID, isKlingV45VideoModel } from './klingV45Config';
+import { MUSE_VIDEO_2_MODEL_ID, MUSE_VIDEO_2_REFERENCE_IMAGE_LIMIT, isMuseVideo2Model } from './museVideo2Config';
 import { getHappyWanReferenceLimits, HAPPY_WAN_VIDEO_MODEL_ID, QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, isHappyWanVideoModel } from './happyWanConfig';
 import { RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID } from './recraftConfig';
 export * from './recraftConfig';
@@ -41,16 +43,21 @@ import { GROK_IMAGINE_IMAGE_MODEL_ID, GROK_IMAGE_MAX_INPUTS, GROK_IMAGE_MAX_OUTP
 export { GROK_IMAGINE_IMAGE_MODEL_ID, GROK_IMAGINE_IMAGE_EDIT_MODEL_ID, FAL_GROK_ASPECT_RATIO_OPTIONS } from './grokImageConfig';
 import { FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX3_IMAGE_MAX_INPUTS, getFlux3ImageSelectorModelId } from './flux3ImageConfig';
 export { FLUX_3_TEXT_TO_IMAGE_MODEL_ID, FLUX_3_EDIT_IMAGE_MODEL_ID, FLUX3_IMAGE_ASPECT_RATIO_OPTIONS, FLUX3_IMAGE_RESOLUTION_OPTIONS, isFlux3ImageAspectRatio, isFlux3ImageResolution } from './flux3ImageConfig';
-export { GPT_IMAGE_2_EDIT_MODEL_ID, GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID, GPT_IMAGE_2_IMAGE_SIZE_OPTIONS, GPT_IMAGE_2_QUALITY_OPTIONS, GPT_IMAGE_2_DEFAULTS, isGptImage2QualitySelectionValue } from './gptImage2Config';
 export { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_25_IMAGE_SIZE_OPTIONS, GPT_IMAGE_25_DEFAULTS, GPT_IMAGE_25_VARIANT_OPTIONS, GPT_IMAGE_25_BACKGROUND_OPTIONS, GPT_IMAGE_25_QUALITY_OPTIONS, isGptImage25Model, isGptImage25Variant, isGptImage25Background, isGptImage25Quality, getGptImage25Endpoint } from './gptImage25Config';
 export { KLING_V4_VIDEO_MODEL_ID, KLING_V4_TEXT_TO_VIDEO_MODEL_ID, KLING_V4_IMAGE_TO_VIDEO_MODEL_ID, KLING_V4_REFERENCE_TO_VIDEO_MODEL_ID, KLING_V4_EDIT_VIDEO_MODEL_ID, isKlingV4VideoModel } from './klingV4Config';
-export * from './ideogram45Config';
+export { KLING_V45_VIDEO_MODEL_ID, KLING_V45_TEXT_TO_VIDEO_MODEL_ID, KLING_V45_IMAGE_TO_VIDEO_MODEL_ID, KLING_V45_DRAFT_TO_VIDEO_MODEL_ID, isKlingV45VideoModel } from './klingV45Config';
+export {
+  MUSE_VIDEO_2_MODEL_ID,
+  MUSE_VIDEO_2_TEXT_TO_VIDEO_MODEL_ID,
+  MUSE_VIDEO_2_IMAGE_TO_VIDEO_MODEL_ID,
+  MUSE_VIDEO_2_REFERENCE_TO_VIDEO_MODEL_ID,
+  MUSE_VIDEO_2_VIDEO_TO_VIDEO_MODEL_ID,
+  MUSE_VIDEO_2_CONTINUE_VIDEO_MODEL_ID,
+  isMuseVideo2Model,
+} from './museVideo2Config';
+export * from './ideogram46Config';
 
 // Central registry of supported model IDs plus helpers for validation/labeling in the UI.
-export const SEEDREAM_V5_LITE_MODEL_ID = 'fal-ai/bytedance/seedream/v5/lite/edit' as const;
-export const SEEDREAM_V5_PRO_MODEL_ID = 'bytedance/seedream/v5/pro/edit' as const; // Seedream 5 Pro edit endpoint.
-export const SEEDREAM_V5_LITE_TEXT_TO_IMAGE_MODEL_ID = 'fal-ai/bytedance/seedream/v5/lite/text-to-image' as const;
-export const SEEDREAM_V5_PRO_TEXT_TO_IMAGE_MODEL_ID = 'bytedance/seedream/v5/pro/text-to-image' as const; // Seedream 5 Pro t2i endpoint.
 export const GROK_IMAGINE_VIDEO_MODEL_ID = 'xai/grok-imagine-video/image-to-video' as const; // Grok Imagine image-to-video endpoint id.
 export const GROK_IMAGINE_VIDEO_EDIT_MODEL_ID = 'xai/grok-imagine-video/edit-video' as const; // Grok Imagine video edit endpoint id.
 export const CRYSTAL_UPSCALER_MODEL_ID = 'clarityai/crystal-upscaler' as const;
@@ -152,19 +159,17 @@ const sortModelOptionsByLabel = <T extends { label: string }>(options: readonly 
 const FAL_IMAGE_MODEL_OPTIONS_BASE = [
   { value: CRYSTAL_UPSCALER_MODEL_ID, label: 'Crystal Upscaler', highlightColor: UPSCALE_MODEL_HIGHLIGHT_COLOR },
   { value: FLUX_3_TEXT_TO_IMAGE_MODEL_ID, label: 'FLUX 3.1' },
-  { value: GPT_IMAGE_2_EDIT_MODEL_ID, label: 'GPT Image 2' }, // Selector uses edit id.
   { value: GPT_IMAGE_26_MODEL_ID, label: 'GPT Image 2.6 Sunburst' },
   { value: GPT_IMAGE_25_MODEL_ID, label: 'GPT Image 2.5' },
   { value: TOKENHUB_GPT_IMAGE_25_MODEL_ID, label: 'GPT Image 2.5 (TokenHub)' },
-  { value: IDEOGRAM_45_MODEL_ID, label: 'Ideogram 4.5' },
+  { value: IDEOGRAM_46_MODEL_ID, label: 'Ideogram 4.6' },
   { value: GROK_IMAGINE_IMAGE_MODEL_ID, label: 'Grok Imagine 2.0' },
   { value: KREA_3_MODEL_ID, label: 'Krea 3' },
-  { value: NANO_BANANA_21_EDIT_MODEL_ID, label: 'NanoBanana 2.1' }, // Selector uses edit id.
+  { value: NANO_BANANA_21_EDIT_MODEL_ID, label: 'NanoBanana 2.1' },
   { value: TOKENHUB_NANO_BANANA_21_MODEL_ID, label: 'NanoBanana 2.1 (TokenHub)' },
+  { value: NANO_BANANA_3_MODEL_ID, label: 'NanoBanana 3' },
   { value: NANO_BANANA_PRO_EDIT_MODEL_ID, label: 'NanoBanana Pro' },
   { value: RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID, label: 'Recraft v4.1 Pro' }, // Direct text-to-image endpoint.
-  { value: SEEDREAM_V5_LITE_MODEL_ID, label: 'Seedream 5 Lite' },
-  { value: SEEDREAM_V5_PRO_MODEL_ID, label: 'Seedream 5 Pro' },
   { value: SEEDREAM_55_MODEL_ID, label: 'Seedream 5.5' },
   { value: SEEDREAM_55_VOLCENGINE_MODEL_ID, label: 'Seedream 5.5 (VE)' },
   { value: SEEDREAM_55_JIMENG_CANVAS_MODEL_ID, label: 'Seedream 5.5 (JM CLI)' },
@@ -182,10 +187,12 @@ const FAL_VIDEO_MODEL_OPTIONS_BASE = [
   { value: KLING_V3_CONTROL_VIDEO_MODEL_ID, label: 'Kling 3.0 Control' },
   { value: KLING_V3_VIDEO_MODEL_ID, label: 'Kling 3.0 Pro' },
   { value: KLING_V4_VIDEO_MODEL_ID, label: 'Kling v4' },
+  { value: KLING_V45_VIDEO_MODEL_ID, label: 'Kling 4.5 Preview' },
   { value: HAPPY_WAN_VIDEO_MODEL_ID, label: 'HappyWan', labelKey: 'model.option.happyWan' },
   { value: QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID, label: 'HappyWan (QW)', labelKey: 'model.option.happyWanQianwen' },
   { value: KLING_O3_VIDEO_MODEL_ID, label: 'Kling O3 Video' },
   { value: MINIMAX_H3_VIDEO_MODEL_ID, label: 'MiniMax H3' },
+  { value: MUSE_VIDEO_2_MODEL_ID, label: 'Muse Video 2' },
   { value: SCAIL_VIDEO_MODEL_ID, label: 'Scail' },
   { value: SEEDANCE_15_VIDEO_MODEL_ID, label: 'Seedance 1.5 FFLF' },
   { value: SEEDANCE_2_VIDEO_MODEL_ID, label: 'Seedance 2/2.5 (VE)' }, // VE-backed Seedance 2 selector label.
@@ -202,6 +209,7 @@ const FAL_VIDEO_MODEL_OPTIONS_BASE = [
 ] as const;
 
 const RETIRED_VIDEO_MODEL_IDS: ReadonlySet<string> = new Set([
+  INFINITALK_VIDEO_MODEL_ID,
   KLING_VIDEO_MODEL_ID,
   KLING_VIDEO_STANDARD_MODEL_ID,
   KLING_VIDEO_PRO_MODEL_ID,
@@ -626,10 +634,6 @@ export const getWanAnimateVideoEndpoint = (variant: WanAnimateVariant): string =
 
 export type LipsyncSyncMode = 'cut_off' | 'loop' | 'bounce' | 'silence' | 'remap'; // Valid v3 duration modes.
 export type HeygenBooleanSelectionValue = 'true' | 'false'; // Dropdown-friendly boolean values.
-export type InfinitalkResolutionSelectionValue = '480p' | '720p';
-export type InfinitalkSeedSelectionValue = '42' | 'random';
-export type InfinitalkAccelerationSelectionValue = 'none' | 'regular' | 'high';
-export type InfinitalkDurationSelectionValue = '5s' | '6s' | '10s' | '12s';
 export type GrokImagineVideoDurationSelectionValue = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15';
 export type GrokImagineVideoResolutionSelectionValue = '480p' | '720p';
 export type GrokImagineVideoAspectRatioSelectionValue = 'auto' | '16:9' | '4:3' | '3:2' | '1:1' | '2:3' | '3:4' | '9:16';
@@ -660,29 +664,6 @@ export const HEYGEN_MUSIC_TRACK_OPTIONS: ReadonlyArray<{ value: HeygenBooleanSel
 export const HEYGEN_SPEECH_ENHANCEMENT_OPTIONS: ReadonlyArray<{ value: HeygenBooleanSelectionValue; label: string; tooltip: string }> = [
   { value: 'false', label: 'Original', tooltip: 'Use the replacement audio without extra speech enhancement.' },
   { value: 'true', label: 'Enhanced', tooltip: 'Enhance the replacement audio quality before syncing.' },
-] as const;
-
-export const INFINITALK_RESOLUTION_OPTIONS: ReadonlyArray<{ value: InfinitalkResolutionSelectionValue; label: string }> = [
-  { value: '480p', label: '480p' },
-  { value: '720p', label: '720p' },
-] as const;
-
-export const INFINITALK_SEED_OPTIONS: ReadonlyArray<{ value: InfinitalkSeedSelectionValue; label: string }> = [
-  { value: '42', label: '42' },
-  { value: 'random', label: 'Random' },
-] as const;
-
-export const INFINITALK_ACCELERATION_OPTIONS: ReadonlyArray<{ value: InfinitalkAccelerationSelectionValue; label: string }> = [
-  { value: 'none', label: 'None' },
-  { value: 'regular', label: 'Regular' },
-  { value: 'high', label: 'High' },
-] as const;
-
-export const INFINITALK_DURATION_OPTIONS: ReadonlyArray<{ value: InfinitalkDurationSelectionValue; label: string }> = [
-  { value: '5s', label: '5s' },
-  { value: '6s', label: '6s' },
-  { value: '10s', label: '10s' },
-  { value: '12s', label: '12s' },
 ] as const;
 
 export const GROK_IMAGINE_VIDEO_DURATION_OPTIONS: ReadonlyArray<{ value: GrokImagineVideoDurationSelectionValue; label: string }> = [
@@ -759,14 +740,6 @@ export const VEO31_AUDIO_OPTIONS: ReadonlyArray<{ value: Veo31AudioSelectionValu
   { value: 'off', label: 'OFF' },
   { value: 'on', label: 'ON' },
 ] as const;
-
-// Map display duration to num_frames for Infinitalk API
-export const INFINITALK_DURATION_TO_NUM_FRAMES: Record<InfinitalkDurationSelectionValue, number> = {
-  '5s': 120,
-  '6s': 144,
-  '10s': 240,
-  '12s': 288,
-} as const;
 
 export type Wan27VideoResolutionSelectionValue = '720p' | '1080p';
 export type Wan27VideoDurationSelectionValue = '0' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15';
@@ -994,39 +967,13 @@ export type Flux2MaxImageSizeSelectionValue = Flux2MaxImageSizeOption;
 export const isFlux2MaxImageSizeSelectionValue = (value: unknown): value is Flux2MaxImageSizeSelectionValue =>
   value === 'landscape_4_3' || value === 'landscape_16_9' || value === 'portrait_4_3' || value === 'portrait_16_9' || value === 'square' || value === 'square_hd';
 
-export const isGptImage2Model = (modelId: string | undefined): boolean =>
-  modelId === GPT_IMAGE_2_EDIT_MODEL_ID; // Selector id for GPT Image 2.
-
 export const FAL_MODEL_OPTIONS = [...FAL_IMAGE_MODEL_OPTIONS_BASE, ...FAL_VIDEO_MODEL_OPTIONS_BASE] as const;
 export type FalModelOption = typeof FAL_MODEL_OPTIONS[number];
-export const SEEDREAM_MODEL_IDS = [SEEDREAM_V5_LITE_MODEL_ID, SEEDREAM_V5_PRO_MODEL_ID] as const;
-export type SeedreamModelId = typeof SEEDREAM_MODEL_IDS[number];
-export const SEEDREAM_TEXT_TO_IMAGE_MAP: Record<SeedreamModelId, string> = {
-  [SEEDREAM_V5_LITE_MODEL_ID]: SEEDREAM_V5_LITE_TEXT_TO_IMAGE_MODEL_ID,
-  [SEEDREAM_V5_PRO_MODEL_ID]: SEEDREAM_V5_PRO_TEXT_TO_IMAGE_MODEL_ID,
-};
-export const isSeedreamV5LiteModelId = (value: string | undefined): boolean =>
-  value === SEEDREAM_V5_LITE_MODEL_ID || value === SEEDREAM_V5_LITE_TEXT_TO_IMAGE_MODEL_ID; // Match both edit and t2i IDs.
-export const isSeedreamV5ProModelId = (value: string | undefined): boolean =>
-  value === SEEDREAM_V5_PRO_MODEL_ID || value === SEEDREAM_V5_PRO_TEXT_TO_IMAGE_MODEL_ID; // Match both edit and t2i IDs.
-export const GPT_IMAGE_2_EDIT_MODEL_IDS = [GPT_IMAGE_2_EDIT_MODEL_ID] as const; // Edit ids shown in selector.
-export type GptImage2EditModelId = typeof GPT_IMAGE_2_EDIT_MODEL_IDS[number]; // GPT Image 2 edit id union.
-export const GPT_IMAGE_2_TEXT_TO_IMAGE_MAP: Record<GptImage2EditModelId, string> = {
-  [GPT_IMAGE_2_EDIT_MODEL_ID]: GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID, // Edit to t2i.
-};
-export const GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_IDS = [GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID] as const; // T2I ids accepted by Fal generation.
-export const isGptImage2EditModelId = (value: string | undefined): value is GptImage2EditModelId =>
-  !!value && (GPT_IMAGE_2_EDIT_MODEL_IDS as readonly string[]).includes(value); // Match GPT Image 2 edit endpoint.
-export const isGptImage2TextToImageModelId = (value: string | undefined): boolean =>
-  !!value && (GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_IDS as readonly string[]).includes(value); // Match GPT Image 2 t2i endpoint.
-export const getGptImage2TextToImageModelId = (modelId: GptImage2EditModelId): string =>
-  GPT_IMAGE_2_TEXT_TO_IMAGE_MAP[modelId]; // Resolve matching GPT Image 2 t2i endpoint.
 
 export type FalModelMode = 'image' | 'video';
 export type FalImageSizeSelectionValue = 'placeholder' | 'default' | FalImageSizePreset;
 export type FalAspectRatioSelectionValue = 'placeholder' | FalAspectRatioOption;
 export type FalResolutionSelectionValue = FalResolutionOption;
-export type FalGptImage2QualitySelectionValue = FalGptImage2QualityOption;
 
 export type FalImageModelId = typeof FAL_IMAGE_MODEL_OPTIONS_BASE[number]['value'];
 export type FalVideoModelId = typeof FAL_VIDEO_MODEL_OPTIONS_BASE[number]['value'];
@@ -1039,18 +986,14 @@ export const isFalVideoModelId = (value: string | undefined): value is FalVideoM
   && FAL_VIDEO_MODEL_OPTIONS_BASE.some(option => option.value === value); // Recognize saved models independently of whether they can still generate.
 export const isFalModelId = (value: string | undefined): value is FalModelId =>
   isFalImageModelId(value) || isFalVideoModelId(value);
-export const isSeedreamModelId = (value: FalModelId | undefined): value is SeedreamModelId =>
-  !!value && (SEEDREAM_MODEL_IDS as readonly string[]).includes(value);
-export const getSeedreamTextToImageModelId = (modelId: SeedreamModelId): string =>
-  SEEDREAM_TEXT_TO_IMAGE_MAP[modelId];
 
 export const isFalImageSizeSelectionValue = (value: unknown): value is FalImageSizeSelectionValue =>
   typeof value === 'string' && (
     FAL_IMAGE_SIZE_OPTIONS.some(option => option.value === value)
     || SEEDREAM_55_IMAGE_SIZE_OPTIONS.some(option => option.value === value)
-    || GPT_IMAGE_2_IMAGE_SIZE_OPTIONS.some(option => option.value === value)
     || GPT_IMAGE_25_IMAGE_SIZE_OPTIONS.some(option => option.value === value)
     || TOKENHUB_GPT_IMAGE_25_IMAGE_SIZE_OPTIONS.some(option => option.value === value)
+    || IDEOGRAM_46_IMAGE_SIZE_OPTIONS.some(option => option.value === value)
   );
 
 export const isFalAspectRatioSelectionValue = (value: unknown): value is FalAspectRatioSelectionValue =>
@@ -1058,18 +1001,6 @@ export const isFalAspectRatioSelectionValue = (value: unknown): value is FalAspe
 
 export const isFalResolutionSelectionValue = (value: unknown): value is FalResolutionSelectionValue =>
   typeof value === 'string' && FAL_RESOLUTION_OPTIONS.some(option => option.value === value);
-
-export const isInfinitalkResolutionSelectionValue = (value: unknown): value is InfinitalkResolutionSelectionValue =>
-  value === '480p' || value === '720p';
-
-export const isInfinitalkSeedSelectionValue = (value: unknown): value is InfinitalkSeedSelectionValue =>
-  value === '42' || value === 'random';
-
-export const isInfinitalkAccelerationSelectionValue = (value: unknown): value is InfinitalkAccelerationSelectionValue =>
-  value === 'none' || value === 'regular' || value === 'high';
-
-export const isInfinitalkDurationSelectionValue = (value: unknown): value is InfinitalkDurationSelectionValue =>
-  value === '5s' || value === '6s' || value === '10s' || value === '12s';
 
 export const isLipsyncSyncMode = (value: unknown): value is LipsyncSyncMode =>
   value === 'cut_off' || value === 'loop' || value === 'bounce' || value === 'silence' || value === 'remap'; // Runtime guard for saved values.
@@ -1185,17 +1116,21 @@ export const normalizeFalModelId = (value: string | undefined): FalModelId | und
   if (grokImageModelId) return grokImageModelId;
   const flux3ImageModelId = getFlux3ImageSelectorModelId(value);
   if (flux3ImageModelId) return flux3ImageModelId;
+  const nanoBanana3ModelId = getNanoBanana3SelectorModelId(value);
+  if (nanoBanana3ModelId) return nanoBanana3ModelId;
   const nanoBananaModelId = getNanoBananaSelectorModelId(value);
   if (nanoBananaModelId) return nanoBananaModelId;
   if (isSeedream55Model(value)) return SEEDREAM_55_MODEL_ID;
   if (isGptImage26Model(value)) return GPT_IMAGE_26_MODEL_ID;
   if (isGptImage25Model(value)) return GPT_IMAGE_25_MODEL_ID;
+  if (isKlingV45VideoModel(value)) return KLING_V45_VIDEO_MODEL_ID;
   if (isKlingV4VideoModel(value)) return KLING_V4_VIDEO_MODEL_ID;
+  if (isMuseVideo2Model(value)) return MUSE_VIDEO_2_MODEL_ID;
   if (value === QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID) return QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID;
   if (isHappyWanVideoModel(value)) return HAPPY_WAN_VIDEO_MODEL_ID;
-  if (value === GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID) return GPT_IMAGE_2_EDIT_MODEL_ID;
-  if (value === IDEOGRAM_45_EDIT_MODEL_ID) {
-    return IDEOGRAM_45_MODEL_ID;
+  const ideogram46ModelId = getIdeogram46SelectorModelId(value);
+  if (ideogram46ModelId) {
+    return ideogram46ModelId;
   }
   if (value === LEGACY_SYNC_LIPSYNC_REACT_MODEL_ID) {
     return SYNC_LIPSYNC_MODEL_ID;
@@ -1251,59 +1186,32 @@ export const FAL_IMAGE_SIZE_OPTIONS: ReadonlyArray<{ value: FalImageSizeSelectio
   { value: 'auto_3K', label: 'Auto 3K' },
   { value: 'auto_4K', label: 'Auto 4K' },
 ] as const;
-export const SEEDREAM_V5_LITE_IMAGE_SIZE_OPTIONS: ReadonlyArray<{ value: FalImageSizeSelectionValue; label: string }> = [
-  { value: 'square_hd', label: 'Square HD' },
-  { value: 'square', label: 'Square' },
-  { value: 'portrait_4_3', label: 'Portrait 3:4' },
-  { value: 'portrait_16_9', label: 'Portrait 9:16' },
-  { value: 'landscape_4_3', label: 'Landscape 4:3' },
-  { value: 'landscape_16_9', label: 'Landscape 16:9' },
-  { value: 'auto_2K', label: 'Auto 2K' },
-  { value: 'auto_3K', label: 'Auto 3K' },
-] as const;
-export const SEEDREAM_V5_PRO_IMAGE_SIZE_OPTIONS: ReadonlyArray<{ value: FalImageSizeSelectionValue; label: string }> = [
-  { value: 'square_hd', label: 'Square HD' },
-  { value: 'square', label: 'Square' },
-  { value: 'portrait_4_3', label: 'Portrait 3:4' },
-  { value: 'portrait_16_9', label: 'Portrait 9:16' },
-  { value: 'landscape_4_3', label: 'Landscape 4:3' },
-  { value: 'landscape_16_9', label: 'Landscape 16:9' },
-  { value: 'auto_1K', label: 'Auto 1K' },
-  { value: 'auto_2K', label: 'Auto 2K (default)' },
-] as const;
-export const getSeedreamImageSizeOptions = (modelId: string | undefined) =>
-  isSeedreamV5ProModelId(modelId)
-    ? SEEDREAM_V5_PRO_IMAGE_SIZE_OPTIONS
-    : isSeedreamV5LiteModelId(modelId) ? SEEDREAM_V5_LITE_IMAGE_SIZE_OPTIONS : FAL_IMAGE_SIZE_OPTIONS;
-
 export const FAL_NUM_IMAGE_OPTIONS = [1, 2, 3, 4] as const;
-export const FAL_NUM_IMAGE_OPTIONS_SEEDREAM_V5_LITE = [1, 2, 3, 4, 5, 6] as const;
-const IDEOGRAM_45_NUM_IMAGE_OPTIONS = Array.from({ length: IDEOGRAM_45_MAX_OUTPUT_IMAGES }, (_, index) => index + 1);
+const IDEOGRAM_46_NUM_IMAGE_OPTIONS = Array.from({ length: IDEOGRAM_46_MAX_OUTPUT_IMAGES }, (_, index) => index + 1);
 export const getFalNumImageMaxForModel = (modelId: string | undefined): number =>
   modelId === SEEDREAM_55_VOLCENGINE_MODEL_ID || getFlux3ImageSelectorModelId(modelId) || getKrea3SelectorModelId(modelId) ? 1
     : getGrokImageSelectorModelId(modelId) ? GROK_IMAGE_MAX_OUTPUT_IMAGES
+    : getNanoBanana3SelectorModelId(modelId) ? NANO_BANANA_3_MAX_OUTPUT_IMAGES
     : getNanoBananaSelectorModelId(modelId) ? NANO_BANANA_MAX_OUTPUT_IMAGES
-    : isIdeogram45Model(modelId) ? IDEOGRAM_45_MAX_OUTPUT_IMAGES
+    : isIdeogram46Model(modelId) ? IDEOGRAM_46_MAX_OUTPUT_IMAGES
     : isSeedream55Model(modelId) ? SEEDREAM_55_MAX_OUTPUT_IMAGES
     : modelId === SEEDREAM_55_JIMENG_CANVAS_MODEL_ID ? SEEDREAM_55_JIMENG_CANVAS_OUTPUT_COUNTS.length
     : isGptImage26Model(modelId) ? GPT_IMAGE_26_MAX_OUTPUT_IMAGES
     : isTokenHubGptImage25Model(modelId) ? TOKENHUB_GPT_IMAGE_25_MAX_OUTPUT_IMAGES
     : isTokenHubNanoBananaModel(modelId) ? TOKENHUB_NANO_BANANA_MAX_OUTPUT_IMAGES
     : isGptImage25Model(modelId) ? GPT_IMAGE_25_MAX_OUTPUT_IMAGES
-      : modelId === GPT_IMAGE_2_EDIT_MODEL_ID || modelId === GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID ? GPT_IMAGE_2_MAX_OUTPUT_IMAGES
-        : isSeedreamV5LiteModelId(modelId) || isSeedreamV5ProModelId(modelId) ? 6 : 4;
+    : FAL_NUM_IMAGE_OPTIONS.length;
 export const getFalNumImageOptionsForModel = (modelId: string | undefined): ReadonlyArray<number> =>
   modelId === SEEDREAM_55_VOLCENGINE_MODEL_ID || getFlux3ImageSelectorModelId(modelId) || getKrea3SelectorModelId(modelId) ? [1]
     : getGrokImageSelectorModelId(modelId) ? GROK_IMAGE_NUM_IMAGE_OPTIONS
-    : isIdeogram45Model(modelId) ? IDEOGRAM_45_NUM_IMAGE_OPTIONS
+    : isIdeogram46Model(modelId) ? IDEOGRAM_46_NUM_IMAGE_OPTIONS
     : isSeedream55Model(modelId) ? SEEDREAM_55_NUM_IMAGE_OPTIONS
     : modelId === SEEDREAM_55_JIMENG_CANVAS_MODEL_ID ? SEEDREAM_55_JIMENG_CANVAS_OUTPUT_COUNTS
     : isGptImage26Model(modelId) ? GPT_IMAGE_26_NUM_IMAGE_OPTIONS
     : isTokenHubGptImage25Model(modelId) ? TOKENHUB_GPT_IMAGE_25_NUM_IMAGE_OPTIONS
     : isTokenHubNanoBananaModel(modelId) ? TOKENHUB_NANO_BANANA_NUM_IMAGE_OPTIONS
     : isGptImage25Model(modelId) ? GPT_IMAGE_25_NUM_IMAGE_OPTIONS
-      : modelId === GPT_IMAGE_2_EDIT_MODEL_ID || modelId === GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID ? GPT_IMAGE_2_NUM_IMAGE_OPTIONS
-        : isSeedreamV5LiteModelId(modelId) || isSeedreamV5ProModelId(modelId) ? FAL_NUM_IMAGE_OPTIONS_SEEDREAM_V5_LITE : FAL_NUM_IMAGE_OPTIONS;
+    : FAL_NUM_IMAGE_OPTIONS;
 export const FAL_CRYSTAL_SCALE_FACTOR_OPTIONS = Array.from({ length: 10 }, (_, index) => {
   const factor = index + 1;
   return { value: `${factor}`, label: `${factor}x` } as const;
@@ -1318,37 +1226,27 @@ export const FAL_SEEDVR_NOISE_SCALE_OPTIONS = Array.from({ length: 10 }, (_, ind
   return { value: value.toFixed(1), label: value.toFixed(1) } as const;
 });
 
-export const FAL_SEEDREAM_ASPECT_RATIO_OPTIONS: ReadonlyArray<{ value: FalAspectRatioSelectionValue; label: string }> = [
-  { value: 'placeholder', label: 'Aspect Ratio' },
-  { value: 'default', label: 'Default' },
-  { value: '2560x1440', label: '2560 x 1440' },
-  { value: '1440x2560', label: '1440 x 2560' },
-] as const;
-export const getSeedreamAspectRatioOptions = (_modelId: string | undefined) => FAL_SEEDREAM_ASPECT_RATIO_OPTIONS;
-
 export const FAL_ASPECT_RATIO_VALUES = new Set<FalAspectRatioSelectionValue>([
   ...NANO_BANANA_21_ASPECT_RATIO_OPTIONS.map(option => option.value),
   ...FAL_GROK_ASPECT_RATIO_OPTIONS.map(option => option.value).filter(value => value !== 'auto' && value !== '5:2'), // Retain legacy shared ratios for saved runs.
-  ...FAL_SEEDREAM_ASPECT_RATIO_OPTIONS.map(option => option.value),
+  'placeholder', 'default', '2560x1440', '1440x2560',
 ]);
 
 export const FAL_IMAGE_SIZE_DEFAULT_OPTION = 'default';
 export const DEFAULT_MAX_REFERENCE_IMAGES = 13;
 export const MODEL_REFERENCE_IMAGE_LIMITS: Partial<Record<FalModelId | typeof KLING_O3_VIDEO_EDIT_MODEL_ID | typeof SEEDANCE_15_VIDEO_MODEL_ID, number>> = {
   [NANO_BANANA_PRO_EDIT_MODEL_ID]: 14,
-  [NANO_BANANA_21_EDIT_MODEL_ID]: 14, // Preserve the family reference cap.
+  [NANO_BANANA_21_EDIT_MODEL_ID]: 14,
+  [NANO_BANANA_3_MODEL_ID]: NANO_BANANA_3_MAX_INPUT_IMAGES - 1,
   [TOKENHUB_NANO_BANANA_21_MODEL_ID]: 14,
-  [GPT_IMAGE_2_EDIT_MODEL_ID]: 9, // GPT Image 2 supports 10 total input images.
   [SEEDREAM_55_MODEL_ID]: 9,
   [SEEDREAM_55_VOLCENGINE_MODEL_ID]: 9,
   [SEEDREAM_55_JIMENG_CANVAS_MODEL_ID]: 9,
   [GPT_IMAGE_26_MODEL_ID]: 15,
   [GPT_IMAGE_25_MODEL_ID]: 15, // Primary plus references must fit 16 total inputs.
   [TOKENHUB_GPT_IMAGE_25_MODEL_ID]: 15,
-  [IDEOGRAM_45_MODEL_ID]: 4, // Primary source plus four references.
+  [IDEOGRAM_46_MODEL_ID]: 4,
   [KREA_3_MODEL_ID]: KREA_3_MAX_INPUTS - 1, // Primary plus references must fit eight total inputs.
-  [SEEDREAM_V5_LITE_MODEL_ID]: 9, // Seedream 5 Lite supports 10 total input images.
-  [SEEDREAM_V5_PRO_MODEL_ID]: 9, // Seedream 5 Pro supports 10 total input images.
   [FLUX_3_TEXT_TO_IMAGE_MODEL_ID]: FLUX3_IMAGE_MAX_INPUTS - 1, // One primary image plus nine references.
   [GROK_IMAGINE_IMAGE_MODEL_ID]: GROK_IMAGE_MAX_INPUTS - 1, // Source image plus four references.
   [GROK_IMAGINE_VIDEO_MODEL_ID]: 0,
@@ -1358,11 +1256,12 @@ export const MODEL_REFERENCE_IMAGE_LIMITS: Partial<Record<FalModelId | typeof KL
   [HAPPY_WAN_VIDEO_MODEL_ID]: getHappyWanReferenceLimits('generate').images,
   [QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID]: getHappyWanReferenceLimits('generate').images,
   [KLING_V4_VIDEO_MODEL_ID]: 10, // Reference generation accepts ten images total.
+  [KLING_V45_VIDEO_MODEL_ID]: 0,
+  [MUSE_VIDEO_2_MODEL_ID]: MUSE_VIDEO_2_REFERENCE_IMAGE_LIMIT,
   [KLING_V3_CONTROL_VIDEO_MODEL_ID]: 0,
   [WAN_ANIMATE_MODEL_ID]: 0,
   [WAN_VISION_ENHANCER_MODEL_ID]: 0,
   [SYNC_LIPSYNC_MODEL_ID]: 0,
-  [INFINITALK_VIDEO_MODEL_ID]: 0,
   [VEO_31_IMAGE_TO_VIDEO_MODEL_ID]: 0,
   [WAN_27_VIDEO_MODEL_ID]: 0,
   [MINIMAX_H3_VIDEO_MODEL_ID]: 9, // H3 Reference accepts up to 9 image references.

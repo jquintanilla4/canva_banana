@@ -13,15 +13,10 @@ import { buildGrokImageControls } from './promptBar/grokImageControls';
 import type { GrokImageAspectRatio, GrokImageResolution, GrokImageQuality, GrokImageOutputFormat } from './grokImageConfig';
 import type {
   FalAspectRatioSelectionValue,
-  FalGptImage2QualitySelectionValue,
   FalImageSizeSelectionValue,
   FalModelMode,
   FalResolutionSelectionValue,
   FalVideoModelId,
-  InfinitalkAccelerationSelectionValue,
-  InfinitalkDurationSelectionValue,
-  InfinitalkResolutionSelectionValue,
-  InfinitalkSeedSelectionValue,
   GrokImagineVideoAspectRatioSelectionValue,
   GrokImagineVideoDurationSelectionValue,
   GrokImagineVideoResolutionSelectionValue,
@@ -72,11 +67,12 @@ import type {
   WanCreativity,
   WanTargetResolution,
 } from './modelConfig';
-import type { NanoBananaThinkingLevel, GptImage25Variant, GptImage25Background, GptImage25Quality, Ideogram45Quality, Ideogram45EditPrecision, Flux3AspectRatio, Flux3Duration, Flux3ImageAspectRatio, Flux3ImageResolution, Flux3KeyframeTiming, Flux3Resolution, Flux3Variant, KlingV4Variant, KlingV4Resolution, KlingV4AspectRatio, KlingV4Duration } from '../types';
-import { isIdeogram45Model } from './ideogram45Config';
-import { buildIdeogram45Controls } from './promptBar/ideogram45Controls';
+import type { NanoBananaThinkingLevel, GptImage25Variant, GptImage25Background, GptImage25Quality, Ideogram46Quality, Ideogram46EditPrecision, Ideogram46Background, Ideogram46AnnotationMode, Ideogram46ContextWindow, Ideogram46ContextWindowBox, ImageDimensions, Flux3AspectRatio, Flux3Duration, Flux3ImageAspectRatio, Flux3ImageResolution, Flux3KeyframeTiming, Flux3Resolution, Flux3Variant, KlingV4Variant, KlingV4Resolution, KlingV4AspectRatio, KlingV4Duration, KlingV45Resolution, KlingV45AspectRatio, KlingV45Duration, MuseVideo2Variant, MuseVideo2Resolution, MuseVideo2AspectRatio, MuseVideo2Duration } from '../types';
+import { isIdeogram46Model } from './ideogram46Config';
+import { buildIdeogram46Controls } from './promptBar/ideogram46Controls';
 import { buildNanoBananaControls } from './promptBar/nanoBananaControls';
-import { buildGptImage2Controls } from './promptBar/gptImage2Controls';
+import { buildNanoBanana3Controls } from './promptBar/nanoBanana3Controls';
+import { isNanoBanana3Model, NANO_BANANA_3_DEFAULTS, type NanoBanana3Settings } from './nanoBanana3Config';
 import { buildGptImage25Controls } from './promptBar/gptImage25Controls';
 import { isGptImage25Model } from './gptImage25Config';
 import { buildTokenHubGptImage25Controls } from './promptBar/tokenHubGptImage25Controls';
@@ -87,6 +83,10 @@ import { buildHappyWanControls } from './promptBar/happyWanControls';
 import { getHappyWanProvider, isHappyWanVideoModel, resolveHappyWanSettings, type HappyWanSettings } from './happyWanConfig';
 import { buildKlingV4Controls } from './promptBar/klingV4Controls';
 import { isKlingV4VideoModel } from './klingV4Config';
+import { buildKlingV45Controls } from './promptBar/klingV45Controls';
+import { isKlingV45VideoModel } from './klingV45Config';
+import { buildMuseVideo2Controls } from './promptBar/museVideo2Controls';
+import { isMuseVideo2Model } from './museVideo2Config';
 import type {
   PromptBarControl as PromptBarModelControl,
   PromptBarControlOption,
@@ -118,8 +118,6 @@ import {
   HEYGEN_SPEECH_ENHANCEMENT_OPTIONS,
   getFalNumImageMaxForModel,
   getFalNumImageOptionsForModel,
-  getSeedreamAspectRatioOptions,
-  getSeedreamImageSizeOptions,
   KLING_O3_ASPECT_RATIO_OPTIONS,
   KLING_O3_VARIANT_OPTIONS,
   KLING_V3_CONTROL_ORIENTATION_OPTIONS,
@@ -132,10 +130,6 @@ import {
   KLING_V3_VIDEO_MODEL_ID,
   KLING_VIDEO_MODEL_ID,
   LIPSYNC_SYNC_MODE_OPTIONS,
-  INFINITALK_ACCELERATION_OPTIONS,
-  INFINITALK_DURATION_OPTIONS,
-  INFINITALK_RESOLUTION_OPTIONS,
-  INFINITALK_SEED_OPTIONS,
   VEO31_ASPECT_RATIO_OPTIONS,
   VEO31_AUDIO_OPTIONS,
   VEO31_DURATION_OPTIONS,
@@ -143,8 +137,6 @@ import {
   VEO31_RESOLUTION_OPTIONS,
   VEO31_EXTEND_RESOLUTION_OPTIONS,
   VEO31_VARIANT_OPTIONS,
-  isSeedreamV5LiteModelId,
-  isSeedreamV5ProModelId,
   isRecraftV4ProModel,
   SYNC_LIPSYNC_MODEL_ID,
   SEEDANCE_15_VIDEO_MODEL_ID,
@@ -196,7 +188,6 @@ import {
 } from './modelConfig';
 
 type Flux3PromptBarControlsInput = {
-  idPrefix?: string;
   variant: Flux3Variant;
   aspectRatio: Flux3AspectRatio;
   resolution: Flux3Resolution;
@@ -214,11 +205,11 @@ type Flux3PromptBarControlsInput = {
 };
 
 export const buildFlux3PromptBarControls = ({
-  idPrefix, variant, aspectRatio, resolution, duration, generateAudio, keyframeTimings, keyframeError,
+  variant, aspectRatio, resolution, duration, generateAudio, keyframeTimings, keyframeError,
   isLoading, onVariantChange, onAspectRatioChange, onResolutionChange, onDurationChange,
   onGenerateAudioChange, onKeyframeTimingChange,
 }: Flux3PromptBarControlsInput): ReadonlyArray<PromptBarModelControl> => {
-  const id = (name: string) => idPrefix ? `${idPrefix}-flux3-${name}` : `flux3-${name}`;
+  const id = (name: string) => `flux3-${name}`;
   const policy = getFlux3ModePolicy(variant);
   const durationOptions = FLUX3_DURATION_OPTIONS.filter(option => !policy.requiresExplicitDuration || option.value !== 'auto');
   const controls: PromptBarModelControl[] = [buildSeedancePickerControl({
@@ -283,7 +274,6 @@ const buildSeedancePickerControl = ({
 }); // Seedance generations share one picker shape and styling contract.
 
 type Seedance2PromptBarControlsInput = {
-  idPrefix?: string;
   seedance2Variant: Seedance2Variant;
   seedance2JimengModelVersion?: JimengSeedance2ModelVersionSelectionValue;
   seedance2AspectRatio: Seedance2AspectRatioSelectionValue;
@@ -314,15 +304,13 @@ type Seedance2PromptBarControlsInput = {
   onSeedance2OutputFormatChange?: (value: Seedance2OutputFormatSelectionValue) => void;
 };
 
-const buildSeedance2ControlId = (controlName: string, idPrefix?: string): string =>
-  idPrefix ? `${idPrefix}-seedance2-${controlName}-select` : `seedance2-${controlName}-select`;
+const buildSeedance2ControlId = (controlName: string): string => `seedance2-${controlName}-select`;
 
 const getSeedance2BooleanSelectionValue = (value: boolean): Seedance2BooleanSelectionValue => (
   value ? 'true' : 'false'
 );
 
 export const buildSeedance2PromptBarControls = ({
-  idPrefix,
   seedance2Variant,
   seedance2JimengModelVersion = 'seedance2.0fast',
   seedance2VolcengineModel = 'standard',
@@ -395,7 +383,7 @@ export const buildSeedance2PromptBarControls = ({
     ? 'reference'
     : seedance2Variant; // FAL/Jimeng cannot display Volcengine-only Edit/Extend state.
   const controls: PromptBarModelControl[] = [buildSeedancePickerControl({
-    id: buildSeedance2ControlId('variant', idPrefix),
+    id: buildSeedance2ControlId('variant'),
     ariaLabel: 'Select Seedance 2 variant',
     options: (showVolcengineModelPicker ? SEEDANCE2_VOLCENGINE_VARIANT_OPTIONS : SEEDANCE2_VARIANT_OPTIONS)
       .map(option => ({ value: option.value, label: option.label, tooltip: option.tooltip })), // Edit/Extend stay Volcengine-only; FAL and Jimeng keep Smart/Reference.
@@ -406,7 +394,7 @@ export const buildSeedance2PromptBarControls = ({
 
   if (showJimengModelVersion) {
     controls.push({
-      id: buildSeedance2ControlId('jimeng-channel', idPrefix),
+      id: buildSeedance2ControlId('jimeng-channel'),
       prefixLabel: 'Channel',
       ariaLabel: 'Select Jimeng Seedance 2 channel',
       options: JIMENG_SEEDANCE2_MODEL_VERSION_OPTIONS.map(option => ({
@@ -424,7 +412,7 @@ export const buildSeedance2PromptBarControls = ({
   if (showVolcengineModelPicker) {
     const modelOptions = SEEDANCE2_VOLCENGINE_MODEL_OPTIONS.filter(option => option.provider === selectedVolcengineModel.provider);
     controls.push({
-      id: buildSeedance2ControlId('volcengine-model', idPrefix),
+      id: buildSeedance2ControlId('volcengine-model'),
       prefixLabel: 'Model',
       ariaLabel: selectedVolcengineModel.provider === 'tokenhub' ? 'Select Seedance 2 TokenHub model' : 'Select Seedance 2 Volcengine model',
       options: modelOptions.map(option => ({
@@ -440,7 +428,7 @@ export const buildSeedance2PromptBarControls = ({
   }
 
   controls.push(buildSeedancePickerControl({
-    id: buildSeedance2ControlId('aspect-ratio', idPrefix),
+    id: buildSeedance2ControlId('aspect-ratio'),
     prefixLabel: 'AR',
     ariaLabel: 'Select Seedance 2 aspect ratio',
     options: aspectRatioOptions,
@@ -451,7 +439,7 @@ export const buildSeedance2PromptBarControls = ({
     tooltip: isSeedance25AdaptiveLocked ? 'Seedance 2.5 first-frame, Edit, and Extend tasks require the Adaptive aspect ratio.' : undefined,
   }),
   buildSeedancePickerControl({
-    id: buildSeedance2ControlId('duration', idPrefix),
+    id: buildSeedance2ControlId('duration'),
     ariaLabel: 'Select Seedance 2 duration',
     options: (isSeedance25VolcengineSelection
       ? SEEDANCE2_VOLCENGINE_25_DURATION_OPTIONS
@@ -466,7 +454,7 @@ export const buildSeedance2PromptBarControls = ({
     tooltip: editDurationLocked ? 'Edit follows the source video duration.' : undefined,
   }),
   buildSeedancePickerControl({
-    id: buildSeedance2ControlId('resolution', idPrefix),
+    id: buildSeedance2ControlId('resolution'),
     prefixLabel: 'Resolution',
     ariaLabel: 'Select Seedance 2 resolution',
     options: resolutionOptions,
@@ -478,7 +466,7 @@ export const buildSeedance2PromptBarControls = ({
 
   if (showVolcengineModelPicker && selectedVolcengineModel.supportsOutputFormat) {
     controls.push(buildSeedancePickerControl({
-      id: buildSeedance2ControlId('output-format', idPrefix),
+      id: buildSeedance2ControlId('output-format'),
       prefixLabel: 'Format',
       ariaLabel: 'Select Seedance 2.5 output format',
       options: SEEDANCE2_OUTPUT_FORMAT_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -490,7 +478,7 @@ export const buildSeedance2PromptBarControls = ({
 
   if (showAudio) {
     controls.push(buildSeedancePickerControl({
-      id: buildSeedance2ControlId('audio', idPrefix),
+      id: buildSeedance2ControlId('audio'),
       prefixLabel: 'Audio',
       ariaLabel: 'Toggle Seedance 2 audio generation',
       options: SEEDANCE2_AUDIO_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -503,7 +491,7 @@ export const buildSeedance2PromptBarControls = ({
   if (showVolcengineModelPicker && selectedVolcengineModel.provider === 'volcengine' && onSeedanceArkSettingsChange) {
     controls.push({
       kind: 'volcengine-settings',
-      id: buildSeedance2ControlId('ark-settings', idPrefix),
+      id: buildSeedance2ControlId('ark-settings'),
       settings: seedanceArkSettings ?? {},
       supportsDraft: selectedVolcengineModel.supportsDraft,
       assetMentions: arkAssetMentions,
@@ -519,7 +507,6 @@ const SEEDANCE25_DRAFT_TOOLTIP = 'Preview at 480p, then render the preview at 10
 const SEEDANCE25_DRAFT_RESOLUTION_TOOLTIP = 'Draft mode previews at 480p. Render the draft at 1080p or 4K from the canvas.';
 
 type Seedance25PromptBarControlsInput = {
-  idPrefix?: string;
   variant: Seedance25Variant;
   aspectRatio: Seedance25AspectRatioSelectionValue;
   resolution: Seedance25ResolutionSelectionValue;
@@ -542,7 +529,6 @@ type Seedance25PromptBarControlsInput = {
 };
 
 export const buildSeedance25PromptBarControls = ({
-  idPrefix,
   variant,
   aspectRatio,
   resolution,
@@ -563,7 +549,7 @@ export const buildSeedance25PromptBarControls = ({
   onDurationChange,
   onGenerateAudioChange,
 }: Seedance25PromptBarControlsInput): ReadonlyArray<PromptBarModelControl> => {
-  const buildId = (name: string) => idPrefix ? `${idPrefix}-seedance25-${name}-select` : `seedance25-${name}-select`;
+  const buildId = (name: string) => `seedance25-${name}-select`;
   const isDraft = showDraft && draft;
   const controls: PromptBarModelControl[] = [buildSeedancePickerControl({
     id: buildId('variant'),
@@ -640,7 +626,6 @@ export const buildSeedance25PromptBarControls = ({
 };
 
 type MiniMaxH3PromptBarControlsInput = {
-  idPrefix?: string;
   variant: MiniMaxH3Variant;
   aspectRatio: MiniMaxH3AspectRatioSelectionValue;
   duration: MiniMaxH3DurationSelectionValue;
@@ -652,7 +637,6 @@ type MiniMaxH3PromptBarControlsInput = {
 };
 
 export const buildMiniMaxH3PromptBarControls = ({
-  idPrefix,
   variant,
   aspectRatio,
   duration,
@@ -662,7 +646,7 @@ export const buildMiniMaxH3PromptBarControls = ({
   onAspectRatioChange,
   onDurationChange,
 }: MiniMaxH3PromptBarControlsInput): ReadonlyArray<PromptBarModelControl> => {
-  const controlId = (name: string): string => idPrefix ? `${idPrefix}-minimax-h3-${name}-select` : `minimax-h3-${name}-select`; // Embedded ids stay unique.
+  const controlId = (name: string): string => `minimax-h3-${name}-select`;
   const aspectRatioOptions = variant === 'reference'
     ? MINIMAX_H3_ASPECT_RATIO_OPTIONS
     : MINIMAX_H3_ASPECT_RATIO_OPTIONS.filter(option => option.value !== 'adaptive');
@@ -698,7 +682,6 @@ export const buildMiniMaxH3PromptBarControls = ({
 };
 
 type KlingV3PromptBarControlsInput = {
-  idPrefix?: string;
   klingV3Duration: KlingV3DurationSelectionValue;
   klingV3GenerateAudio: boolean;
   klingV3CfgScale: KlingV3CfgScaleSelectionValue;
@@ -714,15 +697,13 @@ type KlingV3PromptBarControlsInput = {
   onKlingV3Shot2DurationChange: (value: KlingV3ShotDurationSelectionValue) => void;
 };
 
-const buildKlingV3ControlId = (controlName: string, idPrefix?: string): string =>
-  idPrefix ? `${idPrefix}-kling-v3-${controlName}-select` : `kling-v3-${controlName}-select`;
+const buildKlingV3ControlId = (controlName: string): string => `kling-v3-${controlName}-select`;
 
 const getKlingV3BooleanSelectionValue = (value: boolean): 'true' | 'false' => (
   value ? 'true' : 'false'
 );
 
 export const buildKlingV3PromptBarControls = ({
-  idPrefix,
   klingV3Duration,
   klingV3GenerateAudio,
   klingV3CfgScale,
@@ -738,7 +719,7 @@ export const buildKlingV3PromptBarControls = ({
   onKlingV3Shot2DurationChange,
 }: KlingV3PromptBarControlsInput): ReadonlyArray<PromptBarModelControl> => {
   const controls: PromptBarModelControl[] = [{
-    id: buildKlingV3ControlId('multi', idPrefix),
+    id: buildKlingV3ControlId('multi'),
     prefixLabel: 'Multi',
     ariaLabel: 'Toggle Kling 3.0 Pro multi prompt',
     options: KLING_V3_MULTI_PROMPT_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -749,7 +730,7 @@ export const buildKlingV3PromptBarControls = ({
 
   if (klingV3MultiPromptEnabled) {
     controls.push({
-      id: buildKlingV3ControlId('shot-1-duration', idPrefix),
+      id: buildKlingV3ControlId('shot-1-duration'),
       prefixLabel: 'Shot 1',
       ariaLabel: 'Select Kling 3.0 Pro first shot duration',
       options: KLING_V3_SHOT_DURATION_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -758,7 +739,7 @@ export const buildKlingV3PromptBarControls = ({
       disabled: isLoading,
     });
     controls.push({
-      id: buildKlingV3ControlId('shot-2-duration', idPrefix),
+      id: buildKlingV3ControlId('shot-2-duration'),
       prefixLabel: 'Shot 2',
       ariaLabel: 'Select Kling 3.0 Pro second shot duration',
       options: KLING_V3_SHOT_DURATION_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -768,7 +749,7 @@ export const buildKlingV3PromptBarControls = ({
     });
   } else {
     controls.push({
-      id: buildKlingV3ControlId('duration', idPrefix),
+      id: buildKlingV3ControlId('duration'),
       ariaLabel: 'Select Kling 3.0 Pro duration',
       options: KLING_V3_DURATION_OPTIONS.map(option => ({ value: option.value, label: option.label })),
       value: klingV3Duration,
@@ -778,7 +759,7 @@ export const buildKlingV3PromptBarControls = ({
   }
 
   controls.push({
-    id: buildKlingV3ControlId('audio', idPrefix),
+    id: buildKlingV3ControlId('audio'),
     prefixLabel: 'Audio',
     ariaLabel: 'Toggle Kling 3.0 Pro audio generation',
     options: KLING_V3_AUDIO_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -787,7 +768,7 @@ export const buildKlingV3PromptBarControls = ({
     disabled: isLoading,
   });
   controls.push({
-    id: buildKlingV3ControlId('cfg', idPrefix),
+    id: buildKlingV3ControlId('cfg'),
     prefixLabel: 'CFG',
     ariaLabel: 'Select Kling 3.0 Pro CFG scale',
     options: KLING_V3_CFG_SCALE_OPTIONS.map(option => ({ value: option.value, label: option.label })),
@@ -802,25 +783,23 @@ export const buildKlingV3PromptBarControls = ({
 export type PromptBarControlsInput = {
   tokenHubSeedanceEnabled?: boolean;
   apiProvider: 'google' | 'fal';
-  controlIdPrefix?: string; // Keeps embedded control ids unique.
   falModelId: string;
   falModelMode: FalModelMode;
   isVideoMode: boolean;
   usingFal: boolean;
-  isSeedreamModel: boolean;
   isNanoBananaModel: boolean;
   isFlux3ImageModel: boolean;
-  isGptImage2Model?: boolean;
   isUpscaleModel: boolean;
   isKlingVideoModel: boolean;
   isKlingV4VideoModel?: boolean;
+  isKlingV45VideoModel?: boolean;
+  isMuseVideo2Model?: boolean;
   isKlingV3VideoModel: boolean;
   isKlingO3VideoModel: boolean;
   isKlingV3ControlVideoModel: boolean;
   isWanAnimateVideoModel: boolean;
   isLipsyncVideoModel: boolean;
   isHeygenV3LipsyncVideoModel: boolean;
-  isInfinitalkVideoModel: boolean;
   isGrokImagineVideoModel: boolean;
   isVeo31VideoModel: boolean;
   isWan27VideoModel: boolean;
@@ -840,6 +819,14 @@ export type PromptBarControlsInput = {
   klingV4Resolution?: KlingV4Resolution;
   klingV4AspectRatio?: KlingV4AspectRatio;
   klingV4Duration?: KlingV4Duration;
+  klingV45Resolution?: KlingV45Resolution;
+  klingV45AspectRatio?: KlingV45AspectRatio;
+  klingV45Duration?: KlingV45Duration;
+  klingV45UsesSourceAspectRatio?: boolean;
+  museVideo2Variant?: MuseVideo2Variant;
+  museVideo2Resolution?: MuseVideo2Resolution;
+  museVideo2AspectRatio?: MuseVideo2AspectRatio;
+  museVideo2Duration?: MuseVideo2Duration;
   klingV3Duration: KlingV3DurationSelectionValue;
   klingV3GenerateAudio: boolean;
   klingV3CfgScale: KlingV3CfgScaleSelectionValue;
@@ -865,10 +852,6 @@ export type PromptBarControlsInput = {
   heygenEnableDynamicDuration: boolean;
   heygenDisableMusicTrack: boolean;
   heygenEnableSpeechEnhancement: boolean;
-  infinitalkResolution: InfinitalkResolutionSelectionValue;
-  infinitalkSeed: InfinitalkSeedSelectionValue;
-  infinitalkAcceleration: InfinitalkAccelerationSelectionValue;
-  infinitalkDuration: InfinitalkDurationSelectionValue;
   grokImagineVideoDuration: GrokImagineVideoDurationSelectionValue;
   grokImagineVideoResolution: GrokImagineVideoResolutionSelectionValue;
   grokImagineVideoAspectRatio: GrokImagineVideoAspectRatioSelectionValue;
@@ -927,7 +910,10 @@ export type PromptBarControlsInput = {
   recraftColors: RecraftRgbColor[];
   nanoBananaWebSearch?: boolean;
   nanoBananaThinkingLevel?: NanoBananaThinkingLevel;
-  gptImage2Quality?: FalGptImage2QualitySelectionValue;
+  nanoBanana3?: NanoBanana3Settings;
+  nanoBanana3Prompt?: string;
+  nanoBanana3IsEditing?: boolean;
+  nanoBanana3HasCanvasVideo?: boolean;
   seedream55Background?: Seedream55Background;
   seedream55OutputFormat?: Seedream55OutputFormat;
   gptImage26Quality?: GptImage26Quality;
@@ -937,10 +923,17 @@ export type PromptBarControlsInput = {
   gptImage26FrameDurationMs?: number;
   gptImage26OutputFormat?: GptImage26OutputFormat;
   gptImage25Quality?: GptImage25Quality;
-  ideogram45Quality?: Ideogram45Quality;
-  ideogram45EditPrecision?: Ideogram45EditPrecision;
+  ideogram46Quality?: Ideogram46Quality;
+  ideogram46EditPrecision?: Ideogram46EditPrecision;
+  ideogram46Background?: Ideogram46Background;
+  ideogram46PromptExpansion?: boolean;
+  ideogram46AnnotationMode?: Ideogram46AnnotationMode;
+  ideogram46ContextWindow?: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox?: Ideogram46ContextWindowBox;
+  ideogram46HasMask?: boolean;
+  ideogram46SourceDimensions?: ImageDimensions;
   gptImage26IsEditing?: boolean;
-  ideogram45IsEditing?: boolean;
+  ideogram46IsEditing?: boolean;
   gptImage25Background?: GptImage25Background;
   gptImage25Variant?: GptImage25Variant;
   tokenHubGptImage25Quality?: TokenHubGptImage25Quality;
@@ -971,6 +964,13 @@ export type PromptBarControlsInput = {
   onKlingV4ResolutionChange: (value: string) => void;
   onKlingV4AspectRatioChange: (value: string) => void;
   onKlingV4DurationChange: (value: string) => void;
+  onKlingV45ResolutionChange?: (value: string) => void;
+  onKlingV45AspectRatioChange?: (value: string) => void;
+  onKlingV45DurationChange?: (value: string) => void;
+  onMuseVideo2VariantChange?: (value: string) => void;
+  onMuseVideo2ResolutionChange?: (value: string) => void;
+  onMuseVideo2AspectRatioChange?: (value: string) => void;
+  onMuseVideo2DurationChange?: (value: string) => void;
   onKlingV3DurationChange: (value: string) => void;
   onKlingV3GenerateAudioChange: (value: boolean) => void;
   onKlingV3CfgScaleChange: (value: string) => void;
@@ -996,10 +996,6 @@ export type PromptBarControlsInput = {
   onHeygenEnableDynamicDurationChange: (value: boolean) => void;
   onHeygenDisableMusicTrackChange: (value: boolean) => void;
   onHeygenEnableSpeechEnhancementChange: (value: boolean) => void;
-  onInfinitalkResolutionChange: (value: string) => void;
-  onInfinitalkSeedChange: (value: string) => void;
-  onInfinitalkAccelerationChange: (value: string) => void;
-  onInfinitalkDurationChange: (value: string) => void;
   onGrokImagineVideoDurationChange: (value: string) => void;
   onGrokImagineVideoResolutionChange: (value: string) => void;
   onGrokImagineVideoAspectRatioChange: (value: string) => void;
@@ -1052,9 +1048,10 @@ export type PromptBarControlsInput = {
   onRecraftColorChange: (index: number, value: string) => void;
   onRecraftAddColor: () => void;
   onRecraftRemoveColor: () => void;
+  onRecraftColorsChange: (values: string[]) => void;
   onNanoBananaWebSearchChange?: (value: string) => void;
   onNanoBananaThinkingLevelChange?: (value: string) => void;
-  onGptImage2QualityChange?: (value: string) => void;
+  onNanoBanana3Change?: (next: NanoBanana3Settings) => void;
   onSeedream55BackgroundChange?: (value: string) => void;
   onSeedream55OutputFormatChange?: (value: string) => void;
   onGptImage26QualityChange?: (value: string) => void;
@@ -1064,8 +1061,14 @@ export type PromptBarControlsInput = {
   onGptImage26FrameDurationMsChange?: (value: string) => void;
   onGptImage26OutputFormatChange?: (value: string) => void;
   onGptImage25QualityChange?: (value: string) => void;
-  onIdeogram45QualityChange?: (value: string) => void;
-  onIdeogram45EditPrecisionChange?: (value: string) => void;
+  onIdeogram46QualityChange?: (value: string, preserveSourceSize?: boolean) => void;
+  onIdeogram46EditPrecisionChange?: (value: string) => void;
+  onIdeogram46BackgroundChange?: (value: string) => void;
+  onIdeogram46PromptExpansionChange?: (value: string) => void;
+  onIdeogram46AnnotationModeChange?: (value: string) => void;
+  onIdeogram46ContextWindowChange?: (value: string) => void;
+  onIdeogram46ContextWindowBoxChange?: (box: Ideogram46ContextWindowBox) => void;
+  onIdeogram46ContextWindowBoxReset?: () => void;
   onGptImage25BackgroundChange?: (value: string) => void;
   onGptImage25VariantChange?: (value: string) => void;
   onTokenHubGptImage25QualityChange?: (value: string) => void;
@@ -1098,15 +1101,12 @@ export const buildPromptBarModelControls = (
 ): ReadonlyArray<PromptBarModelControl> | undefined => {
   const {
     apiProvider,
-    controlIdPrefix,
     falModelId,
     falModelMode,
     isVideoMode,
     usingFal,
-    isSeedreamModel,
     isNanoBananaModel,
     isFlux3ImageModel,
-    isGptImage2Model = false,
     isUpscaleModel,
     isKlingVideoModel,
     isKlingV3VideoModel,
@@ -1115,7 +1115,6 @@ export const buildPromptBarModelControls = (
     isWanAnimateVideoModel,
     isLipsyncVideoModel,
     isHeygenV3LipsyncVideoModel,
-    isInfinitalkVideoModel,
     isGrokImagineVideoModel,
     isVeo31VideoModel,
     isWan27VideoModel,
@@ -1155,10 +1154,6 @@ export const buildPromptBarModelControls = (
     heygenEnableDynamicDuration,
     heygenDisableMusicTrack,
     heygenEnableSpeechEnhancement,
-    infinitalkResolution,
-    infinitalkSeed,
-    infinitalkAcceleration,
-    infinitalkDuration,
     grokImagineVideoDuration,
     grokImagineVideoResolution,
     grokImagineVideoAspectRatio,
@@ -1217,7 +1212,7 @@ export const buildPromptBarModelControls = (
     recraftBackgroundColor,
     recraftColors,
     nanoBananaWebSearch, nanoBananaThinkingLevel, onNanoBananaWebSearchChange, onNanoBananaThinkingLevelChange,
-    gptImage2Quality,
+    nanoBanana3, nanoBanana3Prompt, nanoBanana3IsEditing = false, nanoBanana3HasCanvasVideo = false, onNanoBanana3Change,
     seedream55Background,
     seedream55OutputFormat,
     gptImage26Quality,
@@ -1227,10 +1222,17 @@ export const buildPromptBarModelControls = (
     gptImage26FrameDurationMs,
     gptImage26OutputFormat,
     gptImage25Quality,
-    ideogram45Quality,
-    ideogram45EditPrecision,
+    ideogram46Quality,
+    ideogram46EditPrecision,
+    ideogram46Background,
+    ideogram46PromptExpansion,
+    ideogram46AnnotationMode,
+    ideogram46ContextWindow,
+    ideogram46ContextWindowBox,
+    ideogram46HasMask = false,
+    ideogram46SourceDimensions,
     gptImage26IsEditing = false,
-    ideogram45IsEditing = false,
+    ideogram46IsEditing = false,
     gptImage25Background,
     gptImage25Variant,
     tokenHubGptImage25Quality,
@@ -1278,10 +1280,6 @@ export const buildPromptBarModelControls = (
     onHeygenEnableDynamicDurationChange,
     onHeygenDisableMusicTrackChange,
     onHeygenEnableSpeechEnhancementChange,
-    onInfinitalkResolutionChange,
-    onInfinitalkSeedChange,
-    onInfinitalkAccelerationChange,
-    onInfinitalkDurationChange,
     onGrokImagineVideoDurationChange,
     onGrokImagineVideoResolutionChange,
     onGrokImagineVideoAspectRatioChange,
@@ -1334,7 +1332,7 @@ export const buildPromptBarModelControls = (
     onRecraftColorChange,
     onRecraftAddColor,
     onRecraftRemoveColor,
-    onGptImage2QualityChange = () => undefined,
+    onRecraftColorsChange,
     onSeedream55BackgroundChange = () => undefined,
     onSeedream55OutputFormatChange = () => undefined,
     onGptImage26QualityChange = () => undefined,
@@ -1344,8 +1342,14 @@ export const buildPromptBarModelControls = (
     onGptImage26FrameDurationMsChange = () => undefined,
     onGptImage26OutputFormatChange = () => undefined,
     onGptImage25QualityChange = () => undefined,
-    onIdeogram45QualityChange = () => undefined,
-    onIdeogram45EditPrecisionChange = () => undefined,
+    onIdeogram46QualityChange = () => undefined,
+    onIdeogram46EditPrecisionChange = () => undefined,
+    onIdeogram46BackgroundChange = () => undefined,
+    onIdeogram46PromptExpansionChange = () => undefined,
+    onIdeogram46AnnotationModeChange = () => undefined,
+    onIdeogram46ContextWindowChange = () => undefined,
+    onIdeogram46ContextWindowBoxChange = () => undefined,
+    onIdeogram46ContextWindowBoxReset,
     onGptImage25BackgroundChange = () => undefined,
     onGptImage25VariantChange = () => undefined,
     onTokenHubGptImage25QualityChange = () => undefined,
@@ -1367,14 +1371,40 @@ export const buildPromptBarModelControls = (
 
   if (usingFal && isVideoMode && isHappyWanVideoModel(input.falModelId) && input.onHappyWanChange) {
     controls.push(...buildHappyWanControls(
-      resolveHappyWanSettings(input.happyWan, input.falModelId), input.onHappyWanChange, isLoading, controlIdPrefix,
+      resolveHappyWanSettings(input.happyWan, input.falModelId), input.onHappyWanChange, isLoading,
       getHappyWanProvider(input.falModelId),
     ));
   }
 
+  if (usingFal && isVideoMode && isKlingV45VideoModel(input.falModelId)) {
+    controls.push(...buildKlingV45Controls({
+      isLoading,
+      resolution: input.klingV45Resolution,
+      aspectRatio: input.klingV45AspectRatio,
+      duration: input.klingV45Duration,
+      usesSourceAspectRatio: input.klingV45UsesSourceAspectRatio,
+      onResolutionChange: input.onKlingV45ResolutionChange ?? (() => undefined),
+      onAspectRatioChange: input.onKlingV45AspectRatioChange ?? (() => undefined),
+      onDurationChange: input.onKlingV45DurationChange ?? (() => undefined),
+    }));
+  }
+
+  if (usingFal && isVideoMode && isMuseVideo2Model(input.falModelId)) {
+    controls.push(...buildMuseVideo2Controls({
+      isLoading,
+      variant: input.museVideo2Variant,
+      resolution: input.museVideo2Resolution,
+      aspectRatio: input.museVideo2AspectRatio,
+      duration: input.museVideo2Duration,
+      onVariantChange: input.onMuseVideo2VariantChange ?? (() => undefined),
+      onResolutionChange: input.onMuseVideo2ResolutionChange ?? (() => undefined),
+      onAspectRatioChange: input.onMuseVideo2AspectRatioChange ?? (() => undefined),
+      onDurationChange: input.onMuseVideo2DurationChange ?? (() => undefined),
+    }));
+  }
+
   if (usingFal && isVideoMode && isKlingV4VideoModel(input.falModelId)) {
     controls.push(...buildKlingV4Controls({
-      idPrefix: controlIdPrefix,
       isLoading,
       variant: input.klingV4Variant,
       resolution: input.klingV4Resolution,
@@ -1415,7 +1445,6 @@ export const buildPromptBarModelControls = (
 
   if (isKlingV3VideoModel) {
     controls.push(...buildKlingV3PromptBarControls({
-      idPrefix: controlIdPrefix,
       klingV3Duration,
       klingV3GenerateAudio,
       klingV3CfgScale,
@@ -1648,47 +1677,6 @@ export const buildPromptBarModelControls = (
     });
   }
 
-  if (isInfinitalkVideoModel) {
-    controls.push({
-      id: 'infinitalk-duration-select',
-      ariaLabel: 'Select Infinitalk duration',
-      options: INFINITALK_DURATION_OPTIONS.map(option => ({ value: option.value, label: option.label })),
-      value: infinitalkDuration,
-      onChange: onInfinitalkDurationChange,
-      disabled: isLoading,
-    });
-
-    controls.push({
-      id: 'infinitalk-resolution-select',
-      prefixLabel: 'Resolution',
-      ariaLabel: 'Select Infinitalk resolution',
-      options: INFINITALK_RESOLUTION_OPTIONS.map(option => ({ value: option.value, label: option.label })),
-      value: infinitalkResolution,
-      onChange: onInfinitalkResolutionChange,
-      disabled: isLoading,
-    });
-
-    controls.push({
-      id: 'infinitalk-seed-select',
-      prefixLabel: 'Seed',
-      ariaLabel: 'Select Infinitalk seed',
-      options: INFINITALK_SEED_OPTIONS.map(option => ({ value: option.value, label: option.label })),
-      value: infinitalkSeed,
-      onChange: onInfinitalkSeedChange,
-      disabled: isLoading,
-    });
-
-    controls.push({
-      id: 'infinitalk-acceleration-select',
-      prefixLabel: 'Acceleration',
-      ariaLabel: 'Select Infinitalk acceleration',
-      options: INFINITALK_ACCELERATION_OPTIONS.map(option => ({ value: option.value, label: option.label })),
-      value: infinitalkAcceleration,
-      onChange: onInfinitalkAccelerationChange,
-      disabled: isLoading,
-    });
-  }
-
   if (isGrokImagineVideoModel) {
     controls.push({
       id: 'grok-imagine-video-duration-select',
@@ -1907,7 +1895,6 @@ export const buildPromptBarModelControls = (
 
   if (isMiniMaxH3VideoModel) {
     controls.push(...buildMiniMaxH3PromptBarControls({
-      idPrefix: controlIdPrefix,
       variant: miniMaxH3Variant,
       aspectRatio: miniMaxH3AspectRatio,
       duration: miniMaxH3Duration,
@@ -1921,7 +1908,6 @@ export const buildPromptBarModelControls = (
 
   if (isFlux3VideoModel) {
     controls.push(...buildFlux3PromptBarControls({
-      idPrefix: controlIdPrefix,
       variant: flux3Variant,
       aspectRatio: flux3AspectRatio,
       resolution: flux3Resolution,
@@ -1941,7 +1927,6 @@ export const buildPromptBarModelControls = (
 
   if (isSeedance2VideoModel) {
     controls.push(...buildSeedance2PromptBarControls({
-      idPrefix: controlIdPrefix,
       seedance2Variant,
       seedance2JimengModelVersion,
       seedance2VolcengineModel,
@@ -1975,7 +1960,6 @@ export const buildPromptBarModelControls = (
 
   if (isSeedance25VideoModel) {
     controls.push(...buildSeedance25PromptBarControls({
-      idPrefix: controlIdPrefix,
       variant: seedance25Variant,
       aspectRatio: seedance25AspectRatio,
       resolution: seedance25Resolution,
@@ -2000,14 +1984,14 @@ export const buildPromptBarModelControls = (
 
   if (isJimengMultiframeVideoModel) {
     controls.push(buildSeedancePickerControl({
-      id: controlIdPrefix ? `${controlIdPrefix}-jimeng-multiframe-duration-select` : 'jimeng-multiframe-duration-select',
+      id: 'jimeng-multiframe-duration-select',
       ariaLabel: 'Select Jimeng Multi-frame duration',
       options: JIMENG_MULTIFRAME_DURATION_OPTIONS.map(option => ({ ...option })),
       value: jimengMultiframeDuration,
       onChange: value => onJimengMultiframeDurationChange?.(value as JimengMultiframeDurationSelectionValue),
       isLoading,
     }), buildSeedancePickerControl({
-      id: controlIdPrefix ? `${controlIdPrefix}-jimeng-multiframe-resolution-select` : 'jimeng-multiframe-resolution-select',
+      id: 'jimeng-multiframe-resolution-select',
       prefixLabel: 'Resolution',
       ariaLabel: 'Select Jimeng Multi-frame resolution',
       options: [{ value: '720p', label: '720p' }, { value: '1080p', label: '1080p' }],
@@ -2101,6 +2085,7 @@ export const buildPromptBarModelControls = (
       isLoading, imageSize: recraftImageSize, backgroundColor: recraftBackgroundColor, colors: recraftColors,
       onImageSizeChange: onRecraftImageSizeChange, onBackgroundColorChange: onRecraftBackgroundColorChange,
       onColorChange: onRecraftColorChange, onAddColor: onRecraftAddColor, onRemoveColor: onRecraftRemoveColor,
+      onColorsChange: onRecraftColorsChange,
     }));
   }
 
@@ -2118,21 +2103,6 @@ export const buildPromptBarModelControls = (
       onEnableSafetyCheckerChange: onGrokImageEnableSafetyCheckerChange ?? (() => {}),
       onNumImagesChange: onFalNumImagesChange,
     }));
-  }
-  const isSeedreamV5Lite = isSeedreamV5LiteModelId(falModelId); // Seedream 5 Lite uses stricter controls.
-  const isSeedreamV5Pro = isSeedreamV5ProModelId(falModelId); // Seedream 5 Pro uses Pro controls.
-  const shouldShowSeedreamImageSizeControl = apiProvider === 'fal' && isSeedreamModel; // Show size picker for all Seedream models.
-  if (shouldShowSeedreamImageSizeControl) {
-    const seedreamImageSizeOptions = getSeedreamImageSizeOptions(falModelId);
-    controls.push({
-      id: 'fal-image-size-select',
-      prefixLabel: isSeedreamV5Pro ? 'Size' : isSeedreamV5Lite ? 'Image Size' : undefined,
-      ariaLabel: 'Select Seedream image size',
-      options: seedreamImageSizeOptions.map(option => ({ value: option.value, label: option.label })),
-      value: falImageSizeSelection,
-      onChange: onFalImageSizeChange,
-      disabled: isLoading,
-    });
   }
 
   const seedream55Provider = !isVideoMode ? getSeedream55ModelProvider(falModelId) : undefined;
@@ -2178,7 +2148,7 @@ export const buildPromptBarModelControls = (
   }
   const isGptImage25 = !isVideoMode && isGptImage25Model(falModelId);
   const isTokenHubGptImage25 = !isVideoMode && isTokenHubGptImage25Model(falModelId);
-  const isIdeogram45 = !isVideoMode && isIdeogram45Model(falModelId);
+  const isIdeogram46 = !isVideoMode && isIdeogram46Model(falModelId);
   if (apiProvider === 'fal' && !isVideoMode && isKrea3Model(falModelId)) {
     controls.push(...buildKrea3Controls({
       isLoading, isEditing: krea3IsEditing, variant: krea3Variant, reasoningLevel: krea3ReasoningLevel,
@@ -2186,12 +2156,29 @@ export const buildPromptBarModelControls = (
       onVariantChange: onKrea3VariantChange, onReasoningLevelChange: onKrea3ReasoningLevelChange,
     }));
   }
-  if (apiProvider === 'fal' && isIdeogram45) {
-    controls.push(...buildIdeogram45Controls({
-      isEditing: ideogram45IsEditing, isLoading,
-      quality: ideogram45Quality, editPrecision: ideogram45EditPrecision, imageSizeSelection: falImageSizeSelection,
-      onSizeChange: onFalImageSizeChange, onQualityChange: onIdeogram45QualityChange,
-      onEditPrecisionChange: onIdeogram45EditPrecisionChange,
+  if (apiProvider === 'fal' && isIdeogram46) {
+    controls.push(...buildIdeogram46Controls({
+      isEditing: ideogram46IsEditing,
+      isLoading,
+      hasMask: ideogram46HasMask,
+      sourceDimensions: ideogram46SourceDimensions,
+      quality: ideogram46Quality,
+      editPrecision: ideogram46EditPrecision,
+      background: ideogram46Background,
+      promptExpansion: ideogram46PromptExpansion,
+      annotationMode: ideogram46AnnotationMode,
+      contextWindow: ideogram46ContextWindow,
+      contextWindowBox: ideogram46ContextWindowBox,
+      imageSizeSelection: falImageSizeSelection,
+      onSizeChange: onFalImageSizeChange,
+      onQualityChange: onIdeogram46QualityChange,
+      onEditPrecisionChange: onIdeogram46EditPrecisionChange,
+      onBackgroundChange: onIdeogram46BackgroundChange,
+      onPromptExpansionChange: onIdeogram46PromptExpansionChange,
+      onAnnotationModeChange: onIdeogram46AnnotationModeChange,
+      onContextWindowChange: onIdeogram46ContextWindowChange,
+      onContextWindowBoxChange: onIdeogram46ContextWindowBoxChange,
+      onContextWindowBoxReset: onIdeogram46ContextWindowBoxReset,
     }));
   }
   if (apiProvider === 'fal' && isGptImage25) {
@@ -2220,14 +2207,6 @@ export const buildPromptBarModelControls = (
     }));
   }
 
-  const shouldShowGptImage2ImageControls = apiProvider === 'fal' && isGptImage2Model;
-  if (shouldShowGptImage2ImageControls) {
-    controls.push(...buildGptImage2Controls({
-      isLoading, quality: gptImage2Quality, imageSizeSelection: falImageSizeSelection,
-      onSizeChange: onFalImageSizeChange, onQualityChange: onGptImage2QualityChange,
-    }));
-  }
-
   if (apiProvider === 'fal' && isNanoBananaModel) controls.push(...buildNanoBananaControls({
     modelId: falModelId, isLoading, aspectRatioSelection: falAspectRatioSelection, resolution: falResolutionSelection,
     webSearch: nanoBananaWebSearch, thinkingLevel: nanoBananaThinkingLevel,
@@ -2236,17 +2215,25 @@ export const buildPromptBarModelControls = (
     onThinkingLevelChange: onNanoBananaThinkingLevelChange ?? (() => {}),
   }));
 
-  const supportsAspectRatioControl = (isNanoBananaModel && apiProvider !== 'fal')
-    || (isSeedreamModel && !shouldShowSeedreamImageSizeControl);
-  const shouldShowAspectRatioControl = supportsAspectRatioControl && (apiProvider === 'fal' || !isVideoMode);
-  if (shouldShowAspectRatioControl) {
-    const aspectRatioOptions = isNanoBananaModel
-      ? getNanoBananaAspectRatioOptionsForProvider(falModelId, apiProvider)
-      : getSeedreamAspectRatioOptions(falModelId);
+  const isNanoBanana3 = !isVideoMode && isNanoBanana3Model(falModelId);
+  const nanoBanana3Mode = nanoBanana3?.mode ?? NANO_BANANA_3_DEFAULTS.mode;
+  if (apiProvider === 'fal' && isNanoBanana3) {
+    controls.push(...buildNanoBanana3Controls({
+      settings: nanoBanana3 ?? NANO_BANANA_3_DEFAULTS,
+      prompt: nanoBanana3Prompt,
+      isEditing: nanoBanana3IsEditing,
+      hasCanvasVideo: nanoBanana3HasCanvasVideo,
+      isLoading,
+      onSettingsChange: onNanoBanana3Change ?? (() => {}),
+    }));
+  }
+
+  if (isNanoBananaModel && apiProvider !== 'fal' && !isVideoMode) {
+    const aspectRatioOptions = getNanoBananaAspectRatioOptionsForProvider(falModelId, apiProvider);
     controls.push({
       id: 'fal-aspect-ratio-select',
       ariaLabel: { key: 'picker.aspectRatio' },
-      options: aspectRatioOptions.map(option => ({ value: option.value, label: option.label })),
+      options: aspectRatioOptions,
       value: falAspectRatioSelection,
       onChange: onFalAspectRatioChange,
       disabled: isLoading,
@@ -2255,13 +2242,14 @@ export const buildPromptBarModelControls = (
 
   const shouldShowNumImagesControl = apiProvider === 'fal'
     && !isVideoMode
-    && (isSeedreamModel || isNanoBananaModel || showTokenHubNanoBananaControls || isGptImage2Model || isGptImage25 || isTokenHubGptImage25 || isGptImage26 || isIdeogram45 || isFalSeedream55 || isJimengSeedream55);
+    && (isNanoBananaModel || (isNanoBanana3 && nanoBanana3Mode === 'create') || showTokenHubNanoBananaControls || isGptImage25 || isTokenHubGptImage25 || isGptImage26 || isIdeogram46 || isFalSeedream55 || isJimengSeedream55);
   if (shouldShowNumImagesControl) {
     const falNumImageMax = getFalNumImageMaxForModel(falModelId); // Match validation text to model limits.
     const falNumImageOptions = getFalNumImageOptionsForModel(falModelId); // Match picker values to model limits.
-    controls.push({
+    const countIndex = controls.at(-1)?.kind === 'settings-popover' ? controls.length - 1 : controls.length;
+    controls.splice(countIndex, 0, {
       id: 'fal-num-images-select',
-      prefixLabel: isSeedreamV5Lite || isSeedreamV5Pro || isFalSeedream55 || isJimengSeedream55 ? { key: 'model.label.images' } : undefined,
+      prefixLabel: isFalSeedream55 || isJimengSeedream55 ? { key: 'model.label.images' } : undefined,
       ariaLabel: { key: 'picker.imageCount' },
       options: falNumImageOptions.map(option => ({ value: `${option}`, label: `${option}` })),
       value: gptImage26SvgOutput ? '1' : falNumImages.toString(),

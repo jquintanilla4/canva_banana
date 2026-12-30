@@ -17,7 +17,7 @@ import { useCanvasMediaActions } from '../useCanvasMediaActions';
 const createArgs = () => ({
   images: [] as CanvasImage[], displayedImages: [] as CanvasImage[],
   hasSingleImageSelected: false, primaryImageId: null, selectedImageIds: [],
-  setState: vi.fn(), setSelectedImageIds: vi.fn(), setReferenceImageIds: vi.fn(),
+  getCanvasDocument: vi.fn(() => ({ version: 1 })), setState: vi.fn(), setSelectedImageIds: vi.fn(), setReferenceImageIds: vi.fn(),
   setTool: vi.fn((_tool: Tool) => {}), setError: vi.fn(), setToastMessage: vi.fn(),
   setLiveImages: vi.fn(), handleCommit: vi.fn(),
 });
@@ -45,7 +45,7 @@ describe('useCanvasMediaActions pending uploads', () => {
     loadMediaFromBlob.mockResolvedValueOnce(first).mockImplementationOnce(() => new Promise(resolve => { finishVideo = resolve; }));
     const args = createArgs();
     const { result, unmount } = renderHook(() => useCanvasMediaActions(args));
-    act(() => result.current.handleFilesDrop(files(2), { x: 0, y: 0 }));
+    act(() => { void result.current.handleFilesDrop(files(2), { x: 0, y: 0 }); });
     await act(async () => { await Promise.resolve(); });
     expect(args.setState).not.toHaveBeenCalled();
     unmount();
@@ -61,7 +61,7 @@ describe('useCanvasMediaActions pending uploads', () => {
     loadMediaFromBlob.mockResolvedValueOnce(video);
     const args = createArgs();
     const { result, rerender, unmount } = renderHook(props => useCanvasMediaActions(props), { initialProps: args });
-    act(() => result.current.handleFilesDrop(files(1), { x: 0, y: 0 }));
+    act(() => { void result.current.handleFilesDrop(files(1), { x: 0, y: 0 }); });
     await waitFor(() => expect(args.setState).toHaveBeenCalledTimes(1));
     const nextState = args.setState.mock.calls[0][0]({ images: [], paths: [] });
     rerender({ ...args, images: nextState.images, displayedImages: nextState.images });
@@ -77,14 +77,72 @@ describe('useCanvasMediaActions pending uploads', () => {
     audioMocks.generateWaveformImage.mockRejectedValueOnce(new Error('Cannot decode audio'));
     const args = createArgs();
     const { result, unmount } = renderHook(() => useCanvasMediaActions(args));
-    act(() => result.current.handleFilesDrop([
+    await act(async () => { await result.current.handleFilesDrop([
       new File(['audio'], 'audio.wav', { type: 'audio/wav' }),
-    ] as unknown as FileList, { x: 0, y: 0 }));
+    ], { x: 0, y: 0 }); });
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:failed-waveform'));
     expect(audio.pause).toHaveBeenCalled();
-    expect(args.setState.mock.calls[0][0]({ images: [], paths: [] }).images).toEqual([]);
+    expect(args.setState).not.toHaveBeenCalled();
+    expect(args.setError).toHaveBeenCalledWith({ key: 'media.upload.skipped', values: { names: 'audio.wav' } });
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the order of the files, whichever loads first, and returns what was added', async () => {
+    let finishFirst: (video: HTMLVideoElement) => void = () => {};
+    loadMediaFromBlob.mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; })).mockResolvedValueOnce(videoElement('blob:second'));
+    const args = createArgs();
+    const { result } = renderHook(() => useCanvasMediaActions(args));
+    let added: string[] = [];
+    await act(async () => {
+      const placing = result.current.handleFilesDrop(files(2), { x: 0, y: 0 });
+      await Promise.resolve();
+      finishFirst(videoElement('blob:first'));
+      added = await placing;
+    });
+    const { images } = args.setState.mock.calls[0][0]({ images: [], paths: [] });
+    expect(images.map(({ file }: CanvasImage) => file.name)).toEqual(['0.mp4', '1.mp4']);
+    expect(images.map(({ id }: CanvasImage) => id)).toEqual(added);
+    expect(args.setSelectedImageIds).toHaveBeenCalledWith([added[1]]);
+  });
+
+  it('adds nothing to another project that was opened while the files were loading', async () => {
+    let finish: (video: HTMLVideoElement) => void = () => {};
+    loadMediaFromBlob.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const args = createArgs();
+    const { result } = renderHook(() => useCanvasMediaActions(args));
+    let added: string[] | undefined;
+    await act(async () => {
+      const placing = result.current.handleFilesDrop(files(1), { x: 0, y: 0 });
+      await Promise.resolve();
+      args.getCanvasDocument.mockReturnValue({ version: 2 });
+      finish(videoElement('blob:stray'));
+      added = await placing;
+    });
+    expect(added).toEqual([]);
+    expect(args.setState).not.toHaveBeenCalled();
+    expect(args.setSelectedImageIds).not.toHaveBeenCalled();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:stray');
+  });
+
+  it('adds the good files of a drop and names every other one once', async () => {
+    loadMediaFromBlob.mockResolvedValueOnce(videoElement('blob:good'));
+    const args = createArgs();
+    const { result } = renderHook(() => useCanvasMediaActions(args));
+    const brokenSvg = new File(['not a picture'], 'logo.svg', { type: 'image/svg+xml' });
+    const pdf = new File(['x'], 'brief.pdf', { type: 'application/pdf' });
+    await act(async () => { await result.current.handleFilesDrop([pdf, ...Array.from(files(1)), brokenSvg], { x: 0, y: 0 }); });
+    const { images } = args.setState.mock.calls[0][0]({ images: [], paths: [] });
+    expect(images.map(({ file }: CanvasImage) => file.name)).toEqual(['0.mp4']);
+    expect(args.setError.mock.calls).toEqual([[{ key: 'media.upload.skipped', values: { names: 'brief.pdf, logo.svg' } }]]);
+  });
+
+  it('names the files it cannot use and changes nothing', async () => {
+    const args = createArgs();
+    const { result } = renderHook(() => useCanvasMediaActions(args));
+    const documents = ['a', 'b', 'c', 'd'].map(name => new File(['x'], `${name}.pdf`, { type: 'application/pdf' }));
+    await act(async () => { expect(await result.current.handleFilesDrop(documents, { x: 0, y: 0 })).toEqual([]); });
+    expect(args.setError).toHaveBeenCalledWith({ key: 'media.upload.skippedMore', values: { names: 'a.pdf, b.pdf, c.pdf', more: 1 } });
+    expect(args.setState).not.toHaveBeenCalled();
+  });
 });

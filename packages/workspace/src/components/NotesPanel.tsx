@@ -1,6 +1,6 @@
 import { useLocale } from '../localization/LocaleProvider';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { DeleteIcon, MapPinIcon, NoteIcon, PlusIcon } from './Icons';
+import { DeleteIcon, MapPinIcon, NodeViewIcon, NoteIcon, PlusIcon } from './Icons';
 import type { CanvasNote, Point } from '../types';
 import { OVERLAY_LAYER_CLASS_NAMES } from '../utils/overlayLayers';
 import {
@@ -29,6 +29,8 @@ type NotesPanelProps = {
   onAddNote: () => void;
   onDeleteNote: (noteId: string) => void;
   onJumpToAnchor: (anchor: Point) => void;
+  nodeNames: Readonly<Record<string, string>>;
+  onJumpToNode: (nodeId: string) => void;
 };
 
 const NotesPanelComponent: React.FC<NotesPanelProps> = ({
@@ -42,6 +44,8 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
   onAddNote,
   onDeleteNote,
   onJumpToAnchor,
+  nodeNames,
+  onJumpToNode,
 }) => {
   const { t } = useLocale();
   const textareaRefs = useRef(new Map<string, HTMLTextAreaElement>());
@@ -161,7 +165,8 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
               ) : (
                 <ul className="divide-y divide-[#18304f]">
                   {notes.map(note => {
-                    const anchor = note.anchor;
+                    const { anchor, nodeId } = note;
+                    const nodeName = nodeId === undefined ? undefined : nodeNames[nodeId];
                     return (
                       <li
                         key={note.id}
@@ -180,6 +185,18 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
                             >
                               <MapPinIcon className="h-3.5 w-3.5" />
                               {note.label}
+                            </button>
+                          ) : nodeId !== undefined && nodeName !== undefined && note.label !== undefined ? (
+                            <button
+                              type="button"
+                              onClick={() => onJumpToNode(nodeId)}
+                              title={t('notes.goToNode')}
+                              aria-label={t('notes.goToNamedNode', { label: note.label, node: nodeName })}
+                              className="flex min-w-0 items-center gap-1.5 rounded-md bg-sky-300/10 px-2 py-1 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300/70"
+                            >
+                              <NodeViewIcon className="h-3.5 w-3.5 shrink-0" />
+                              {note.label}
+                              <span className="truncate font-normal">{nodeName}</span>
                             </button>
                           ) : (
                             <span className="flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
@@ -202,7 +219,7 @@ const NotesPanelComponent: React.FC<NotesPanelProps> = ({
                           data-note-id={note.id}
                           value={note.text}
                           placeholder={t('notes.write')}
-                          aria-label={note.label !== undefined ? t('notes.forPin', { label: note.label }) : t('canvas.note')}
+                          aria-label={note.label === undefined ? t('canvas.note') : anchor ? t('notes.forPin', { label: note.label }) : nodeName === undefined ? t('canvas.note') : t('notes.forNode', { label: note.label, node: nodeName })}
                           onChange={event => {
                             onTextChange(note.id, event.target.value);
                             resizeTextareaToContent(event.currentTarget);

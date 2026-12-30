@@ -1,6 +1,9 @@
 import { isWorkspaceEventTarget } from '../services/runtimeConfig';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AppMode, Tool } from '../types';
+import { isTextInput } from '../utils/textInput';
+import { findViewMode } from '../utils/viewModeShortcuts';
+import type { WorkspaceMode } from '../utils/workspaceLayout';
 
 type KeyboardShortcutsArgs = {
   disabled?: boolean;
@@ -18,45 +21,44 @@ type KeyboardShortcutsArgs = {
   onRedo?: () => void;
   onTogglePresentationMode?: () => void;
   isPresentationMode?: boolean;
+  isNodePaneActive?: boolean;
+  onViewModeChange?: (mode: WorkspaceMode) => void;
+  onRunNode?: () => boolean;
 };
 
-export function useKeyboardShortcuts({
-  disabled = false,
-  onGenerate,
-  appMode,
-  onToolChange,
-  requestZoomIn,
-  requestZoomOut,
-  onZoomToFit,
-  onZoomToSelection,
-  onDelete,
-  onRecordToggle,
-  onAdjustStrokeSize,
-  onUndo,
-  onRedo,
-  onTogglePresentationMode,
-  isPresentationMode = false,
-}: KeyboardShortcutsArgs) {
+export function useKeyboardShortcuts(args: KeyboardShortcutsArgs) {
+  const latest = useRef(args);
+  useLayoutEffect(() => { latest.current = args; });
   useEffect(() => {
-    // Guard against hijacking shortcuts while typing in inputs.
-    const isTextInput = (target: EventTarget | null): boolean => {
-      const el = target as HTMLElement | null;
-      if (!el || !(el instanceof HTMLElement)) {
-        return false;
-      }
-      const tagName = el.tagName;
-      return tagName === 'INPUT' || tagName === 'TEXTAREA' || el.isContentEditable || !!el.closest('input, textarea, [contenteditable="true"]');
-    };
-
-    const isCanvasFocused = (): boolean => {
+    const isViewFocused = (): boolean => {
       const activeElement = document.activeElement;
       if (!activeElement || !(activeElement instanceof HTMLElement)) {
         return false;
       }
-      return Boolean(activeElement.closest('[data-canvas-root="true"]'));
+      return Boolean(activeElement.closest('[data-canvas-root="true"], [data-node-view-root="true"]'));
     };
 
     const handleKeyboardShortcuts = (event: KeyboardEvent) => {
+      const {
+        disabled = false,
+        onGenerate,
+        appMode,
+        onToolChange,
+        requestZoomIn,
+        requestZoomOut,
+        onZoomToFit,
+        onZoomToSelection,
+        onDelete,
+        onRecordToggle,
+        onAdjustStrokeSize,
+        onUndo,
+        onRedo,
+        onTogglePresentationMode,
+        isPresentationMode = false,
+        isNodePaneActive = false,
+        onViewModeChange,
+        onRunNode,
+      } = latest.current;
       if (disabled || event.isComposing || event.keyCode === 229) return;
       if (!isWorkspaceEventTarget(event.target)) return;
       const focusedInTextInput = isTextInput(event.target);
@@ -65,6 +67,13 @@ export function useKeyboardShortcuts({
       if (!focusedInTextInput && (event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && key === 'p' && onTogglePresentationMode) {
         event.preventDefault();
         onTogglePresentationMode();
+        return;
+      }
+
+      const viewMode = findViewMode(event);
+      if (!isPresentationMode && viewMode && onViewModeChange) {
+        event.preventDefault();
+        onViewModeChange(viewMode);
         return;
       }
 
@@ -96,7 +105,7 @@ export function useKeyboardShortcuts({
         // Prompt/negative prompt inputs handle Cmd/Ctrl+Enter themselves; skip here to avoid double submissions.
         if (!focusedInTextInput && !isPresentationMode) {
           event.preventDefault();
-          onGenerate();
+          if (!isNodePaneActive || onRunNode?.() === false) onGenerate();
         }
         return;
       }
@@ -110,7 +119,7 @@ export function useKeyboardShortcuts({
         return;
       }
 
-      if (!event.metaKey && !event.ctrlKey && !event.altKey && event.shiftKey && isCanvasFocused()) {
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && event.shiftKey && isViewFocused()) {
         if (key === 'z' && onUndo) {
           event.preventDefault();
           onUndo();
@@ -121,6 +130,15 @@ export function useKeyboardShortcuts({
           onRedo();
           return;
         }
+      }
+      if (key === 'm' && onRecordToggle) {
+        event.preventDefault();
+        onRecordToggle();
+        return;
+      }
+      if (isNodePaneActive) {
+        handleViewportZoomShortcut();
+        return;
       }
       if ((key === 'delete' || key === 'backspace') && onDelete) {
         event.preventDefault();
@@ -143,11 +161,7 @@ export function useKeyboardShortcuts({
         onToolChange(Tool.NOTE);
         return;
       }
-      if (key === 'g') {
-        onToolChange(Tool.VIDEO_PROMPT_AREA);
-        return;
-      }
-      if (key === 'b') {
+      if (key === 'b' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         if (appMode !== 'CANVAS') {
           onToolChange(Tool.BRUSH);
         }
@@ -157,11 +171,6 @@ export function useKeyboardShortcuts({
         if (appMode !== 'CANVAS') {
           onToolChange(Tool.ERASE);
         }
-        return;
-      }
-      if (key === 'm' && onRecordToggle) {
-        event.preventDefault();
-        onRecordToggle();
         return;
       }
       const isDecreaseStrokeKey = key === '[' || event.code === 'BracketLeft';
@@ -178,5 +187,5 @@ export function useKeyboardShortcuts({
     return () => {
       window.removeEventListener('keydown', handleKeyboardShortcuts);
     };
-  }, [disabled, appMode, isPresentationMode, onAdjustStrokeSize, onDelete, onGenerate, onRecordToggle, onRedo, onTogglePresentationMode, onToolChange, onUndo, onZoomToFit, onZoomToSelection, requestZoomIn, requestZoomOut]);
+  }, []);
 }

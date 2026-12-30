@@ -5,7 +5,7 @@ export const scopeWorkspaceCss = (css: string): string => {
   const registrations: postcss.AtRule[] = [];
   root.walkAtRules('property', rule => { registrations.push(rule.clone()); rule.remove(); });
   root.walkAtRules('layer', rule => {
-    rule.params = rule.params.replace(/\b(theme|base|components|utilities)\b/g, 'canva-banana-$1');
+    rule.params = rule.params.replace(/\b(theme|base|xyflow|components|utilities)\b/g, 'canva-banana-$1');
   });
   root.walkDecls(declaration => {
     declaration.value = declaration.value.replace(/(-?\d*\.?\d+)rem\b/g, 'calc(var(--canva-banana-ui-scale, 0.8) * $1rem)');

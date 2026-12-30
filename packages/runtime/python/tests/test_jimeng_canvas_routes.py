@@ -170,3 +170,14 @@ def test_retired_classic_websocket_is_unavailable():
             raise AssertionError("Classic websocket unexpectedly accepted a connection")
     except WebSocketDisconnect as error:
         assert error.code == 1000
+
+
+def test_canvas_dismiss_requires_a_trusted_local_request(monkeypatch):
+    job_id = uuid4()
+    calls = []
+    monkeypatch.setattr(main, "dismiss_canvas_job", calls.append)
+    client = TestClient(main.app, client=("127.0.0.1", 65432))
+    route = f"{JOBS}/{job_id}/dismiss"
+    assert client.post(route).status_code == 403
+    assert client.post(route, headers=HEADERS).status_code == 200
+    assert calls == [job_id]

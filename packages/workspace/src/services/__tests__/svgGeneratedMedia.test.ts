@@ -5,6 +5,7 @@ import { buildSnapshotBinaryFromState, snapshotBinaryToBlob, restoreSnapshotFrom
 import { downloadCanvasMedia, downloadCanvasMediaSelection } from '../canvasMediaDownloadService';
 import { GPT_IMAGE_26_MODEL_ID } from '../gptImage26Config';
 import type { CanvasImage } from '../../types';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 96"><path fill="#ffcc00" d="M0 0h128v96H0z"/></svg>';
 const bytes = (blob: Blob): Promise<Uint8Array> => new Promise((resolve, reject) => {
@@ -63,7 +64,7 @@ describe('original generated image files', () => {
       metadata: { source: 'generated', generation: { provider: 'fal', modelMode: 'image', modelId: GPT_IMAGE_26_MODEL_ID, kind: 'text_to_image', prompt: 'A vector', falOptions: { gptImage26OutputFormat: 'svg', gptImage26ReasoningEffort: 'high', numImages: 1 } } },
     };
     for (let round = 0; round < 2; round += 1) {
-      const binary = await buildSnapshotBinaryFromState({ images: [image], notes: [], paths: [], videoPromptAreas: [], videoPromptBars: [], meta: {} as SnapshotMetaState });
+      const binary = await buildSnapshotBinaryFromState({ images: [image], notes: [], paths: [], nodeGraph: EMPTY_NODE_GRAPH, meta: {} as SnapshotMetaState });
       const restored = await restoreSnapshotFromFile(new File([snapshotBinaryToBlob(binary)], 'vector.bcsnap'), { brushSize: 20, eraserSize: 20, brushColor: '#000000' });
       image = restored.images[0];
       expect(image.file.name).toBe('generated.svg');

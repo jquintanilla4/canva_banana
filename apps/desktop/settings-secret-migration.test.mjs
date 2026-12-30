@@ -12,6 +12,7 @@ import {
   migratePlaintextSecrets,
   removeOrphanedSettingsTempFiles,
 } from './settings-secret-migration.mjs';
+import { writeDevProfiles } from './settings-key-profiles.mjs';
 import { createFakeSafeStorage } from './settings-secret-test-helpers.mjs';
 import { readDesktopSettingsFile, writeDesktopSettingsFileAtomic } from './settings-env.mjs';
 import { settleStartupStaleFiles } from './startup-stale-recovery.mjs';
@@ -74,6 +75,41 @@ describe('migratePlaintextSecrets', () => {
     });
     const storeContent = await readFile(resolveDesktopSecretsPath(directory), 'utf8');
     expect(storeContent).not.toContain('plain-secret');
+  });
+
+  it('rotates the selected profile without losing inactive credentials', async () => {
+    const home = { id: 'home', name: 'Home', values: { FAL_API_KEY: 'spare' } };
+    const work = { id: 'work', name: 'Work', values: { FAL_API_KEY: 'old' } };
+    await store.apply({ profiles: { FAL_API_KEY: { activeId: 'work', entries: [home, work] } } });
+    await writeFile(envPath, 'FAL_API_KEY="rotated"\n');
+    await expect(migrate()).resolves.toEqual({ state: 'migrated' });
+    await expect(store.load()).resolves.toMatchObject({
+      values: { FAL_API_KEY: 'rotated' },
+      profiles: { FAL_API_KEY: { entries: [home, { ...work, values: { FAL_API_KEY: 'rotated' } }] } },
+    });
+    expect(await readFile(envPath, 'utf8')).not.toContain('rotated');
+  });
+
+  it('encrypts and verifies inactive development credentials before scrubbing metadata', async () => {
+    const profiles = { FAL_API_KEY: { activeId: 'work', entries: [
+      { id: 'work', name: 'Work', values: { FAL_API_KEY: 'active' } },
+      { id: 'home', name: 'Home', values: { FAL_API_KEY: 'backup' } },
+    ] } };
+    const content = writeDevProfiles('FAL_API_KEY="active"\nOTHER=keep\n', profiles);
+    await writeFile(envPath, content);
+    await expect(migrate()).resolves.toEqual({ state: 'migrated' });
+    await expect(store.load()).resolves.toMatchObject({ profiles });
+    expect(await readFile(envPath, 'utf8')).toBe('OTHER=keep\n');
+  });
+
+  it('leaves the stored group intact after a malformed plaintext edit', async () => {
+    const profiles = { FAL_API_KEY: { activeId: 'work', entries: [
+      { id: 'work', name: 'Work', values: { FAL_API_KEY: 'valid' } },
+    ] } };
+    await store.apply({ profiles });
+    await writeFile(envPath, 'FAL_API_KEY="invalid\\nentry"\n');
+    await expect(migrate()).rejects.toThrow();
+    await expect(store.load()).resolves.toMatchObject({ profiles });
   });
 
   it('is clean on a second run', async () => {

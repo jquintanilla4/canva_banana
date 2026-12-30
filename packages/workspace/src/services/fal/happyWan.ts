@@ -1,7 +1,6 @@
 import type { FalVideoResult, GenerateVideoOptions } from './types';
 import { englishMessage, type UiMessage } from '../../localization/uiMessage';
-import { collectReferenceUploadUrls, REFERENCE_UPLOAD_CONCURRENCY, uploadBlobToFal } from './media';
-import { mapWithConcurrency } from '../../utils/mapWithConcurrency';
+import { collectReferenceUploadUrls, mapUploadsWithConcurrency, uploadBlobToFal } from './media';
 import { convertReferencePromptMentionsToOrderedLabels, getSeedanceReferencePromptMentionError } from '../../utils/seedancePromptMentions';
 import { ensureRealSnapshotFile } from '../snapshotService';
 import { isSeedance25AudioReferenceFormatSupported } from '../../utils/seedance25References';
@@ -89,11 +88,11 @@ export const generateHappyWanVideo = async (
     ...videos.map((file, index): ReferenceFile => ({ kind: 'video', file, index })),
     ...audios.map((file, index): ReferenceFile => ({ kind: 'audio', file, index })),
   ];
-  const uploadedFiles = await mapWithConcurrency(files, REFERENCE_UPLOAD_CONCURRENCY, async reference => {
-    options.abortSignal?.throwIfAborted();
+  const uploadedFiles = await mapUploadsWithConcurrency(files, options, async (reference, _index, signal) => {
+    signal.throwIfAborted();
     const file = await ensureRealSnapshotFile(reference.file);
-    options.abortSignal?.throwIfAborted();
-    const url = await uploadBlobToFal(file, { ...options, label: `HappyWan reference ${reference.kind} ${reference.index + 1}` });
+    signal.throwIfAborted();
+    const url = await uploadBlobToFal(file, { ...options, abortSignal: signal, label: `HappyWan reference ${reference.kind} ${reference.index + 1}` });
     return { kind: reference.kind, url };
   });
   if (videos.length) input.reference_video_urls = uploadedFiles.filter(file => file.kind === 'video').map(file => file.url);

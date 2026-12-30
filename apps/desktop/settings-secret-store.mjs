@@ -1,12 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, open, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { removeFileAndStaleCopies, replaceFile, settleTargetStaleFiles } from './replace-file.mjs';
 import { SecretStorageUnavailableError } from './secret-cipher.mjs';
+import { parseProfile, profileValues, services } from './settings-key-profiles.mjs';
 import { isSecretDesktopSettingKey } from './settings-env.mjs';
 
 export const DESKTOP_SECRETS_FILE_NAME = 'settings-secrets.json';
 const SECRET_STORE_VERSION = 1;
+const profilePrefix = 'profiles:';
+const isProfile = key => key.startsWith(profilePrefix) && services.has(key.slice(profilePrefix.length));
+const settingKey = key => isProfile(key) ? key.slice(profilePrefix.length) : key;
+const settingKeys = keys => [...new Set(keys.map(settingKey))];
 
 export const resolveDesktopSecretsPath = (userDataPath) => join(userDataPath, DESKTOP_SECRETS_FILE_NAME);
 
@@ -25,7 +31,7 @@ export const parseSecretStoreContent = (content) => {
     throw new SecretStoreReadError('Secure key storage has an unsupported format.');
   }
   const entries = Object.fromEntries(Object.entries(parsed.secrets).filter(([key, value]) => (
-    isSecretDesktopSettingKey(key) && typeof value === 'string' && value.length > 0
+    (isSecretDesktopSettingKey(key) || isProfile(key)) && typeof value === 'string' && value.length > 0
   )));
   return { entries };
 };
@@ -140,36 +146,61 @@ export const createSettingsSecretStore = ({
   const load = async () => {
     const entries = await readEntries();
     if (!await cipher.isAvailable()) {
-      return { values: {}, unreadableKeys: [], lockedKeys: Object.keys(entries) };
+      const keys = Object.keys(entries);
+      return { values: {}, unreadableKeys: [], lockedKeys: settingKeys(keys) };
     }
     const { values, unreadableKeys, reEncryptKeys } = await decryptEntries(entries, cipher);
     if (reEncryptKeys.length > 0) {
       await reEncrypt(entries, values, reEncryptKeys).catch(() => {});
     }
-    return { values, unreadableKeys, lockedKeys: [] };
+    const profiles = {};
+    for (const key of Object.keys(values)) {
+      if (!isProfile(key)) continue;
+      const service = settingKey(key);
+      try {
+        profiles[service] = parseProfile(service, JSON.parse(values[key]));
+      } catch {
+        unreadableKeys.push(service);
+      }
+      delete values[key];
+    }
+    return {
+      values: { ...values, ...profileValues(profiles) },
+      ...(Object.keys(profiles).length ? { profiles } : {}),
+      unreadableKeys: settingKeys(unreadableKeys),
+      lockedKeys: [],
+    };
   };
 
-  const apply = async ({ updates = {}, clears = [] } = {}) => {
-    const updateKeys = Object.keys(updates).filter(isSecretDesktopSettingKey);
-    if (updateKeys.length > 0 && !await cipher.isAvailable()) {
+  const apply = async ({ updates = {}, clears = [], profiles = {} } = {}) => {
+    const pending = Object.fromEntries(Object.entries(updates).filter(([key]) => isSecretDesktopSettingKey(key)));
+    const removals = clears.filter(isSecretDesktopSettingKey);
+    for (const [service, value] of Object.entries(profiles)) {
+      if (!services.has(service)) continue;
+      removals.push(...services.get(service));
+      if (value === null) removals.push(profilePrefix + service);
+      else pending[profilePrefix + service] = JSON.stringify(parseProfile(service, value));
+    }
+    const hasUpdates = Object.keys(pending).length > 0;
+    if (hasUpdates && !await cipher.isAvailable()) {
       throw new SecretStorageUnavailableError();
     }
     const entries = await readEntries();
     const nextEntries = { ...entries };
-    for (const key of clears) {
+    for (const key of removals) {
       delete nextEntries[key];
     }
-    Object.assign(nextEntries, await encryptOrThrowUnavailable(Object.fromEntries(updateKeys.map(key => [key, updates[key]])), cipher));
-    if (updateKeys.length === 0 && Object.keys(nextEntries).length === Object.keys(entries).length) {
+    Object.assign(nextEntries, await encryptOrThrowUnavailable(pending, cipher));
+    if (!hasUpdates && Object.keys(nextEntries).length === Object.keys(entries).length) {
       return;
     }
     await writeStoreFile(getStorePath(), nextEntries);
   };
 
-  const matches = async (expectedValues) => {
-    const entries = await readEntries();
-    const { values } = await decryptEntries(entries, cipher);
-    return Object.entries(expectedValues).every(([key, value]) => values[key] === value);
+  const matches = async (expectedValues, expectedProfiles = {}) => {
+    const { values, profiles } = await load();
+    return Object.entries(expectedValues).every(([key, value]) => values[key] === value)
+      && Object.entries(expectedProfiles).every(([key, value]) => isDeepStrictEqual(profiles?.[key], value));
   };
 
   return { load, apply, matches };

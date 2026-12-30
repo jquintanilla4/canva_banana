@@ -1,73 +1,53 @@
+import type { UiMessage } from '../localization/uiMessage';
 import { useLocale } from '../localization/LocaleProvider';
 import { localizeModelStatus } from '../localization/modelUiCopy';
 import { BoundingBoxesGuide, type BoundingBoxesControls } from './canvas/BoundingBoxesGuide';
+import { IdeogramContextWindowOverlay } from './canvas/IdeogramContextWindowOverlay';
 import { getBoundingBoxLayoutViewport } from './canvas/boundingBoxGeometry';
 import { CanvasActionButton as ActionButton } from './canvas/CanvasActionButton';
+import { TranscriptPopover } from './canvas/TranscriptPopover';
+import { StemSeparationPopover } from './canvas/StemSeparationPopover';
+import { getMediaDurationSeconds } from '../hooks/useItemTranscription';
+import { WIZPER_PRICE_PER_COMPUTE_SECOND_USD } from '../services/fal/transcribe';
+import { isSvgImage } from '../services/svgMedia';
+import { formatDuration } from '../services/audioService';
+import { CanvasVideoTransport } from './canvas/CanvasVideoTransport';
+import { VideoTimeline } from './canvas/VideoTimeline';
+import { downloadCanvasMedia } from '../services/canvasMediaDownloadService';
+import type { VideoFrameAction, VideoFrameRole } from '../utils/videoFrameRoles';
+import { LuScissors } from 'react-icons/lu';
 import { SeedanceDraftActions } from './SeedanceDraftActions';
 import { hasVolcengineLastFrame } from '../services/volcengineMedia';
-import { HAPPY_WAN_SUBMIT_LABELS, isHappyWanVideoModel, resolveEmbeddedHappyWanSettings } from '../services/happyWanConfig';
 import type { BlindTestMapping } from '../services/blindTestService';
-import { getActiveVolcengineSettings, getVolcengineAssetCounts, getVolcengineAssetMentions, type VolcengineAssetMention } from '../services/volcengineSettings';
-import type { SeedanceFinalResolution } from '../services/seedanceDraft/draft';
+import { blindModelNames } from '../services/canvasAgent/modelNames';
 import { getVideoDraft } from '../services/seedanceDraft/draft';
-import { getSeedanceVideoPickerModelId, resolveSeedanceVideoPickerSelection, withSelectedSeedanceVideoPickerOption } from '../services/seedanceVideoPicker';
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from 'react';
-import { Tool, Path, Point, CanvasImage, CanvasNote, AppMode, CanvasVideoPromptArea, CanvasVideoPromptBar, VideoPromptAreaMembership, VideoModelCapabilityProfile, type CanvasRect } from '../types';
-import { getNaturalSize, loadImageFromBlob, playVideoFromUserGesture } from '../services/mediaService';
+import type { ValueStore } from '../utils/valueStore';
+import { Tool, Path, Point, CanvasImage, CanvasNote, AppMode, type CanvasRect } from '../types';
+import { getClipElement } from '../services/mediaPosition';
+import { captureVideoFrame, placeFrameBeside } from '../services/videoFrame';
+import type { CanvasItemActions } from '../hooks/useCanvasItemActions';
+import { useMediaPlayback } from './canvas/hooks/useMediaPlayback';
+import { LayerUpIcon, LayerDownIcon, LayersIcon, CropIcon, CancelIcon, ConfirmIcon, CopyIcon, MetadataToPromptBarIcon, TransformIcon, RerunIcon, DuplicateIcon, NodeViewIcon, PlayIcon, PauseIcon, SeparateStemsNodeIcon, SnapshotIcon, StarIcon } from './Icons';
 import {
-  FAL_SEEDANCE_2_VIDEO_MODEL_ID,
-  JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
-  JIMENG_SEEDANCE_25_VIDEO_MODEL_ID,
-  JIMENG_MULTIFRAME_VIDEO_MODEL_ID,
-  FAL_SEEDANCE_25_VIDEO_MODEL_ID,
-  KLING_V3_VIDEO_MODEL_ID,
-  MINIMAX_H3_VIDEO_MODEL_ID,
-  SEEDANCE_2_VIDEO_MODEL_ID,
-  getProviderSafeSeedance2Variant,
-  isSeedance2DurationSelectionValue,
-  normalizeJimengSeedance25AspectRatio,
-  normalizeJimengSeedance25Duration,
-  isRemovedHailuoModelId,
-  isRemovedOneToAllAnimateModelId,
-} from '../services/modelConfig'; // Model ids and retired-model guard.
-import { LayerUpIcon, LayerDownIcon, CropIcon, CancelIcon, ConfirmIcon, CopyIcon, MetadataToPromptBarIcon, TransformIcon, RerunIcon, DuplicateIcon, PlayIcon, PauseIcon, SnapshotIcon, MinusIcon, StarIcon } from './Icons';
-import {
-  DOT_BASE_SIZE,
-  DOT_MAX_SIZE,
-  DOT_MIN_SIZE,
-  GRID_BASE_SIZE,
-  GRID_MAX_SIZE,
-  GRID_MIN_SIZE,
-  GRID_VISUAL_SCALE,
+  getDotGridGeometry,
   KEYBOARD_ZOOM_MULTIPLIER,
   KEYBOARD_ZOOM_OUT_MULTIPLIER,
   MAX_SCALE,
   MIN_SCALE,
 } from './canvas/constants';
-import { getImageBounds } from './canvas/geometry';
+import { getImageBounds, getNotePinGeometry } from './canvas/geometry';
 import { getCanvasWheelZoomMultiplier } from './canvas/wheelZoom';
 import { isAudioImage, isVideoImage } from './canvas/mediaGuards';
 import { createCanvasRenderCache, drawCanvas, drawDotGridLayer } from './canvas/render/drawCanvas';
-import { applyEmbeddedSeedanceModel, getEmbeddedSeedanceModel, getJimengSafeSeedance2Resolution, isEmbeddedSeedanceEditMode, isEmbeddedSeedanceReferenceMode } from '../utils/embeddedVideoRouting';
-import { getJimengMultiframeDisabledReason } from '../utils/jimengMultiframe';
+import { cancelMediaScrub, getVideoScrubTime } from './canvas/render/videoScrub';
+import { registerPreviewCache } from '../services/previewMemory';
 import { createImageLodCache, disposeImageLodCache, prewarmImageLodCache, pruneImageLodCache, type ImageLodCache } from './canvas/render/imageLodCache';
 import { drainCanvasPerfStats, isCanvasPerfHudEnabled, recordCanvasDraw } from './canvas/render/perfHud';
-import { DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR, VIDEO_PROMPT_AREA_BORDER_COLOR_OPTIONS } from '../utils/canvasColorOptions';
 import { useCanvasInteractions } from './canvas/hooks/useCanvasInteractions';
 import { useGifPlayback } from './canvas/hooks/useGifPlayback';
 import { useCanvasPlaybackLoop } from './canvas/hooks/useCanvasPlaybackLoop';
-import { PromptBar, type PromptBarControlConfig } from './PromptBar';
 import { Tooltip } from './Tooltip';
-import {
-  DEFAULT_VIDEO_PROMPT_BAR_DRAG_HANDLE_HEIGHT,
-  EMBEDDED_VIDEO_PROMPT_BAR_SCREEN_BOTTOM_PADDING,
-  getAreaPromptBarRect,
-  getEmbeddedVideoPromptBarRenderWidth,
-  getEmbeddedVideoPromptBarSizeMode,
-  getMentionOptionsFromMembership,
-  getVideoPromptBarVisualScale,
-  syncVideoPromptAreaMembership,
-} from '../utils/videoPromptAreas';
 import { stopCanvasMediaPlayback, syncCanvasMediaElementPlayback } from '../utils/canvasMediaPlayback';
 import { getCanvasImagePrompt } from '../utils/canvasImagePrompt';
 import { KEYBOARD_SHORTCUT_LABELS } from '../utils/keyboardShortcutLabels';
@@ -76,26 +56,50 @@ import { createCanvasInteractionGuard, isCanvasInteractionBoundaryTarget, isCanv
 // One-shot request to center a world point; a new token marks a fresh request.
 export type PanToAnchorRequest = Point & { token: number };
 
+export type CanvasViewState = { scale: number; pan: Point; width: number; height: number };
+
+export type SoundFocus = { clipId: string } | 'preview' | null;
+
+export type CanvasViewApi = {
+  getView: () => CanvasViewState | null;
+  zoomToItems: (ids: readonly string[]) => boolean;
+  zoomToFit: () => boolean;
+  zoomBy: (direction: 'in' | 'out') => void;
+  setScale: (scale: number) => number;
+  keepCentered: () => void;
+  centerOn: (center: Point, isDragging: boolean) => void;
+  revealItem: (id: string) => void;
+  setMediaPlaying: (id: string, playing: boolean) => Promise<boolean>;
+  seekMedia: (id: string, seconds: number) => Promise<number | null>;
+  setSoundFocus: (focus: SoundFocus) => void;
+};
+
+export type CanvasEditApi = CanvasViewApi & {
+  showPlace: (place: { scale: number; center: Point }) => void;
+  focus: () => void;
+  openTimeline: (id: string) => boolean;
+  captureFrame: (id: string) => Promise<boolean>;
+};
+
 interface CanvasProps {
   images: CanvasImage[];
   onImagesChange: (images: CanvasImage[]) => void;
   // onCommit accepts optional state overrides so callers can snapshot freshly-updated slices immediately.
-  onCommit: (overrides?: { images?: CanvasImage[]; paths?: Path[]; notes?: CanvasNote[]; videoPromptAreas?: CanvasVideoPromptArea[]; videoPromptBars?: CanvasVideoPromptBar[] }) => void;
+  onCommit: (overrides?: { images?: CanvasImage[]; paths?: Path[]; notes?: CanvasNote[] }) => void;
   notes: CanvasNote[];
   onNotesChange: (notes: CanvasNote[]) => void;
-  videoPromptAreas: CanvasVideoPromptArea[];
-  onVideoPromptAreasChange: (areas: CanvasVideoPromptArea[]) => void;
-  videoPromptBars: CanvasVideoPromptBar[];
-  onVideoPromptBarsChange: (bars: CanvasVideoPromptBar[]) => void;
-  selectedVideoPromptAreaId: string | null;
-  onVideoPromptAreaSelect: (id: string | null) => void;
-  videoPromptAreaMemberships: Record<string, VideoPromptAreaMembership>;
-  videoPromptAreaProfiles?: Record<string, VideoModelCapabilityProfile>;
   tool: Tool;
   boundingBoxes?: BoundingBoxesControls;
+  ideogramContextWindow?: {
+    image: CanvasImage;
+    box: import('../types').Ideogram46ContextWindowBox;
+    onChange: (box: import('../types').Ideogram46ContextWindowBox) => void;
+    onReset: () => void;
+    onCommit?: () => void;
+  };
+  drawingKey?: string;
   documentVersion?: number;
   promptFooterRef?: React.RefObject<HTMLElement | null>;
-  canCreateVideoPromptAreas?: boolean;
   appMode: AppMode;
   paths: Path[];
   onPathsChange: (paths: Path[]) => void;
@@ -121,9 +125,14 @@ interface CanvasProps {
   isVeo31ExtendMode: boolean;
   isWanAnimateVideoInputMode: boolean;
   isWan27VideoMode: boolean;
-  onError?: (message: string) => void;
+  onError?: (message: UiMessage) => void;
   onMediaPlaybackRejected?: (imageId: string) => void;
+  onMediaSeek?: (imageId: string, seconds: number) => void;
   onImageSelect: (id: string | null, options?: { multi?: boolean; reference?: boolean; lastFrame?: boolean; element?: boolean }) => void;
+  videoFrameRoles?: readonly VideoFrameRole[];
+  onVideoFrameAssign?: (role: VideoFrameRole, image: CanvasImage, videoId: string) => string[] | null;
+  onFrameCapture?: (image: CanvasImage, action: VideoFrameAction) => boolean;
+  onTimelineOpenChange?: (open: boolean) => void;
   onSelectionReplace: (imageIds: string[]) => void;
   zoomToFitTrigger: number;
   zoomToSelectionTrigger: number;
@@ -131,42 +140,27 @@ interface CanvasProps {
   zoomOutTrigger: number;
   trackpadMode: boolean;
   panToAnchorRequest: PanToAnchorRequest | null;
-  onFilesDrop: (files: FileList, point: Point) => void;
+  onFilesDrop: (files: ArrayLike<File>, point: Point) => void;
+  onLinkDrop: () => void;
   onAnchorNoteCreate: (point: Point) => void;
   onAnchorClick: (noteId: string) => void;
-  onImageOrderChange: (id: string, direction: 'up' | 'down') => void;
+  itemActions: CanvasItemActions;
   isImageOverlapping: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
   cropMode: { imageId: string; rect: { x: number; y: number; width: number; height: number; }; } | null;
   onCropRectChange: (rect: { x: number; y: number; width: number; height: number; }) => void;
-  onStartCrop: (imageId: string) => void;
   onConfirmCrop: () => void;
   onCancelCrop: () => void;
-  onVideoPromptAreaBorderColorChange?: (areaId: string, color: string) => void;
-  onImagePromptCopy: (imageId: string) => void;
-  onMetadataToPromptBar: (imageId: string) => void;
-  getMetadataTransferBlockReason?: (imageId: string) => string | null; // Null means the saved generation can load into the prompt bar.
-  onImageDuplicate: (imageId: string) => void;
-  onRerunGeneration: (imageId: string) => void;
-  onRenderSeedanceDraft?: (imageId: string, resolution: SeedanceFinalResolution, recoveryId?: string) => void;
-  onClearUnconfirmedSeedanceRender?: (imageId: string, resolution: SeedanceFinalResolution) => void;
-  onRetryVolcengineLastFrame?: (imageId: string) => void;
-  downloadingLastFrames?: ReadonlySet<string>;
+  outlinedItemIds?: ReadonlySet<string>;
   showMetadataOverlay: boolean;
+  soundItemIds?: ReadonlySet<string> | null;
   blindTestMapping?: BlindTestMapping;
   transformMode: { imageId: string; } | null;
-  onStartTransform: (imageId: string) => void;
   onExitTransform: () => void;
-  isLoading: boolean;
-  onVideoPromptBarFocus: (barId: string) => void;
-  onVideoPromptBarBlur: (barId: string) => void;
-  onVideoPromptBarUpdate: (barId: string, updater: (bar: CanvasVideoPromptBar) => CanvasVideoPromptBar) => void;
-  onVideoPromptBarSubmit: (barId: string) => void;
-  buildVideoPromptBarControls: (bar: CanvasVideoPromptBar, arkAssetMentions: readonly VolcengineAssetMention[]) => ReadonlyArray<PromptBarControlConfig>;
-  getVideoPromptBarSubmitError?: (bar: CanvasVideoPromptBar) => string | null;
-  embeddedVideoPromptBarModelOptions: ReadonlyArray<{ value: string; label: string }>;
   onScaleChange?: (scale: number) => void;
+  viewStore?: ValueStore<CanvasViewState | null>;
+  viewApiRef?: React.MutableRefObject<CanvasEditApi | null>;
   isPresentationMode?: boolean;
 }
 
@@ -180,83 +174,6 @@ const VIEW_GESTURE_SETTLE_MS = 160;
 // handling cheap while container moves invisible to resize/scroll listeners self-heal.
 const WHEEL_RECT_TTL_MS = 300;
 
-const normalizeEmbeddedPromptBarForModel = (bar: CanvasVideoPromptBar, modelId: string): CanvasVideoPromptBar => {
-  const seedance = resolveSeedanceVideoPickerSelection(modelId, getEmbeddedSeedanceModel(bar));
-  if (seedance) return applyEmbeddedSeedanceModel({ ...bar, modelId: seedance.modelId }, seedance.model);
-  if (modelId === FAL_SEEDANCE_25_VIDEO_MODEL_ID) {
-    return {
-      ...bar,
-      modelId,
-      falOptions: {
-        ...(bar.falOptions ?? {}),
-        seedance25Variant: bar.falOptions?.seedance25Variant ?? 'reference',
-        seedance25AspectRatio: bar.falOptions?.seedance25AspectRatio ?? 'adaptive',
-        seedance25Resolution: bar.falOptions?.seedance25Resolution ?? '720p',
-        seedance25Duration: bar.falOptions?.seedance25Duration ?? 'auto',
-        seedance25GenerateAudio: bar.falOptions?.seedance25GenerateAudio ?? true,
-      },
-    };
-  }
-  if (modelId === JIMENG_SEEDANCE_25_VIDEO_MODEL_ID) {
-    return {
-      ...bar,
-      modelId,
-      falOptions: {
-        ...(bar.falOptions ?? {}),
-        seedance25Variant: bar.falOptions?.seedance25Variant ?? 'reference',
-        seedance25AspectRatio: normalizeJimengSeedance25AspectRatio(bar.falOptions?.seedance25AspectRatio ?? '16:9'),
-        seedance25Resolution: bar.falOptions?.seedance25Resolution ?? '720p',
-        seedance25Duration: normalizeJimengSeedance25Duration(bar.falOptions?.seedance25Duration ?? '5'),
-        seedance25GenerateAudio: false,
-      },
-    };
-  }
-  if (modelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID) {
-    return {
-      ...bar,
-      modelId,
-      falOptions: {
-        ...(bar.falOptions ?? {}),
-        multiframeDuration: bar.falOptions?.multiframeDuration ?? '3',
-        multiframeResolution: bar.falOptions?.multiframeResolution ?? '720p',
-      },
-    };
-  }
-  if (modelId !== FAL_SEEDANCE_2_VIDEO_MODEL_ID && modelId !== JIMENG_SEEDANCE_2_VIDEO_MODEL_ID) {
-    return { ...bar, modelId };
-  }
-  const seedance2Variant = getProviderSafeSeedance2Variant(modelId, bar.seedance2Variant); // Non-Volcengine providers cannot retain Edit or Extend.
-  const seedance2Duration = isSeedance2DurationSelectionValue(bar.seedance2Duration) ? bar.seedance2Duration : '5';
-  const falSeedance2Resolution = bar.seedance2Resolution === '4k'
-    ? '1080p'
-    : bar.seedance2Resolution; // Store the same resolution FAL will submit and persist.
-  if (modelId === FAL_SEEDANCE_2_VIDEO_MODEL_ID) {
-    return {
-      ...bar,
-      modelId,
-      seedance2Variant,
-      seedance2Resolution: falSeedance2Resolution,
-      seedance2Duration,
-      falOptions: bar.falOptions ? { ...bar.falOptions, seedance2Variant, seedance2Resolution: falSeedance2Resolution, seedance2Duration } : bar.falOptions,
-    };
-  }
-  const modelVersion = bar.seedance2JimengModelVersion ?? bar.falOptions?.seedance2JimengModelVersion ?? 'seedance2.0fast'; // Default JM CLI channel is 720p-only.
-  const seedance2AspectRatio = bar.seedance2AspectRatio === 'adaptive' ? '16:9' : bar.seedance2AspectRatio; // Jimeng rejects adaptive AR.
-  const seedance2Resolution = getJimengSafeSeedance2Resolution(bar.seedance2Resolution, modelVersion);
-  return {
-    ...bar,
-    modelId,
-    seedance2Variant,
-    seedance2JimengModelVersion: modelVersion,
-    seedance2AspectRatio,
-    seedance2Resolution,
-    seedance2Duration,
-    falOptions: bar.falOptions
-      ? { ...bar.falOptions, seedance2Variant, seedance2JimengModelVersion: modelVersion, seedance2AspectRatio, seedance2Resolution, seedance2Duration }
-      : bar.falOptions,
-  };
-};
-
 const SELECTION_TOOLBAR_GAP_PX = 14;
 const SELECTION_TOP_BADGE_CLEARANCE_PX = 52;
 const SELECTION_TOP_TOOLBAR_MIN_BOTTOM_PX = 120;
@@ -267,19 +184,12 @@ export const Canvas: React.FC<CanvasProps> = ({
   onImagesChange,
   notes,
   onNotesChange,
-  videoPromptAreas,
-  onVideoPromptAreasChange,
-  videoPromptBars,
-  onVideoPromptBarsChange,
-  selectedVideoPromptAreaId,
-  onVideoPromptAreaSelect,
-  videoPromptAreaMemberships,
-  videoPromptAreaProfiles,
   tool,
   boundingBoxes,
+  ideogramContextWindow,
+  drawingKey,
   documentVersion,
   promptFooterRef,
-  canCreateVideoPromptAreas = true,
   appMode,
   paths,
   onPathsChange,
@@ -307,7 +217,12 @@ export const Canvas: React.FC<CanvasProps> = ({
   isWan27VideoMode,
   onError,
   onMediaPlaybackRejected,
+  onMediaSeek,
   onImageSelect,
+  videoFrameRoles,
+  onVideoFrameAssign,
+  onFrameCapture,
+  onTimelineOpenChange,
   onSelectionReplace,
   onCommit,
   zoomToFitTrigger,
@@ -317,66 +232,43 @@ export const Canvas: React.FC<CanvasProps> = ({
   trackpadMode,
   panToAnchorRequest,
   onFilesDrop,
+  onLinkDrop,
   onAnchorNoteCreate,
   onAnchorClick,
-  onImageOrderChange,
+  itemActions,
   isImageOverlapping,
   canMoveUp,
   canMoveDown,
   cropMode,
   onCropRectChange,
-  onStartCrop,
   onConfirmCrop,
   onCancelCrop,
-  onVideoPromptAreaBorderColorChange,
-  onImagePromptCopy,
-  onMetadataToPromptBar,
-  getMetadataTransferBlockReason,
-  onImageDuplicate,
-  onRerunGeneration,
-  onRenderSeedanceDraft,
-  onClearUnconfirmedSeedanceRender,
-  onRetryVolcengineLastFrame,
-  downloadingLastFrames,
+  outlinedItemIds,
   showMetadataOverlay,
+  soundItemIds = null,
   blindTestMapping,
   transformMode,
-  onStartTransform,
   onExitTransform,
-  isLoading,
-  onVideoPromptBarFocus,
-  onVideoPromptBarBlur,
-  onVideoPromptBarUpdate,
-  onVideoPromptBarSubmit,
-  buildVideoPromptBarControls,
-  getVideoPromptBarSubmitError,
-  embeddedVideoPromptBarModelOptions,
   onScaleChange,
+  viewStore,
+  viewApiRef,
   isPresentationMode = false,
 }) => {
+  const {
+    onImageOrderChange, onEditSvg, onStartCrop, onStartTransform, onImagePromptCopy, onMetadataToPromptBar, getMetadataTransferBlockReason,
+    onImageDuplicate, onToggleFavorite, onOpenInNodes, onRerunGeneration, onRenderSeedanceDraft, onClearUnconfirmedSeedanceRender,
+    onRetryVolcengineLastFrame, downloadingLastFrames, transcribingIds, onTranscribeItem, separatingStemIds, stemProgressByItemId, onSeparateStems, mapStemModels,
+  } = itemActions;
   const { locale, t } = useLocale();
-  type VideoPromptAreaDragMode = 'move' | 'resize-tl' | 'resize-tr' | 'resize-bl' | 'resize-br'; // Area resizing should track which corner the user grabbed.
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // The dot grid gets its own canvas beneath the DOM overlays, matching the paint order
   // of the CSS background it replaced. Painting it into the scene canvas (which sits
   // above those overlays) would show dots through opaque panels.
   const gridCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const videoPromptAreaColorPickerRef = useRef<HTMLDivElement>(null);
   const canvasInteractionGuardRef = useRef<ReturnType<typeof createCanvasInteractionGuard> | null>(null);
   const renderCacheRef = useRef(createCanvasRenderCache());
   const audioPlaybackTimesRef = useRef<Record<string, number>>({});
-  const [isVideoPromptAreaColorPickerOpen, setIsVideoPromptAreaColorPickerOpen] = useState(false);
-  const [videoPromptAreaDragState, setVideoPromptAreaDragState] = useState<{
-    areaId: string;
-    mode: VideoPromptAreaDragMode;
-    startPoint: Point;
-    startRect: { x: number; y: number; width: number; height: number };
-  } | null>(null);
-  const [videoPromptBarDragState, setVideoPromptBarDragState] = useState<{
-    barId: string;
-    pointerOffset: Point;
-  } | null>(null);
 
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const [scale, setScale] = useState(1);
@@ -390,11 +282,12 @@ export const Canvas: React.FC<CanvasProps> = ({
   const previousMediaImagesRef = useRef<CanvasImage[]>([]);
   const imagesRef = useRef(images);
   useLayoutEffect(() => { imagesRef.current = images; }, [images]); // Stable callbacks read the last committed image array.
-  const playbackAttemptIdsRef = useRef<Record<string, number>>({});
   const scaleRef = useRef(scale);
   const panRef = useRef(pan);
   const drawRef = useRef<() => void>(() => {});
   const frameRequestRef = useRef<number | null>(null);
+  const hasSizedCanvasRef = useRef(false);
+  const resizeCanvasRef = useRef<((keepCentered?: boolean) => void) | null>(null);
   const lastNotifiedScaleRef = useRef<number | null>(null);
   const onScaleChangeRef = useRef(onScaleChange);
   const scheduleFrameRef = useRef<() => void>(() => {});
@@ -419,8 +312,50 @@ export const Canvas: React.FC<CanvasProps> = ({
   }
 
   const primarySelectedImageId = selectedImageIds[0] ?? null;
-  const isAreaSelectionTool = tool === Tool.SELECTION || tool === Tool.FREE_SELECTION;
-  const areaLabelFontSize = Math.max(11, Math.min(16, 11 / Math.max(scale, 0.7))); // Keep area titles readable even when the canvas is zoomed far out.
+  const selectedImage = useMemo(() => {
+    if (selectedImageIds.length !== 1) return null;
+    const targetId = primarySelectedImageId;
+    if (!targetId) return null;
+    return images.find(img => img.id === targetId) || null;
+  }, [images, primarySelectedImageId, selectedImageIds.length]);
+  const selectedImageIsSvg = selectedImage && isSvgImage(selectedImage);
+  const selectedImageIsVideo = selectedImage?.mediaType === 'video';
+  const selectedDraft = getVideoDraft(selectedImage);
+  const selectionKey = JSON.stringify(selectedImageIds);
+  const [timelineSession, setTimelineSession] = useState<{
+    documentVersion: number | undefined;
+    selectionKey: string;
+    sourceId: string;
+    view: { kind: 'open' } | { kind: 'pinned'; role: VideoFrameRole | 'canvas'; frameId: string };
+  } | null>(null);
+  const currentTimelineSession = timelineSession?.documentVersion === documentVersion && timelineSession?.selectionKey === selectionKey
+    ? timelineSession : null;
+  useEffect(() => {
+    setTimelineSession(session => session?.documentVersion === documentVersion && session?.selectionKey === selectionKey ? session : null);
+  }, [documentVersion, selectionKey]);
+  const timelineView = currentTimelineSession?.view;
+  const pinnedFrameActive = timelineView?.kind === 'pinned' && (
+    onFrameCapture ? images.some(({ id }) => id === timelineView.frameId) : timelineView.role === 'reference' ? referenceImageIds.includes(timelineView.frameId)
+      : timelineView.role === 'end' ? videoLastFrameImageId === timelineView.frameId
+        : selectedImageIds.includes(timelineView.frameId)
+  );
+  const timelineSource = pinnedFrameActive
+    ? images.find(image => image.id === currentTimelineSession?.sourceId)
+    : timelineView?.kind === 'open' && currentTimelineSession?.sourceId === selectedImage?.id ? selectedImage : null;
+  const timelineVideo = timelineSource && isVideoImage(timelineSource) && !getVideoDraft(timelineSource) ? timelineSource : null;
+  const isTimelineOpen = Boolean(timelineVideo && !isPresentationMode && !cropMode && !transformMode);
+  const timelineOpenRef = useRef(isTimelineOpen);
+  const onTimelineOpenChangeRef = useRef(onTimelineOpenChange);
+  useLayoutEffect(() => { onTimelineOpenChangeRef.current = onTimelineOpenChange; }, [onTimelineOpenChange]);
+  useLayoutEffect(() => {
+    const wasOpen = timelineOpenRef.current;
+    timelineOpenRef.current = isTimelineOpen;
+    if (wasOpen && !isTimelineOpen) containerRef.current?.focus({ preventScroll: true });
+  }, [isTimelineOpen]);
+  useEffect(() => {
+    onTimelineOpenChangeRef.current?.(isTimelineOpen);
+  }, [isTimelineOpen]);
+  useEffect(() => () => onTimelineOpenChangeRef.current?.(false), []);
   const effectiveTool = isPresentationMode ? Tool.PAN : tool; // Presentation mode keeps the canvas navigable only.
   const isBoundingBoxesToolActive = effectiveTool === Tool.BOUNDING_BOXES;
   const visibleBoundingBoxes = !isPresentationMode && boundingBoxes
@@ -447,97 +382,33 @@ export const Canvas: React.FC<CanvasProps> = ({
     return () => window.clearInterval(interval);
   }, [perfHudEnabled]);
 
-  const getNextPlaybackAttemptId = useCallback((mediaId: string) => {
-    const nextAttemptId = (playbackAttemptIdsRef.current[mediaId] ?? 0) + 1; // Make older play failures harmless.
-    playbackAttemptIdsRef.current[mediaId] = nextAttemptId;
-    return nextAttemptId;
-  }, []);
-
-  const toggleMediaPlayback = useCallback((mediaId: string) => {
-    const target = images.find(img => img.id === mediaId);
-    if (!target) return;
-
-    // Handle video playback
-    if (isVideoImage(target)) {
-      const videoElement = target.element;
-      const nextIsPlaying = !target.isPlaying;
-      videoElement.loop = true;
-      videoElement.playsInline = true;
-
-      if (nextIsPlaying) {
-        const attemptId = getNextPlaybackAttemptId(mediaId);
-        void playVideoFromUserGesture(videoElement, { keepUnavailablePreview: target.metadata?.generation?.provider === 'volcengine' }).catch(err => {
-          console.error('Failed to play video', err);
-          if (playbackAttemptIdsRef.current[mediaId] === attemptId) {
-            onMediaPlaybackRejected?.(mediaId);
-          }
-        });
-      } else {
-        getNextPlaybackAttemptId(mediaId);
-        videoElement.pause();
-      }
-
-      const updatedImages = images.map(img => {
-        if (img.id !== mediaId) return img;
-        return { ...img, isPlaying: nextIsPlaying };
-      });
-      onImagesChange(updatedImages);
-      onCommit({ images: updatedImages });
-      return;
-    }
-
-    // Handle audio playback
-    if (isAudioImage(target)) {
-      const audioElement = target.audioElement;
-      const nextIsPlaying = !target.isPlaying;
-      audioElement.loop = true;
-
-      if (nextIsPlaying) {
-        const attemptId = getNextPlaybackAttemptId(mediaId);
-        audioElement.play().catch(err => {
-          console.error('Failed to play audio', err);
-          if (playbackAttemptIdsRef.current[mediaId] === attemptId) {
-            onMediaPlaybackRejected?.(mediaId); // Repair optimistic state if the browser blocks playback.
-          }
-        });
-      } else {
-        getNextPlaybackAttemptId(mediaId);
-        audioElement.pause();
-      }
-
-      audioPlaybackTimesRef.current[mediaId] = audioElement.currentTime; // Persist the clicked playhead position once.
-      const updatedImages = images.map(img => {
-        if (img.id !== mediaId) return img;
-        return { ...img, isPlaying: nextIsPlaying, currentPlaybackTime: audioElement.currentTime };
-      });
-      onImagesChange(updatedImages);
-      onCommit({ images: updatedImages });
-    }
-  }, [getNextPlaybackAttemptId, images, isVideoImage, isAudioImage, onCommit, onImagesChange, onMediaPlaybackRejected]);
-
-  const toggleImageFavorite = useCallback((imageId: string) => {
-    const updatedImages = images.map(image => (
-      image.id === imageId ? { ...image, isFavorite: image.isFavorite !== true } : image
-    ));
-    onImagesChange(updatedImages);
-    onCommit({ images: updatedImages });
-  }, [images, onCommit, onImagesChange]);
-
   useEffect(() => {
     onScaleChangeRef.current = onScaleChange;
   }, [onScaleChange]);
+
+  const publishView = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!viewStore || !canvas) return;
+    const { width, height } = canvas;
+    const shown = viewStore.get();
+    const { x, y } = panRef.current;
+    if (shown && shown.scale === scaleRef.current && shown.pan.x === x && shown.pan.y === y && shown.width === width && shown.height === height) return;
+    viewStore.set({ scale: scaleRef.current, pan: { x, y }, width, height });
+  }, [viewStore]);
 
   // Coalesce pan/zoom updates into one draw + one React state flush per animation frame.
   // panRef/scaleRef are the source of truth during gestures; React state trails by at most
   // one frame and only feeds the DOM overlays.
   const scheduleFrame = useCallback(() => {
-    if (frameRequestRef.current !== null) return;
+    if (timelineOpenRef.current || frameRequestRef.current !== null) return;
     frameRequestRef.current = -1; // Mark scheduled before requesting so a synchronously-invoked rAF (tests) can clear it.
     const requestId = requestAnimationFrame(() => {
       frameRequestRef.current = null;
+      if (timelineOpenRef.current) return;
       drawRef.current();
       setPan(panRef.current);
       setScale(scaleRef.current);
+      publishView();
       if (lastNotifiedScaleRef.current !== scaleRef.current) {
         lastNotifiedScaleRef.current = scaleRef.current;
         onScaleChangeRef.current?.(scaleRef.current);
@@ -546,7 +417,23 @@ export const Canvas: React.FC<CanvasProps> = ({
     if (frameRequestRef.current !== null) {
       frameRequestRef.current = requestId;
     }
-  }, []);
+  }, [publishView]);
+
+  const { setMediaPlaying, seekMedia, commitAudioSeek } = useMediaPlayback({ images, onImagesChange, onCommit, onMediaPlaybackRejected, onMediaSeek, audioPlaybackTimesRef, scheduleDraw: scheduleFrame });
+
+  const [audibleVideoId, setAudibleVideoId] = useState<string | null>(null);
+  const [soundFocus, setSoundFocus] = useState<SoundFocus>(null);
+  const [scrubbingMediaId, setScrubbingMediaId] = useState<string | null>(null);
+
+  const setMediaPlayingWithSound = useCallback((mediaId: string, playing: boolean) => {
+    setAudibleVideoId(playing ? mediaId : null);
+    return setMediaPlaying(mediaId, playing);
+  }, [setMediaPlaying]);
+
+  const toggleMediaPlayback = useCallback((mediaId: string) => {
+    setAudibleVideoId(null);
+    void setMediaPlaying(mediaId, images.find(image => image.id === mediaId)?.isPlaying !== true);
+  }, [images, setMediaPlaying]);
   useLayoutEffect(() => { scheduleFrameRef.current = scheduleFrame; }, [scheduleFrame]);
 
   useEffect(() => () => {
@@ -591,14 +478,13 @@ export const Canvas: React.FC<CanvasProps> = ({
 
   const {
     currentTool,
-    hoveredVideoId,
+    hoveredMediaId,
     isPanning,
     isDragging,
     isMarqueeSelecting,
     isDraggingOver,
     brushPreviewPosition,
     marqueeRect,
-    videoPromptAreaDraftRect,
     handleMouseDown,
     handleMouseMove,
     handleMouseUp,
@@ -610,13 +496,11 @@ export const Canvas: React.FC<CanvasProps> = ({
     canvasRef,
     containerRef,
     tool: effectiveTool,
-    canCreateVideoPromptAreas: !isPresentationMode && canCreateVideoPromptAreas,
+    drawingKey,
     canUpdateSelection: !isPresentationMode,
     appMode,
     images,
     notes,
-    videoPromptAreas,
-    videoPromptAreaProfiles,
     paths,
     pan,
     scale,
@@ -631,14 +515,13 @@ export const Canvas: React.FC<CanvasProps> = ({
     transformMode: effectiveTransformMode,
     onImagesChange,
     onNotesChange,
-    onVideoPromptAreasChange,
     onPathsChange,
     onCommit,
     onImageSelect,
     onSelectionReplace,
     onMediaPlaybackToggle: toggleMediaPlayback,
-    onVideoPromptAreaSelect,
     onFilesDrop: isPresentationMode ? () => {} : onFilesDrop,
+    onLinkDrop: isPresentationMode ? () => {} : onLinkDrop,
     onAnchorNoteCreate: isPresentationMode ? () => {} : onAnchorNoteCreate,
     onAnchorClick: isPresentationMode ? () => {} : onAnchorClick,
     onCropRectChange,
@@ -673,23 +556,15 @@ export const Canvas: React.FC<CanvasProps> = ({
   const { playbackRef: gifPlaybackRef, reconcile: reconcileGifs } = useGifPlayback({ images, canvasRef, scaleRef, panRef, scheduleDraw: scheduleFrame, onError });
 
   const draw = useCallback(() => {
+    if (isTimelineOpen) return;
     const canvas = canvasRef.current;
     const ctx = getCanvasContext();
     if (!canvas || !ctx) return;
 
     const drawStart = perfHudEnabled ? performance.now() : 0;
 
-    // The dot grid renders inside the canvas frame; deriving its geometry here keeps it
-    // in lockstep with the live (ref-held) view transform.
     const liveScale = scaleRef.current;
-    const gridSpacing = Math.max(
-      GRID_MIN_SIZE,
-      Math.min(GRID_MAX_SIZE, GRID_BASE_SIZE * GRID_VISUAL_SCALE * Math.max(liveScale * 0.25, MIN_SCALE)),
-    );
-    const gridDotRadius = Math.max(
-      DOT_MIN_SIZE,
-      Math.min(DOT_MAX_SIZE, DOT_BASE_SIZE * GRID_VISUAL_SCALE * Math.sqrt(liveScale)),
-    );
+    const { spacing: gridSpacing, dotRadius: gridDotRadius } = getDotGridGeometry(liveScale);
 
     const gridCanvas = gridCanvasRef.current;
     const gridCtx = gridCanvas?.getContext('2d');
@@ -734,6 +609,8 @@ export const Canvas: React.FC<CanvasProps> = ({
       imageLodCache: imageLodCacheRef.current ?? undefined,
       gifPlayback: gifPlaybackRef.current ?? undefined,
       audioPlaybackTimes: audioPlaybackTimesRef.current,
+      soundItemIds,
+      outlinedItemIds,
       isPresentationMode,
       isViewGesture: performance.now() < viewGestureUntilRef.current,
     });
@@ -741,7 +618,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     if (perfHudEnabled) {
       recordCanvasDraw(performance.now() - drawStart);
     }
-  }, [blindTestMapping, gifPlaybackRef, reconcileGifs, disabledMediaIds, effectiveCropMode, effectiveTransformMode, elementImageIds, elementImageOrderLabels, frameRoleLabelsEnabled, images, isKlingO3ReferenceMode, isPresentationMode, isSeedance15FflfMode, isKlingO3VideoInputMode, isKlingV3ControlVideoInputMode, isVeo31ExtendMode, isWanAnimateVideoInputMode, isWan27VideoMode, notes, paths, perfHudEnabled, referenceAudioIds, referenceImageIds, referenceImageOrderLabels, referenceVideoIds, selectedImageIds, showMetadataOverlay, sourceVideoId, t, tailSelectionEnabled, videoLastFrameImageId]);
+  }, [blindTestMapping, gifPlaybackRef, reconcileGifs, disabledMediaIds, effectiveCropMode, effectiveTransformMode, elementImageIds, elementImageOrderLabels, frameRoleLabelsEnabled, images, isKlingO3ReferenceMode, isPresentationMode, isTimelineOpen, isSeedance15FflfMode, isKlingO3VideoInputMode, isKlingV3ControlVideoInputMode, isVeo31ExtendMode, isWanAnimateVideoInputMode, isWan27VideoMode, notes, outlinedItemIds, paths, perfHudEnabled, referenceAudioIds, referenceImageIds, referenceImageOrderLabels, referenceVideoIds, selectedImageIds, showMetadataOverlay, soundItemIds, sourceVideoId, t, tailSelectionEnabled, videoLastFrameImageId]);
 
   useEffect(() => {
     drawRef.current = draw;
@@ -877,6 +754,73 @@ export const Canvas: React.FC<CanvasProps> = ({
     prevZoomOutTrigger.current = zoomOutTrigger;
   }, [zoomOutTrigger, applyZoom]);
 
+  const videoToolsRef = useRef<Pick<CanvasEditApi, 'openTimeline' | 'captureFrame'> | null>(null);
+  useLayoutEffect(() => {
+    if (!viewApiRef) return;
+    viewApiRef.current = {
+      getView: () => {
+        const canvas = canvasRef.current;
+        if (!canvas || canvas.clientWidth === 0 || canvas.clientHeight === 0) return null;
+        return { scale: scaleRef.current, pan: { ...panRef.current }, width: canvas.clientWidth, height: canvas.clientHeight };
+      },
+      zoomToItems: ids => {
+        const idSet = new Set(ids);
+        const bounds = getBoundsForItems(imagesRef.current.filter(image => idSet.has(image.id)), []);
+        if (!bounds) return false;
+        zoomToBounds(bounds);
+        return true;
+      },
+      zoomToFit: () => {
+        if (!getBoundsForItems(images, notes, savedLayoutFrame)) return false;
+        zoomToFit();
+        return true;
+      },
+      zoomBy: direction => applyZoom(direction === 'in' ? KEYBOARD_ZOOM_MULTIPLIER : KEYBOARD_ZOOM_OUT_MULTIPLIER),
+      setScale: scale => {
+        if (scaleRef.current > 0 && Number.isFinite(scale) && scale > 0) applyZoom(scale / scaleRef.current);
+        return scaleRef.current;
+      },
+      keepCentered: () => resizeCanvasRef.current?.(true),
+      centerOn: (center, isDragging) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        setPanSmoothly({
+          x: canvas.clientWidth / 2 - center.x * scaleRef.current,
+          y: canvas.clientHeight / 2 - center.y * scaleRef.current,
+        }, { gesture: isDragging });
+      },
+      revealItem: id => {
+        const canvas = canvasRef.current;
+        const bounds = getBoundsForItems(imagesRef.current.filter(image => image.id === id), []);
+        if (!canvas || !bounds) return;
+        const currentScale = scaleRef.current;
+        const left = bounds.minX * currentScale + panRef.current.x;
+        const top = bounds.minY * currentScale + panRef.current.y;
+        const right = bounds.maxX * currentScale + panRef.current.x;
+        const bottom = bounds.maxY * currentScale + panRef.current.y;
+        if (left >= 0 && top >= 0 && right <= canvas.clientWidth && bottom <= canvas.clientHeight) return;
+        setPanSmoothly({
+          x: canvas.clientWidth / 2 - ((bounds.minX + bounds.maxX) / 2) * currentScale,
+          y: canvas.clientHeight / 2 - ((bounds.minY + bounds.maxY) / 2) * currentScale,
+        }, { gesture: false });
+      },
+      setMediaPlaying: setMediaPlayingWithSound,
+      seekMedia,
+      setSoundFocus,
+      showPlace: ({ scale: placeScale, center }) => {
+        const canvas = canvasRef.current;
+        if (!canvas || canvas.clientWidth === 0) return;
+        scaleRef.current = placeScale;
+        panRef.current = { x: canvas.clientWidth / 2 - center.x * placeScale, y: canvas.clientHeight / 2 - center.y * placeScale };
+        scheduleFrame();
+      },
+      focus: () => containerRef.current?.focus({ preventScroll: true }),
+      openTimeline: id => videoToolsRef.current?.openTimeline(id) ?? false,
+      captureFrame: async id => await videoToolsRef.current?.captureFrame(id) ?? false,
+    };
+    return () => { viewApiRef.current = null; };
+  }, [applyZoom, getBoundsForItems, images, notes, savedLayoutFrame, scheduleFrame, seekMedia, setMediaPlayingWithSound, setPanSmoothly, viewApiRef, zoomToBounds, zoomToFit]);
+
   const prevPanToAnchorToken = useRef(0);
   useEffect(() => {
     if (!panToAnchorRequest || panToAnchorRequest.token === prevPanToAnchorToken.current) {
@@ -942,12 +886,17 @@ export const Canvas: React.FC<CanvasProps> = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
-    if (!canvas || !container) return;
+    if (!canvas || !container || isTimelineOpen) return;
 
-    const resizeCanvas = () => {
+    const resizeCanvas = (keepCentered = false) => {
       wheelRectRef.current = null; // Container size changes move the wheel-anchor rect.
       const width = container.clientWidth;
       const height = container.clientHeight;
+      if (keepCentered && hasSizedCanvasRef.current && width > 0 && canvas.width > 0 && canvas.width !== width) {
+        panRef.current = { x: panRef.current.x + (width - canvas.width) / 2, y: panRef.current.y };
+        setPan(panRef.current);
+      }
+      hasSizedCanvasRef.current = true;
       // Assigning canvas.width/height reallocates the backing bitmap and resets the 2D
       // context even when the value is unchanged, so only touch it on a real size change.
       const gridCanvas = gridCanvasRef.current;
@@ -962,21 +911,22 @@ export const Canvas: React.FC<CanvasProps> = ({
         canvas.height = height;
         drawRef.current();
       }
+      publishView();
     };
 
     resizeCanvas();
+    resizeCanvasRef.current = resizeCanvas;
 
     const observer = typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(resizeCanvas)
+      ? new ResizeObserver(() => resizeCanvas())
       : null; // Supported modern browsers and Electron provide ResizeObserver, so no resize fallback is needed.
     observer?.observe(container);
 
     return () => {
+      resizeCanvasRef.current = null;
       observer?.disconnect();
     };
-    // Mount-only: the observer covers container/window resizes, and drawRef keeps the
-    // callback current without re-registering per render.
-  }, []);
+  }, [isTimelineOpen]);
 
   useEffect(() => {
     scheduleFrame();
@@ -986,7 +936,9 @@ export const Canvas: React.FC<CanvasProps> = ({
     const currentImageIds = new Set(images.map(img => img.id)); // Track media that still exists on the canvas.
     previousMediaImagesRef.current.forEach(img => {
       if (!currentImageIds.has(img.id)) {
-        stopCanvasMediaPlayback(img); // Stop detached media even when removal bypasses delete.
+        const clip = getClipElement(img);
+        if (clip) cancelMediaScrub(clip);
+        stopCanvasMediaPlayback(img);
       }
     });
     previousMediaImagesRef.current = images.filter(img => img.mediaType === 'video' || img.mediaType === 'audio');
@@ -1016,8 +968,21 @@ export const Canvas: React.FC<CanvasProps> = ({
       prewarmImageLodCache(imageLodCacheRef.current, imagesRef.current); // The replacement cache starts cold even though its elements are unchanged.
       scheduleFrameRef.current();
     }
+    const unregister = registerPreviewCache({
+      bytes: () => imageLodCacheRef.current?.totalBytes ?? 0,
+      clear: () => {
+        if (imageLodCacheRef.current) disposeImageLodCache(imageLodCacheRef.current);
+        imageLodCacheRef.current = buildImageLodCache();
+        scheduleFrameRef.current();
+      },
+    });
     return () => {
-      previousMediaImagesRef.current.forEach(stopCanvasMediaPlayback); // Stop playback when the canvas unmounts.
+      unregister();
+      previousMediaImagesRef.current.forEach(img => {
+        const clip = getClipElement(img);
+        if (clip) cancelMediaScrub(clip);
+        stopCanvasMediaPlayback(img);
+      });
       if (imageLodCacheRef.current) {
         disposeImageLodCache(imageLodCacheRef.current);
       }
@@ -1027,6 +992,10 @@ export const Canvas: React.FC<CanvasProps> = ({
   useEffect(() => {
     let isCurrentSync = true; // Ignore stale autoplay failures after history moves again.
     images.forEach(image => {
+      if (isTimelineOpen) {
+        if (image.element !== timelineVideo?.element && getClipElement(image)?.paused === false) stopCanvasMediaPlayback(image);
+        return;
+      }
       syncCanvasMediaElementPlayback(image, failedImage => {
         if (isCurrentSync) {
           onMediaPlaybackRejected?.(failedImage.id); // Keep restored history state honest when autoplay fails.
@@ -1036,7 +1005,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     return () => {
       isCurrentSync = false;
     };
-  }, [images, onMediaPlaybackRejected]);
+  }, [images, isTimelineOpen, onMediaPlaybackRejected, timelineVideo?.element]);
 
   // Gate the playback redraw loop on viewport visibility so offscreen playing media
   // doesn't force full-scene repaints at display rate.
@@ -1061,14 +1030,20 @@ export const Canvas: React.FC<CanvasProps> = ({
     });
   }, []);
 
-  useCanvasPlaybackLoop({ images, scheduleDraw: scheduleFrame, isPlayingMediaVisible, audioPlaybackTimesRef });
+  useCanvasPlaybackLoop({ images, scheduleDraw: scheduleFrame, isPlayingMediaVisible, audioPlaybackTimesRef, suspended: isTimelineOpen });
 
-  // Hover unmute touches only the previously and newly hovered elements — videos are
-  // muted at creation and by playback sync, so no full sweep is needed.
+  const hoveredMedia = hoveredMediaId ? images.find(image => image.id === hoveredMediaId) : undefined;
+  const hoveredVideoId = hoveredMedia && isVideoImage(hoveredMedia) ? hoveredMedia.id : null;
+
   const unmutedVideoIdRef = useRef<string | null>(null);
   useEffect(() => {
-    const nextUnmuted = hoveredVideoId
-      ? images.find(img => img.id === hoveredVideoId && isVideoImage(img) && img.isPlaying && img.hasAudio !== false)
+    if (isTimelineOpen) {
+      unmutedVideoIdRef.current = null;
+      return;
+    }
+    const soundVideoId = soundFocus === 'preview' ? null : soundFocus?.clipId ?? hoveredVideoId ?? audibleVideoId;
+    const nextUnmuted = soundVideoId
+      ? images.find(img => img.id === soundVideoId && isVideoImage(img) && img.isPlaying && img.hasAudio !== false)
       : undefined;
     const prevId = unmutedVideoIdRef.current;
     if (prevId && prevId !== nextUnmuted?.id) {
@@ -1083,7 +1058,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       nextUnmuted.element.volume = 1;
     }
     unmutedVideoIdRef.current = nextUnmuted?.id ?? null;
-  }, [hoveredVideoId, images, isVideoImage]);
+  }, [audibleVideoId, hoveredVideoId, images, isTimelineOpen, soundFocus]);
 
   // Auto-fit and center images when first dropped onto an empty canvas.
   useEffect(() => {
@@ -1149,7 +1124,6 @@ export const Canvas: React.FC<CanvasProps> = ({
           case Tool.NOTE: cursor = 'cell'; break;
           case Tool.BRUSH:
           case Tool.ERASE:
-          case Tool.VIDEO_PROMPT_AREA:
             cursor = 'crosshair'; break;
           case Tool.SELECTION: cursor = isDragging ? 'grabbing' : 'default'; break;
           default: cursor = 'default';
@@ -1187,44 +1161,55 @@ export const Canvas: React.FC<CanvasProps> = ({
     event.preventDefault(); // Keep free-select right-click deselect from opening the browser menu.
   }, [currentTool]);
 
-  const selectedVideoPromptArea = useMemo(() => {
-    if (!selectedVideoPromptAreaId || selectedImageIds.length > 0) {
-      return null;
-    }
-    return videoPromptAreas.find(area => area.id === selectedVideoPromptAreaId) ?? null;
-  }, [selectedImageIds.length, selectedVideoPromptAreaId, videoPromptAreas]);
-
-  useEffect(() => {
-    setIsVideoPromptAreaColorPickerOpen(false);
-  }, [selectedVideoPromptArea?.id]);
-
-  useEffect(() => {
-    if (!isVideoPromptAreaColorPickerOpen) {
-      return;
-    }
-    const handlePointerDown = (event: PointerEvent) => {
-      const container = videoPromptAreaColorPickerRef.current;
-      const target = event.target as Node | null;
-      if (!container || !target) {
-        return;
+  const openTimeline = (sourceId: string) => {
+    const pausedImages = images.map(image => {
+      const media = getClipElement(image);
+      if (!media) return image;
+      if (!media.paused || image.isPlaying) media.pause();
+      cancelMediaScrub(media);
+      if (isVideoImage(image)) {
+        media.muted = true;
+        media.volume = 0;
       }
-      if (!container.contains(target)) {
-        setIsVideoPromptAreaColorPickerOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-    };
-  }, [isVideoPromptAreaColorPickerOpen]);
-  const selectedImage = useMemo(() => {
-    if (selectedImageIds.length !== 1) return null;
-    const targetId = primarySelectedImageId;
-    if (!targetId) return null;
-    return images.find(img => img.id === targetId) || null;
-  }, [images, primarySelectedImageId, selectedImageIds.length]);
-  const selectedImageIsVideo = selectedImage?.mediaType === 'video';
-  const selectedDraft = getVideoDraft(selectedImage);
+      if (!image.isPlaying) return image;
+      return { ...image, isPlaying: false, ...(image.mediaType === 'audio' ? { currentPlaybackTime: media.currentTime } : {}) };
+    });
+    if (pausedImages.some((image, index) => image !== images[index])) {
+      onImagesChange(pausedImages);
+      onCommit({ images: pausedImages });
+    }
+    setAudibleVideoId(null);
+    setScrubbingMediaId(null);
+    setTimelineSession({ documentVersion, selectionKey, sourceId, view: { kind: 'open' } });
+  };
+  const isPlayableMedia = (image: CanvasImage): boolean => isVideoImage(image) || isAudioImage(image);
+  const isMovingCanvas = isPanning || isDragging || isMarqueeSelecting;
+  const hoverTransportId = isMovingCanvas ? null : hoveredMediaId;
+  const scrubbedMedia = scrubbingMediaId ? images.find(image => image.id === scrubbingMediaId) : undefined;
+  const hoveredTransportMedia = hoverTransportId ? images.find(image => image.id === hoverTransportId) : undefined;
+  const isCovered = (media: CanvasImage): boolean => {
+    const area = getImageBounds(media);
+    const overlaps = (bounds: typeof area) => bounds.minX < area.maxX && bounds.maxX > area.minX && bounds.minY < area.maxY && bounds.maxY > area.minY;
+    return images.slice(images.findIndex(image => image.id === media.id) + 1).some(image => overlaps(getImageBounds(image)))
+      || notes.some(note => note.anchor && overlaps(getNotePinGeometry(note.anchor, scale).bounds));
+  };
+  const isSelecting = (activeTool: Tool): boolean => activeTool === Tool.SELECTION || activeTool === Tool.FREE_SELECTION;
+  const canHoldTransport = (media: CanvasImage): boolean => (
+    isSelecting(tool)
+    && media.width * scale >= 80
+    && media.height * scale >= (isAudioImage(media) ? 32 : 48)
+    && !isCovered(media)
+  );
+  const transportItems = timelineVideo || isMovingCanvas || !isSelecting(currentTool) ? [] : [...new Set([selectedImage, scrubbedMedia ?? hoveredTransportMedia])]
+    .filter((image): image is CanvasImage => image != null)
+    .filter(isPlayableMedia)
+    .filter(canHoldTransport);
+  const selectedMediaId = selectedImage && isPlayableMedia(selectedImage) ? selectedImage.id : null;
+  const [toolbarTransport, setToolbarTransport] = useState<{ mediaId: string | null; isNeeded: boolean }>({ mediaId: null, isNeeded: false });
+  if (!isMovingCanvas || toolbarTransport.mediaId !== selectedMediaId) {
+    const isNeeded = selectedImage !== null && selectedMediaId !== null && !canHoldTransport(selectedImage);
+    if (toolbarTransport.mediaId !== selectedMediaId || toolbarTransport.isNeeded !== isNeeded) setToolbarTransport({ mediaId: selectedMediaId, isNeeded });
+  }
   const selectedImageHasTopBadge = Boolean(selectedImage && (
     referenceImageOrderLabels?.[selectedImage.id]
     || (isKlingO3VideoInputMode && sourceVideoId === selectedImage.id)
@@ -1251,337 +1236,114 @@ export const Canvas: React.FC<CanvasProps> = ({
   const shouldRenderBrushPreview = !isPresentationMode && brushPreviewPosition && (currentTool === Tool.BRUSH || currentTool === Tool.ERASE) && brushPreviewDiameter > 0;
 
   const [isCapturingFrame, setIsCapturingFrame] = useState(false);
+  const [transcriptOpenId, setTranscriptOpenId] = useState<string | null>(null);
+  const [stemsOpenId, setStemsOpenId] = useState<string | null>(null);
+  const captureInProgressRef = useRef(false);
+  const captureScopeRef = useRef({ documentVersion, selectionKey, timelineSession });
+  const frameAssignmentRef = useRef({ videoFrameRoles, onVideoFrameAssign, onFrameCapture });
+  useLayoutEffect(() => {
+    captureScopeRef.current = { documentVersion, selectionKey, timelineSession };
+  }, [documentVersion, selectionKey, timelineSession]);
+  useLayoutEffect(() => {
+    frameAssignmentRef.current = { videoFrameRoles, onVideoFrameAssign, onFrameCapture };
+  }, [videoFrameRoles, onVideoFrameAssign, onFrameCapture]);
 
-  const captureVideoFrame = useCallback(async (videoId: string) => {
-    const target = images.find(img => img.id === videoId && isVideoImage(img));
-    if (!target) {
-      return;
+  const captureTimelineFrame = useCallback(async (videoId: string, expectedTime?: number, action: VideoFrameAction = 'canvas'): Promise<boolean> => {
+    const target = imagesRef.current.find(img => img.id === videoId);
+    if (!target || !isVideoImage(target) || captureInProgressRef.current) return false;
+    const videoElement = target.element;
+    const scope = captureScopeRef.current;
+    const isCurrent = () => captureScopeRef.current === scope
+      && imagesRef.current.some(image => image.id === videoId && image.element === videoElement && image.file === target.file);
+    if (getVideoScrubTime(videoElement) !== undefined || videoElement.seeking
+      || (expectedTime !== undefined && (videoElement.readyState < 2 || Math.abs(videoElement.currentTime - expectedTime) > 0.003))) {
+      onError?.({ key: 'canvas.videoTimeline.waitForSeek' });
+      return false;
     }
 
-    const videoElement = target.element as HTMLVideoElement;
-    const captureWidth = videoElement.videoWidth || target.naturalWidth || target.width || 1;
-    const captureHeight = videoElement.videoHeight || target.naturalHeight || target.height || 1;
-
-    const canvas = document.createElement('canvas');
-    canvas.width = captureWidth;
-    canvas.height = captureHeight;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      onError?.('Could not capture frame: no canvas context available.');
-      return;
-    }
-    ctx.drawImage(videoElement, 0, 0, captureWidth, captureHeight);
-
+    captureInProgressRef.current = true;
     setIsCapturingFrame(true);
     try {
-      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-      if (!blob) {
-        throw new Error('Failed to capture frame.');
+      const { frame } = await captureVideoFrame(target, 'current');
+      if (!isCurrent()) return false;
+      const latestTarget = imagesRef.current.find(image => image.id === videoId);
+      if (!latestTarget) return false;
+      const newImage = placeFrameBeside(frame, latestTarget, imagesRef.current);
+      if (action === 'download') {
+        await downloadCanvasMedia(newImage);
+        return true;
       }
-      const capturedImage = await loadImageFromBlob(blob);
-      const { naturalWidth, naturalHeight } = getNaturalSize(capturedImage);
-      const fileName = `video-frame-${Date.now()}.png`;
-      const file = new File([blob], fileName, { type: 'image/png' });
-
-      const displayWidth = target.width;
-      const displayHeight = target.height;
-      const margin = 20;
-      const newImage: CanvasImage = {
-        id: crypto.randomUUID(),
-        element: capturedImage,
-        mediaType: 'image',
-        x: target.x + target.width + margin,
-        y: target.y,
-        width: displayWidth,
-        height: displayHeight,
-        rotation: 0,
-        naturalWidth: naturalWidth || displayWidth,
-        naturalHeight: naturalHeight || displayHeight,
-        file,
-        isPlaying: false,
-        hasAudio: false,
-        metadata: {
-          source: 'derived',
-          prompt: target.metadata?.prompt,
-          generation: target.metadata?.generation,
-        },
+      const showPinned = (selection: string) => {
+        if (expectedTime === undefined) return;
+        setTimelineSession({
+          documentVersion: scope.documentVersion,
+          selectionKey: selection,
+          sourceId: videoId,
+          view: { kind: 'pinned', role: action, frameId: newImage.id },
+        });
       };
-
-      onImagesChange([...images, newImage]);
-      onImageSelect(newImage.id);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to capture video frame.';
-      onError?.(message);
+      if (frameAssignmentRef.current.onFrameCapture) {
+        if (!frameAssignmentRef.current.onFrameCapture(newImage, action)) return false;
+        showPinned(scope.selectionKey);
+        return true;
+      }
+      let nextSelection: string[] | null;
+      if (action === 'canvas') {
+        nextSelection = [newImage.id];
+      } else {
+        const assignment = frameAssignmentRef.current;
+        if (!assignment.videoFrameRoles?.includes(action)) return false;
+        nextSelection = assignment.onVideoFrameAssign?.(action, newImage, videoId) ?? null;
+      }
+      if (!nextSelection) return false;
+      const updatedImages = [...imagesRef.current, newImage];
+      onImagesChange(updatedImages);
+      onCommit({ images: updatedImages });
+      if (action === 'canvas') onImageSelect(newImage.id);
+      showPinned(JSON.stringify(nextSelection));
+      return true;
+    } catch {
+      if (isCurrent()) onError?.({ key: expectedTime === undefined ? 'canvas.captureFailed' : 'canvas.videoTimeline.frameFailed' });
+      return false;
     } finally {
+      captureInProgressRef.current = false;
       setIsCapturingFrame(false);
     }
-  }, [images, onError, onImageSelect, onImagesChange]);
+  }, [onCommit, onError, onImageSelect, onImagesChange]);
 
-  const clampVideoPromptAreaRect = useCallback((rect: { x: number; y: number; width: number; height: number }) => ({
-    x: rect.x,
-    y: rect.y,
-    width: Math.max(280, rect.width),
-    height: Math.max(220, rect.height),
-  }), []);
-
-  const getWorldPointFromClientPoint = useCallback((clientX: number, clientY: number): Point => {
-    const canvas = canvasRef.current;
-    if (!canvas) {
-      return { x: 0, y: 0 };
-    }
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: (clientX - rect.left - panRef.current.x) / scaleRef.current,
-      y: (clientY - rect.top - panRef.current.y) / scaleRef.current,
-    };
-  }, []);
-
-  const handleVideoPromptAreaPointerDown = useCallback((areaId: string, mode: VideoPromptAreaDragMode) => (event: React.MouseEvent<HTMLElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (!isAreaSelectionTool) {
-      return;
-    }
-    const targetArea = videoPromptAreas.find(area => area.id === areaId);
-    if (!targetArea) {
-      return;
-    }
-    onVideoPromptAreaSelect(areaId);
-    setVideoPromptAreaDragState({
-      areaId,
-      mode,
-      startPoint: getWorldPointFromClientPoint(event.clientX, event.clientY),
-      startRect: { x: targetArea.x, y: targetArea.y, width: targetArea.width, height: targetArea.height },
-    });
-  }, [getWorldPointFromClientPoint, isAreaSelectionTool, onVideoPromptAreaSelect, videoPromptAreas]);
-
-  const getDraggedVideoPromptAreaRect = useCallback((dragState: NonNullable<typeof videoPromptAreaDragState>, dx: number, dy: number) => {
-    if (dragState.mode === 'move') {
-      return {
-        x: dragState.startRect.x + dx,
-        y: dragState.startRect.y + dy,
-        width: dragState.startRect.width,
-        height: dragState.startRect.height,
-      };
-    }
-
-    if (dragState.mode === 'resize-tl') {
-      return clampVideoPromptAreaRect({
-        x: dragState.startRect.x + dx,
-        y: dragState.startRect.y + dy,
-        width: dragState.startRect.width - dx,
-        height: dragState.startRect.height - dy,
-      });
-    }
-
-    if (dragState.mode === 'resize-tr') {
-      return clampVideoPromptAreaRect({
-        x: dragState.startRect.x,
-        y: dragState.startRect.y + dy,
-        width: dragState.startRect.width + dx,
-        height: dragState.startRect.height - dy,
-      });
-    }
-
-    if (dragState.mode === 'resize-bl') {
-      return clampVideoPromptAreaRect({
-        x: dragState.startRect.x + dx,
-        y: dragState.startRect.y,
-        width: dragState.startRect.width - dx,
-        height: dragState.startRect.height + dy,
-      });
-    }
-
-    return clampVideoPromptAreaRect({
-      x: dragState.startRect.x,
-      y: dragState.startRect.y,
-      width: dragState.startRect.width + dx,
-      height: dragState.startRect.height + dy,
-    });
-  }, [clampVideoPromptAreaRect]);
-
-  const handleVideoPromptBarPointerDown = useCallback((barId: string) => (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const targetBar = videoPromptBars.find(bar => bar.id === barId);
-    if (!targetBar) {
-      return;
-    }
-    const pointerPoint = getWorldPointFromClientPoint(event.clientX, event.clientY);
-    const dragOriginRect = event.currentTarget.parentElement?.getBoundingClientRect();
-    const dragOriginPoint = dragOriginRect
-      ? getWorldPointFromClientPoint(dragOriginRect.left, dragOriginRect.top)
-      : { x: targetBar.x, y: targetBar.y }; // Fall back to the stored rect when the DOM shell bounds are unavailable.
-    setVideoPromptBarDragState({
-      barId,
-      pointerOffset: {
-        x: pointerPoint.x - dragOriginPoint.x,
-        y: pointerPoint.y - dragOriginPoint.y,
+  useLayoutEffect(() => {
+    videoToolsRef.current = {
+      openTimeline: id => {
+        const source = images.find(image => image.id === id);
+        if (!source || !isVideoImage(source) || getVideoDraft(source)) return false;
+        openTimeline(id);
+        return true;
       },
-    });
-  }, [getWorldPointFromClientPoint, videoPromptBars]);
-
-  const handleDeleteVideoPromptBar = useCallback((barId: string) => {
-    const nextAreas = videoPromptAreas.map(area => (
-      area.promptBarId === barId ? { ...area, promptBarId: null } : area
-    ));
-    const nextBars = videoPromptBars.filter(bar => bar.id !== barId);
-    onVideoPromptAreasChange(nextAreas);
-    onVideoPromptBarsChange(nextBars);
-    onCommit({ videoPromptAreas: nextAreas, videoPromptBars: nextBars });
-  }, [onCommit, onVideoPromptAreasChange, onVideoPromptBarsChange, videoPromptAreas, videoPromptBars]);
-
-  const finishVideoPromptBarDrag = useCallback((barId: string, nextBars: CanvasVideoPromptBar[]) => {
-    const draggedBar = nextBars.find(bar => bar.id === barId);
-    if (!draggedBar) {
-      return;
-    }
-    const barCenter = { x: draggedBar.x + draggedBar.width / 2, y: draggedBar.y + draggedBar.height / 2 };
-    const targetArea = [...videoPromptAreas].reverse().find(area => (
-      barCenter.x >= area.x
-      && barCenter.x <= area.x + area.width
-      && barCenter.y >= area.y
-      && barCenter.y <= area.y + area.height
-    ));
-
-    let nextVideoPromptAreas = videoPromptAreas.map(area => (
-      area.promptBarId === barId ? { ...area, promptBarId: null } : area
-    ));
-    let committedBars = nextBars;
-
-    if (targetArea) {
-      const occupiedArea = nextVideoPromptAreas.find(area => area.id === targetArea.id);
-      if (occupiedArea?.promptBarId && occupiedArea.promptBarId !== barId) {
-        onError?.('Only one video prompt bar is allowed in each video prompt area.');
-      } else {
-        const snappedRect = getAreaPromptBarRect(targetArea);
-        committedBars = nextBars.map(bar => (
-          bar.id === barId
-            ? { ...bar, assignedAreaId: targetArea.id, ...snappedRect }
-            : bar
-        ));
-        nextVideoPromptAreas = nextVideoPromptAreas.map(area => (
-          area.id === targetArea.id ? { ...area, promptBarId: barId } : area
-        ));
-      }
-    } else {
-      committedBars = nextBars.map(bar => (
-        bar.id === barId ? { ...bar, assignedAreaId: null } : bar
-      ));
-    }
-
-    onVideoPromptAreasChange(nextVideoPromptAreas);
-    onVideoPromptBarsChange(committedBars);
-    onCommit({ videoPromptAreas: nextVideoPromptAreas, videoPromptBars: committedBars });
-  }, [onCommit, onError, onVideoPromptAreasChange, onVideoPromptBarsChange, videoPromptAreas]);
-
-  const handleMouseMoveWithOverlays = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (videoPromptAreaDragState) {
-      const point = getWorldPointFromClientPoint(event.clientX, event.clientY);
-      const dx = point.x - videoPromptAreaDragState.startPoint.x;
-      const dy = point.y - videoPromptAreaDragState.startPoint.y;
-      const nextAreas = videoPromptAreas.map(area => {
-        if (area.id !== videoPromptAreaDragState.areaId) {
-          return area;
-        }
-        return { ...area, ...getDraggedVideoPromptAreaRect(videoPromptAreaDragState, dx, dy) };
-      });
-      const nextBars = videoPromptBars.map(bar => {
-        const owningArea = nextAreas.find(area => area.id === bar.assignedAreaId);
-        return owningArea ? { ...bar, ...getAreaPromptBarRect(owningArea) } : bar;
-      });
-      onVideoPromptAreasChange(nextAreas);
-      onVideoPromptBarsChange(nextBars);
-      return;
-    }
-
-    if (videoPromptBarDragState) {
-      const pointerPoint = getWorldPointFromClientPoint(event.clientX, event.clientY);
-      const nextBars = videoPromptBars.map(bar => (
-        bar.id === videoPromptBarDragState.barId
-          ? {
-            ...bar,
-            assignedAreaId: null,
-            x: pointerPoint.x - videoPromptBarDragState.pointerOffset.x,
-            y: pointerPoint.y - videoPromptBarDragState.pointerOffset.y,
-          }
-          : bar
-      ));
-      onVideoPromptBarsChange(nextBars);
-      return;
-    }
-
-    handleMouseMove(event);
-  }, [getDraggedVideoPromptAreaRect, getWorldPointFromClientPoint, handleMouseMove, onVideoPromptAreasChange, onVideoPromptBarsChange, videoPromptAreaDragState, videoPromptAreas, videoPromptBarDragState, videoPromptBars]);
-
-  const handleMouseUpWithOverlays = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (videoPromptAreaDragState) {
-      const wasAreaRectChanged = videoPromptAreas.some(area => (
-        area.id === videoPromptAreaDragState.areaId
-        && (
-          area.x !== videoPromptAreaDragState.startRect.x
-          || area.y !== videoPromptAreaDragState.startRect.y
-          || area.width !== videoPromptAreaDragState.startRect.width
-          || area.height !== videoPromptAreaDragState.startRect.height
-        )
-      ));
-      if (!wasAreaRectChanged) {
-        setVideoPromptAreaDragState(null);
-        return;
-      }
-      const resizedAreas = videoPromptAreas.map(area => (
-        area.id === videoPromptAreaDragState.areaId ? { ...area, ...clampVideoPromptAreaRect(area) } : area
-      ));
-      const nextAreas = syncVideoPromptAreaMembership(resizedAreas, images);
-      const nextBars = videoPromptBars.map(bar => {
-        const owningArea = nextAreas.find(area => area.id === bar.assignedAreaId);
-        return owningArea ? { ...bar, ...getAreaPromptBarRect(owningArea) } : bar;
-      });
-      onVideoPromptAreasChange(nextAreas);
-      onVideoPromptBarsChange(nextBars);
-      onCommit({ videoPromptAreas: nextAreas, videoPromptBars: nextBars });
-      setVideoPromptAreaDragState(null);
-      return;
-    }
-
-    if (videoPromptBarDragState) {
-      finishVideoPromptBarDrag(videoPromptBarDragState.barId, videoPromptBars);
-      setVideoPromptBarDragState(null);
-      return;
-    }
-
-    handleMouseUp(event);
-  }, [clampVideoPromptAreaRect, finishVideoPromptBarDrag, handleMouseUp, onCommit, onVideoPromptAreasChange, onVideoPromptBarsChange, videoPromptAreaDragState, videoPromptAreas, videoPromptBarDragState, videoPromptBars]);
-
-  const embeddedPromptBars = useMemo(() => (
-    videoPromptBars.map(bar => {
-      const assignedArea = bar.assignedAreaId
-        ? videoPromptAreas.find(area => area.id === bar.assignedAreaId) ?? null
-        : null;
-      return { bar, assignedArea };
-    })
-  ), [videoPromptAreas, videoPromptBars]);
+      captureFrame: id => captureTimelineFrame(id),
+    };
+  });
 
   /* eslint-disable jsx-a11y/no-noninteractive-tabindex */
   return (
-    /* Canvas needs focus for keyboard shortcuts (ESC deselect) */
+    <>
+    {/* Canvas needs focus for keyboard shortcuts (ESC deselect) */}
     <div
       ref={containerRef}
       className="relative z-0 w-full h-full min-h-0 bg-black overflow-hidden outline-none focus:outline-none"
       tabIndex={0}
+      inert={isTimelineOpen}
       data-canvas-root="true"
       data-canvas-pan={`${pan.x} ${pan.y}`}
       onMouseDownCapture={handleMouseDownCapture}
       onMouseDown={handleMouseDownWithInteractionGuard}
-      onMouseMove={handleMouseMoveWithOverlays}
-      onMouseUp={handleMouseUpWithOverlays}
-      onMouseLeave={handleMouseUpWithOverlays}
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onMouseLeave={handleMouseUp}
       onContextMenu={handleContextMenu}
       onDoubleClick={handleDoubleClickWithInteractionGuard}
       onKeyDown={(e) => {
         if (!isPresentationMode && e.key === 'Escape') {
           onImageSelect(null);
-          onVideoPromptAreaSelect(null);
         }
       }}
       onDragOver={handleDragOver}
@@ -1589,30 +1351,6 @@ export const Canvas: React.FC<CanvasProps> = ({
       onDrop={handleDrop}
     >
       <canvas ref={gridCanvasRef} className="pointer-events-none absolute inset-0 block h-full w-full z-0" />
-      {!isPresentationMode && videoPromptAreas.map(area => (
-        <div
-          key={area.id}
-          className="pointer-events-none absolute rounded-2xl border-[3px] bg-[#030303] shadow-[0_18px_50px_rgba(0,0,0,0.3)]"
-          style={{
-            left: `${area.x * scale + pan.x}px`,
-            top: `${area.y * scale + pan.y}px`,
-            width: `${area.width * scale}px`,
-            height: `${area.height * scale}px`,
-            borderColor: area.borderColor ?? DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR,
-            zIndex: 1,
-          }}
-        >
-          <div
-            className={`pointer-events-none absolute inset-[-6px] rounded-[1.35rem] border transition-colors ${!isPresentationMode && selectedVideoPromptAreaId === area.id ? 'border-sky-300/70' : 'border-transparent'}`}
-          />
-          <div className={`pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-inset ${!isPresentationMode && selectedVideoPromptAreaId === area.id ? 'ring-sky-300/45' : 'ring-white/8'}`} />
-          {!isPresentationMode && !area.promptBarId && area.orderedMediaIds.length === 0 && (
-            <div className="pointer-events-none absolute inset-x-6 top-20 rounded-xl border border-dashed border-white/15 bg-black/10 px-4 py-5 text-sm text-gray-400">
-              {t('canvas.activateArea')}
-            </div>
-          )}
-        </div>
-      ))}
       <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full z-10" />
       {visibleBoundingBoxes && (
         <BoundingBoxesGuide
@@ -1624,10 +1362,21 @@ export const Canvas: React.FC<CanvasProps> = ({
           pan={pan}
           images={images}
           notes={notes}
-          promptAreas={videoPromptAreas}
           isToolActive={isBoundingBoxesToolActive && !isBoundingBoxInteractionSuspended}
           canDraw={currentTool === Tool.BOUNDING_BOXES && !isBoundingBoxInteractionSuspended}
           canDeleteLayout={!isBoundingBoxInteractionSuspended}
+        />
+      )}
+      {!isPresentationMode && !effectiveCropMode && !effectiveTransformMode && ideogramContextWindow && (
+        <IdeogramContextWindowOverlay
+          image={ideogramContextWindow.image}
+          box={ideogramContextWindow.box}
+          scale={scale}
+          pan={pan}
+          interactive={appMode === 'CANVAS'}
+          onChange={ideogramContextWindow.onChange}
+          onReset={ideogramContextWindow.onReset}
+          onCommit={ideogramContextWindow.onCommit}
         />
       )}
       {perfHudEnabled && (
@@ -1636,273 +1385,6 @@ export const Canvas: React.FC<CanvasProps> = ({
           className="pointer-events-none absolute bottom-2 left-2 z-50 rounded bg-black/70 px-2 py-1 font-mono text-[11px] text-lime-300"
         />
       )}
-      {!isPresentationMode && videoPromptAreas.map(area => {
-        const screenLeft = area.x * scale + pan.x;
-        const screenTop = area.y * scale + pan.y;
-        const screenWidth = area.width * scale;
-        const screenHeight = area.height * scale;
-
-        return (
-          <div
-            key={`${area.id}-overlay`}
-            className="pointer-events-none absolute"
-            style={{
-              left: `${screenLeft}px`,
-              top: `${screenTop}px`,
-              width: `${screenWidth}px`,
-              height: `${screenHeight}px`,
-              zIndex: 22,
-            }}
-          >
-            <div className="absolute left-3 top-3 flex items-center gap-2">
-              <button
-                type="button"
-                onMouseDown={handleVideoPromptAreaPointerDown(area.id, 'move')}
-                className={`pointer-events-auto rounded-md px-3 py-1 font-semibold uppercase tracking-[0.12em] ${selectedVideoPromptAreaId === area.id ? 'bg-sky-500/25 text-sky-100' : 'bg-black/55 text-gray-200'}`}
-                style={{ fontSize: `${areaLabelFontSize}px` }}
-              >
-                {area.label}
-              </button>
-            </div>
-            {selectedVideoPromptAreaId === area.id && isAreaSelectionTool && (
-              <>
-                <button
-                  type="button"
-                  onMouseDown={handleVideoPromptAreaPointerDown(area.id, 'resize-tl')}
-                  className="pointer-events-auto absolute -left-2 -top-2 h-4 w-4 rounded-sm border border-sky-300/80 bg-sky-400/25"
-                  aria-label={`Resize top left of ${area.label}`}
-                />
-                <button
-                  type="button"
-                  onMouseDown={handleVideoPromptAreaPointerDown(area.id, 'resize-tr')}
-                  className="pointer-events-auto absolute -right-2 -top-2 h-4 w-4 rounded-sm border border-sky-300/80 bg-sky-400/25"
-                  aria-label={`Resize top right of ${area.label}`}
-                />
-                <button
-                  type="button"
-                  onMouseDown={handleVideoPromptAreaPointerDown(area.id, 'resize-bl')}
-                  className="pointer-events-auto absolute -bottom-2 -left-2 h-4 w-4 rounded-sm border border-sky-300/80 bg-sky-400/25"
-                  aria-label={`Resize bottom left of ${area.label}`}
-                />
-                <button
-                  type="button"
-                  onMouseDown={handleVideoPromptAreaPointerDown(area.id, 'resize-br')}
-                  className="pointer-events-auto absolute -bottom-2 -right-2 h-4 w-4 rounded-sm border border-sky-300/80 bg-sky-400/25"
-                  aria-label={`Resize bottom right of ${area.label}`}
-                />
-              </>
-            )}
-          </div>
-        );
-      })}
-      {!isPresentationMode && embeddedPromptBars.map(({ bar, assignedArea }) => {
-        const barMembership = bar.assignedAreaId ? videoPromptAreaMemberships[bar.assignedAreaId] : null;
-        const isAssigned = Boolean(assignedArea);
-        const assignedAreaScreenWidth = assignedArea ? assignedArea.width * scale : undefined;
-        const embeddedPromptBarSizeMode = isAssigned ? getEmbeddedVideoPromptBarSizeMode(scale, assignedAreaScreenWidth) : 'full';
-        const renderedBarWidth = isAssigned && embeddedPromptBarSizeMode === 'mini'
-          ? getEmbeddedVideoPromptBarRenderWidth(embeddedPromptBarSizeMode, assignedAreaScreenWidth)
-          : bar.width;
-        const embeddedPromptBarAreaInset = embeddedPromptBarSizeMode === 'mini' ? 24 : 48; // Mini shells use a tighter inset so the compact affordance stays readable.
-        const maxInlineWidthPx = isAssigned && typeof assignedAreaScreenWidth === 'number'
-          ? Math.max(renderedBarWidth, Math.max(0, assignedAreaScreenWidth - embeddedPromptBarAreaInset))
-          : undefined; // Wide areas can widen the shell, but narrow areas should keep the legacy readable width.
-        const barVisualScale = isAssigned && embeddedPromptBarSizeMode === 'full'
-          ? getVideoPromptBarVisualScale(scale, bar.width)
-          : getVideoPromptBarVisualScale(scale, renderedBarWidth, assignedAreaScreenWidth);
-        const screenRect = isAssigned && assignedArea
-          ? {
-            centerX: assignedArea.x * scale + pan.x + (assignedArea.width * scale) / 2,
-            bottomAnchorY: assignedArea.y * scale + pan.y + assignedArea.height * scale - EMBEDDED_VIDEO_PROMPT_BAR_SCREEN_BOTTOM_PADDING, // The visual shell should sit inside the area instead of riding its border.
-          }
-          : {
-            left: bar.x * scale + pan.x,
-            top: bar.y * scale + pan.y,
-            width: bar.width,
-            height: bar.height,
-          };
-        const selectedEmbeddedModelId = bar.modelId ?? SEEDANCE_2_VIDEO_MODEL_ID; // Legacy bars default to Volcengine Seedance 2.
-        const selectedSeedanceModel = getEmbeddedSeedanceModel(bar);
-        const selectedPickerId = getSeedanceVideoPickerModelId(selectedEmbeddedModelId, selectedSeedanceModel);
-        const removedEmbeddedModelLabel = isRemovedOneToAllAnimateModelId(selectedEmbeddedModelId)
-          ? '1-to-All Animate (Unavailable)'
-          : isRemovedHailuoModelId(selectedEmbeddedModelId)
-            ? 'Hailuo 2.3 (Unavailable)'
-            : selectedEmbeddedModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID
-              ? 'Jimeng Multi-frame (Unavailable)'
-              : null; // Restored retired bars must remain identifiable but cannot run.
-        const isRemovedEmbeddedModel = removedEmbeddedModelLabel !== null;
-        const removedEmbeddedModelOption = removedEmbeddedModelLabel
-          ? { value: selectedEmbeddedModelId, label: removedEmbeddedModelLabel, disabled: true }
-          : null; // Keep the retired choice visible while supported choices remain selectable.
-        const embeddedModelOptionsForBar = removedEmbeddedModelOption
-          ? [removedEmbeddedModelOption, ...embeddedVideoPromptBarModelOptions]
-          : withSelectedSeedanceVideoPickerOption(embeddedVideoPromptBarModelOptions, selectedPickerId);
-        const selectedEmbeddedModelLabel = embeddedModelOptionsForBar.find(option => option.value === selectedPickerId)?.label ?? 'Seedance 2';
-        const arkAssets = selectedEmbeddedModelId === SEEDANCE_2_VIDEO_MODEL_ID
-          ? getActiveVolcengineSettings(selectedSeedanceModel, bar.seedance2Variant, bar.seedanceArkSettings ?? bar.falOptions?.seedanceArkSettings).assets
-          : undefined;
-        const arkAssetCounts = getVolcengineAssetCounts(arkAssets);
-        const arkAssetMentions = getVolcengineAssetMentions(arkAssets, {
-          image: barMembership?.acceptedImageIds.length ?? 0,
-          video: barMembership?.acceptedVideoIds.length ?? 0,
-          audio: barMembership?.acceptedAudioIds.length ?? 0,
-        });
-        const usableEmbeddedMediaCount = barMembership
-          ? Number(Boolean(barMembership.primaryImageId))
-            + barMembership.acceptedImageIds.length
-            + barMembership.acceptedVideoIds.length
-            + barMembership.acceptedAudioIds.length
-            + (barMembership.elementImageIds?.length ?? 0)
-            + Number(Boolean(barMembership.tailImageId))
-            + Number(Boolean(barMembership.sourceVideoId))
-            + Number(Boolean(barMembership.sourceAudioId))
-          : 0; // Count only media roles accepted by the active model profile.
-        const happyWanAction = isHappyWanVideoModel(bar.modelId)
-          ? resolveEmbeddedHappyWanSettings(bar, Boolean(barMembership?.sourceVideoId)).action : undefined;
-        const videoPromptBarSubmitError = getVideoPromptBarSubmitError?.(bar) ?? null;
-        const rawEmbeddedMedia = barMembership
-          ? barMembership.orderedMediaIds
-            .map(mediaId => images.find(image => image.id === mediaId))
-            .filter((media): media is CanvasImage => media !== undefined)
-          : [];
-        const rawEmbeddedMediaCount = rawEmbeddedMedia.length;
-        const rawEmbeddedStillImageCount = rawEmbeddedMedia.filter(media => media.mediaType === 'image').length; // Count overflow images before capability filtering.
-        const isKlingV3EmbeddedModel = selectedEmbeddedModelId === KLING_V3_VIDEO_MODEL_ID;
-        const showEmbeddedNegativePrompt = isKlingV3EmbeddedModel
-          || selectedEmbeddedModelId.includes('/wan/v2.7')
-          || selectedEmbeddedModelId.includes('/veo3.1')
-          || selectedEmbeddedModelId.includes('/kling-video/v2.5-turbo');
-        const jimengMultiframeDisabledReason = selectedEmbeddedModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID && barMembership
-          ? getJimengMultiframeDisabledReason(
-            bar.prompt,
-            rawEmbeddedMediaCount,
-            rawEmbeddedStillImageCount,
-          )
-          : null;
-
-        if (!isAssigned) {
-          return (
-            <div
-              key={bar.id}
-              className="absolute rounded-2xl border border-white/15 bg-gray-900/92 p-3 shadow-2xl"
-              style={{
-                left: `${screenRect.left}px`,
-                top: `${screenRect.top}px`,
-                width: `${Math.max(screenRect.width, 280)}px`,
-                transform: `scale(${barVisualScale})`,
-                transformOrigin: 'top left',
-                zIndex: 35,
-              }}
-            >
-              <button
-                type="button"
-                onMouseDown={handleVideoPromptBarPointerDown(bar.id)}
-                className="mb-3 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left text-xs font-semibold uppercase tracking-[0.18em] text-gray-300"
-              >
-                {t('canvas.seedanceBar')}
-              </button>
-              <div className="rounded-xl border border-dashed border-white/10 bg-black/20 px-4 py-5 text-sm text-gray-400">
-                {t('canvas.dragIntoArea')}
-              </div>
-            </div>
-          );
-        }
-
-        return (
-          <div
-            key={bar.id}
-            className="absolute"
-            data-embedded-prompt-size-mode={embeddedPromptBarSizeMode}
-            style={{
-              left: `${screenRect.centerX}px`,
-              top: `${screenRect.bottomAnchorY}px`,
-              transform: 'translate(-50%, -100%)', // Bottom-align the wrapper to the area anchor before the inner shell scales.
-              zIndex: 18,
-            }}
-          >
-            <div
-              className="relative inline-block align-top transition-transform duration-200 ease-out"
-              style={{
-                transform: `scale(${barVisualScale})`,
-                transformOrigin: 'bottom center', // Assigned bars should scale around the bottom anchor so zoom changes do not drift upward.
-              }}
-            >
-              <button
-                type="button"
-                onMouseDown={handleVideoPromptBarPointerDown(bar.id)}
-                className="absolute left-0 top-[0.2rem] rounded-lg border border-white/10 bg-black/35 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-gray-200"
-              >
-                {selectedEmbeddedModelLabel}
-              </button>
-              <Tooltip label={t('canvas.deleteVideoBar')} wrapperClassName="absolute left-[-2.6rem] bottom-[0.2rem] inline-flex">
-                <button
-                  type="button"
-                  onClick={() => handleDeleteVideoPromptBar(bar.id)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-black/55 text-gray-200 transition-colors duration-200 hover:bg-red-500/25 hover:text-red-100"
-                  aria-label={assignedArea?.label ? t('canvas.deleteArea', { label: assignedArea.label }) : t('canvas.deleteVideoBar')}
-                >
-                  <MinusIcon className="h-3 w-3" />
-                </button>
-              </Tooltip>
-              <div style={{ paddingTop: `${DEFAULT_VIDEO_PROMPT_BAR_DRAG_HANDLE_HEIGHT}px` }}>
-                <PromptBar
-                  layout="inline"
-                  sizeMode={embeddedPromptBarSizeMode}
-                  maxInlineWidthPx={maxInlineWidthPx}
-                  prompt={bar.prompt}
-                  onPromptChange={(nextPrompt) => onVideoPromptBarUpdate(bar.id, currentBar => ({ ...currentBar, prompt: nextPrompt }))}
-                  onSubmit={() => onVideoPromptBarSubmit(bar.id)}
-                  isLoading={isLoading}
-                  inputDisabled={false}
-                  submitDisabled={isRemovedEmbeddedModel || !barMembership || videoPromptBarSubmitError !== null || jimengMultiframeDisabledReason !== null || (
-                    isEmbeddedSeedanceEditMode(bar, selectedEmbeddedModelId)
-                      ? barMembership.acceptedVideoIds.length + arkAssetCounts.video === 0
-                      : isEmbeddedSeedanceReferenceMode(bar, selectedEmbeddedModelId) && usableEmbeddedMediaCount + arkAssetMentions.length === 0
-                  ) || (
-                    selectedEmbeddedModelId === MINIMAX_H3_VIDEO_MODEL_ID
-                      && (bar.falOptions?.miniMaxH3Variant ?? 'reference') === 'reference'
-                      && usableEmbeddedMediaCount === 0
-                  ) || (
-                    isKlingV3EmbeddedModel
-                      && Boolean(bar.klingV3MultiPromptEnabled)
-                      && (!bar.prompt.trim() || !bar.klingV3MultiPrompt?.trim())
-                  )}
-                  submitLabel={happyWanAction ? t(HAPPY_WAN_SUBMIT_LABELS[happyWanAction]) : undefined}
-                  submitDisabledReason={videoPromptBarSubmitError ?? jimengMultiframeDisabledReason}
-                  modelOptions={embeddedModelOptionsForBar}
-                  selectedModel={selectedPickerId}
-                  onModelChange={(modelId) => onVideoPromptBarUpdate(bar.id, currentBar => normalizeEmbeddedPromptBarForModel(currentBar, modelId))}
-                  modelSelectDisabled={isLoading}
-                  modelMode="video"
-                  onModelModeChange={() => {}}
-                  modelModeDisabled
-                  showModeSwitch={false}
-                  modelControls={buildVideoPromptBarControls(bar, arkAssetMentions)}
-                  promptPlaceholder={happyWanAction
-                    ? t(happyWanAction === 'generate' ? 'prompt.happyWanStaged' : 'prompt.happyWanEdit')
-                    : isKlingV3EmbeddedModel ? t('prompt.firstKling') : t('prompt.stagedVideo', { model: selectedEmbeddedModelLabel })}
-                  showMultiPrompt={isKlingV3EmbeddedModel && Boolean(bar.klingV3MultiPromptEnabled)}
-                  multiPrompt={bar.klingV3MultiPrompt ?? ''}
-                  onMultiPromptChange={(nextPrompt) => onVideoPromptBarUpdate(bar.id, currentBar => ({ ...currentBar, klingV3MultiPrompt: nextPrompt }))}
-                  multiPromptPlaceholder={t('prompt.secondKling')}
-                  multiPromptOutlineColor={isKlingV3EmbeddedModel && bar.klingV3MultiPromptEnabled ? '#38bdf8' : undefined}
-                  showNegativePrompt={showEmbeddedNegativePrompt}
-                  negativePrompt={bar.negativePrompt}
-                  onNegativePromptChange={(nextPrompt) => onVideoPromptBarUpdate(bar.id, currentBar => ({ ...currentBar, negativePrompt: nextPrompt }))}
-                  negativePromptPlaceholder={t('prompt.avoid')}
-                  negativePromptOutlineColor={showEmbeddedNegativePrompt ? '#f87171' : undefined}
-                  klingSuggestionsEnabled
-                  klingReferenceCount={barMembership ? Object.keys(barMembership.orderLabels).length + arkAssetMentions.length : 0}
-                  klingSuggestionOptions={barMembership ? [...getMentionOptionsFromMembership(barMembership), ...arkAssetMentions.map(({ mention }) => mention)] : []}
-                  onPromptFocus={() => onVideoPromptBarFocus(bar.id)}
-                  onPromptBlur={() => onVideoPromptBarBlur(bar.id)}
-                />
-              </div>
-            </div>
-          </div>
-        );
-      })}
       {shouldRenderBrushPreview && (
         <div
           className="pointer-events-none absolute rounded-full border border-white/80"
@@ -1928,63 +1410,6 @@ export const Canvas: React.FC<CanvasProps> = ({
           }}
         />
       )}
-      {videoPromptAreaDraftRect && (
-        <div
-          className="absolute rounded-2xl border border-white/35 bg-[#25272c]/40 pointer-events-none"
-          style={{
-            left: `${videoPromptAreaDraftRect.left}px`,
-            top: `${videoPromptAreaDraftRect.top}px`,
-            width: `${videoPromptAreaDraftRect.width}px`,
-            height: `${videoPromptAreaDraftRect.height}px`,
-            zIndex: 30,
-          }}
-        />
-      )}
-      {!isPresentationMode && selectedVideoPromptArea && (
-        <div
-          className="flex items-center space-x-2"
-          style={{
-            position: 'absolute',
-            left: `${(selectedVideoPromptArea.x + selectedVideoPromptArea.width / 2) * scale + pan.x}px`,
-            top: `${(selectedVideoPromptArea.y + selectedVideoPromptArea.height) * scale + pan.y + 14}px`,
-            transform: 'translateX(-50%)',
-            zIndex: 100,
-          }}
-        >
-          <div className="relative" ref={videoPromptAreaColorPickerRef}>
-            <ActionButton
-              onClick={() => setIsVideoPromptAreaColorPickerOpen(prev => !prev)}
-              disabled={false}
-              title={t('canvas.areaBorder')}
-            >
-              <span
-                className="block h-4 w-4 rounded-sm border border-white/70"
-                style={{ backgroundColor: selectedVideoPromptArea.borderColor ?? DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR }}
-              />
-            </ActionButton>
-            {isVideoPromptAreaColorPickerOpen && (
-              <div className="absolute left-1/2 mt-2 flex -translate-x-1/2 items-center gap-2 rounded-md border border-gray-600 bg-gray-900/95 p-2 shadow-xl">
-                {VIDEO_PROMPT_AREA_BORDER_COLOR_OPTIONS.map(option => {
-                  const isActive = option.value === (selectedVideoPromptArea.borderColor ?? DEFAULT_VIDEO_PROMPT_AREA_BORDER_COLOR);
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      title={option.label}
-                      onClick={() => {
-                        onVideoPromptAreaBorderColorChange?.(selectedVideoPromptArea.id, option.value);
-                        setIsVideoPromptAreaColorPickerOpen(false);
-                      }}
-                      className={`h-6 w-6 rounded-sm border ${isActive ? 'border-white' : 'border-gray-500'} shadow`}
-                      style={{ backgroundColor: option.value }}
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
       {!isPresentationMode && !cropMode && !transformMode && selectedImage && ((selectedDraft && onRenderSeedanceDraft) || canRetryLastFrame) && (
         <div
           className="flex items-center gap-2"
@@ -2000,7 +1425,9 @@ export const Canvas: React.FC<CanvasProps> = ({
             <SeedanceDraftActions
               key={selectedImage.id}
               draft={selectedDraft}
+              modelId={selectedImage.metadata?.generation?.modelId}
               images={images}
+              scrub={blindTestMapping ? text => blindModelNames(blindTestMapping).scrub(text) : undefined}
               onRender={(resolution, recoveryId) => onRenderSeedanceDraft(selectedImage.id, resolution, recoveryId)}
               onClearPending={onClearUnconfirmedSeedanceRender
                 ? resolution => onClearUnconfirmedSeedanceRender(selectedImage.id, resolution)
@@ -2019,8 +1446,43 @@ export const Canvas: React.FC<CanvasProps> = ({
           )}
         </div>
       )}
+      {!isPresentationMode && !cropMode && !transformMode && transportItems.map(transportItem => {
+        const clip = getClipElement(transportItem);
+        if (!clip) return null;
+        const isAudio = isAudioImage(transportItem);
+        return (
+          <div
+            key={transportItem.id}
+            className="pointer-events-none absolute z-[99] overflow-hidden"
+            style={{
+              left: (transportItem.x + transportItem.width / 2) * scale + pan.x,
+              top: (transportItem.y + transportItem.height / 2) * scale + pan.y,
+              width: transportItem.width * scale,
+              height: transportItem.height * scale,
+              borderRadius: isAudio ? 8 * scale : undefined,
+              transform: `translate(-50%, -50%) rotate(${transportItem.rotation ?? 0}rad)`,
+            }}
+          >
+            <CanvasVideoTransport
+              video={clip}
+              savedDuration={isAudio ? transportItem.audioDuration : transportItem.videoDuration}
+              isPlaying={Boolean(transportItem.isPlaying)}
+              visible={transportItem.id === hoverTransportId || transportItem.id === scrubbingMediaId}
+              compact={transportItem.width * scale < 144}
+              onTogglePlayback={() => toggleMediaPlayback(transportItem.id)}
+              onDraw={scheduleFrame}
+              onScrubbingChange={scrubbing => setScrubbingMediaId(current => (
+                scrubbing ? transportItem.id : current === transportItem.id ? null : current
+              ))}
+              onSeekSettled={isAudio ? seconds => commitAudioSeek(transportItem.id, seconds) : undefined}
+            />
+          </div>
+        );
+      })}
       {!isPresentationMode && selectedImage && !cropMode && !transformMode && (
         <div
+          role="group"
+          aria-label={selectedImageIsSvg ? t('canvas.svg') : undefined}
           className="flex items-center space-x-2"
           style={{
             position: 'absolute',
@@ -2040,7 +1502,7 @@ export const Canvas: React.FC<CanvasProps> = ({
               </ActionButton>
             </>
           )}
-          {(selectedImageIsVideo || selectedImageIsAudio) && (
+          {(selectedImageIsAudio || selectedImageIsVideo) && toolbarTransport.isNeeded && !timelineVideo && (
             <ActionButton
               onClick={() => toggleMediaPlayback(selectedImage.id)}
               disabled={false}
@@ -2049,13 +1511,82 @@ export const Canvas: React.FC<CanvasProps> = ({
               {selectedMediaIsPlaying ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
             </ActionButton>
           )}
+          {soundItemIds && onTranscribeItem && (selectedImageIsVideo || selectedImageIsAudio) && (() => {
+            const transcript = selectedImage.metadata?.transcript;
+            if (transcript) {
+              return (
+                <div className="relative">
+                  <ActionButton
+                    onClick={() => setTranscriptOpenId(current => (current === selectedImage.id ? null : selectedImage.id))}
+                    title={t('canvas.showTranscript')}
+                  >
+                    <span className="whitespace-nowrap text-xs">{t('canvas.captionsBadge')}</span>
+                  </ActionButton>
+                  {transcriptOpenId === selectedImage.id && <TranscriptPopover transcript={transcript} onClose={() => setTranscriptOpenId(null)} />}
+                </div>
+              );
+            }
+            const isTranscribing = transcribingIds?.has(selectedImage.id) ?? false;
+            const duration = getMediaDurationSeconds(selectedImage);
+            const rate = `$${WIZPER_PRICE_PER_COMPUTE_SECOND_USD}`;
+            const costHint = duration === undefined
+              ? t('canvas.transcribeCost', { rate })
+              : t('canvas.transcribeCostWithLength', { rate, length: formatDuration(duration) });
+            return (
+              <ActionButton
+                onClick={() => onTranscribeItem(selectedImage.id)}
+                disabled={isTranscribing}
+                title={isTranscribing ? t('canvas.transcribing') : costHint}
+                ariaLabel={t('canvas.transcribe')}
+              >
+                <span className="whitespace-nowrap text-xs">{t(isTranscribing ? 'canvas.transcribing' : 'canvas.transcribe')}</span>
+              </ActionButton>
+            );
+          })()}
+          {onSeparateStems && (selectedImageIsVideo || selectedImageIsAudio) && (() => {
+            const stemProgress = stemProgressByItemId?.get(selectedImage.id);
+            const isSeparating = Boolean(stemProgress) || (separatingStemIds?.has(selectedImage.id) ?? false);
+            const tooltipLabel = isSeparating
+              ? stemProgress?.message
+                ? `${locale === 'en' ? stemProgress.message : localizeModelStatus(stemProgress.message, t)} (${Math.round(stemProgress.progress)}%)`
+                : t('canvas.separatingStems')
+              : t('canvas.separateStems');
+            return (
+              <ActionButton
+                onClick={() => setStemsOpenId(current => (current === selectedImage.id ? null : selectedImage.id))}
+                title={tooltipLabel}
+                ariaLabel={t('canvas.separateStems')}
+              >
+                {isSeparating ? (
+                  <span className="flex w-4 h-4 items-center justify-center" aria-hidden="true">
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                  </span>
+                ) : (
+                  <SeparateStemsNodeIcon className="w-4 h-4" aria-hidden="true" />
+                )}
+              </ActionButton>
+            );
+          })()}
           {selectedImageIsVideo && (
             <ActionButton
-              onClick={() => captureVideoFrame(selectedImage.id)}
+              onClick={() => void captureTimelineFrame(selectedImage.id)}
               disabled={isCapturingFrame}
               title={isCapturingFrame ? t('canvas.capturingFrame') : t('canvas.captureFrame')}
             >
               <SnapshotIcon className="w-4 h-4" />
+            </ActionButton>
+          )}
+          {selectedImageIsVideo && !selectedDraft && (
+            <ActionButton
+              onClick={() => openTimeline(selectedImage.id)}
+              title={t('canvas.videoTimeline.open')}
+            >
+              <LuScissors className="size-4" aria-hidden="true" />
+            </ActionButton>
+          )}
+          {selectedImageIsSvg && onEditSvg && (
+            <ActionButton onClick={() => onEditSvg(selectedImage)} title={t('svgEditor.open')}>
+              <LayersIcon className="w-4 h-4" />
             </ActionButton>
           )}
           <ActionButton
@@ -2103,8 +1634,13 @@ export const Canvas: React.FC<CanvasProps> = ({
           >
             <DuplicateIcon className="w-4 h-4" />
           </ActionButton>
+          {onOpenInNodes && (
+            <ActionButton onClick={() => onOpenInNodes(selectedImage.id)} title={t('canvas.openInNodes')}>
+              <NodeViewIcon className="w-4 h-4" />
+            </ActionButton>
+          )}
           <ActionButton
-            onClick={() => toggleImageFavorite(selectedImage.id)}
+            onClick={() => onToggleFavorite(selectedImage.id)}
             disabled={false}
             title={selectedImage.isFavorite ? t('canvas.removeFavorite') : t('canvas.addFavorite')}
           >
@@ -2182,6 +1718,30 @@ export const Canvas: React.FC<CanvasProps> = ({
         </div>
       )}
     </div>
+      {isTimelineOpen && timelineVideo && (
+        <VideoTimeline
+          key={`${documentVersion}:${timelineVideo.id}`}
+          image={timelineVideo}
+          video={timelineVideo.element}
+          onCapture={(time, action) => captureTimelineFrame(timelineVideo.id, time, action)}
+          frameRoles={videoFrameRoles ?? []}
+          onClose={() => setTimelineSession(null)}
+          isCapturing={isCapturingFrame}
+        />
+      )}
+      {onSeparateStems && selectedImage && stemsOpenId === selectedImage.id && (selectedImageIsVideo || selectedImageIsAudio) && !isPresentationMode && !cropMode && !transformMode && (
+        <StemSeparationPopover
+          key={`${documentVersion}:${selectedImage.id}`}
+          item={selectedImage}
+          isRunning={separatingStemIds?.has(selectedImage.id) ?? false}
+          progress={stemProgressByItemId?.get(selectedImage.id)}
+          mapModels={mapStemModels}
+          scrub={blindTestMapping ? text => blindModelNames(blindTestMapping).scrub(text) : undefined}
+          onRun={settings => onSeparateStems(selectedImage.id, settings)}
+          onClose={() => setStemsOpenId(null)}
+        />
+      )}
+    </>
   );
 };
 

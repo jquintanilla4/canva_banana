@@ -181,10 +181,10 @@ describe('PromptBar footer collision', () => {
     expect(screen.getByTestId('prompt-bar-footer').style.bottom).toBe('0px');
   });
 
-  it('does not install footer observers or positioning for inline prompt bars', () => {
+  it('does not install footer observers or positioning for a prompt bar in a node', () => {
     const { observers } = installGeometry();
-    renderWorkspace({ layout: 'inline' });
-    expect(screen.getByTestId('prompt-bar-inline').style.bottom).toBe('');
+    renderWorkspace({ layout: 'node' });
+    expect(screen.queryByTestId('prompt-bar-footer')).toBeNull();
     expect(observers).toHaveLength(0);
   });
 

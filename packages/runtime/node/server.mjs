@@ -13,6 +13,9 @@ import {
 } from './tokenhub.mjs';
 import { DEFAULT_TOKENHUB_BASE_URL } from './tokenhub-gateway.mjs';
 import { MAX_JSON_BODY_BYTES, readJsonBody, readRequestBody } from './http-request-body.mjs';
+import { createFluxImageBatchRoutes, isFluxImageBatchPath } from './flux-image-batch-routes.mjs';
+import { CANVAS_AGENT_STREAM_PATH, handleCanvasAgentStream } from './canvas-agent-stream.mjs';
+import { CANVAS_AGENT_MODELS_PATH, createCanvasAgentModelCatalog, handleCanvasAgentModels } from './canvas-agent-models.mjs';
 
 const DEFAULT_PORT = 8787;
 const DEFAULT_HOST = '127.0.0.1';
@@ -24,24 +27,10 @@ const DEV_SERVICE_HEALTH_PROBE_HEADER = 'x-canva-banana-dev-service-probe'; // D
 const DEV_SERVICE_HEALTH_PROBE_VALUE = 'canva-banana-dev-service-health'; // Keep probe header out of browser CORS allowlist.
 const DEV_SERVICE_HEALTH_TOKEN_HEADER = 'x-canva-banana-dev-service-token'; // Secret token unlocks detailed dev health.
 const DEV_SERVICE_HEALTH_TOKEN_ENV = 'CANVA_BANANA_DEV_SERVICE_HEALTH_TOKEN'; // Env key used only for local dev probing.
-export const DEV_SERVICE_HEALTH_PROTOCOL_VERSION = 3; // Bump when probe payload shape changes.
+export const DEV_SERVICE_HEALTH_PROTOCOL_VERSION = 4; // Bump when probe payload shape changes.
 const MOONSHOT_CHAT_COMPLETIONS_URL = 'https://api.moonshot.ai/v1/chat/completions';
 const MOONSHOT_INTENT_PATH = '/api/moonshot/intent';
 const MOONSHOT_INTENT_MODEL = 'kimi-k3.1-pro';
-const OPENROUTER_CHAT_COMPLETIONS_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const OPENROUTER_CHAT_PATH = '/api/openrouter/chat';
-const OPENROUTER_CHAT_MODELS = new Set([
-  'google/gemini-3.5-flash',
-  'anthropic/claude-sonnet-4.6',
-  'openai/gpt-5.5',
-]);
-const OPENROUTER_MAX_CHAT_MESSAGES = 40;
-const OPENROUTER_MAX_MESSAGE_CHARS = 12000;
-const OPENROUTER_SYSTEM_PROMPT = [
-  'You help users improve prompts for image and video generation workflows.',
-  'Ask concise clarifying questions when required, otherwise produce sharper prompt options.',
-  'Preserve the user intent, include concrete visual details when useful, and avoid claiming to run tools.',
-].join(' ');
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 const CORS_ALLOWED_METHODS = 'GET,POST,PUT,DELETE,OPTIONS';
 const CORS_ALLOWED_HEADERS = `Content-Type, Authorization, x-fal-target-url, x-fal-queue-priority, x-fal-runner-hint, ${DESKTOP_AUTH_TOKEN_HEADER}`;
@@ -50,6 +39,8 @@ export const SECURE_BACKEND_CAPABILITIES = {
   falAssetFetch: true,
   moonshotIntent: true,
   openrouterChat: true,
+  deepseekChat: true,
+  canvasAgentStream: true,
   tokenhubImages: true,
   qianwenHappywan: true,
 };
@@ -59,6 +50,7 @@ export const SECURE_BACKEND_REQUIRED_READINESS_KEYS = [
   'falAssetFetch',
   'moonshotIntent',
   'openrouterChat',
+  'deepseekChat',
   'tokenhubImages',
   'qianwenHappywan',
 ]; // Key-backed routes must match current launch config.
@@ -66,6 +58,7 @@ const SECURE_BACKEND_SECRET_CONFIG_ENV_KEYS = [
   'FAL_API_KEY',
   'MOONSHOT_API_KEY',
   'OPENROUTER_API_KEY',
+  'DEEPSEEK_API_KEY',
   'TOKENHUB_API_KEY',
   'QIANWEN_API_KEY',
 ]; // Secret values cannot be safely compared from shell env.
@@ -160,7 +153,8 @@ const shouldRequireDesktopAuth = (request, env) => hasConfiguredDesktopAuthToken
 const isKeyBearingPath = (requestUrl) => (
   isQianwenPath(requestUrl.pathname) ||
   requestUrl.pathname === MOONSHOT_INTENT_PATH ||
-  requestUrl.pathname === OPENROUTER_CHAT_PATH ||
+  requestUrl.pathname === CANVAS_AGENT_MODELS_PATH ||
+  requestUrl.pathname === CANVAS_AGENT_STREAM_PATH ||
   requestUrl.pathname === TOKENHUB_IMAGE_GENERATIONS_PATH ||
   requestUrl.pathname === TOKENHUB_IMAGE_EDITS_PATH ||
   requestUrl.pathname === '/api/fal/proxy' ||
@@ -257,6 +251,7 @@ export const buildSecureBackendReadiness = (env) => ({
   falAssetFetch: Boolean(env.FAL_API_KEY?.trim()),
   moonshotIntent: Boolean(env.MOONSHOT_API_KEY?.trim()),
   openrouterChat: Boolean(env.OPENROUTER_API_KEY?.trim()),
+  deepseekChat: Boolean(env.DEEPSEEK_API_KEY?.trim()),
   tokenhubImages: Boolean(env.TOKENHUB_API_KEY?.trim()),
   qianwenHappywan: Boolean(env.QIANWEN_API_KEY?.trim()),
 });
@@ -266,6 +261,7 @@ const buildSecureBackendReuseConfig = (env) => {
     FAL_API_KEY: { present: Boolean(env.FAL_API_KEY?.trim()) },
     MOONSHOT_API_KEY: { present: Boolean(env.MOONSHOT_API_KEY?.trim()) },
     OPENROUTER_API_KEY: { present: Boolean(env.OPENROUTER_API_KEY?.trim()) },
+    DEEPSEEK_API_KEY: { present: Boolean(env.DEEPSEEK_API_KEY?.trim()) },
     TOKENHUB_API_KEY: { present: Boolean(env.TOKENHUB_API_KEY?.trim()) },
     QIANWEN_API_KEY: { present: Boolean(env.QIANWEN_API_KEY?.trim()) },
     TOKENHUB_BASE_URL: env.TOKENHUB_BASE_URL?.trim() || DEFAULT_TOKENHUB_BASE_URL,
@@ -334,6 +330,7 @@ const isAllowedFalTarget = (url) => (
 );
 
 const RETIRED_FAL_VIDEO_PATHS = [
+  /^\/fal-ai\/infinitalk\/(?:video-to-video|requests)(?:\/|$)/,
   /^\/fal-ai\/kling-video\/(?:v2\.5-turbo|v2\.6|v3|o1|o3)(?:\/|$)/,
   /^\/fal-ai\/scail(?:\/|$)/,
   /^\/fal-ai\/wan\/v2\.7(?:\/?$|\/(?:text-to-video|image-to-video|reference-to-video|edit-video)(?:\/|$))/,
@@ -345,10 +342,13 @@ const RETIRED_FAL_VIDEO_PATHS = [
 ]; // Retire video endpoints without blocking unrelated image models or saved media downloads.
 
 const RETIRED_FAL_IMAGE_PATHS = [
+  /^\/openai\/gpt-image-2(?:\/|$)/,
+  /^\/fal-ai\/bytedance\/seedream\/v5\/lite(?:\/|$)/,
+  /^\/bytedance\/seedream\/v5\/pro(?:\/|$)/,
   /^\/fal-ai\/bytedance\/seedream\/(?:v4|v4\.5)(?:\/|$)/,
   /^\/fal-ai\/wan\/v2\.7\/pro\/(?:text-to-image|edit)(?:\/|$)/,
   /^\/wan\/v2\.6\/(?:text-to-image|image-to-image)(?:\/|$)/,
-]; // Match retired image endpoints and their queue request paths, not Seedream 5.
+];
 
 const copyRequestHeaders = (requestHeaders) => {
   const headers = new Headers();
@@ -545,121 +545,6 @@ const handleMoonshotIntent = async (request, response, env, fetchImpl, corsHeade
   }
 };
 
-const normalizeOpenRouterMessage = (rawMessage, index) => {
-  if (!rawMessage || typeof rawMessage !== 'object' || Array.isArray(rawMessage)) {
-    throw new Error(`messages[${index}] must be an object`);
-  }
-  const role = rawMessage.role;
-  if (role !== 'user' && role !== 'assistant') {
-    throw new Error(`messages[${index}].role must be user or assistant`);
-  }
-  const content = typeof rawMessage.content === 'string' ? rawMessage.content.trim() : '';
-  if (!content) {
-    throw new Error(`messages[${index}].content must be a non-empty string`);
-  }
-  if (content.length > OPENROUTER_MAX_MESSAGE_CHARS) {
-    throw new Error(`messages[${index}].content must be ${OPENROUTER_MAX_MESSAGE_CHARS} characters or fewer`);
-  }
-  return { role, content };
-};
-
-const normalizeOpenRouterMessages = (rawMessages) => {
-  if (!Array.isArray(rawMessages)) {
-    throw new Error('messages must be an array');
-  }
-  if (rawMessages.length === 0) {
-    throw new Error('messages must include at least one message');
-  }
-  if (rawMessages.length > OPENROUTER_MAX_CHAT_MESSAGES) {
-    throw new Error(`messages must include ${OPENROUTER_MAX_CHAT_MESSAGES} messages or fewer`);
-  }
-  return rawMessages.map(normalizeOpenRouterMessage);
-};
-
-const getOpenRouterErrorDetail = (responseText, fallback) => {
-  try {
-    const payload = JSON.parse(responseText);
-    const detail = payload?.error?.message ?? payload?.detail;
-    return typeof detail === 'string' && detail.trim() ? detail : fallback;
-  } catch {
-    return fallback;
-  }
-};
-
-const handleOpenRouterChat = async (request, response, env, fetchImpl, corsHeaders) => {
-  if (!env.OPENROUTER_API_KEY?.trim()) {
-    sendJson(response, 503, { detail: 'OPENROUTER_API_KEY must be set on the Node backend.' }, corsHeaders);
-    return;
-  }
-  let payload;
-  try {
-    payload = await readJsonBody(request);
-  } catch (error) {
-    sendJson(response, 400, { detail: error instanceof SyntaxError ? 'Request body must be valid JSON.' : error.message }, corsHeaders);
-    return;
-  }
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    sendJson(response, 400, { detail: 'Request body must be a JSON object.' }, corsHeaders);
-    return;
-  }
-  const model = typeof payload.model === 'string' ? payload.model.trim() : '';
-  if (!OPENROUTER_CHAT_MODELS.has(model)) {
-    sendJson(response, 400, { detail: 'OpenRouter model is not supported by this chatbox.' }, corsHeaders);
-    return;
-  }
-  let messages;
-  try {
-    messages = normalizeOpenRouterMessages(payload.messages);
-  } catch (error) {
-    sendJson(response, 400, { detail: error instanceof Error ? error.message : String(error) }, corsHeaders);
-    return;
-  }
-  let upstreamResponse;
-  try {
-    upstreamResponse = await fetchImpl(OPENROUTER_CHAT_COMPLETIONS_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-        'Content-Type': 'application/json',
-        'X-Title': 'Canva Banana',
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: OPENROUTER_SYSTEM_PROMPT },
-          ...messages,
-        ],
-        temperature: 0.4,
-        max_tokens: 1600,
-        stream: false,
-      }),
-    });
-  } catch (error) {
-    sendJson(response, 502, { detail: `OpenRouter request failed: ${error instanceof Error ? error.message : String(error)}` }, corsHeaders);
-    return;
-  }
-  const responseText = await upstreamResponse.text();
-  if (!upstreamResponse.ok) {
-    const detail = getOpenRouterErrorDetail(responseText, `OpenRouter request failed with HTTP ${upstreamResponse.status}.`);
-    sendJson(response, 502, { detail }, corsHeaders);
-    return;
-  }
-  try {
-    const responsePayload = JSON.parse(responseText);
-    const content = responsePayload?.choices?.[0]?.message?.content;
-    if (typeof content !== 'string' || !content.trim()) {
-      throw new Error('OpenRouter returned an empty message');
-    }
-    sendJson(response, 200, {
-      message: { role: 'assistant', content },
-      model: typeof responsePayload.model === 'string' ? responsePayload.model : model,
-      usage: responsePayload.usage ?? null,
-    }, corsHeaders);
-  } catch (error) {
-    sendJson(response, 502, { detail: `OpenRouter returned invalid chat output: ${error instanceof Error ? error.message : String(error)}` }, corsHeaders);
-  }
-};
-
 const handleFalProxy = async (request, response, env, fetchImpl, corsHeaders) => {
   if (!env.FAL_API_KEY?.trim()) {
     sendJson(response, 503, { detail: 'FAL_API_KEY must be set on the Node backend.' }, corsHeaders);
@@ -684,11 +569,11 @@ const handleFalProxy = async (request, response, env, fetchImpl, corsHeaders) =>
     sendJson(response, 400, { detail: 'Fal target URL is not allowed.' }, corsHeaders);
     return;
   }
-  if (RETIRED_FAL_VIDEO_PATHS.some(pattern => pattern.test(targetPath))) {
+  const isMediaTarget = targetUrl.hostname === 'fal.media' || targetUrl.hostname.endsWith('.fal.media');
+  if (!isMediaTarget && RETIRED_FAL_VIDEO_PATHS.some(pattern => pattern.test(targetPath))) {
     sendJson(response, 410, { detail: 'This video model is no longer supported. Select a supported video model and create a new generation.' }, corsHeaders);
     return; // Reject direct proxy requests before attaching the server key or contacting Fal.
   }
-  const isMediaTarget = targetUrl.hostname === 'fal.media' || targetUrl.hostname.endsWith('.fal.media');
   if (!isMediaTarget && RETIRED_FAL_IMAGE_PATHS.some(pattern => pattern.test(targetPath))) {
     sendJson(response, 410, { detail: 'This image model is no longer supported. Select a supported image model and create a new generation.' }, corsHeaders);
     return; // Saved media stays accessible even when its originating model has been retired.
@@ -758,12 +643,24 @@ const refreshOrKeep = (refresh, current, ...args) => {
   }
 };
 
-export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl = fetch, devConfigState = null, getDevConfigState, openAIClientFactory } = {}) => {
+export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl = fetch, devConfigState = null, getDevConfigState, openAIClientFactory, fluxImageBatchDirectory, canvasAgentStream, canvasAgentModels } = {}) => {
+  const canvasAgentModelCatalog = canvasAgentModels ?? createCanvasAgentModelCatalog({ fetchImpl });
   const tokenHubHandlers = createTokenHubImageHandlers({ clientFactory: openAIClientFactory, fetchImpl, sendJson });
   const qianwenHandlers = createQianwenHandlers({ fetchImpl, sendJson, pipeFetchResponse });
   let currentEnv = env;
   let currentDevConfigState = devConfigState;
-  return http.createServer(async (request, response) => {
+  const fluxImageBatchesEnabled = Boolean(fluxImageBatchDirectory && hasConfiguredDesktopAuthToken(env));
+  let fluxImageBatches;
+  if (fluxImageBatchesEnabled) {
+    try {
+      fluxImageBatches = createFluxImageBatchRoutes({
+        directory: fluxImageBatchDirectory, fetchImpl, getApiKey: () => currentEnv.FAL_API_KEY, sendJson,
+      });
+    } catch {
+      fluxImageBatches = null;
+    }
+  }
+  const server = http.createServer(async (request, response) => {
     currentEnv = refreshOrKeep(getEnv, currentEnv);
     const requestEnv = currentEnv;
     const { headers: corsHeaders, originAllowed } = resolveCors(request, requestEnv);
@@ -776,11 +673,21 @@ export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl
       return;
     }
     const requestUrl = new URL(request.url ?? '/', 'http://localhost');
-    if (isKeyBearingPath(requestUrl) && shouldRequireDesktopAuth(request, requestEnv) && !hasValidDesktopAuthToken(request, requestEnv)) {
+    const isBatchRequest = fluxImageBatchesEnabled && isFluxImageBatchPath(requestUrl.pathname);
+    if ((isBatchRequest || (isKeyBearingPath(requestUrl) && shouldRequireDesktopAuth(request, requestEnv)))
+      && !hasValidDesktopAuthToken(request, requestEnv)) {
       sendJson(response, 403, { detail: 'Desktop authorization is required for this secure backend route.' }, corsHeaders);
       return;
     }
     try {
+      if (isBatchRequest) {
+        if (fluxImageBatches) {
+          await fluxImageBatches.handle(request, requestUrl, response, corsHeaders);
+        } else {
+          sendJson(response, 503, { detail: 'Batch storage is unavailable in this desktop profile.' }, corsHeaders);
+        }
+        return;
+      }
       if (requestUrl.pathname === '/health' && request.method === 'GET') {
         const isDevServiceProbe = getHeaderValue(request, DEV_SERVICE_HEALTH_PROBE_HEADER) === DEV_SERVICE_HEALTH_PROBE_VALUE && hasValidDevServiceHealthToken(request, requestEnv);
         if (isDevServiceProbe) {
@@ -806,8 +713,12 @@ export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl
         await handleMoonshotIntent(request, response, requestEnv, fetchImpl, corsHeaders);
         return;
       }
-      if (requestUrl.pathname === OPENROUTER_CHAT_PATH && request.method === 'POST') {
-        await handleOpenRouterChat(request, response, requestEnv, fetchImpl, corsHeaders);
+      if (requestUrl.pathname === CANVAS_AGENT_STREAM_PATH && request.method === 'POST') {
+        await handleCanvasAgentStream({ request, response, env: requestEnv, corsHeaders, sendJson, streamImpl: canvasAgentStream, catalog: canvasAgentModelCatalog });
+        return;
+      }
+      if (requestUrl.pathname === CANVAS_AGENT_MODELS_PATH && request.method === 'GET') {
+        await handleCanvasAgentModels({ response, env: requestEnv, corsHeaders, sendJson, catalog: canvasAgentModelCatalog });
         return;
       }
       if (requestUrl.pathname === TOKENHUB_IMAGE_GENERATIONS_PATH && request.method === 'POST') {
@@ -831,4 +742,9 @@ export const createSecureBackendServer = ({ env = process.env, getEnv, fetchImpl
       sendJson(response, 500, { detail: error instanceof Error ? error.message : String(error) }, corsHeaders);
     }
   });
+  if (fluxImageBatches) {
+    server.once('listening', fluxImageBatches.start);
+    server.once('close', () => { void fluxImageBatches.stop(); });
+  }
+  return server;
 };

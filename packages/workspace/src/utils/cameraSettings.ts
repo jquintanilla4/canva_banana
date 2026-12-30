@@ -103,6 +103,17 @@ export const hasCameraSettings = (selection: CameraSettingsSelection): boolean =
   !!selection.cameraId || !!selection.lensId || selection.focalLengthIds.length > 0
 );
 
+export const normalizeCameraSettings = (value: unknown): CameraSettingsSelection | undefined => {
+  if (value === null || typeof value !== 'object') return undefined;
+  const { cameraId, lensId, focalLengthIds } = value as Partial<Record<keyof CameraSettingsSelection, unknown>>;
+  const selection: CameraSettingsSelection = {
+    cameraId: CAMERA_BODIES.find(({ id }) => id === cameraId)?.id ?? null,
+    lensId: LENS_FAMILIES.find(({ id }) => id === lensId)?.id ?? null,
+    focalLengthIds: Array.isArray(focalLengthIds) ? FOCAL_LENGTHS.filter(({ id }) => focalLengthIds.includes(id)).map(({ id }) => id) : [],
+  };
+  return hasCameraSettings(selection) ? selection : undefined;
+};
+
 const resolveCamera = (id: CameraBodyOption['id'] | null): CameraBodyOption | null => (
   id ? CAMERA_BODIES.find(option => option.id === id) ?? null : null
 );
@@ -158,3 +169,13 @@ export const buildCameraPromptPrefix = (selection: CameraSettingsSelection): str
 
   return `${parts.join(', ')}. `;
 };
+
+export const changeCameraSelection = (base: CameraSettingsSelection, { cameraId, lensId, focalLengthIds }: Partial<CameraSettingsSelection>): CameraSettingsSelection => ({
+  cameraId: cameraId === undefined ? base.cameraId : cameraId,
+  lensId: lensId === undefined ? base.lensId : lensId,
+  focalLengthIds: focalLengthIds === undefined ? [...base.focalLengthIds] : sortFocalLengthIds(focalLengthIds),
+});
+
+export const isSameCameraSelection = (left: CameraSettingsSelection, right: CameraSettingsSelection): boolean => (
+  left.cameraId === right.cameraId && left.lensId === right.lensId && left.focalLengthIds.join(',') === right.focalLengthIds.join(',')
+);

@@ -14,7 +14,6 @@ const buildGuardArgs = (overrides: Partial<Parameters<typeof useGenerationGuards
   hasSourceAudio: false,
   isVideoMode: true,
   isUpscaleModel: false,
-  isSeedreamModel: false,
   isNanoBananaModel: false,
   isGrokModel: false,
   isGrokImagineVideoModel: false,

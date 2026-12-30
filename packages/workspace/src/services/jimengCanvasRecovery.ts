@@ -10,8 +10,11 @@ const storagePrefix = () => workspaceStorageKey('jimeng-canvas-recovery:');
 export const getJimengCanvasResumeId = (job: FalQueueJob): string | undefined =>
   job.provider === 'jimeng' ? job.providerJobId : undefined;
 
+export const getJimengCanvasRecoveryId = (job: FalQueueJob) =>
+  getJimengCanvasResumeId(job) || job.jimengCanvasAttemptId;
+
 export const keepsJimengCanvasQueueRow = (job: FalQueueJob): boolean =>
-  Boolean(getJimengCanvasResumeId(job) || job.jimengCanvasAttemptId);
+  Boolean(getJimengCanvasRecoveryId(job));
 
 export const forgetJimengCanvasJob = (jobId: string): void => {
   try {

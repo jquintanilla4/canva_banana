@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from uvpython_service.config import get_settings, get_tokenhub_settings
+from uvpython_service.config import get_provider_settings, get_settings
 from uvpython_service.main import app
 from uvpython_service.media import upload_media_to_tos, upload_video_to_tos
 from uvpython_service.models import AssetInput, JobState, MediaInput, SeedanceJobPayload, TOKENHUB_MODEL_IDS, TOKENHUB_SEEDANCE20_MODEL_ID, TOKENHUB_SEEDANCE25_MODEL_ID
@@ -151,12 +151,13 @@ class TokenHubValidationTests(unittest.TestCase):
     def test_dev_settings_read_updated_and_cleared_keys_without_restarting(self):
         with tempfile.TemporaryDirectory() as root, patch.dict("os.environ", {
             "CANVA_BANANA_ENV_DIR": root, "CANVA_BANANA_DEV_TOKENHUB_ENV": "1",
-        }), patch("uvpython_service.config._tokenhub_shell_settings", {"TOKENHUB_BASE_URL": "https://override.example/v1"}):
+        }), patch("uvpython_service.config._provider_shell_settings", {"TOKENHUB_BASE_URL": "https://override.example/v1"}):
             env_file = Path(root) / ".env.local"
-            cached = settings()
+            (Path(root) / ".env").write_text("ARK_API_KEY=old\nVOLCENGINE_ACCESS_KEY=old\n")
             for key, bucket in (("first-key", "first-bucket"), ("rotated-key", "rotated-bucket"), ("", "")):
-                env_file.write_text(f"TOKENHUB_API_KEY={key}\nTOKENHUB_BASE_URL=https://file.example/v1\nVOLCENGINE_ACCESS_KEY={key}\nVOLCENGINE_SECRET_KEY={key}\nTOS_BUCKET_NAME={bucket}\nTOS_REGION=cn-shanghai\n")
-                current = get_tokenhub_settings(cached)
+                env_file.write_text(f"ARK_API_KEY={key}\nTOKENHUB_API_KEY={key}\nTOKENHUB_BASE_URL=https://file.example/v1\nVOLCENGINE_ACCESS_KEY={key}\nVOLCENGINE_SECRET_KEY={key}\nTOS_BUCKET_NAME={bucket}\nTOS_REGION=cn-shanghai\n")
+                current = get_provider_settings()
+                self.assertEqual(current.ark_api_key, key)
                 self.assertEqual(current.tokenhub_api_key, key)
                 self.assertEqual(current.tokenhub_base_url, "https://override.example/v1")
                 self.assertEqual(current.volcengine_access_key, key)

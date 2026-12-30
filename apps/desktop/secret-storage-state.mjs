@@ -51,9 +51,9 @@ export const withClearedSecrets = (state, keys) => ({
   sessionOnlyKeys: without(state.sessionOnlyKeys, keys),
 });
 
-export const withReloadedSecrets = (state, { unreadableKeys, lockedKeys, storeReadFailed = false }) => ({
+export const withReloadedSecrets = (state, { unreadableKeys, lockedKeys, recoveredKeys = [], storeReadFailed = false }) => ({
   ...state,
-  unreadableKeys: union(state.unreadableKeys, unreadableKeys),
+  unreadableKeys: union(without(state.unreadableKeys, recoveredKeys), unreadableKeys),
   lockedKeys: storeReadFailed ? state.lockedKeys : [...lockedKeys],
   storeReadFailed,
 });

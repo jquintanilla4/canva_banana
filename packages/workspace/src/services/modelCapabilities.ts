@@ -1,3 +1,4 @@
+import { getVideoModelProvider } from './videoModelInputProfiles';
 import { getSeedance2VolcengineModelCapabilities } from './volcengineModels';
 import type { MessageKey, MessageValues, Translate } from '../../../localization/index.mjs';
 import { englishMessage } from '../localization/uiMessage';
@@ -32,12 +33,11 @@ import {
   WAN_ANIMATE_MODEL_ID,
   WAN_VISION_ENHANCER_MODEL_ID,
   getMaxReferenceImages,
-  isGptImage2EditModelId,
   isGptImage25Model,
-  isIdeogram45Model,
+  isIdeogram46Model,
+  isNanoBanana3Model,
   isKlingO3VideoModelId,
   isNanoBananaEditModelId,
-  isSeedreamModelId,
   type FalModelId,
   type KlingO3Variant,
   type KlingVariant,
@@ -47,6 +47,7 @@ import type {
   Flux3Variant,
   GenerationProviderId,
   MiniMaxH3Variant,
+  MuseVideo2Variant,
   Seedance25Variant,
   Seedance2Variant,
   Seedance2VolcengineModel,
@@ -54,10 +55,12 @@ import type {
 } from '../types';
 import { getFlux3ModePolicy } from '../utils/flux3';
 import { getHappyWanReferenceLimits, HAPPY_WAN_PLACEHOLDERS, isHappyWanVideoModel, type HappyWanSettings } from './happyWanConfig';
+import type { NanoBanana3Mode } from './nanoBanana3Config';
 import { isKlingV4VideoModel } from './klingV4Config';
+import { isKlingV45VideoModel } from './klingV45Config';
+import { isMuseVideo2Model } from './museVideo2Config';
 import { Tool } from '../types';
 import { getModelReferenceCapabilities } from './modelReferenceCapabilities';
-import { getEmbeddedVideoProvider } from '../utils/embeddedVideoRouting';
 import {
   SEEDANCE_REFERENCE_AUDIO_LIMIT,
   SEEDANCE_REFERENCE_IMAGE_LIMIT,
@@ -78,19 +81,14 @@ import {
 // toast copy, prompt placeholder, annotate/camera gates, negative-prompt visibility,
 // and the canvas selection affordance flags. Adding a model means adding ONE rule
 // here instead of editing scattered if-chains.
-//
-// This registry covers the UI-affordance layer only. Media roles and per-area limits
-// stay in VideoModelCapabilityProfile (utils/videoPromptAreas.ts) — compose, don't
-// duplicate.
 // -----------------------------------------------------------------------------------
 
-// Mode/variant state that refines a model's capabilities, mirroring the falOptions
-// argument of getVideoPromptAreaCapabilityProfile.
 export type ModelUiCapabilityContext = {
   klingVariant?: KlingVariant;
   klingO3Variant?: KlingO3Variant;
   happyWanAction?: HappyWanSettings['action'];
   klingV4Variant?: 'generate' | 'edit';
+  museVideo2Variant?: MuseVideo2Variant;
   veo31Variant?: Veo31Variant;
   wan27VideoVariant?: Wan27VideoVariant;
   miniMaxH3Variant?: MiniMaxH3Variant;
@@ -98,6 +96,7 @@ export type ModelUiCapabilityContext = {
   seedance2Variant?: Seedance2Variant;
   seedance25Variant?: Seedance25Variant;
   seedance2VolcengineModel?: Seedance2VolcengineModel;
+  nanoBanana3Mode?: NanoBanana3Mode;
   hasActivePrimaryImage?: boolean;
   hasPrimarySelection?: boolean; // A primary selection exists (any media type), even if it is not a usable start image.
 };
@@ -109,6 +108,9 @@ export type ModelUiSelectionFlags = {
   happyWanAction?: HappyWanSettings['action'];
   klingV4GenerateMode: boolean;
   klingV4EditMode: boolean;
+  klingV45Mode: boolean;
+  museVideo2GenerateMode: boolean;
+  museVideo2ContinueMode: boolean;
   seedance15FflfMode: boolean;
   klingV3ControlVideoInputMode: boolean;
   veo31ExtendMode: boolean;
@@ -149,6 +151,9 @@ const DEFAULT_SELECTION: ModelUiSelectionFlags = {
   klingO3ReferenceMode: false,
   klingV4GenerateMode: false,
   klingV4EditMode: false,
+  klingV45Mode: false,
+  museVideo2GenerateMode: false,
+  museVideo2ContinueMode: false,
   seedance15FflfMode: false,
   klingV3ControlVideoInputMode: false,
   veo31ExtendMode: false,
@@ -175,7 +180,7 @@ type ModelUiCapabilityRule = {
   // Which model ids this rule covers: an explicit list or an existing modelConfig predicate.
   matches: readonly string[] | ((modelId: string) => boolean);
   base?: CapabilityPatch;
-  resolve?: (ctx: ModelUiCapabilityContext, modelId: string) => CapabilityPatch;
+  resolve?: (ctx: ModelUiCapabilityContext, modelId: string, t: Translate) => CapabilityPatch;
 };
 
 // Seedance reference-mode placeholder shared by every model that labels merged refs.
@@ -208,16 +213,28 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
     }),
   },
   {
-    matches: (modelId) => isIdeogram45Model(modelId),
+    matches: (modelId) => isIdeogram46Model(modelId),
     resolve: (_ctx, modelId) => ({
       maxReferenceImages: getModelReferenceCapabilities(modelId).referenceCapacity,
-      referenceLimitToast: annotationReferenceToast(modelId, 'Ideogram 4.5', true),
+      referenceLimitToast: annotationReferenceToast(modelId, 'Ideogram 4.6', true),
     }),
   },
   // ---- Image models -------------------------------------------------------------
   {
-    matches: (modelId) => isSeedreamModelId(modelId as FalModelId) || isNanoBananaEditModelId(modelId),
+    matches: (modelId) => isNanoBananaEditModelId(modelId),
     base: { supportsCameraSettings: true },
+  },
+  {
+    matches: (modelId) => isNanoBanana3Model(modelId),
+    resolve: (ctx, modelId) => {
+      const mode = ctx.nanoBanana3Mode ?? 'create';
+      return {
+        supportsCameraSettings: mode === 'create',
+        supportsAnnotate: mode === 'create' || mode === 'segment',
+        maxReferenceImages: getModelReferenceCapabilities(modelId).referenceCapacity,
+        referenceLimitToast: annotationReferenceToast(modelId, 'NanoBanana 3'),
+      };
+    },
   },
   {
     matches: [GROK_IMAGINE_IMAGE_MODEL_ID],
@@ -256,13 +273,6 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
     }),
   },
   {
-    matches: (modelId) => isGptImage2EditModelId(modelId),
-    resolve: (_ctx, modelId) => ({
-      maxReferenceImages: getModelReferenceCapabilities(modelId).referenceCapacity,
-      referenceLimitToast: annotationReferenceToast(modelId, 'GPT Image 2'),
-    }),
-  },
-  {
     matches: [FLUX_3_TEXT_TO_IMAGE_MODEL_ID],
     base: {
       supportsAnnotate: false,
@@ -298,6 +308,14 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
     },
   },
   {
+    matches: isKlingV45VideoModel,
+    base: {
+      supportsTailFrame: true,
+      klingSuggestionsEnabled: true,
+      selection: { klingV45Mode: true },
+    },
+  },
+  {
     matches: isKlingV4VideoModel,
     base: { klingSuggestionsEnabled: true },
     resolve: (ctx) => ({
@@ -311,6 +329,27 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
         klingV4EditMode: ctx.klingV4Variant === 'edit',
       },
     }),
+  },
+  {
+    matches: isMuseVideo2Model,
+    base: { klingSuggestionsEnabled: true },
+    resolve: (ctx, _modelId, t) => {
+      const isContinueMode = ctx.museVideo2Variant === 'continue';
+      return {
+        supportsTailFrame: false,
+        promptPlaceholder: isContinueMode
+          ? { key: 'prompt.museVideo2Continue' }
+          : { key: 'prompt.museVideo2Generate' },
+        referenceLimitToast: () => ({
+          message: t('model.museVideo2.referenceLimitToast'),
+          durationMs: 4000,
+        }),
+        selection: {
+          museVideo2GenerateMode: !isContinueMode,
+          museVideo2ContinueMode: isContinueMode,
+        },
+      };
+    },
   },
   {
     matches: (modelId) => isKlingO3VideoModelId(modelId),
@@ -381,9 +420,11 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
         supportsTailFrame: ctx.miniMaxH3Variant === 'standard',
         promptPlaceholder: isReferenceMode
           ? referencePlaceholder('MiniMax H3', SEEDANCE_REFERENCE_IMAGE_LIMIT, SEEDANCE_REFERENCE_VIDEO_LIMIT, SEEDANCE_REFERENCE_AUDIO_LIMIT)
-          : ctx.hasActivePrimaryImage
-            ? { key: 'prompt.h3StandardMotion' }
-            : { key: 'prompt.h3StandardVideo' },
+          : ctx.hasPrimarySelection && !ctx.hasActivePrimaryImage
+            ? null
+            : ctx.hasActivePrimaryImage
+              ? { key: 'prompt.h3StandardMotion' }
+              : { key: 'prompt.h3StandardVideo' },
         referenceLimitToast: () => (isReferenceMode
           ? { message: `MiniMax H3 Reference supports up to ${SEEDANCE_REFERENCE_IMAGE_LIMIT} image references.`, durationMs: 4000 }
           : { message: 'MiniMax H3 Standard does not use references. Tagged references were cleared.', durationMs: 4000 }), // Standard runs drop them at submit, so say so up front.
@@ -435,7 +476,9 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
         supportsTailFrame: ctx.seedance25Variant === 'smart',
         promptPlaceholder: isReferenceMode
           ? referencePlaceholder('Seedance 2.5', SEEDANCE25_REFERENCE_IMAGE_LIMIT, SEEDANCE25_REFERENCE_VIDEO_LIMIT, SEEDANCE25_REFERENCE_AUDIO_LIMIT)
-          : { key: 'prompt.seedance25Smart' },
+          : ctx.hasPrimarySelection && !ctx.hasActivePrimaryImage
+            ? null
+            : { key: 'prompt.seedance25Smart' },
         referenceLimitToast: () => (isReferenceMode
           ? { message: `Seedance 2.5 Reference supports up to ${SEEDANCE25_REFERENCE_IMAGE_LIMIT} image references.`, durationMs: 4000 }
           : { message: 'Seedance 2.5 Smart doesn\'t use references — tagged references were removed. Switch to Reference mode to use them.', durationMs: 4000 }), // Smart runs drop them at submit, so say so up front.
@@ -449,7 +492,9 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
       supportsTailFrame: ctx.seedance2Variant === 'smart',
       promptPlaceholder: ctx.seedance2Variant === 'reference'
         ? referencePlaceholder('Seedance 2 (JM CLI)', SEEDANCE_REFERENCE_IMAGE_LIMIT, SEEDANCE_REFERENCE_VIDEO_LIMIT, SEEDANCE_REFERENCE_AUDIO_LIMIT)
-        : { key: 'prompt.seedanceJimengSmart' },
+        : ctx.hasPrimarySelection && !ctx.hasActivePrimaryImage
+          ? null
+          : { key: 'prompt.seedanceJimengSmart' },
       selection: { seedance2ReferenceMode: ctx.seedance2Variant === 'reference' },
     }),
   },
@@ -473,7 +518,9 @@ const MODEL_UI_CAPABILITY_RULES: readonly ModelUiCapabilityRule[] = [
               }
             : ctx.seedance2Variant === 'reference'
               ? referencePlaceholder(modelLabel, limits.images, limits.videos, limits.audios)
-              : { key: 'prompt.seedanceSmart' },
+              : ctx.hasPrimarySelection && !ctx.hasActivePrimaryImage
+                ? null
+                : { key: 'prompt.seedanceSmart' },
         referenceLimitToast: modelId === FAL_SEEDANCE_2_VIDEO_MODEL_ID && ctx.seedance2Variant === 'smart'
           ? () => ({ message: 'Seedance 2 Smart doesn\'t use references — tagged references were removed. Switch to Reference mode to use them.', durationMs: 4000 }) // FAL Smart runs drop them at submit, so say so up front.
           : null,
@@ -498,7 +545,7 @@ export const getModelUiCapabilities = (
 ): ModelUiCapabilities => {
   const rule = MODEL_UI_CAPABILITY_RULES.find(candidate => ruleMatches(candidate, modelId));
   const base = rule?.base ?? {};
-  const resolved = rule?.resolve?.(ctx, modelId) ?? {};
+  const resolved = rule?.resolve?.(ctx, modelId, t) ?? {};
   const selection: ModelUiSelectionFlags = {
     ...DEFAULT_SELECTION,
     ...base.selection,
@@ -509,10 +556,11 @@ export const getModelUiCapabilities = (
     || selection.miniMaxH3ReferenceMode
     || selection.happyWanAction !== undefined
     || selection.klingV4GenerateMode
+    || selection.museVideo2GenerateMode
     || selection.flux3KeyframesMode;
   const merged = {
     id: modelId,
-    provider: getSeedream55ModelProvider(modelId) ?? getEmbeddedVideoProvider(modelId),
+    provider: getSeedream55ModelProvider(modelId) ?? getVideoModelProvider(modelId),
     supportsTailFrame: false,
     maxReferenceImages: getMaxReferenceImages(modelId as FalModelId),
     referenceLimitToast: null,

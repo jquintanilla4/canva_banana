@@ -398,6 +398,41 @@ describe('downloadCanvasMedia', () => {
     await reader.close();
   });
 
+  const stubObjectUrls = () => {
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:media-archive') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+  };
+
+  it('falls back to a Blob ZIP when the save picker needs a user click', async () => {
+    const blocked = Object.assign(new Error('needs activation'), { name: 'SecurityError' });
+    const picker = vi.fn(async () => { throw blocked; });
+    stubObjectUrls();
+    Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: picker });
+    const first = buildImage(new File(['one'], 'one.png', { type: 'image/png' }));
+    const second = { ...buildImage(new File(['two'], 'two.png', { type: 'image/png' })), id: 'two' };
+
+    await downloadCanvasMediaSelection([first, second]);
+
+    expect(picker).toHaveBeenCalledOnce();
+    expect(clickedHref).toBe('blob:media-archive');
+  });
+
+  it('skips the save picker when the page has no user activation', async () => {
+    const picker = vi.fn();
+    stubObjectUrls();
+    Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: picker });
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { isActive: false } });
+    try {
+      const first = buildImage(new File(['one'], 'one.png', { type: 'image/png' }));
+      const second = { ...buildImage(new File(['two'], 'two.png', { type: 'image/png' })), id: 'two' };
+      await downloadCanvasMediaSelection([first, second]);
+      expect(picker).not.toHaveBeenCalled();
+      expect(clickedHref).toBe('blob:media-archive');
+    } finally {
+      Reflect.deleteProperty(navigator, 'userActivation');
+    }
+  });
+
   it('aborts a web save handle when every selected item is unreadable', async () => {
     const abort = vi.fn();
     const writable = new WritableStream<Uint8Array>({ abort });

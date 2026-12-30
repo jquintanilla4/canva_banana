@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { useFalSettings } from '../../hooks/useFalSettings';
 import { applyBlindTestMode } from '../blindTestService';
 import { formatMessage, localeOptions } from '../../../../localization/index.mjs';
-import { getNewVideoPromptBarDefaults } from '../../utils/videoPromptBarDefaults';
-import { buildEmbeddedVideoGenerationProviderInput, getEmbeddedVideoProvider } from '../../utils/embeddedVideoRouting';
+import { getVideoModelProvider } from '../videoModelInputProfiles';
 import { resolveGenerationTransferModelId } from '../../utils/generationTransferSettings';
 import type { GenerationInputs } from '../../types';
 import { FAL_VIDEO_MODEL_OPTIONS, MINIMAX_H3_VIDEO_MODEL_ID, normalizeFalModelId } from '../modelConfig';
@@ -45,13 +44,17 @@ describe('HappyWan picker identities', () => {
     expect(option && 'labelKey' in option ? localeOptions.map(locale => formatMessage(locale.id, option.labelKey)) : []).toEqual(localeOptions.map(() => label));
     expect(isHappyWanVideoModel(modelId)).toBe(true);
     expect(normalizeFalModelId(modelId)).toBe(modelId);
-    expect(getEmbeddedVideoProvider(modelId)).toBe(provider);
+    expect(getVideoModelProvider(modelId)).toBe(provider);
   });
 
   it.each(Object.values(HAPPY_WAN_ENDPOINTS))('keeps legacy endpoint %s on FAL', modelId => {
     expect(normalizeFalModelId(modelId)).toBe(HAPPY_WAN_VIDEO_MODEL_ID);
     expect(migrateSavedHappyWanModelId(modelId, legacySettings)).toBe(modelId);
-    expect(getEmbeddedVideoProvider(modelId)).toBe('fal');
+    expect(getVideoModelProvider(modelId)).toBe('fal');
+  });
+
+  it('leaves another model alone when stale Qianwen settings survive', () => {
+    expect(migrateSavedHappyWanModelId(MINIMAX_H3_VIDEO_MODEL_ID, legacySettings)).toBe(MINIMAX_H3_VIDEO_MODEL_ID);
   });
 
   it.each(['provider', 'settings'] as const)('loads a saved Qianwen %s marker into the explicit model selection', marker => {
@@ -66,31 +69,5 @@ describe('HappyWan picker identities', () => {
     expect(result.current.falVideoModelId).toBe(QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID);
     expect(result.current.happyWan).toMatchObject({ action: 'extend', duration: 45, audio: false });
     expect(result.current.happyWan).not.toHaveProperty('provider');
-  });
-
-  it('routes the current FAL bar by selection after stale Qianwen settings survive', () => {
-    const { result } = renderHook(() => useFalSettings({ apiProvider: 'fal' }));
-    const bar = {
-      ...getNewVideoPromptBarDefaults(result.current),
-      id: 'bar', assignedAreaId: null, x: 0, y: 0, width: 400, height: 100,
-      modelId: HAPPY_WAN_VIDEO_MODEL_ID,
-      prompt: 'A moving scene', falOptions: { happyWan: legacySettings },
-    };
-    const request = buildEmbeddedVideoGenerationProviderInput(bar, bar.modelId);
-    expect(request.provider).toBe('fal');
-    expect(request.falOptions?.happyWan).not.toHaveProperty('provider');
-    expect(migrateSavedHappyWanModelId(MINIMAX_H3_VIDEO_MODEL_ID, legacySettings)).toBe(MINIMAX_H3_VIDEO_MODEL_ID);
-  });
-
-  it('preserves a restored extension whose prompt only describes what happens next', () => {
-    const { result } = renderHook(() => useFalSettings({ apiProvider: 'fal' }));
-    const bar = {
-      ...getNewVideoPromptBarDefaults(result.current),
-      id: 'bar', assignedAreaId: 'area', x: 0, y: 0, width: 400, height: 100,
-      modelId: QIANWEN_HAPPY_WAN_VIDEO_MODEL_ID,
-      prompt: 'Keep the camera panning', falOptions: { happyWan: legacySettings },
-    };
-    expect(buildEmbeddedVideoGenerationProviderInput(bar, bar.modelId, false, 'source').falOptions?.happyWan?.action).toBe('extend');
-    expect(buildEmbeddedVideoGenerationProviderInput(bar, bar.modelId).falOptions?.happyWan?.action).toBe('generate');
   });
 });

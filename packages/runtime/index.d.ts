@@ -8,6 +8,7 @@ export interface WorkspaceBackendOptions {
   getEnv?: () => Record<string, string | undefined>;
   getDevConfigState?: (env: Record<string, string | undefined>) => Record<string, unknown>;
   openAIClientFactory?: (options: { apiKey: string; baseURL: string }) => OpenAI;
+  fluxImageBatchDirectory?: string;
 }
 
 export function createSecureBackendServer(options?: WorkspaceBackendOptions): Server;

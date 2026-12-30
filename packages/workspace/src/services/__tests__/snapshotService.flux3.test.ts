@@ -115,21 +115,6 @@ describe('snapshotService (Flux 3)', () => {
             { imageId: 'meta-negative', timestampSeconds: -1 },
           ],
         },
-        videoPromptBars: [{
-          id: 'flux-bar',
-          modelId: 'blackforestlabs/flux-3',
-          falOptions: {
-            flux3Variant: 'keyframes',
-            flux3Duration: '10',
-            flux3KeyframeTimings: [
-              null,
-              { imageId: 'bar-valid', timestampSeconds: 0 },
-              { imageId: 'bar-valid', timestampSeconds: 5 },
-              { imageId: '', timestampSeconds: 1 },
-              { imageId: 'bar-invalid', timestampSeconds: '2' },
-            ],
-          },
-        }],
       },
     });
     const file = new File([json], 'malformed-flux.json', { type: 'application/json' });
@@ -145,9 +130,6 @@ describe('snapshotService (Flux 3)', () => {
 
     expect(restored.meta?.flux3KeyframeTimings).toEqual([
       { imageId: 'meta-valid', timestampSeconds: 2 },
-    ]);
-    expect(restored.videoPromptBars[0]?.falOptions?.flux3KeyframeTimings).toEqual([
-      { imageId: 'bar-valid', timestampSeconds: 0 },
     ]);
   });
 });

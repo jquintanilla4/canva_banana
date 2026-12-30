@@ -16,8 +16,7 @@ import {
   FAL_SEEDANCE_2_VIDEO_MODEL_ID, FAL_SEEDANCE_25_VIDEO_MODEL_ID, MINIMAX_H3_VIDEO_MODEL_ID, KLING_V4_VIDEO_MODEL_ID, FLUX_3_VIDEO_MODEL_ID, JIMENG_SEEDANCE_2_VIDEO_MODEL_ID,
   FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
   HEYGEN_V3_LIPSYNC_MODEL_ID,
-  IDEOGRAM_45_MODEL_ID,
-  GPT_IMAGE_2_EDIT_MODEL_ID,
+  IDEOGRAM_46_MODEL_ID,
   GPT_IMAGE_25_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
   RECRAFT_V4_PRO_TEXT_TO_IMAGE_MODEL_ID,
@@ -35,16 +34,16 @@ import type { AppState } from '../useCanvasHistory';
 import type { UseFalSettingsResult } from '../useFalSettings';
 import type { SelectionStateResult } from '../useSelectionState';
 import { useGeneration } from '../useGeneration';
-import * as ideogramPolicy from '../../services/ideogram45RunSettings';
-import { serializeIdeogram45EditInput, serializeIdeogram45TextInput } from '../../services/fal/ideogram45';
-import * as gptImage2Policy from '../../services/gptImage2RunSettings';
+import * as ideogramPolicy from '../../services/ideogram46RunSettings';
+import { serializeIdeogram46EditInput, serializeIdeogram46TextInput } from '../../services/fal/ideogram46';
 import * as gptImage25Policy from '../../services/gptImage25RunSettings';
-import { serializeGptImage2Input, serializeGptImage25Input } from '../../services/fal/gptImage';
+import { serializeGptImage25Input } from '../../services/fal/gptImage';
 import { TOKENHUB_GPT_IMAGE_25_MODEL_ID } from '../../services/tokenHubGptImage25Config';
 import * as tokenHubGptImage25Policy from '../../services/tokenHubGptImage25RunSettings';
 import { generateTokenHubImage, generateTokenHubImageEdit } from '../../services/tokenHubImageService';
 import { TOKENHUB_NANO_BANANA_21_MODEL_ID, TOKENHUB_NANO_BANANA_21_PROVIDER_MODEL } from '../../services/tokenHubNanoBananaConfig';
 import { generateTokenHubNanoBanana, generateTokenHubNanoBananaEdit } from '../../services/tokenHubNanoBananaService';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
 
 vi.mock('../../services/tokenHubImageService', async importOriginal => ({
   ...await importOriginal<typeof import('../../services/tokenHubImageService')>(),
@@ -199,10 +198,6 @@ const createFalStub = (overrides: Partial<UseFalSettingsResult> = {}): UseFalSet
   heygenEnableDynamicDuration: true,
   heygenDisableMusicTrack: false,
   heygenEnableSpeechEnhancement: false,
-  infinitalkResolution: '480p',
-  infinitalkSeed: '42',
-  infinitalkAcceleration: 'none',
-  infinitalkDuration: '5s',
   grokImagineVideoDuration: '5',
   grokImagineVideoResolution: '720p',
   grokImagineVideoAspectRatio: '16:9',
@@ -241,7 +236,6 @@ const createFalStub = (overrides: Partial<UseFalSettingsResult> = {}): UseFalSet
   recraftImageSize: 'square_hd',
   recraftBackgroundColor: { r: 255, g: 255, b: 255 },
   recraftColors: [],
-  gptImage2Quality: 'medium',
   setFalImageSizeSelection: vi.fn(),
   setFalAspectRatioSelection: vi.fn(),
   ...overrides,
@@ -277,7 +271,7 @@ const createSelectionStub = (overrides: Partial<SelectionStateResult> = {}): Sel
 });
 
 const createStateHarness = () => {
-  let state: AppState = { images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] };
+  let state: AppState = { images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH };
   const setState = vi.fn((updater: (prevState: AppState) => AppState) => {
     state = updater(state);
   });
@@ -404,6 +398,31 @@ describe('useGeneration placement notifications', () => {
     else expect(jobs[0]).toMatchObject({ status: 'FAILED', requestId: 'fal-ready', retryInputs: { kind: 'layerize' } });
   });
 
+  it.each([true, false])('keeps a paid picture after the document changed only when the caller asks for it (%s)', async keepsResultAfterDocumentChange => {
+    const primary = { ...buildCanvasImage('seedream-source'), element: document.createElement('img') };
+    const state = createStateHarness();
+    const onPlaced = vi.fn();
+    let jobs: FalQueueJob[] = [];
+    let version = 0;
+    vi.mocked(layerizeSeedream55Image).mockImplementationOnce(async (_source, options) => {
+      options?.onQueueUpdate?.({ status: 'COMPLETED', requestId: 'fal-ready' });
+      version += 1;
+      return { requestId: 'fal-ready', layers: [{ dataUrl: 'data:image/png;base64,YmFzZQ==', bounds: null }] };
+    });
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.SELECTION, prompt: '', promptPrefix: '', apiProvider: 'fal',
+      fal: createFalStub(), selection: createSelectionStub(),
+      images: [primary], paths: [], videoNegativePrompt: '', setError: vi.fn(), setIsLoading: vi.fn(),
+      setFalJobs: update => { jobs = typeof update === 'function' ? update(jobs) : update; },
+      setState: state.setState, getCanvasDocument: () => ({ version }), setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    await act(async () => result.current.handleGenerate({
+      kind: 'layerize', prompt: '', provider: 'fal', modelId: SEEDREAM_55_MODEL_ID, modelMode: 'image', primaryImageId: primary.id,
+    }, { keepsResultAfterDocumentChange, runObserver: { onPlaced } }));
+    expect(state.state.images).toHaveLength(keepsResultAfterDocumentChange ? 1 : 0);
+    expect(onPlaced).toHaveBeenCalledTimes(keepsResultAfterDocumentChange ? 1 : 0);
+  });
+
   it.each([false, true])('keeps ordinary Seedream 5.5 Generate on its image path with selected image %s', async selected => {
     const primary = buildCanvasImage('seedream-source');
     const state = createStateHarness();
@@ -424,6 +443,45 @@ describe('useGeneration placement notifications', () => {
     expect(selected ? generateFalImageEdit : generateFalImage).toHaveBeenCalledOnce();
     expect(jobs[0].retryInputs?.kind).toBe(selected ? 'image_edit' : 'text_to_image');
     expect(jobs[0].status).toBe('COMPLETED');
+  });
+
+  it('reports the queued job, the placed media, and nothing else to a run observer', async () => {
+    const state = createStateHarness();
+    let jobs: FalQueueJob[] = [];
+    vi.mocked(generateFalImage).mockResolvedValue({ imageBase64: 'Zm9v', imagesBase64: ['Zm9v'], text: '' });
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.SELECTION, prompt: 'Create a poster', promptPrefix: '', apiProvider: 'fal',
+      fal: createFalStub({ falImageModelId: SEEDREAM_55_MODEL_ID }),
+      selection: createSelectionStub({ primaryImageId: null, selectedImageIds: [] }),
+      images: [], paths: [], videoNegativePrompt: '', setError: vi.fn(), setIsLoading: vi.fn(),
+      setFalJobs: update => { jobs = typeof update === 'function' ? update(jobs) : update; },
+      setState: state.setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    const runObserver = { onJobQueued: vi.fn(), onPlaced: vi.fn(), onError: vi.fn() };
+    await act(async () => result.current.handleGenerate(undefined, { runObserver }));
+
+    expect(runObserver.onJobQueued).toHaveBeenCalledExactlyOnceWith(jobs[0].id);
+    expect(runObserver.onPlaced).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mediaIds: [state.state.images[0].id], mediaType: 'image' }));
+    expect(runObserver.onError).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed run to the observer and still shows the error', async () => {
+    const state = createStateHarness();
+    const setError = vi.fn();
+    vi.mocked(generateFalImage).mockRejectedValue(new Error('Provider is down'));
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.SELECTION, prompt: 'Create a poster', promptPrefix: '', apiProvider: 'fal',
+      fal: createFalStub({ falImageModelId: SEEDREAM_55_MODEL_ID }),
+      selection: createSelectionStub({ primaryImageId: null, selectedImageIds: [] }),
+      images: [], paths: [], videoNegativePrompt: '', setError, setIsLoading: vi.fn(),
+      setFalJobs: vi.fn(), setState: state.setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    const runObserver = { onPlaced: vi.fn(), onError: vi.fn() };
+    await act(async () => result.current.handleGenerate(undefined, { runObserver }));
+
+    expect(runObserver.onPlaced).not.toHaveBeenCalled();
+    expect(runObserver.onError).toHaveBeenCalledOnce();
+    expect(setError.mock.calls.map(call => call[0])).toContain(runObserver.onError.mock.calls[0][0]);
   });
 
   it.each(['text_to_image', 'image_edit', 'layerize'] as const)('runs %s through the Volcengine image backend and saves its model', async operation => {
@@ -910,10 +968,11 @@ describe('useGeneration placement notifications', () => {
     const primary = buildCanvasImage('ideogram-source');
     const stateHarness = createStateHarness();
     const fal = createFalStub({
-      falImageModelId: IDEOGRAM_45_MODEL_ID, ideogram45Quality: 'very_low', ideogram45EditPrecision: 'high',
+      falImageModelId: IDEOGRAM_46_MODEL_ID, ideogram46Quality: 'very_low', ideogram46EditPrecision: 'high',
+      ideogram46Background: 'transparent', ideogram46PromptExpansion: false,
       falImageSizeSelection: '2560x1440', falNumImages: 3,
     });
-    const resolver = vi.spyOn(ideogramPolicy, 'resolveIdeogram45RunSettings');
+    const resolver = vi.spyOn(ideogramPolicy, 'resolveIdeogram46RunSettings');
     const setError = vi.fn();
     let jobs: FalQueueJob[] = [];
     const setFalJobs = vi.fn((value: FalQueueJob[] | ((prev: FalQueueJob[]) => FalQueueJob[])) => {
@@ -934,18 +993,18 @@ describe('useGeneration placement notifications', () => {
     expect(setError).toHaveBeenLastCalledWith(null);
     expect(resolver).toHaveBeenCalledTimes(1);
     const resolved = kind === 'text_to_image'
-      ? vi.mocked(generateFalImage).mock.calls[0]?.[1]?.ideogram45RunSettings
-      : vi.mocked(generateFalImageEdit).mock.calls[0]?.[1]?.ideogram45RunSettings;
+      ? vi.mocked(generateFalImage).mock.calls[0]?.[1]?.ideogram46RunSettings
+      : vi.mocked(generateFalImageEdit).mock.calls[0]?.[1]?.ideogram46RunSettings;
     expect(resolved).toBe(resolver.mock.results[0]?.value);
-    expect(resolved).toMatchObject({ kind, quality: 'medium', numImages: 3 });
-    const expected = ideogramPolicy.serializeIdeogram45GenerationOptions(resolved!);
+    expect(resolved).toMatchObject({ kind, quality: 'very_low', numImages: 3 });
+    const expected = ideogramPolicy.serializeIdeogram46GenerationOptions(resolved!);
     const retryOptions = jobs[0]?.retryInputs?.falOptions;
     const metadata = stateHarness.state.images[0]?.metadata?.generation?.falOptions;
     expect(metadata).toEqual(retryOptions);
     expect(metadata).toMatchObject(expected);
-    const wire = resolved!.kind === 'text_to_image' ? serializeIdeogram45TextInput(resolved!) : serializeIdeogram45EditInput(resolved!);
+    const wire = resolved!.kind === 'text_to_image' ? serializeIdeogram46TextInput(resolved!) : serializeIdeogram46EditInput(resolved!);
     expect(wire).toMatchObject({
-      quality: expected.ideogram45Quality, num_images: expected.numImages,
+      quality: expected.ideogram46Quality, num_images: expected.numImages,
       image_size: kind === 'image_edit' ? 'auto' : { width: 2560, height: 1440 },
     });
     expect(jobs[0]?.status).toBe('COMPLETED');
@@ -1030,20 +1089,17 @@ describe('useGeneration placement notifications', () => {
     expect(jobs[0]?.status).toBe('COMPLETED');
   });
 
-  it.each((['2', '2.5'] as const).flatMap(model =>
-    (['text_to_image', 'image_edit'] as const).flatMap(kind =>
-      (['live', 'saved'] as const).map(source => ({ model, kind, source })),
-    ),
-  ))('resolves GPT Image $model $kind $source settings once for requests, retry, and completed metadata', async ({ model, kind, source }) => {
+  it.each((['text_to_image', 'image_edit'] as const).flatMap(kind =>
+    (['live', 'saved'] as const).map(source => ({ kind, source })),
+  ))('resolves GPT Image 2.5 $kind $source settings once for requests, retry, and completed metadata', async ({ kind, source }) => {
     const primary = buildCanvasImage('gpt-source');
     const stateHarness = createStateHarness();
     const fal = createFalStub({
-      falImageModelId: model === '2' ? GPT_IMAGE_2_EDIT_MODEL_ID : GPT_IMAGE_25_MODEL_ID,
-      gptImage2Quality: 'low', gptImage25Variant: 'sunburst', gptImage25Quality: 'max', gptImage25Background: 'transparent',
+      falImageModelId: GPT_IMAGE_25_MODEL_ID,
+      gptImage25Variant: 'sunburst', gptImage25Quality: 'max', gptImage25Background: 'transparent',
       falImageSizeSelection: '2560x1440', falNumImages: 3,
     });
-    const resolver2 = vi.spyOn(gptImage2Policy, 'resolveGptImage2RunSettings');
-    const resolver25 = vi.spyOn(gptImage25Policy, 'resolveGptImage25RunSettings');
+    const resolver = vi.spyOn(gptImage25Policy, 'resolveGptImage25RunSettings');
     const setError = vi.fn();
     let jobs: FalQueueJob[] = [];
     const setFalJobs = vi.fn((value: FalQueueJob[] | ((prev: FalQueueJob[]) => FalQueueJob[])) => {
@@ -1063,32 +1119,24 @@ describe('useGeneration placement notifications', () => {
     await act(async () => {
       await result.current.handleGenerate(source === 'live' ? undefined : {
         kind, prompt: 'A saved poster', provider: 'fal', modelMode: 'image',
-        modelId: model === '2' ? 'openai/gpt-image-2' : `openai/gpt-image-2.5/flare/${kind === 'image_edit' ? 'edit' : 'text-to-image'}`,
+        modelId: `openai/gpt-image-2.5/flare/${kind === 'image_edit' ? 'edit' : 'text-to-image'}`,
         primaryImageId: kind === 'image_edit' ? primary.id : undefined,
       });
     });
     expect(setError).toHaveBeenLastCalledWith(null);
     const request = kind === 'text_to_image' ? vi.mocked(generateFalImage).mock.calls[0]?.[1] : vi.mocked(generateFalImageEdit).mock.calls[0]?.[1];
-    const resolver = model === '2' ? resolver2 : resolver25;
     expect(resolver).toHaveBeenCalledTimes(1);
-    expect(model === '2' ? resolver25 : resolver2).not.toHaveBeenCalled();
-    const resolved = model === '2' ? request?.gptImage2RunSettings : request?.gptImage25RunSettings;
+    const resolved = request?.gptImage25RunSettings;
     expect(resolved).toBe(resolver.mock.results[0]?.value);
     expect(resolved).toMatchObject({ kind, numImages: source === 'live' ? 3 : 1 });
     const metadata = stateHarness.state.images[0]?.metadata?.generation?.falOptions;
     expect(metadata).toEqual(jobs[0]?.retryInputs?.falOptions);
-    if (model === '2') {
-      const settings = request!.gptImage2RunSettings!;
-      expect(metadata).toMatchObject(gptImage2Policy.serializeGptImage2GenerationOptions(settings));
-      expect(serializeGptImage2Input(settings)).toMatchObject({ quality: metadata!.gptImage2Quality, num_images: metadata!.numImages });
-    } else {
-      const settings = request!.gptImage25RunSettings!;
-      expect(metadata).toMatchObject(gptImage25Policy.serializeGptImage25GenerationOptions(settings));
-      expect(serializeGptImage25Input(settings)).toMatchObject({
-        quality: metadata!.gptImage25Quality, background: metadata!.gptImage25Background, num_images: metadata!.numImages,
-      });
-      expect(settings.variant).toBe(source === 'saved' ? 'flare' : 'sunburst');
-    }
+    const settings = request!.gptImage25RunSettings!;
+    expect(metadata).toMatchObject(gptImage25Policy.serializeGptImage25GenerationOptions(settings));
+    expect(serializeGptImage25Input(settings)).toMatchObject({
+      quality: metadata!.gptImage25Quality, background: metadata!.gptImage25Background, num_images: metadata!.numImages,
+    });
+    expect(settings.variant).toBe(source === 'saved' ? 'flare' : 'sunburst');
     expect(jobs[0]?.status).toBe('COMPLETED');
   });
 
@@ -1486,6 +1534,46 @@ describe('useGeneration placement notifications', () => {
     });
     expectPlacementCleanupLeftToApp(selection, setTool);
     expect(onGenerationComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Volcengine', SEEDANCE_2_VIDEO_MODEL_ID],
+    ['fal', MINIMAX_H3_VIDEO_MODEL_ID],
+  ])('places two %s videos started from the same canvas without overlap', async (provider, falVideoModelId) => {
+    const buildVideoElement = () => {
+      const element = document.createElement('video');
+      Object.defineProperty(element, 'videoWidth', { configurable: true, value: 320 });
+      Object.defineProperty(element, 'videoHeight', { configurable: true, value: 180 });
+      element.play = vi.fn().mockResolvedValue(undefined);
+      element.pause = vi.fn();
+      return element;
+    };
+    let finishRequests = () => {};
+    const deferred = new Promise<void>(resolve => { finishRequests = resolve; });
+    const submit = provider === 'fal' ? vi.mocked(generateFalImageToVideo) : vi.mocked(generateSeedanceVideo);
+    submit.mockImplementation(async () => {
+      await deferred;
+      return { videoUrl: 'https://example.com/video.mp4', requestId: 'req-video' };
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['video'], { type: 'video/mp4' }) })));
+    vi.mocked(loadMediaFromBlob).mockImplementation(async () => buildVideoElement());
+    const state = createStateHarness();
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'CANVAS', tool: Tool.SELECTION, prompt: 'make a video', promptPrefix: '', apiProvider: 'fal',
+      fal: createFalStub({
+        falModelMode: 'video', falVideoModelId, miniMaxH3Variant: 'standard',
+        isVolcengineSeedance2VideoModel: provider === 'Volcengine', isMiniMaxH3VideoModel: provider === 'fal',
+      }),
+      selection: createSelectionStub(), images: [], paths: [], videoNegativePrompt: '',
+      setError: vi.fn(), setIsLoading: vi.fn(), setFalJobs: vi.fn(),
+      setState: state.setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    const first = result.current.handleGenerate();
+    const second = result.current.handleGenerate();
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    finishRequests();
+    await act(async () => { await Promise.all([first, second]); });
+    expect(state.state.images.map(({ x, y }) => [x, y])).toEqual([[100, 100], [440, 100]]);
   });
 
   it('notifies the app when Seedance videos are placed', async () => {
@@ -2169,6 +2257,50 @@ describe('useGeneration placement notifications', () => {
     expect(queuedJobs[0].retryInputs?.editPaths).not.toBe(annotatePaths);
     expect(queuedJobs[0].retryInputs?.editPaths?.[0].points).not.toBe(annotatePaths[0].points);
   });
+  it('sends strokes to Gemini in picture pixels too', async () => {
+    const image = { ...buildCanvasImage('primary-image'), x: 100, y: 200, width: 32, height: 24 };
+    vi.mocked(generateGoogleImageEdit).mockReset();
+    vi.mocked(generateGoogleImageEdit).mockRejectedValue(new Error('stopped'));
+    const { result } = renderHook(() => useGeneration({
+      appMode: 'ANNOTATE', tool: Tool.BRUSH, prompt: 'Change the marked part', promptPrefix: '', apiProvider: 'google', fal: createFalStub(),
+      selection: createSelectionStub({ primaryImageId: image.id, primaryImage: image, activePrimaryImage: image, selectedImageIds: [image.id], primarySelectionMediaType: 'image' }),
+      images: [image], paths: [{ points: [{ x: 100, y: 200 }, { x: 116, y: 212 }], color: '#ff0000', size: 2, tool: Tool.ANNOTATE }],
+      videoNegativePrompt: '', setError: vi.fn(), setIsLoading: vi.fn(), setFalJobs: vi.fn(),
+      setState: createStateHarness().setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }));
+    await act(async () => { await result.current.handleGenerate(); });
+    expect(generateGoogleImageEdit).toHaveBeenCalledWith(expect.objectContaining({
+      tool: Tool.ANNOTATE, imageDimensions: { width: 64, height: 48 },
+      paths: [{ points: [{ x: 0, y: 0 }, { x: 32, y: 24 }], color: '#ff0000', size: 4, tool: Tool.ANNOTATE }],
+    }));
+  });
+
+  it('sends strokes in picture pixels wherever the picture sits, and again on retry after it moved', async () => {
+    const primary = { ...buildCanvasImage('primary-image'), x: 100, y: 200, width: 32, height: 24 };
+    const canvasStroke: Path = { points: [{ x: 100, y: 200 }, { x: 116, y: 212 }], color: '#ff0000', size: 2, tool: Tool.ANNOTATE };
+    const pictureStroke: Path = { points: [{ x: 0, y: 0 }, { x: 32, y: 24 }], color: '#ff0000', size: 4, tool: Tool.ANNOTATE };
+    let jobs: FalQueueJob[] = [];
+    vi.mocked(generateFalImageEdit).mockReset();
+    vi.mocked(generateFalImageEdit).mockRejectedValue(new Error('provider policy failure'));
+    const { result, rerender } = renderHook(({ image }) => useGeneration({
+      appMode: 'ANNOTATE', tool: Tool.BRUSH, prompt: 'Change the marked part', promptPrefix: '', apiProvider: 'fal', fal: createFalStub(),
+      selection: createSelectionStub({ primaryImageId: image.id, primaryImage: image, activePrimaryImage: image, selectedImageIds: [image.id], primarySelectionMediaType: 'image' }),
+      images: [image], paths: [canvasStroke], videoNegativePrompt: '', setError: vi.fn(), setIsLoading: vi.fn(),
+      setFalJobs: update => { jobs = typeof update === 'function' ? update(jobs) : update; },
+      setState: createStateHarness().setState, setToastMessage: vi.fn(), setTool: vi.fn(),
+    }), { initialProps: { image: primary } });
+
+    await act(async () => { await result.current.handleGenerate(); });
+    const saved = jobs[0].retryInputs;
+    expect(saved).toMatchObject({ editPaths: [pictureStroke], editPathSpace: 'picture' });
+    rerender({ image: { ...primary, x: 900 } });
+    await act(async () => { await result.current.handleGenerate(saved, { retryJobId: jobs[0].id }); });
+    rerender({ image: primary });
+    await act(async () => { await result.current.handleGenerate({ ...saved!, editPaths: [canvasStroke], editPathSpace: undefined }, { retryJobId: jobs[0].id }); });
+
+    expect(vi.mocked(generateFalImageEdit).mock.calls.map(([params]) => params.paths)).toEqual([[pictureStroke], [pictureStroke], [pictureStroke]]);
+  });
+
   it.each([
     NANO_BANANA_PRO_EDIT_MODEL_ID,
     TOKENHUB_GPT_IMAGE_25_MODEL_ID,

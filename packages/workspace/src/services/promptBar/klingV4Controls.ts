@@ -9,7 +9,6 @@ import {
 } from '../klingV4Config';
 
 export interface KlingV4ControlsInput {
-  idPrefix?: string;
   isLoading: boolean;
   variant?: KlingV4Variant;
   resolution?: KlingV4Resolution;
@@ -24,7 +23,7 @@ export interface KlingV4ControlsInput {
 export const buildKlingV4Controls = (input: KlingV4ControlsInput): ReadonlyArray<PromptBarSelectControl> => {
   const variant = input.variant ?? KLING_V4_DEFAULTS.klingV4Variant;
   const duration = input.duration ?? (variant === 'edit' ? 'source' : KLING_V4_DEFAULTS.klingV4Duration);
-  const id = (name: string) => `${input.idPrefix ? `${input.idPrefix}-` : ''}kling-v4-${name}-select`;
+  const id = (name: string) => `kling-v4-${name}-select`;
   const controls: PromptBarSelectControl[] = [{
     id: id('variant'),
     prefixLabel: 'Variant',

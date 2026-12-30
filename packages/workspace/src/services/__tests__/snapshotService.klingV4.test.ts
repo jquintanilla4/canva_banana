@@ -2,9 +2,9 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useFalSettings } from '../../hooks/useFalSettings';
 import type { GenerationFalOptions, GenerationInputs } from '../../types';
-import { getNewVideoPromptBarDefaults } from '../../utils/videoPromptBarDefaults';
 import { KLING_V4_DEFAULTS, KLING_V4_VIDEO_MODEL_ID } from '../klingV4Config';
 import { buildSnapshotBinaryFromState, normalizeSnapshotImageMetadata, restoreSnapshotFromFile, snapshotBinaryToBlob, type SnapshotMetaState } from '../snapshotService';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 const generation: GenerationInputs = { kind: 'video', provider: 'fal', modelId: KLING_V4_VIDEO_MODEL_ID, modelMode: 'video', prompt: 'A moving subject' };
 
@@ -35,13 +35,12 @@ describe('Kling v4 snapshot settings', () => {
           file: new File(['image'], 'image.png', { type: 'image/png' }),
           metadata: { source: 'generated', generation: savedGeneration },
         }],
-        notes: [], paths: [], videoPromptAreas: [],
-        videoPromptBars: [{ ...getNewVideoPromptBarDefaults(result.current), id: 'bar-1', assignedAreaId: null, x: 0, y: 0, width: 400, height: 100, falOptions }],
+        notes: [], paths: [],
+        nodeGraph: EMPTY_NODE_GRAPH,
         meta: falOptions as SnapshotMetaState,
       });
       const restored = await restoreSnapshotFromFile(new File([snapshotBinaryToBlob(binary)], 'kling.bcsnap'), { brushSize: 20, eraserSize: 20, brushColor: '#000000' });
       expect(restored.images[0].metadata?.generation).toMatchObject(savedGeneration);
-      expect(restored.videoPromptBars[0]).toMatchObject({ modelId: KLING_V4_VIDEO_MODEL_ID, falOptions });
       expect(restored.meta).toMatchObject(falOptions);
       act(() => result.current.applyGenerationSettings(restored.images[0].metadata!.generation!));
       expect(result.current).toMatchObject(falOptions);
@@ -50,18 +49,16 @@ describe('Kling v4 snapshot settings', () => {
     }
   });
 
-  it('drops invalid fields from generation, embedded settings, and footer metadata', async () => {
+  it('drops invalid fields from generation and footer metadata', async () => {
     const falOptions = { klingV4Variant: 'reference', klingV4Resolution: '4k', klingV4AspectRatio: 'source', klingV4Duration: '31' };
     const normalized = normalizeSnapshotImageMetadata({ source: 'generated', generation: { ...generation, falOptions } } as never);
     expect(normalized?.generation?.falOptions).toBeUndefined();
     const json = JSON.stringify({ version: 1, createdAt: new Date(0).toISOString(), state: {
       images: [], notes: [], paths: [], meta: falOptions,
-      videoPromptBars: [{ id: 'bar-invalid', modelId: KLING_V4_VIDEO_MODEL_ID, falOptions }],
     } });
     const file = new File([json], 'invalid.json', { type: 'application/json' });
     if (typeof file.text !== 'function') Object.defineProperty(file, 'text', { value: () => Promise.resolve(json) });
     const restored = await restoreSnapshotFromFile(file, { brushSize: 20, eraserSize: 20, brushColor: '#000000' });
-    expect(restored.videoPromptBars[0].falOptions).toEqual({});
     for (const key of Object.keys(falOptions)) expect((restored.meta as Record<string, unknown>)[key]).toBeUndefined();
   });
 

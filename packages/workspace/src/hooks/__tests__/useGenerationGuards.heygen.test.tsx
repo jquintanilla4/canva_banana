@@ -14,7 +14,6 @@ const buildGuardArgs = (overrides: Partial<Parameters<typeof useGenerationGuards
   hasSourceAudio: true,
   isVideoMode: true,
   isUpscaleModel: false,
-  isSeedreamModel: false,
   isNanoBananaModel: false,
   isGrokModel: false,
   isGrokImagineVideoModel: false,
@@ -36,7 +35,15 @@ const buildGuardArgs = (overrides: Partial<Parameters<typeof useGenerationGuards
   ...overrides,
 });
 
-describe('useGenerationGuards (HeyGen V3 Lipsync)', () => {
+describe('useGenerationGuards (lip sync)', () => {
+  it('blocks a restored Infinitalk selection even with a prompt and media', () => {
+    const { result } = renderHook(() => useGenerationGuards(buildGuardArgs({
+      falModelId: 'fal-ai/infinitalk/video-to-video', prompt: 'Speak', activePrimaryImage: {},
+    })));
+    expect(result.current.submitDisabled).toBe(true);
+    expect(result.current.submitDisabledReason).toContain('no longer supported');
+  });
+
   it('allows promptless submission when video and audio are selected', () => {
     const { result } = renderHook(() => useGenerationGuards(buildGuardArgs()));
 

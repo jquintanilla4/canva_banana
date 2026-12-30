@@ -32,18 +32,6 @@ describe('promptBarConfig (MiniMax H3)', () => {
     expect(duration && 'value' in duration ? duration.value : undefined).toBe('5');
   });
 
-  it('prefixes every H3 control for an embedded prompt bar', () => {
-    const controls = buildPromptBarModelControls(buildInput({
-      controlIdPrefix: 'prompt-bar-2',
-    })) ?? [];
-
-    expect(controls.map(control => control.id)).toEqual([
-      'prompt-bar-2-minimax-h3-variant-select',
-      'prompt-bar-2-minimax-h3-aspect-ratio-select',
-      'prompt-bar-2-minimax-h3-duration-select',
-    ]);
-  });
-
   it('offers Adaptive only for Reference and durations from 5 through 15', () => {
     const referenceControls = buildPromptBarModelControls(buildInput()) ?? [];
     const standardControls = buildPromptBarModelControls(buildInput({

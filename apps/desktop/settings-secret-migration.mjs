@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { withFileTargetLock } from './file-target-lock.mjs';
 import { isWindows } from './platform.mjs';
 import { settleTargetStaleFiles } from './replace-file.mjs';
 import { extractPlaintextSecrets, readDesktopSettingsFile, writeDesktopSettingsFileAtomic } from './settings-env.mjs';
+import { activeValues, readDevProfiles, services, writeDevProfiles } from './settings-key-profiles.mjs';
 import { discardStaleCopies } from './stale-discards.mjs';
 import { defaultStaleFileSystem, listStaleFilesForTarget, pathExists } from './stale-replaced-files.mjs';
 
@@ -71,7 +73,13 @@ const readSecretSource = async (envPath, options) => {
     return null;
   }
   const content = await options.envFileAccess.readEnvFile(envPath);
-  return { envPath, content, ...extractPlaintextSecrets(content) };
+  const source = extractPlaintextSecrets(content);
+  const profiles = readDevProfiles(content, source.secrets);
+  if (Object.keys(profiles).length) {
+    source.scrubbedContent = writeDevProfiles(source.scrubbedContent, {});
+    source.hasSecretLines = true;
+  }
+  return { envPath, content, profiles, ...source };
 };
 
 const readLegacySources = async (legacyEnvPaths, options) => {
@@ -116,7 +124,33 @@ const scrubLegacySources = async (legacySources, options) => {
   return pending;
 };
 
-const hasAnySecretValue = (sources) => sources.some(source => Object.keys(source.secrets).length > 0);
+const hasAnySecretValue = sources => sources.some(source => Object.keys(source.secrets).length || Object.keys(source.profiles).length);
+
+const importSecrets = async (store, primary) => {
+  const { values, profiles = {}, unreadableKeys, lockedKeys } = await store.load();
+  const updates = {};
+  const changedProfiles = {};
+  for (const [service, fields] of services) {
+    const imported = primary.profiles[service];
+    const changed = fields.filter(key => primary.secrets[key] && primary.secrets[key] !== values[key]);
+    if (!imported && !changed.length) continue;
+    if (fields.some(key => unreadableKeys.includes(key) || lockedKeys.includes(key))) return false;
+    if (imported) {
+      if (profiles[service] && !isDeepStrictEqual(profiles[service], imported)) return false;
+      if (!profiles[service] && fields.some(key => values[key] && values[key] !== primary.secrets[key])) return false;
+      if (!profiles[service]) changedProfiles[service] = imported;
+    } else if (profiles[service]) {
+      const active = activeValues(profiles[service]);
+      for (const key of changed) active[key] = primary.secrets[key];
+      changedProfiles[service] = profiles[service];
+    } else {
+      for (const key of changed) updates[key] = primary.secrets[key];
+    }
+  }
+  if (!Object.keys(updates).length && !Object.keys(changedProfiles).length) return true;
+  await store.apply({ updates, profiles: changedProfiles });
+  return store.matches(primary.secrets, changedProfiles);
+};
 
 export const migratePlaintextSecrets = async ({
   envPath,
@@ -155,14 +189,8 @@ export const migratePlaintextSecrets = async ({
     if (!await cipher.isAvailable()) {
       return { state: 'pending' };
     }
-    const { values: storedValues } = await store.load();
-    const imports = Object.fromEntries(Object.entries(primary.secrets).filter(([key, value]) => storedValues[key] !== value));
-    if (Object.keys(imports).length > 0) {
-      await store.apply({ updates: imports });
-      if (!await store.matches(imports)) {
-        return { state: 'failed' };
-      }
-    }
+    if (sources.some(source => Object.values(source.profiles).includes(null))) return { state: 'pending' };
+    if (!await importSecrets(store, primary)) return { state: 'failed' };
   }
   const primaryScrubPending = await scrubSecretSource(primary, options);
   const legacyScrubPending = await scrubLegacySources(legacySources, options);

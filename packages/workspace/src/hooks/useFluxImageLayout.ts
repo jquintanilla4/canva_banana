@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FluxImageBoundingBox, FluxImageLayoutAnchor, Point } from '../types';
-import type { AppState, useCanvasHistory } from './useCanvasHistory';
+import type { AppState, MentionEdit, useCanvasHistory } from './useCanvasHistory';
 
 const EMPTY_FLUX_IMAGE_REGIONS: readonly FluxImageBoundingBox[] = [];
 
@@ -65,6 +65,13 @@ export function useFluxImageLayout({
       },
     }));
   }, [setState]);
+  const updateBoundingBoxes = useCallback((update: (regions: readonly FluxImageBoundingBox[]) => readonly FluxImageBoundingBox[], mentions?: MentionEdit) => {
+    if (isToolActive && update(fluxImageBoundingBoxes).length === 0) setDraftFluxImageLayoutAnchor(fluxImageLayoutAnchor);
+    setState(current => {
+      const regions = update(current.fluxImageLayout?.regions ?? EMPTY_FLUX_IMAGE_REGIONS);
+      return { ...current, fluxImageLayout: regions.length ? { anchor: current.fluxImageLayout?.anchor ?? draftFluxImageLayoutAnchor, regions } : undefined };
+    }, mentions);
+  }, [draftFluxImageLayoutAnchor, fluxImageBoundingBoxes, fluxImageLayoutAnchor, isToolActive, setState]);
   const moveBoundingBoxLayout = useCallback(({ x, y }: Point) => {
     if (fluxImageLayout?.anchor) {
       setState(current => ({
@@ -88,6 +95,6 @@ export function useFluxImageLayout({
 
   return {
     fluxImageBoundingBoxes, fluxImageLayoutAnchor, transferFluxImageLayout, setFluxImageLayoutAnchor,
-    saveBoundingBox, deleteBoundingBox, changeBoundingBoxBounds, moveBoundingBoxLayout, deleteBoundingBoxLayout,
+    saveBoundingBox, deleteBoundingBox, updateBoundingBoxes, changeBoundingBoxBounds, moveBoundingBoxLayout, deleteBoundingBoxLayout,
   };
 }

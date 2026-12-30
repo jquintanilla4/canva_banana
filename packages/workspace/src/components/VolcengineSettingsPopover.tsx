@@ -1,6 +1,7 @@
 import { useLocale } from '../localization/LocaleProvider';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { PromptBarAdvancedButton } from './PromptBarAdvancedButton';
 import { getWorkspacePortal } from '../services/runtimeConfig';
 import type { VolcengineAssetMention, VolcengineSettings } from '../services/volcengineSettings';
 import { CANVAS_INTERACTION_BOUNDARY_PROPS } from '../utils/canvasInteractionBoundary';
@@ -13,11 +14,14 @@ interface VolcengineSettingsPopoverProps {
   assetMentions?: readonly VolcengineAssetMention[];
   onSettingsChange: (settings: VolcengineSettings) => void;
   disabled: boolean;
+  nameText?: (text: string) => string;
 }
 
 const resetButtonClass = 'w-full rounded-lg px-2 py-2 text-left text-xs text-gray-300 hover:bg-white/10 hover:text-white focus-visible:outline-blue-400 disabled:opacity-50';
 
-export const VolcengineSettingsPopover: React.FC<VolcengineSettingsPopoverProps> = ({ id, settings, supportsDraft, assetMentions = [], onSettingsChange, disabled }) => {
+const keepText = (text: string): string => text;
+
+export const VolcengineSettingsPopover: React.FC<VolcengineSettingsPopoverProps> = ({ id, settings, supportsDraft, assetMentions = [], onSettingsChange, disabled, nameText = keepText }) => {
   const { t } = useLocale();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -79,22 +83,18 @@ export const VolcengineSettingsPopover: React.FC<VolcengineSettingsPopoverProps>
 
   return (
     <>
-      <button
+      <PromptBarAdvancedButton
         ref={buttonRef}
         id={id}
-        type="button"
+        label={t('common.advanced')}
+        ariaLabel={nameText(t('ark.advanced'))}
         disabled={disabled}
-        aria-label={t('ark.advanced')}
-        aria-expanded={open}
-        aria-controls={`${id}-panel`}
-        onClick={() => setOpen(current => !current)}
-        className={`rounded-full px-3 py-1 text-xs font-semibold text-white transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 disabled:cursor-not-allowed disabled:opacity-50 ${open ? 'bg-blue-700 hover:bg-blue-600 active:bg-blue-800' : 'bg-blue-600 hover:bg-[color-mix(in_oklab,var(--color-blue-600)_75%,var(--color-blue-500))] active:bg-blue-700'}`}
-      >
-        {t('common.advanced')}
-      </button>
+        open={open}
+        onToggle={() => setOpen(current => !current)}
+      />
       {open ? createPortal(
-        <div {...CANVAS_INTERACTION_BOUNDARY_PROPS} ref={panelRef} id={`${id}-panel`} role="dialog" aria-label={t('ark.advanced')} data-placement={position.placement} className="fixed z-[10000] w-80 max-w-[calc(100vw-16px)] overflow-y-auto rounded-2xl border border-white/10 bg-gray-900/95 p-3 text-white shadow-2xl shadow-black/50 backdrop-blur-xl scheme-dark" style={{ left: position.left, top: position.top, maxHeight: position.maxHeight || undefined }}>
-          <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-2"><h2 className="text-sm font-semibold">{t('ark.advanced')}</h2><button type="button" aria-label={t('ark.close')} onClick={() => { setOpen(false); buttonRef.current?.focus(); }} className="rounded px-1.5 text-lg leading-5 text-gray-300 hover:bg-white/10 hover:text-white focus-visible:outline-blue-400">×</button></div>
+        <div {...CANVAS_INTERACTION_BOUNDARY_PROPS} ref={panelRef} id={`${id}-panel`} role="dialog" aria-label={nameText(t('ark.advanced'))} data-placement={position.placement} className="fixed z-[10000] w-80 max-w-[calc(100vw-16px)] overflow-y-auto rounded-2xl border border-white/10 bg-gray-900/95 p-3 text-white shadow-2xl shadow-black/50 backdrop-blur-xl scheme-dark" style={{ left: position.left, top: position.top, maxHeight: position.maxHeight || undefined }}>
+          <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-2"><h2 className="text-sm font-semibold">{nameText(t('ark.advanced'))}</h2><button type="button" aria-label={nameText(t('ark.close'))} onClick={() => { setOpen(false); buttonRef.current?.focus(); }} className="rounded px-1.5 text-lg leading-5 text-gray-300 hover:bg-white/10 hover:text-white focus-visible:outline-blue-400">×</button></div>
           {supportsDraft ? toggle('draft', t('ark.draftMode'), t('ark.draftModeHelp')) : null}
           {toggle('returnLastFrame', t('ark.returnLastFrame'), t('ark.returnLastFrameHelp'))}
           {toggle('webSearch', t('model.label.webSearch'), t('ark.searchHelp'))}
@@ -102,7 +102,7 @@ export const VolcengineSettingsPopover: React.FC<VolcengineSettingsPopoverProps>
           {(settings.assets?.length || settings.priority !== undefined) ? (
             <div className="mt-2 border-t border-white/10 pt-2">
               {Boolean(settings.assets?.length) && (
-                <dl aria-label={t('ark.ids')} className="space-y-1 px-2 py-1 text-xs">
+                <dl aria-label={nameText(t('ark.ids'))} className="space-y-1 px-2 py-1 text-xs">
                   {assetMentions.map(({ mention, assetId }) => (
                     <div key={mention} className="flex gap-2">
                       <dt className="shrink-0 font-semibold">{mention}</dt>
@@ -119,12 +119,12 @@ export const VolcengineSettingsPopover: React.FC<VolcengineSettingsPopoverProps>
               )}
               {Boolean(settings.assets?.length) && (
                 <button type="button" disabled={disabled} onClick={() => clearSavedSetting('assets')} className={resetButtonClass}>
-                  {t('ark.clear')}
+                  {nameText(t('ark.clear'))}
                 </button>
               )}
               {settings.priority !== undefined && (
                 <button type="button" disabled={disabled} onClick={() => clearSavedSetting('priority')} className={resetButtonClass}>
-                  {t('ark.reset')}
+                  {nameText(t('ark.reset'))}
                 </button>
               )}
             </div>

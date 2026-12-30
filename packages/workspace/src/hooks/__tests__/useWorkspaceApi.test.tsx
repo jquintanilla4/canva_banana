@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useWorkspaceApi } from '../useWorkspaceApi';
 import { useCanvasHistory, type AppState } from '../useCanvasHistory';
 import type { WorkspaceHandle } from '../../workspaceTypes';
+import { EMPTY_NODE_GRAPH } from '../../services/nodeGraph/types';
+import { generateNode, graphOf } from '../../services/nodeGraph/__tests__/fixtures';
 
 const media = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock('../../services/mediaService', async () => ({
@@ -11,7 +13,7 @@ vi.mock('../../services/mediaService', async () => ({
   loadMediaFromBlob: media.load,
 }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); media.load.mockReset(); });
-const empty = (): AppState => ({ images: [], paths: [], notes: [], videoPromptAreas: [], videoPromptBars: [] });
+const empty = (): AppState => ({ images: [], paths: [], notes: [], nodeGraph: EMPTY_NODE_GRAPH });
 
 const setup = () => {
   const ref = createRef<WorkspaceHandle>();
@@ -20,7 +22,7 @@ const setup = () => {
   const hook = renderHook(() => {
     const history = useCanvasHistory(empty());
     const state = { images: history.displayedImages, notes: history.displayedNotes, paths: history.displayedPaths,
-      videoPromptAreas: history.displayedVideoPromptAreas, videoPromptBars: history.displayedVideoPromptBars };
+      nodeGraph: history.nodeGraph };
     useWorkspaceApi({ editorRef: ref, state, prompt: 'original prompt', busy: false, error: null, setPrompt,
       replaceState: history.resetHistory, retainedStates: history.retainedStates, historyStatesRef: history.historyStatesRef,
       clearSelection: vi.fn(), detachSnapshotTarget: vi.fn(), zoomToFit: vi.fn(), writeSnapshot, importSnapshot: vi.fn(async () => {}) });
@@ -49,6 +51,18 @@ describe('public workspace host operations', () => {
     const destination = { write: vi.fn(async () => {}) };
     await host.ref.current!.writeSnapshot(destination);
     expect(host.writeSnapshot).toHaveBeenCalledWith(destination);
+  });
+
+  it('starts an empty graph for loaded media and restores the graph a checkpoint held', async () => {
+    media.load.mockResolvedValue(document.createElement('img'));
+    const host = setup();
+    const committed = graphOf({ nodes: [generateNode('committed')] });
+    act(() => host.result.current.setState(state => ({ ...state, nodeGraph: committed })));
+    const checkpoint = await host.ref.current!.createCheckpoint();
+    await act(async () => host.ref.current!.loadMedia(new File(['png'], 'shot.png', { type: 'image/png' })));
+    expect(host.result.current.nodeGraph).toEqual(EMPTY_NODE_GRAPH);
+    act(() => host.ref.current!.restoreCheckpoint(checkpoint));
+    expect(host.result.current.nodeGraph).toEqual(committed);
   });
 
   it('normalizes host SVG imports and supports current geometry and exact source requests without consent', async () => {

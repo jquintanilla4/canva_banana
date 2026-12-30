@@ -70,6 +70,24 @@ describe('preload desktop bridge', () => {
     expect(exposedApi.getRuntimeConfig().isDesktop).toBe(true);
   });
 
+  it.each(['done', 'incomplete'])('waits for the last ChatGPT events when the invocation returns %s first', async status => {
+    const ipcRenderer = { sendSync: vi.fn(), invoke: vi.fn().mockResolvedValue(status), on: vi.fn(), removeListener: vi.fn() };
+    const contextBridge = { exposeInMainWorld: (_name, api) => { exposedApi = api; } };
+    loadPreloadWithElectron({ contextBridge, ipcRenderer });
+    const onEvent = vi.fn();
+    const result = exposedApi.chatGPT.stream({ requestId: 'run' }, onEvent);
+    const [channel, deliver] = ipcRenderer.on.mock.calls[0];
+    await ipcRenderer.invoke.mock.results[0].value;
+    deliver(null, 'other', { type: 'done' });
+    deliver(null, 'run', { type: 'text_delta', delta: 'hello' });
+    expect(ipcRenderer.removeListener).not.toHaveBeenCalled();
+    deliver(null, 'run', { type: status });
+    expect(await result).toBe(status);
+    expect(onEvent).toHaveBeenCalledWith({ type: 'text_delta', delta: 'hello' });
+    expect(onEvent).toHaveBeenCalledTimes(status === 'done' ? 2 : 1);
+    expect(ipcRenderer.removeListener).toHaveBeenCalledWith(channel, deliver);
+  });
+
   it('exposes onOpenManageKeys and removes the IPC listener on cleanup', () => {
     const ipcRenderer = {
       sendSync: vi.fn(),
@@ -153,6 +171,7 @@ describe('preload desktop bridge', () => {
         switch (channel) {
           case 'canva-banana:file-menu-set-state':
             return true; // Main only acknowledges the native menu state sync.
+          case 'canva-banana:file-menu-reopen-snapshot':
           case 'canva-banana:file-menu-open-snapshot':
             return openSnapshotResult; // Open picker returns cancel/data metadata.
           case 'canva-banana:file-menu-begin-save-snapshot':
@@ -224,6 +243,7 @@ describe('preload desktop bridge', () => {
       trackpadMode: true,
     })).resolves.toBe(true);
     await expect(exposedApi.fileMenu.openSnapshotFile()).resolves.toBe(openSnapshotResult);
+    await expect(exposedApi.fileMenu.reopenSnapshotFile({ autosaveId: 'autosave-1' })).resolves.toBe(openSnapshotResult);
     await expect(exposedApi.fileMenu.beginSaveSnapshot({
       suggestedName: 'snapshot.bcsnap',
     })).resolves.toBe(saveSnapshotResult);
@@ -274,6 +294,7 @@ describe('preload desktop bridge', () => {
       trackpadMode: true,
     });
     expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:file-menu-open-snapshot');
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:file-menu-reopen-snapshot', { autosaveId: 'autosave-1' });
     expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:file-menu-begin-save-snapshot', {
       suggestedName: 'snapshot.bcsnap',
     });
@@ -350,6 +371,16 @@ describe('preload desktop bridge', () => {
 
     expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:app-icon-get-state');
     expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:app-icon-set-selected', 'institute');
+  });
+
+  it('asks the main process to change the app language', async () => {
+    const ipcRenderer = { sendSync: vi.fn(), invoke: vi.fn(async () => true), on: vi.fn(), removeListener: vi.fn() };
+    const contextBridge = { exposeInMainWorld: vi.fn((_name, api) => { exposedApi = api; }) };
+
+    loadPreloadWithElectron({ contextBridge, ipcRenderer });
+
+    await expect(exposedApi.locale.set('ja')).resolves.toBe(true);
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith('canva-banana:set-locale', 'ja');
   });
 
   it('exposes a native clipboard write helper', async () => {
@@ -558,5 +589,51 @@ describe('preload desktop bridge', () => {
     expect(exposedApi.getRuntimeConfig().secureBackendAuthToken).toBeUndefined();
     expect(exposedApi.getRuntimeConfig().pythonBackendAuthToken).toBeUndefined();
     expect(exposedApi.getRuntimeConfig().pythonBackendAuthOrigin).toBeUndefined();
+  });
+
+  it('tells the main process only whether a node is running', () => {
+    const ipcRenderer = { sendSync: vi.fn(() => undefined), send: vi.fn(), on: vi.fn(), removeListener: vi.fn() };
+    loadPreloadWithElectron({ contextBridge: { exposeInMainWorld: (_name, api) => { exposedApi = api; } }, ipcRenderer });
+    exposedApi.nodeRuns.setRunning(true);
+    exposedApi.nodeRuns.setRunning('yes');
+    expect(ipcRenderer.send.mock.calls).toEqual([['canva-banana:set-node-runs', true], ['canva-banana:set-node-runs', false]]);
+  });
+
+  it('asks the main process whether the person confirmed leaving', async () => {
+    const ipcRenderer = { sendSync: vi.fn(() => undefined), invoke: vi.fn(async () => true), on: vi.fn(), removeListener: vi.fn() };
+    loadPreloadWithElectron({ contextBridge: { exposeInMainWorld: (_name, api) => { exposedApi = api; } }, ipcRenderer });
+    await expect(exposedApi.nodeRuns.isLeaving()).resolves.toBe(true);
+    expect(ipcRenderer.invoke.mock.calls).toEqual([['canva-banana:is-leaving']]);
+  });
+
+  it('only passes a folder id and a plain file name for auto downloads', async () => {
+    const ipcRenderer = { sendSync: vi.fn(() => undefined), invoke: vi.fn(async () => 'answer'), on: vi.fn(), removeListener: vi.fn() };
+    loadPreloadWithElectron({ contextBridge: { exposeInMainWorld: (_name, api) => { exposedApi = api; } }, ipcRenderer });
+    const { autoDownload } = exposedApi;
+
+    expect(Object.keys(autoDownload)).toEqual(['chooseFolder', 'checkFolder', 'beginWrite']);
+    await autoDownload.chooseFolder('/etc');
+    await autoDownload.checkFolder({ folderId: 'f1', path: '/etc' });
+    await autoDownload.beginWrite({ folderId: 'f1', fileName: 'fox.png', path: '/etc' });
+    expect(ipcRenderer.invoke.mock.calls).toEqual([
+      ['canva-banana:auto-download-choose-folder'],
+      ['canva-banana:auto-download-check-folder', { folderId: 'f1' }],
+      ['canva-banana:auto-download-begin-write', { folderId: 'f1', fileName: 'fox.png' }],
+    ]);
+    await expect(autoDownload.beginWrite({ folderId: 'f1', fileName: '../fox.png' })).rejects.toThrow('file name is invalid');
+    await expect(autoDownload.beginWrite({ folderId: 'f1', fileName: 'a\\fox.png' })).rejects.toThrow('file name is invalid');
+    await expect(autoDownload.beginWrite({ fileName: 'fox.png' })).rejects.toThrow('folder is invalid');
+    await expect(autoDownload.checkFolder({})).rejects.toThrow('folder is invalid');
+  });
+
+  it('passes saved workflows to the main process and nothing else', async () => {
+    const ipcRenderer = { sendSync: vi.fn(() => undefined), invoke: vi.fn(async () => 'answer'), on: vi.fn(), removeListener: vi.fn() };
+    loadPreloadWithElectron({ contextBridge: { exposeInMainWorld: (_name, api) => { exposedApi = api; } }, ipcRenderer });
+    const payload = { revision: 2, templates: [] };
+
+    expect(Object.keys(exposedApi.nodeTemplates)).toEqual(['load', 'save']);
+    expect(await exposedApi.nodeTemplates.load()).toBe('answer');
+    expect(await exposedApi.nodeTemplates.save(payload)).toBe('answer');
+    expect(ipcRenderer.invoke.mock.calls).toEqual([['canva-banana:load-node-templates'], ['canva-banana:save-node-templates', payload]]);
   });
 });

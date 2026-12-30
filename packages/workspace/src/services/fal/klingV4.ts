@@ -1,6 +1,5 @@
 import type { GenerateVideoOptions } from './types';
-import { collectReferenceUploadUrls, REFERENCE_UPLOAD_CONCURRENCY, uploadVideoToFal } from './media';
-import { mapWithConcurrency } from '../../utils/mapWithConcurrency';
+import { collectReferenceUploadUrls, mapUploadsWithConcurrency, uploadVideoToFal } from './media';
 import { normalizeSeedanceReferencePromptMentions } from '../../utils/seedancePromptMentions';
 import { ensureRealSnapshotFile } from '../snapshotService';
 import { resolveKlingV4RunSettings, type KlingV4RunSettings } from '../klingV4RunSettings';
@@ -79,11 +78,11 @@ export const generateKlingV4Video = async (
   if (settings.variant === 'edit') input.video_url = options.sourceVideoUrl;
   if (images.length) input.image_urls = await collectReferenceUploadUrls(images, options);
   if (referenceVideos.length) {
-    input.video_urls = await mapWithConcurrency(referenceVideos, REFERENCE_UPLOAD_CONCURRENCY, async (file, index) => {
-      options.abortSignal?.throwIfAborted();
-      const realFile = await ensureRealSnapshotFile(file); // Restored snapshots may expose lazy, disk-backed File objects.
-      options.abortSignal?.throwIfAborted();
-      return uploadVideoToFal(realFile, { ...options, label: `Kling 4 reference video ${index + 1}` });
+    input.video_urls = await mapUploadsWithConcurrency(referenceVideos, options, async (file, index, signal) => {
+      signal.throwIfAborted();
+      const realFile = await ensureRealSnapshotFile(file);
+      signal.throwIfAborted();
+      return uploadVideoToFal(realFile, { ...options, abortSignal: signal, label: `Kling 4 reference video ${index + 1}` });
     });
   }
   if (endpoint === KLING_V4_IMAGE_TO_VIDEO_MODEL_ID && image) {

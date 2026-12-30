@@ -2,9 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fal } from '@fal-ai/client';
 import { Tool, type FalImageSizeOption } from '../../types';
 import { generateImage, generateImageEdit } from '../falService';
-import * as gptImage2Policy from '../gptImage2RunSettings';
 import * as gptImage25Policy from '../gptImage25RunSettings';
-import { GPT_IMAGE_2_EDIT_MODEL_ID, GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID } from '../gptImage2Config';
 import { GPT_IMAGE_25_MODEL_ID, getGptImage25Endpoint } from '../gptImage25Config';
 
 vi.mock('@fal-ai/client', () => ({ fal: { config: vi.fn(), storage: { upload: vi.fn() }, subscribe: vi.fn() } }));
@@ -25,51 +23,27 @@ describe('resolved GPT image requests', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it.each((['2', '2.5'] as const).flatMap(model => (['text_to_image', 'image_edit'] as const).map(kind => ({ model, kind }))))(
-    'uses supplied GPT Image $model $kind settings without resolving conflicting raw options',
-    async ({ model, kind }) => {
-      const settings2 = gptImage2Policy.resolveGptImage2RunSettings({ kind, quality: 'high', imageSizeSelection: '2560x1440', numImages: 2 });
-      const settings25 = gptImage25Policy.resolveGptImage25RunSettings({ kind, variant: 'flare', quality: 'max', background: 'transparent', imageSizeSelection: '2560x1440', numImages: 2 });
-      const resolver2 = vi.spyOn(gptImage2Policy, 'resolveGptImage2RunSettings');
-      const resolver25 = vi.spyOn(gptImage25Policy, 'resolveGptImage25RunSettings');
+  it.each(['text_to_image', 'image_edit'] as const)(
+    'uses supplied GPT Image 2.5 %s settings without resolving conflicting raw options',
+    async kind => {
+      const settings = gptImage25Policy.resolveGptImage25RunSettings({ kind, variant: 'flare', quality: 'max', background: 'transparent', imageSizeSelection: '2560x1440', numImages: 2 });
+      const resolver = vi.spyOn(gptImage25Policy, 'resolveGptImage25RunSettings');
       const options = {
-        modelId: model === '2' ? GPT_IMAGE_2_EDIT_MODEL_ID : GPT_IMAGE_25_MODEL_ID, imageSize: 'square' as const, numImages: 4,
-        gptImage2Quality: 'low' as const, gptImage25Quality: 'low' as const, gptImage25Variant: 'sunburst' as const, gptImage25Background: 'opaque' as const,
+        modelId: GPT_IMAGE_25_MODEL_ID, imageSize: 'square' as const, numImages: 4,
+        gptImage25Quality: 'low' as const, gptImage25Variant: 'sunburst' as const, gptImage25Background: 'opaque' as const,
       };
-      if (kind === 'text_to_image') {
-        await generateImage('A subject', {
-          ...options,
-          ...(model === '2' && settings2.kind === 'text_to_image' ? { gptImage2RunSettings: settings2 } : {}),
-          ...(model === '2.5' && settings25.kind === 'text_to_image' ? { gptImage25RunSettings: settings25 } : {}),
-        });
+      if (settings.kind === 'text_to_image') {
+        await generateImage('A subject', { ...options, gptImage25RunSettings: settings });
       } else {
-        await generateImageEdit(editParams, {
-          ...options,
-          ...(model === '2' && settings2.kind === 'image_edit' ? { gptImage2RunSettings: settings2 } : {}),
-          ...(model === '2.5' && settings25.kind === 'image_edit' ? { gptImage25RunSettings: settings25 } : {}),
-        });
+        await generateImageEdit(editParams, { ...options, gptImage25RunSettings: settings });
       }
-      expect(resolver2).not.toHaveBeenCalled();
-      expect(resolver25).not.toHaveBeenCalled();
-      expect(fal.subscribe).toHaveBeenCalledWith(model === '2' ? settings2.endpoint : settings25.endpoint, expect.objectContaining({
+      expect(resolver).not.toHaveBeenCalled();
+      expect(fal.subscribe).toHaveBeenCalledWith(settings.endpoint, expect.objectContaining({
         input: expect.objectContaining({
-          quality: model === '2' ? 'high' : 'max', image_size: { width: 2560, height: 1440 }, num_images: 2,
-          ...(model === '2.5' ? { background: 'transparent' } : {}),
+          quality: 'max', image_size: { width: 2560, height: 1440 }, num_images: 2,
+          background: 'transparent',
         }),
       }));
-    },
-  );
-
-  it.each(['2688x1152', '2016x864', '1344x576', 'auto_1K', 'auto_2K', 'auto_3K', 'auto_4K'] as const)(
-    'preserves legacy GPT Image 2 direct-call size %s for both modes',
-    async imageSize => {
-      await generateImage('A subject', { modelId: GPT_IMAGE_2_TEXT_TO_IMAGE_MODEL_ID, imageSize });
-      await generateImageEdit(editParams, { modelId: GPT_IMAGE_2_EDIT_MODEL_ID, imageSize });
-      const dimensions = imageSize.match(/^(\d+)x(\d+)$/);
-      for (const [, request] of vi.mocked(fal.subscribe).mock.calls) {
-        expect(request.input).toHaveProperty('image_size', dimensions ? { width: Number(dimensions[1]), height: Number(dimensions[2]) } : imageSize);
-        expect(request.input).not.toHaveProperty('num_images');
-      }
     },
   );
 
@@ -85,10 +59,10 @@ describe('resolved GPT image requests', () => {
     expect(fal.subscribe).toHaveBeenLastCalledWith(getGptImage25Endpoint(variant, 'edit'), expect.any(Object));
   });
 
-  it('rejects invalid GPT Image 2 sizes before uploads or provider calls', async () => {
-    const options = { modelId: GPT_IMAGE_2_EDIT_MODEL_ID, imageSize: 'bad' as FalImageSizeOption };
-    await expect(generateImage('A subject', options)).rejects.toThrow('supported GPT Image 2 image size');
-    await expect(generateImageEdit(editParams, options)).rejects.toThrow('supported GPT Image 2 image size');
+  it('rejects invalid GPT Image 2.5 sizes before uploads or provider calls', async () => {
+    const options = { modelId: GPT_IMAGE_25_MODEL_ID, imageSize: 'bad' as FalImageSizeOption };
+    await expect(generateImage('A subject', options)).rejects.toThrow('supported GPT Image 2.5 image size');
+    await expect(generateImageEdit(editParams, options)).rejects.toThrow('supported GPT Image 2.5 image size');
     expect(fal.storage.upload).not.toHaveBeenCalled();
     expect(fal.subscribe).not.toHaveBeenCalled();
   });

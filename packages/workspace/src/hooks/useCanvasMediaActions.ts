@@ -1,4 +1,4 @@
-import { type SvgDownloadFormat, cropCanvasImage } from '../services/imageOperations';
+import { type SvgDownloadFormat, cropCanvasImage, removeImageBackground, type BackgroundPlacement, type BackgroundResult } from '../services/imageOperations';
 import { isGifFile, isGifImage } from '../services/gifMedia';
 import { confirmRasterCopies, preservesOriginalImage } from '../services/stillImagePolicy';
 import { isSvgFile, isSvgImage, normalizeImageFile } from '../services/svgMedia';
@@ -12,15 +12,17 @@ import {
   type Point,
   Tool,
 } from '../types';
-import { getNaturalSize, loadMediaFromBlob, revokeVideoObjectUrl } from '../services/mediaService';
-import { loadAudioFromBlob, generateWaveformImage, revokeAudioObjectUrl } from '../services/audioService';
-import { removeBackground as removeFalBackground } from '../services/falService';
+import { getItemClipElement, loadCanvasAudio, loadCanvasVideo, releaseClipElement } from '../services/canvasMediaItems';
+import { getNaturalSize } from '../services/mediaService';
 import {
   CanvasMediaDownloadCancelledError,
   downloadCanvasMediaSelection,
   type CanvasMediaDownloadProgress,
 } from '../services/canvasMediaDownloadService';
+import { placeImagesAfterCanvasTail } from '../utils/canvasGeometry';
 import type { AppState, CommitOverrides } from './useCanvasHistory';
+import type { GenerationRunObserver } from './useGeneration';
+import type { UiMessage } from '../localization/uiMessage';
 
 type CropModeState = { imageId: string; rect: { x: number; y: number; width: number; height: number; }; };
 type TransformModeState = { imageId: string; };
@@ -33,26 +35,32 @@ type UseCanvasMediaActionsArgs = {
   hasSingleImageSelected: boolean;
   primaryImageId: string | null;
   selectedImageIds: string[];
+  getCanvasDocument: () => { version: number };
   setState: Dispatch<SetStateAction<AppState>>;
   setSelectedImageIds: (ids: string[]) => void;
   setReferenceImageIds: (ids: string[]) => void;
   setTool: (tool: Tool) => void;
-  setError: (message: string | null) => void;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setError: (message: UiMessage | null) => void;
+  setToastMessage: Dispatch<SetStateAction<UiMessage | null>>;
   setLiveImages: (images: CanvasImage[] | null) => void;
   // handleCommit can take overrides when a caller already has the next slices computed.
   handleCommit: (overrides?: CommitOverrides) => void;
 };
+
+export type PlaceUploads = (state: AppState, added: CanvasImage[]) => AppState;
 
 type UseCanvasMediaActionsResult = {
   cropMode: CropModeState | null;
   transformMode: TransformModeState | null;
   isRemovingBackground: boolean;
   downloadProgress: CanvasMediaDownloadProgress | null;
-  handleFilesDrop: (files: FileList, point: Point) => void;
+  handleFilesDrop: (files: ArrayLike<File>, point: Point, place?: PlaceUploads) => Promise<string[]>;
+  refuseLink: () => void;
   handleFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  handleDownload: () => void;
-  handleBackgroundRemoval: () => Promise<void>;
+  handleDownload: (itemIds?: readonly string[]) => void;
+  downloadItems: (ids: readonly string[]) => Promise<CanvasDownloadOutcome>;
+  handleBackgroundRemoval: (imageId?: string) => Promise<void>;
+  addWithoutBackground: (imageId: string, observer?: Pick<GenerationRunObserver, 'onPlaced' | 'onError'>) => Promise<void>;
   handleStartCrop: (imageId: string) => void;
   handleCropRectChange: (rect: { x: number; y: number; width: number; height: number; }) => void;
   handleConfirmCrop: () => Promise<void>;
@@ -64,6 +72,49 @@ type UseCanvasMediaActionsResult = {
 const isImageCanvasMedia = (img: CanvasImage | null | undefined): img is CanvasImage & { element: HTMLImageElement } =>
   !!img && img.mediaType === 'image';
 
+type UploadOutcome = { item: CanvasImage | null; message?: string };
+
+const UPLOAD_OFFSET = 20;
+const MAX_LISTED_UPLOADS = 3;
+
+const isSupportedUpload = (file: File): boolean => isSvgFile(file) || isGifFile(file) || /^(image|video|audio)\//.test(file.type);
+
+const readAsDataUrl = (file: File): Promise<string | null> => new Promise(resolve => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+  reader.onerror = () => resolve(null);
+  reader.readAsDataURL(file);
+});
+
+const decodeImageFile = async (file: File): Promise<HTMLImageElement | null> => {
+  const url = await readAsDataUrl(file);
+  if (url === null) return null;
+  return new Promise(resolve => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = url;
+  });
+};
+
+export type CanvasDownloadOutcome = {
+  status: 'done' | 'cancelled' | 'busy';
+  downloaded: number;
+  skipped: ReadonlyArray<{ id: string; fileName: string; message: string }>;
+};
+
+const describeDownload = (requested: number, { downloaded, skipped }: CanvasDownloadOutcome): UiMessage => {
+  const values = {
+    count: downloaded,
+    skipped: skipped.length,
+    names: skipped.slice(0, 3).map(item => item.fileName).join(', '),
+    more: skipped.length - 3,
+  };
+  const outcome = requested === 1 ? 'started' : downloaded === 1 ? 'one' : 'many';
+  if (skipped.length > 3) return { key: `media.download.${outcome}.skippedMore`, values };
+  return skipped.length > 0 ? { key: `media.download.${outcome}.skipped`, values } : { key: `media.download.${outcome}`, values };
+};
+
 export function useCanvasMediaActions({
   requestSvgExportFormat, cancelSvgExportFormat,
   images,
@@ -71,6 +122,7 @@ export function useCanvasMediaActions({
   hasSingleImageSelected,
   primaryImageId,
   selectedImageIds,
+  getCanvasDocument,
   setState,
   setSelectedImageIds,
   setReferenceImageIds,
@@ -103,11 +155,7 @@ export function useCanvasMediaActions({
     const pendingUploads = pendingUploadsRef.current;
     return () => {
       lifetime.abort();
-      pendingUploads.forEach(element => {
-        element.pause();
-        if (element instanceof HTMLVideoElement) revokeVideoObjectUrl(element);
-        else revokeAudioObjectUrl(element);
-      });
+      pendingUploads.forEach(releaseClipElement);
       pendingUploads.clear();
     };
   }, []);
@@ -118,232 +166,115 @@ export function useCanvasMediaActions({
     }); // Canvas history owns URLs only after the upload has reached committed state.
   }, [images]);
 
-  // Adds dropped/uploaded images, videos, and audio to the canvas and selects the last one placed.
-  const handleFilesDrop = useCallback((files: FileList, point: Point) => {
-    const lifetime = uploadLifetimeRef.current;
-    if (!lifetime || lifetime.signal.aborted) return;
-    const mediaFiles = Array.from(files).filter(file =>
-      isSvgFile(file) || isGifFile(file) || file.type.startsWith('image/') || file.type.startsWith('video/') || file.type.startsWith('audio/')
-    );
-    if (mediaFiles.length === 0) return;
-
-    let lastAddedMediaId: string | null = null;
-    const newMedia: CanvasImage[] = [];
-    let mediaProcessed = 0;
-
-    const processFile = async (file: File, index: number) => {
-      const isVideo = file.type.startsWith('video/');
-      const isAudio = file.type.startsWith('audio/');
-      let pendingMedia: HTMLVideoElement | HTMLAudioElement | undefined;
-      const discardFailedMedia = () => {
-        if (!pendingMedia) return;
-        pendingUploadsRef.current.delete(pendingMedia);
-        pendingMedia.pause();
-        if (pendingMedia instanceof HTMLVideoElement) revokeVideoObjectUrl(pendingMedia);
-        else revokeAudioObjectUrl(pendingMedia);
-      };
-
-      if (isVideo) {
-        // Handle video file
-        try {
-          const videoElement = await loadMediaFromBlob(file, 'video') as HTMLVideoElement;
-          pendingMedia = videoElement;
-          videoElement.pause();
-          if (lifetime.signal.aborted) { revokeVideoObjectUrl(videoElement); return; }
-          pendingUploadsRef.current.add(videoElement);
-          videoElement.currentTime = 0;
-          videoElement.loop = true;
-          videoElement.muted = true;
-          videoElement.playsInline = true;
-
-          const { naturalWidth, naturalHeight } = getNaturalSize(videoElement);
-          const displayWidth = naturalWidth || 640;
-          const displayHeight = naturalHeight || 360;
-
-          // Try to detect audio
-          const audioTrackInfo = (videoElement as unknown as { audioTracks?: { length?: number } }).audioTracks;
-          const audioTrackCount = typeof audioTrackInfo?.length === 'number' ? audioTrackInfo.length : 0;
-          const webkitAudioDecodedByteCount = (videoElement as unknown as { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount;
-          const hasAudio = Boolean(
-            (videoElement as unknown as { mozHasAudio?: boolean }).mozHasAudio ||
-            audioTrackCount > 0 ||
-            (typeof webkitAudioDecodedByteCount === 'number' && webkitAudioDecodedByteCount > 0)
-          );
-
-          const newCanvasVideo: CanvasImage = {
-            id: crypto.randomUUID(),
-            element: videoElement,
-            mediaType: 'video',
-            x: point.x - (displayWidth / 2) + (index * 20),
-            y: point.y - (displayHeight / 2) + (index * 20),
-            width: displayWidth,
-            height: displayHeight,
-            rotation: 0,
-            naturalWidth,
-            naturalHeight,
-            file: file,
-            isPlaying: false,
-            hasAudio,
-            metadata: { source: 'imported' },
-          };
-          newMedia.push(newCanvasVideo);
-          lastAddedMediaId = newCanvasVideo.id;
-        } catch (err) {
-          discardFailedMedia();
-          console.error('Failed to load video:', err);
-        }
-      } else if (isAudio) {
-        // Handle audio file
-        try {
-          const audioElement = await loadAudioFromBlob(file);
-          pendingMedia = audioElement;
-          if (lifetime.signal.aborted) { audioElement.pause(); revokeAudioObjectUrl(audioElement); return; }
-          pendingUploadsRef.current.add(audioElement);
-          const duration = audioElement.duration;
-
-          // Generate waveform image
-          const displayWidth = 400;
-          const displayHeight = 80;
-          const { dataUrl: waveformImageData } = await generateWaveformImage(
-            file,
-            displayWidth,
-            displayHeight
-          );
-
-          if (lifetime.signal.aborted) return;
-          // Create waveform image element for canvas rendering
-          const waveformImg = new Image();
-          await new Promise<void>((resolve, reject) => {
-            waveformImg.onload = () => resolve();
-            waveformImg.onerror = () => reject(new Error('Failed to load waveform image'));
-            waveformImg.src = waveformImageData;
-          });
-
-          if (lifetime.signal.aborted) return;
-          const newCanvasAudio: CanvasImage = {
-            id: crypto.randomUUID(),
-            element: waveformImg,
-            mediaType: 'audio',
-            x: point.x - (displayWidth / 2) + (index * 20),
-            y: point.y - (displayHeight / 2) + (index * 20),
-            width: displayWidth,
-            height: displayHeight,
-            rotation: 0,
-            naturalWidth: displayWidth,
-            naturalHeight: displayHeight,
-            file: file,
-            isPlaying: false,
-            hasAudio: true,
-            audioElement,
-            waveformImageData,
-            audioDuration: duration,
-            currentPlaybackTime: 0,
-            metadata: { source: 'imported' },
-          };
-          newMedia.push(newCanvasAudio);
-          lastAddedMediaId = newCanvasAudio.id;
-        } catch (err) {
-          discardFailedMedia();
-          console.error('Failed to load audio:', err);
-        }
-      } else {
-        // Handle image file
-        try {
-          file = await normalizeImageFile(file);
-          const reader = new FileReader();
-          await new Promise<void>((resolve) => {
-            reader.onload = (event) => {
-              if (lifetime.signal.aborted) { resolve(); return; }
-              const img = new Image();
-              img.onload = () => {
-                if (lifetime.signal.aborted) { resolve(); return; }
-                const { naturalWidth, naturalHeight } = getNaturalSize(img);
-                const displayWidth = img.width || naturalWidth;
-                const displayHeight = img.height || naturalHeight;
-                const newCanvasImage: CanvasImage = {
-                  id: crypto.randomUUID(),
-                  element: img,
-                  mediaType: 'image',
-                  x: point.x - (displayWidth / 2) + (index * 20),
-                  y: point.y - (displayHeight / 2) + (index * 20),
-                  width: displayWidth,
-                  height: displayHeight,
-                  rotation: 0,
-                  naturalWidth,
-                  naturalHeight,
-                  file: file,
-                  isPlaying: false,
-                  hasAudio: false,
-                  metadata: { source: 'imported' },
-                };
-                newMedia.push(newCanvasImage);
-                lastAddedMediaId = newCanvasImage.id;
-                resolve();
-              };
-              img.onerror = () => resolve();
-              img.src = event.target?.result as string;
-            };
-            reader.onerror = () => resolve();
-            reader.readAsDataURL(file);
-          });
-        } catch (error) {
-          setError(error instanceof Error ? error.message : 'Failed to import SVG.');
-        }
-      }
-
-      if (lifetime.signal.aborted) return;
-      mediaProcessed++;
-      if (mediaProcessed === mediaFiles.length) {
-        if (newMedia.length === 0 && mediaFiles.some(isSvgFile)) return;
-        setState(prevState => ({
-          ...prevState,
-          images: [...prevState.images, ...newMedia],
-          paths: [],
-        }));
-        setSelectedImageIds(lastAddedMediaId ? [lastAddedMediaId] : []);
-        setReferenceImageIds([]);
-        setTool(Tool.SELECTION);
-      }
+  const loadUploadedImage = useCallback(async (source: File): Promise<CanvasImage | null> => {
+    const file = await normalizeImageFile(source);
+    const element = await decodeImageFile(file);
+    if (!element) return null;
+    const { naturalWidth, naturalHeight } = getNaturalSize(element);
+    const width = element.width || naturalWidth;
+    const height = element.height || naturalHeight;
+    return {
+      id: crypto.randomUUID(), element, mediaType: 'image', x: 0, y: 0, width, height, rotation: 0, naturalWidth, naturalHeight,
+      file, isPlaying: false, hasAudio: false, metadata: { source: 'imported' },
     };
+  }, []);
 
-    mediaFiles.forEach((file, index) => {
-      processFile(file, index);
-    });
-  }, [setError, setReferenceImageIds, setSelectedImageIds, setState, setTool]);
+  const loadUpload = useCallback(async (file: File, signal: AbortSignal): Promise<UploadOutcome> => {
+    const isClip = file.type.startsWith('video/') || file.type.startsWith('audio/');
+    try {
+      if (!isClip) return { item: await loadUploadedImage(file) };
+      const item = await (file.type.startsWith('video/') ? loadCanvasVideo : loadCanvasAudio)(file, signal);
+      const element = getItemClipElement(item);
+      if (element && signal.aborted) releaseClipElement(element);
+      else if (element) pendingUploadsRef.current.add(element);
+      return { item };
+    } catch (error) {
+      if (signal.aborted) return { item: null };
+      if (isClip) console.error(`Failed to load ${file.type.startsWith('video/') ? 'video' : 'audio'}:`, error);
+      return { item: null, ...(!isClip && error instanceof Error ? { message: error.message } : {}) };
+    }
+  }, [loadUploadedImage]);
+
+  const reportSkippedUploads = useCallback((files: readonly File[], message?: string) => {
+    if (files.length === 0) return;
+    if (files.length === 1 && message) {
+      setError(message);
+      return;
+    }
+    const names = files.slice(0, MAX_LISTED_UPLOADS).map(({ name }) => name).join(', ');
+    const more = files.length - MAX_LISTED_UPLOADS;
+    setError(more > 0 ? { key: 'media.upload.skippedMore', values: { names, more } } : { key: 'media.upload.skipped', values: { names } });
+  }, [setError]);
+  const refuseLink = useCallback(() => setError({ key: 'media.upload.link' }), [setError]);
+
+  const handleFilesDrop = useCallback(async (files: ArrayLike<File>, point: Point, place?: PlaceUploads): Promise<string[]> => {
+    const signal = uploadLifetimeRef.current?.signal;
+    if (!signal || signal.aborted) return [];
+    const { version } = getCanvasDocument();
+    const offered = Array.from(files);
+    const supported = offered.filter(isSupportedUpload);
+    const outcomes = await Promise.all(supported.map(file => loadUpload(file, signal)));
+    if (signal.aborted) return [];
+    if (getCanvasDocument().version !== version) {
+      outcomes.forEach(({ item }) => {
+        const element = item && getItemClipElement(item);
+        if (!element) return;
+        pendingUploadsRef.current.delete(element);
+        releaseClipElement(element);
+      });
+      return [];
+    }
+    const loaded = new Set(supported.filter((_file, index) => outcomes[index].item));
+    reportSkippedUploads(offered.filter(file => !loaded.has(file)), outcomes.find(({ message }) => message)?.message);
+    const added = outcomes.flatMap(({ item }, index) => (item ? [{
+      ...item, x: point.x - item.width / 2 + index * UPLOAD_OFFSET, y: point.y - item.height / 2 + index * UPLOAD_OFFSET,
+    }] : []));
+    const last = added.at(-1);
+    if (!last) return [];
+    setState(previous => (place ? place(previous, added) : { ...previous, images: [...previous.images, ...added], paths: [] }));
+    setSelectedImageIds([last.id]);
+    setReferenceImageIds([]);
+    if (!place) setTool(Tool.SELECTION);
+    return added.map(({ id }) => id);
+  }, [getCanvasDocument, loadUpload, reportSkippedUploads, setReferenceImageIds, setSelectedImageIds, setState, setTool]);
 
   const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
       const centerPoint: Point = { x: getWorkspaceSize().width / 2, y: getWorkspaceSize().height / 2 };
-      handleFilesDrop(files, centerPoint);
+      void handleFilesDrop([...files], centerPoint);
     }
     e.target.value = '';
   }, [handleFilesDrop]);
 
-  const handleDownload = useCallback(async () => {
-    if (selectedImageIds.length === 0 || isDownloadingRef.current) return;
+  const downloadItems = useCallback(async (ids: readonly string[]): Promise<CanvasDownloadOutcome> => {
+    if (isDownloadingRef.current) return { status: 'busy', downloaded: 0, skipped: [] };
     const imageById = new Map(images.map(image => [image.id, image]));
-    const selectedMedia = selectedImageIds.flatMap(id => {
-      const image = imageById.get(id);
-      return image ? [image] : [];
-    });
-    if (selectedMedia.length === 0) return;
+    const media = ids.flatMap(id => imageById.get(id) ?? []);
+    if (media.length === 0) return { status: 'done', downloaded: 0, skipped: [] };
     isDownloadingRef.current = true;
     try {
+      const svgFormat = media.some(isSvgImage) && requestSvgExportFormat ? await requestSvgExportFormat() : undefined;
+      if (svgFormat === null) return { status: 'cancelled', downloaded: 0, skipped: [] };
+      const result = await downloadCanvasMediaSelection(media, setDownloadProgress, { svgFormat });
+      return { status: 'done', downloaded: result.downloadedCount, skipped: result.skipped };
+    } catch (error) {
+      if (error instanceof CanvasMediaDownloadCancelledError) return { status: 'cancelled', downloaded: 0, skipped: [] };
+      throw error;
+    } finally {
+      isDownloadingRef.current = false;
+      setDownloadProgress(null);
+    }
+  }, [images, requestSvgExportFormat]);
+
+  const handleDownload = useCallback(async (itemIds: readonly string[] = selectedImageIds) => {
+    const selectedCount = itemIds.filter(id => images.some(image => image.id === id)).length;
+    if (selectedCount === 0 || isDownloadingRef.current) return;
+    try {
       setError(null);
-      const svgFormat = selectedMedia.some(isSvgImage) && requestSvgExportFormat ? await requestSvgExportFormat() : undefined;
-      if (svgFormat === null) return;
-      const result = await downloadCanvasMediaSelection(selectedMedia, setDownloadProgress, { svgFormat });
-      const skippedNames = result.skipped.slice(0, 3).map(item => item.fileName).join(', ');
-      const skippedSuffix = result.skipped.length > 3 ? `, +${result.skipped.length - 3} more` : '';
-      const successMessage = selectedMedia.length === 1
-        ? 'Download started'
-        : result.downloadedCount === 1
-          ? 'Downloaded 1 selected item'
-          : `Downloaded ${result.downloadedCount} selected items as ZIP`;
-      const toastMessage = result.skipped.length > 0
-        ? `${successMessage}; skipped ${result.skipped.length}: ${skippedNames}${skippedSuffix}`
-        : successMessage;
+      const result = await downloadItems(itemIds);
+      if (result.status !== 'done') return;
+      const toastMessage = describeDownload(selectedCount, result);
       const downloadToastId = ++downloadToastIdRef.current;
       setToastMessage(toastMessage);
       setTimeout(() => {
@@ -351,65 +282,70 @@ export function useCanvasMediaActions({
         setToastMessage(currentMessage => currentMessage === toastMessage ? null : currentMessage);
       }, 3000);
     } catch (error) {
-      if (error instanceof CanvasMediaDownloadCancelledError) return;
-      setError(error instanceof Error ? error.message : 'No downloadable source found for this item.');
-    } finally {
-      isDownloadingRef.current = false;
-      setDownloadProgress(null);
+      setError(error instanceof Error ? error.message : { key: 'media.downloadNoSource' });
     }
-  }, [images, requestSvgExportFormat, selectedImageIds, setError, setToastMessage]);
+  }, [downloadItems, images, selectedImageIds, setError, setToastMessage]);
 
-  const handleBackgroundRemoval = useCallback(async () => {
-    if (backgroundPendingRef.current) return;
-    if (!hasSingleImageSelected || !primaryImageId) {
-      setError('Select an image to remove its background.');
-      return;
-    }
-    const targetImage = displayedImages.find(img => img.id === primaryImageId);
-    if (!targetImage || !isImageCanvasMedia(targetImage)) {
-      setError('Background removal is only available for images.');
-      return;
-    }
-
+  const removeBackgroundOnce = useCallback(async (
+    source: CanvasImage, placement: BackgroundPlacement, place: (result: BackgroundResult) => void,
+  ): Promise<UiMessage | undefined> => {
     const lifetime = uploadLifetimeRef.current;
-    if (!lifetime || lifetime.signal.aborted || !confirmRasterCopies([targetImage], 'Remove background')) return;
-    handleCommit();
+    if (backgroundPendingRef.current) return { key: 'media.backgroundBusy' };
+    if (!lifetime || lifetime.signal.aborted) return undefined;
     backgroundPendingRef.current = true;
+    setIsRemovingBackground(true);
     try {
-      setIsRemovingBackground(true);
-      const { imageBase64 } = await removeFalBackground(targetImage.element);
-      const dataUrl = `data:image/png;base64,${imageBase64}`;
-      const blob = await (await fetch(dataUrl)).blob();
-      const element = await loadMediaFromBlob(blob, 'image');
-      const { naturalWidth, naturalHeight } = getNaturalSize(element);
-      const fileNameBase = targetImage.file?.name?.replace(/\.[^.]+$/, '') || 'image';
-      const updatedFile = new File([blob], `${fileNameBase}-nobg.png`, { type: blob.type || targetImage.file.type || 'image/png' });
-      const width = element.width || naturalWidth;
-      const height = element.height || naturalHeight;
-
-      if (lifetime.signal.aborted || !committedImagesRef.current.some(image => image.id === targetImage.id && image.file === targetImage.file)) return;
-      const derived = { ...targetImage, element, width, height, naturalWidth, naturalHeight, file: updatedFile,
-        metadata: { ...targetImage.metadata, source: 'derived' as const } };
-      if (preservesOriginalImage(targetImage)) {
-        const result = { ...derived, id: crypto.randomUUID(), x: targetImage.x + targetImage.width + 32, y: targetImage.y };
-        setState(prev => prev.images.some(image => image.id === targetImage.id && image.file === targetImage.file)
-          ? { ...prev, images: [...prev.images, result] } : prev);
-      } else {
-        setState(prev => ({ ...prev, images: prev.images.map(image => image.id === targetImage.id ? derived : image) }));
-      }
-      setLiveImages(null);
-      setError(null);
-      setToastMessage('Background removed');
-      setTimeout(() => setToastMessage(null), 2000);
-    } catch (err) {
-      console.error(err);
-      const message = err instanceof Error ? err.message : 'Failed to remove background.';
-      setError(message);
+      const result = await removeImageBackground(source, placement);
+      if (!lifetime.signal.aborted) place(result);
+      return undefined;
+    } catch (error) {
+      console.error(error);
+      return error instanceof Error ? error.message : { key: 'media.backgroundFailed' };
     } finally {
       backgroundPendingRef.current = false;
       setIsRemovingBackground(false);
     }
-  }, [displayedImages, handleCommit, hasSingleImageSelected, primaryImageId, setError, setLiveImages, setState, setToastMessage]);
+  }, []);
+
+  const handleBackgroundRemoval = useCallback(async (imageId?: string) => {
+    if (backgroundPendingRef.current) return;
+    const targetId = imageId ?? (hasSingleImageSelected ? primaryImageId : null);
+    if (!targetId) {
+      setError({ key: 'media.backgroundSelect' });
+      return;
+    }
+    const targetImage = displayedImages.find(img => img.id === targetId);
+    if (!targetImage || !isImageCanvasMedia(targetImage)) {
+      setError({ key: 'media.backgroundImagesOnly' });
+      return;
+    }
+    if (!uploadLifetimeRef.current || uploadLifetimeRef.current.signal.aborted || !confirmRasterCopies([targetImage], 'Remove background')) return;
+    handleCommit();
+    const isTarget = (image: CanvasImage) => image.id === targetImage.id && image.file === targetImage.file;
+    const failure = await removeBackgroundOnce(targetImage, 'replace', ({ image: result, asCopy }) => {
+      if (!committedImagesRef.current.some(isTarget)) return;
+      if (asCopy) setState(prev => prev.images.some(isTarget) ? { ...prev, images: [...prev.images, result] } : prev);
+      else setState(prev => ({ ...prev, images: prev.images.map(image => image.id === targetImage.id ? result : image) }));
+      setLiveImages(null);
+      setError(null);
+      setToastMessage({ key: 'media.backgroundRemoved' });
+      setTimeout(() => setToastMessage(null), 2000);
+    });
+    if (failure) setError(failure);
+  }, [displayedImages, handleCommit, hasSingleImageSelected, primaryImageId, removeBackgroundOnce, setError, setLiveImages, setState, setToastMessage]);
+
+  const addWithoutBackground = useCallback(async (imageId: string, observer?: Pick<GenerationRunObserver, 'onPlaced' | 'onError'>) => {
+    const source = committedImagesRef.current.find(image => image.id === imageId);
+    if (!source) return;
+    const failure = await removeBackgroundOnce(source, 'add', ({ image }) => {
+      setState(prev => {
+        const anchor = prev.images.some(({ id }) => id === source.id) ? { x: image.x, y: image.y } : undefined;
+        return { ...prev, images: [...prev.images, ...placeImagesAfterCanvasTail(prev.images, [image], anchor)] };
+      });
+      observer?.onPlaced?.({ mediaIds: [image.id], mediaType: 'image' });
+    });
+    if (failure) observer?.onError?.(failure);
+  }, [removeBackgroundOnce, setState]);
 
   const handleStartCrop = useCallback((imageId: string) => {
     const targetImage = displayedImages.find(img => img.id === imageId);
@@ -489,9 +425,12 @@ export function useCanvasMediaActions({
     isRemovingBackground,
     downloadProgress,
     handleFilesDrop,
+    refuseLink,
     handleFileChange,
     handleDownload,
+    downloadItems,
     handleBackgroundRemoval,
+    addWithoutBackground,
     handleStartCrop,
     handleCropRectChange,
     handleConfirmCrop,

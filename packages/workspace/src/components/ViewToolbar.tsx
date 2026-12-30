@@ -1,6 +1,6 @@
 import { useLocale } from '../localization/LocaleProvider';
 import React from 'react';
-import { MetadataIcon, ZoomToFitIcon, BlindTestIcon } from './Icons';
+import { MetadataIcon, ZoomToFitIcon, BlindTestIcon, MapIcon } from './Icons';
 import { Tooltip } from './Tooltip';
 import { KEYBOARD_SHORTCUT_LABELS } from '../utils/keyboardShortcutLabels';
 import { FLOATING_EDGE_CONTROL_BOTTOM_OFFSET, FLOATING_EDGE_CONTROL_SIDE_OFFSET } from '../utils/promptBarFooterLayout';
@@ -13,6 +13,8 @@ interface ViewToolbarProps {
   blindTestEnabled: boolean;
   openSourceAliasEnabled: boolean;
   onToggleBlindTest: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  isMapOpen: boolean;
+  onToggleMap: () => void;
 }
 
 export const ViewToolbar: React.FC<ViewToolbarProps> = ({
@@ -23,6 +25,8 @@ export const ViewToolbar: React.FC<ViewToolbarProps> = ({
   blindTestEnabled,
   openSourceAliasEnabled,
   onToggleBlindTest,
+  isMapOpen,
+  onToggleMap,
 }) => {
   const { t } = useLocale();
   // Lightweight view controls separate from the main tool palette.
@@ -39,6 +43,7 @@ export const ViewToolbar: React.FC<ViewToolbarProps> = ({
       ? t('view.disableAlias')
       : t('view.enableBlind');
   const metadataTitle = metadataVisible ? t('view.hideMetadata') : t('view.showMetadata');
+  const mapTitle = t(isMapOpen ? 'view.map.hide' : 'view.map.show');
 
   return (
     <div
@@ -77,6 +82,18 @@ export const ViewToolbar: React.FC<ViewToolbarProps> = ({
           className="p-2 rounded-md border-none outline-none focus:outline-none focus:ring-0 shadow-none transition-colors duration-200 bg-gray-700 hover:bg-gray-600 text-white disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <ZoomToFitIcon className="w-5 h-5" />
+        </button>
+      </Tooltip>
+      <Tooltip label={mapTitle} placement="top">
+        <button
+          type="button"
+          onClick={onToggleMap}
+          disabled={disabled}
+          aria-label={mapTitle}
+          aria-pressed={isMapOpen}
+          className={`p-2 rounded-md border-none outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70 shadow-none transition-colors duration-200 text-white disabled:opacity-50 disabled:cursor-not-allowed ${isMapOpen ? 'bg-blue-500 hover:bg-blue-400' : 'bg-gray-700 hover:bg-gray-600'}`}
+        >
+          <MapIcon className="w-5 h-5" />
         </button>
       </Tooltip>
     </div>

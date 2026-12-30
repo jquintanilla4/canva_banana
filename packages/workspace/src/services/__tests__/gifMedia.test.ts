@@ -9,10 +9,11 @@ import { prepareGeneratedImage } from '../mediaService';
 import { exportCanvasImage } from '../imageOperations';
 import { buildSnapshotBinaryFromState, restoreSnapshotFromFile, snapshotBinaryToBlob, type SnapshotMetaState } from '../snapshotService';
 import { downloadCanvasMediaSelection } from '../canvasMediaDownloadService';
+import { EMPTY_NODE_GRAPH } from '../nodeGraph/types';
 
 const source = new Uint8Array(readFileSync('src/services/__tests__/fixtures/blink.gif'));
 const file = () => new File([source], 'blink.gif', { type: 'image/gif' });
-const image = (): CanvasImage => ({ id: 'gif', element: document.createElement('img'), file: file(), mediaType: 'image', x: 20, y: 30, width: 100, height: 50, naturalWidth: 64, naturalHeight: 48, rotation: 0.5 });
+const image = (): CanvasImage => ({ id: 'gif', element: document.createElement('img'), file: file(), mediaType: 'image', x: 20, y: 30, width: 100, height: 50, naturalWidth: 64, naturalHeight: 48, rotation: 0.5, addedAt: 1_700_000_000_000 });
 beforeEach(() => {
   vi.stubGlobal('Image', class {
     onload?: () => void;
@@ -61,10 +62,10 @@ describe('original GIF sources', () => {
     expect(current.file.type).toBe('image/gif');
     expect(convert).not.toHaveBeenCalled();
     for (let round = 0; round < 2; round += 1) {
-      const binary = await buildSnapshotBinaryFromState({ images: [current], notes: [], paths: [], videoPromptAreas: [], videoPromptBars: [], meta: {} as SnapshotMetaState });
+      const binary = await buildSnapshotBinaryFromState({ images: [current], notes: [], paths: [], nodeGraph: EMPTY_NODE_GRAPH, meta: {} as SnapshotMetaState });
       const restored = await restoreSnapshotFromFile(new File([snapshotBinaryToBlob(binary)], 'animation.bcsnap'), { brushSize: 20, eraserSize: 20, brushColor: '#000' });
       current = restored.images[0];
-      expect(current).toMatchObject({ x: 20, y: 30, width: 100, height: 50, rotation: 0.5 });
+      expect(current).toMatchObject({ x: 20, y: 30, width: 100, height: 50, rotation: 0.5, addedAt: 1_700_000_000_000 });
       expect(current.file.type).toBe('image/gif');
       expect(new Uint8Array(await readBlobBytes(current.file))).toEqual(source);
     }
@@ -83,6 +84,6 @@ describe('original GIF sources', () => {
   });
 
   it('refuses preview substitution for an unreadable GIF source', async () => {
-    await expect(buildSnapshotBinaryFromState({ images: [image()], notes: [], paths: [], videoPromptAreas: [], videoPromptBars: [], meta: {} as SnapshotMetaState }, { fallbackMediaIds: new Set(['gif']) })).rejects.toThrow('GIF cannot be replaced by a preview');
+    await expect(buildSnapshotBinaryFromState({ images: [image()], notes: [], paths: [], nodeGraph: EMPTY_NODE_GRAPH, meta: {} as SnapshotMetaState }, { fallbackMediaIds: new Set(['gif']) })).rejects.toThrow('GIF cannot be replaced by a preview');
   });
 });

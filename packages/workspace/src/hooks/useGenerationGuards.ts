@@ -1,21 +1,35 @@
 import { getSeedance2VolcengineModelCapabilities } from '../services/volcengineModels';
-import { englishMessage } from '../localization/uiMessage';
+import { englishMessage, renderUiMessage } from '../localization/uiMessage';
 import type { Translate } from '../../../localization/index.mjs';
 import { getSeedream55ModelProvider } from '../services/seedream55Config';
 import { isGptImage26Model } from '../services/gptImage26Config';
 import { isTokenHubNanoBananaModel } from '../services/tokenHubNanoBananaConfig';
-import { Tool, type Seedance2Variant, type Seedance2VolcengineModel } from '../types';
+import {
+  evaluateNanoBanana3Guards,
+  isNanoBanana3Model,
+  resolveNanoBanana3Settings,
+  type NanoBanana3Settings,
+  type NanoBanana3SourceSize,
+} from '../services/nanoBanana3Config';
+import {
+  Tool,
+  type Ideogram46ContextWindow,
+  type Ideogram46ContextWindowBox,
+  type Ideogram46EditPrecision,
+  type ImageDimensions,
+  type Seedance2Variant,
+  type Seedance2VolcengineModel,
+} from '../types';
 import type { Flux3InputKind } from '../utils/flux3';
 import type { UseFalSettingsResult } from './useFalSettings';
 import type { ModelUiCapabilities } from '../services/modelCapabilities';
 import {
   FLUX_3_TEXT_TO_IMAGE_MODEL_ID,
   GROK_IMAGINE_IMAGE_MODEL_ID,
-  isGptImage2EditModelId,
   isGptImage25Model,
-  isIdeogram45Model,
+  isIdeogram46Model,
   isNanoBananaEditModelId,
-  isSeedreamModelId,
+  validateIdeogram46ContextWindowBox,
 } from '../services/modelConfig';
 import {
   getFalModelLabel,
@@ -44,6 +58,8 @@ import {
 import { getJimengMultiframeDisabledReason } from '../utils/jimengMultiframe';
 import { type getHappyWanInputConflict, HAPPY_WAN_PLACEHOLDERS, isHappyWanVideoModel, type HappyWanSettings } from '../services/happyWanConfig';
 import { isKlingV4VideoModel } from '../services/klingV4Config';
+import { isKlingV45PromptWithinLimit, isKlingV45VideoModel } from '../services/klingV45Config';
+import { isMuseVideo2Model } from '../services/museVideo2Config';
 import {
   SEEDANCE25_REFERENCE_AUDIO_LIMIT,
   SEEDANCE25_REFERENCE_IMAGE_LIMIT,
@@ -60,9 +76,8 @@ type Args = {
   hasSourceAudio: boolean;
   isVideoMode: boolean;
   isUpscaleModel: boolean;
-  isSeedreamModel: boolean;
   isNanoBananaModel: boolean;
-  isGptImage2Model?: boolean;
+  isGptImageModel?: boolean;
   isGrokModel: boolean; // Grok text-to-image flag.
   isGrokImagineVideoModel: boolean;
   isKlingVideoModel: boolean;
@@ -79,6 +94,7 @@ type Args = {
   happyWanAction?: HappyWanSettings['action'];
   happyWanInputConflict?: ReturnType<typeof getHappyWanInputConflict>;
   klingV4Variant?: 'generate' | 'edit';
+  museVideo2Variant?: 'generate' | 'continue';
   isSeedance2VideoModel: boolean;
   seedance2Variant: Seedance2Variant;
   seedance2ReferenceAssetCount: number;
@@ -93,10 +109,20 @@ type Args = {
   falModelId: string;
   falNumImages: number;
   activePrimaryImage: unknown;
+  hasVideoLastFrameImage?: boolean;
   primarySelectionMediaType: 'image' | 'video' | 'audio' | null;
   hasSelectedStillImage: boolean;
   selectedMediaCount: number;
   selectedStillImageCount: number;
+  ideogram46EditPrecision?: Ideogram46EditPrecision;
+  ideogram46ContextWindow?: Ideogram46ContextWindow;
+  ideogram46ContextWindowBox?: Ideogram46ContextWindowBox;
+  ideogram46HasMask?: boolean;
+  ideogram46SourceDimensions?: ImageDimensions;
+  nanoBanana3?: NanoBanana3Settings;
+  nanoBanana3HasStrokes?: boolean;
+  nanoBanana3StillInputs?: readonly NanoBanana3SourceSize[];
+  nanoBanana3ReferenceImageCount?: number;
 };
 
 export type GenerationGuardsArgs = Args;
@@ -116,10 +142,15 @@ type BuildGenerationGuardArgsParams = {
   taggedReferenceImageCount: number;
   taggedReferenceVideoCount: number;
   activePrimaryImage: unknown;
+  hasVideoLastFrameImage?: boolean;
   primarySelectionMediaType: 'image' | 'video' | 'audio' | null;
   hasSelectedStillImage: boolean;
   selectedMediaCount: number;
   selectedStillImageCount: number;
+  ideogram46HasMask?: boolean;
+  ideogram46SourceDimensions?: ImageDimensions;
+  nanoBanana3HasStrokes?: boolean;
+  nanoBanana3StillInputs?: readonly NanoBanana3SourceSize[];
 };
 
 // Assembles the guards' argument bag from live settings plus the capability
@@ -140,10 +171,15 @@ export const buildGenerationGuardArgs = ({
   taggedReferenceImageCount,
   taggedReferenceVideoCount,
   activePrimaryImage,
+  hasVideoLastFrameImage,
   primarySelectionMediaType,
   hasSelectedStillImage,
   selectedMediaCount,
   selectedStillImageCount,
+  ideogram46HasMask,
+  ideogram46SourceDimensions,
+  nanoBanana3HasStrokes,
+  nanoBanana3StillInputs,
 }: BuildGenerationGuardArgsParams): GenerationGuardsArgs => ({
   apiProvider,
   appMode,
@@ -154,9 +190,8 @@ export const buildGenerationGuardArgs = ({
   hasSourceAudio,
   isVideoMode: fal.isVideoMode,
   isUpscaleModel: fal.isUpscaleModel,
-  isSeedreamModel: !fal.isVideoMode && isSeedreamModelId(fal.falModelId),
   isNanoBananaModel: !fal.isVideoMode && isNanoBananaEditModelId(fal.falModelId),
-  isGptImage2Model: !fal.isVideoMode && (isGptImage2EditModelId(fal.falModelId) || isGptImage25Model(fal.falModelId) || isGptImage26Model(fal.falModelId)),
+  isGptImageModel: !fal.isVideoMode && (isGptImage25Model(fal.falModelId) || isGptImage26Model(fal.falModelId)),
   isGrokModel: !fal.isVideoMode && fal.falModelId === GROK_IMAGINE_IMAGE_MODEL_ID, // Grok text-to-image.
   isGrokImagineVideoModel: fal.isGrokImagineVideoModel,
   isKlingVideoModel: fal.isKlingVideoModel,
@@ -172,6 +207,7 @@ export const buildGenerationGuardArgs = ({
   miniMaxH3ReferenceAssetCount: capabilities.selection.miniMaxH3ReferenceMode ? seedance2ReferenceAssetCount : 0,
   happyWanAction: capabilities.selection.happyWanAction,
   klingV4Variant: fal.klingV4Variant,
+  museVideo2Variant: fal.museVideo2Variant,
   isSeedance2VideoModel: fal.isSeedance2VideoModel,
   seedance2Variant: fal.seedance2Variant,
   seedance2ReferenceAssetCount,
@@ -186,15 +222,26 @@ export const buildGenerationGuardArgs = ({
   falModelId: fal.falModelId,
   falNumImages: fal.falNumImages,
   activePrimaryImage,
+  hasVideoLastFrameImage,
   primarySelectionMediaType,
   hasSelectedStillImage,
   selectedMediaCount,
   selectedStillImageCount,
+  ideogram46EditPrecision: fal.ideogram46EditPrecision,
+  ideogram46ContextWindow: fal.ideogram46ContextWindow,
+  ideogram46ContextWindowBox: fal.ideogram46ContextWindowBox,
+  ideogram46HasMask,
+  ideogram46SourceDimensions,
+  nanoBanana3: fal.nanoBanana3,
+  nanoBanana3HasStrokes,
+  nanoBanana3StillInputs,
+  nanoBanana3ReferenceImageCount: taggedReferenceImageCount,
 });
 
 export type GenerationGuardsResult = {
   submitDisabled: boolean;
   submitDisabledReason: string | null;
+  generationBlockedReason: string | null;
   promptPlaceholderText: string;
   disablePromptInput: boolean;
   shouldValidateFalOptions: boolean;
@@ -213,9 +260,8 @@ export function useGenerationGuards({
   hasSourceAudio,
   isVideoMode,
   isUpscaleModel,
-  isSeedreamModel,
   isNanoBananaModel,
-  isGptImage2Model = false,
+  isGptImageModel = false,
   isGrokModel, // Grok text-to-image flag.
   isGrokImagineVideoModel,
   isKlingVideoModel,
@@ -232,6 +278,7 @@ export function useGenerationGuards({
   happyWanAction = 'generate',
   happyWanInputConflict,
   klingV4Variant = 'generate',
+  museVideo2Variant = 'generate',
   isSeedance2VideoModel,
   seedance2Variant,
   seedance2ReferenceAssetCount,
@@ -246,23 +293,35 @@ export function useGenerationGuards({
   falModelId,
   falNumImages,
   activePrimaryImage,
+  hasVideoLastFrameImage = false,
   primarySelectionMediaType,
   hasSelectedStillImage,
   selectedMediaCount,
   selectedStillImageCount,
+  ideogram46EditPrecision,
+  ideogram46ContextWindow,
+  ideogram46ContextWindowBox,
+  ideogram46HasMask = false,
+  ideogram46SourceDimensions,
+  nanoBanana3,
+  nanoBanana3HasStrokes = false,
+  nanoBanana3StillInputs,
+  nanoBanana3ReferenceImageCount = 0,
 }: Args, t: Translate = englishMessage): GenerationGuardsResult {
   const isKlingO3VideoInputMode = isKlingO3EditMode;
   const isHappyWan = isVideoMode && isHappyWanVideoModel(falModelId);
   const happyWanUsesSource = isHappyWan && happyWanAction !== 'generate';
   const isKlingV4 = isVideoMode && isKlingV4VideoModel(falModelId);
+  const isKlingV45 = isVideoMode && isKlingV45VideoModel(falModelId);
   const isKlingV4EditMode = isKlingV4 && klingV4Variant === 'edit';
+  const isMuseVideo2 = isVideoMode && isMuseVideo2Model(falModelId);
+  const isMuseVideo2ContinueMode = isMuseVideo2 && museVideo2Variant === 'continue';
   const isWanVisionEnhancerVideoModel = isVideoMode && falModelId === WAN_VISION_ENHANCER_MODEL_ID;
   const isWanAnimateVideoModel = isVideoMode && falModelId === WAN_ANIMATE_MODEL_ID;
   const isFlux3ExtendMode = isVideoMode && isFlux3VideoModel && flux3InputKind === 'source-video';
   const isScailVideoModel = isVideoMode && falModelId === SCAIL_VIDEO_MODEL_ID;
   const isLipsyncVideoModel = isVideoMode && falModelId === SYNC_LIPSYNC_MODEL_ID;
   const isHeygenV3LipsyncVideoModel = isVideoMode && falModelId === HEYGEN_V3_LIPSYNC_MODEL_ID;
-  const isInfinitalkVideoModel = isVideoMode && falModelId === INFINITALK_VIDEO_MODEL_ID;
   const isWan27VideoModel = isVideoMode && falModelId === WAN_27_VIDEO_MODEL_ID;
   const isKlingV3SmartVideoModel = isVideoMode && (isKlingV3VideoModel || falModelId === KLING_V3_VIDEO_MODEL_ID);
   const isJimengMultiframeVideoModel = isVideoMode && falModelId === JIMENG_MULTIFRAME_VIDEO_MODEL_ID;
@@ -284,10 +343,11 @@ export function useGenerationGuards({
   ); // Dreamina multimodal prompts are optional for both supported Seedance families.
   const isMiniMaxH3ReferenceMode = isMiniMaxH3VideoModel && miniMaxH3Variant === 'reference';
   const isWanVideoInputMode = isWanVisionEnhancerVideoModel || isWanAnimateVideoModel;
-  const isAudioInputMode = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel || isInfinitalkVideoModel;
+  const isAudioInputMode = isLipsyncVideoModel || isHeygenV3LipsyncVideoModel;
   const isFalVideoInputMode = isWanVideoInputMode
     || happyWanUsesSource
     || isKlingV4EditMode
+    || isMuseVideo2ContinueMode
     || isAudioInputMode
     || isKlingV3ControlVideoModel
     || isVeo31ExtendMode
@@ -339,6 +399,15 @@ export function useGenerationGuards({
     && isKlingV3SmartVideoModel
     && primarySelectionMediaType !== null
     && !hasPrimaryImage;
+  const hasKlingV45UnsupportedSelection = apiProvider === 'fal'
+    && isVideoMode
+    && isKlingV45
+    && primarySelectionMediaType !== null
+    && !hasPrimaryImage;
+  const klingV45PromptTooLong = apiProvider === 'fal'
+    && isVideoMode
+    && isKlingV45
+    && !isKlingV45PromptWithinLimit(prompt);
   // Central place for prompt bar UX rules (disable states, placeholders) based on model/tool constraints.
   return (() => {
     const usingFal = apiProvider === 'fal';
@@ -354,11 +423,42 @@ export function useGenerationGuards({
       (isVideoInputMode && hasSourceVideo) || isGrokImagineVideoEditMode
     ));
     const isSeedream55 = usingFal && !isVideoMode && Boolean(getSeedream55ModelProvider(falModelId));
+    const isNanoBanana3 = usingFal && !isVideoMode && isNanoBanana3Model(falModelId);
+    const nb3Settings = isNanoBanana3 ? resolveNanoBanana3Settings(nanoBanana3) : undefined;
     const promptEmpty = prompt.trim().length === 0;
+    const isIdeogram46 = usingFal && !isVideoMode && isIdeogram46Model(falModelId);
     const shouldValidateFalOptions = usingFal
       && !isVideoMode
-      && (isSeedreamModel || isNanoBananaModel || isGrokModel || isGptImage2Model || isIdeogram45Model(falModelId)
+      && (isNanoBananaModel || (isNanoBanana3 && nb3Settings?.mode === 'create') || isGrokModel || isGptImageModel || isIdeogram46
         || isTokenHubNanoBananaModel(falModelId) || isSeedream55);
+    const nb3Guard = nb3Settings
+      ? evaluateNanoBanana3Guards({
+          settings: nb3Settings,
+          appMode,
+          prompt,
+          stillInputs: nanoBanana3StillInputs ?? [],
+          selectedStillImageCount,
+          hasPrimaryImage,
+          hasSourceVideo,
+          hasStrokes: nanoBanana3HasStrokes,
+          selectedMediaCount,
+          referenceImageCount: nanoBanana3ReferenceImageCount,
+          uniqueStillImageCount: nanoBanana3StillInputs?.length ?? selectedStillImageCount,
+          shortcut: t('prompt.generateShortcut'),
+        })
+      : null;
+    const nanoBanana3ValidationError = nb3Guard?.error ? renderUiMessage(nb3Guard.error, t) : null;
+    const ideogram46ValidationError = (() => {
+      if (!isIdeogram46 || isTextToImage || ideogram46EditPrecision !== 'high') return null;
+      if (ideogram46ContextWindow === 'auto' && !ideogram46HasMask) {
+        return t('model.status.ideogramAutoContextRequiresMask');
+      }
+      if (ideogram46ContextWindow === 'box') {
+        const boxCheck = validateIdeogram46ContextWindowBox(ideogram46ContextWindowBox, ideogram46SourceDimensions);
+        if (boxCheck.valid === false) return t(boxCheck.reasonKey);
+      }
+      return null;
+    })();
     const falNumImageMax = getFalNumImageMaxForModel(falModelId); // Read output cap from active model.
     const isNumImagesInvalid =
       !Number.isFinite(falNumImages) ||
@@ -370,22 +470,28 @@ export function useGenerationGuards({
       : null;
     const isWanPromptOptional = usingFal && (isWanVideoInputMode || (isWan27VideoModel && !isWan27ReferenceMode && !isWan27EditMode && hasPrimaryImage));
     const isKlingV3ControlPromptOptional = usingFal && isKlingV3ControlVideoModel; // Kling Control v3 prompt is optional.
-    const isLipsyncPromptOptional = usingFal && (isLipsyncVideoModel || isHeygenV3LipsyncVideoModel);
-    const requiresPrompt = !(usingFal && (isUpscaleModel || isWanPromptOptional || isKlingV3ControlPromptOptional || isLipsyncPromptOptional || isJimengReferenceMode));
+    const isKlingV45PromptOptional = usingFal && isKlingV45 && (hasPrimaryImage || hasVideoLastFrameImage);
+    const isLipsyncPromptOptional = usingFal && isAudioInputMode;
+    const isNanoBanana3PromptOptional = Boolean(nb3Guard?.promptOptional);
+    const requiresPrompt = !(usingFal && (isUpscaleModel || isNanoBanana3PromptOptional || isWanPromptOptional || isKlingV3ControlPromptOptional || isKlingV45PromptOptional || isLipsyncPromptOptional || isJimengReferenceMode));
     const isPromptMissing = requiresPrompt && promptEmpty;
     const requiresSelectedImageForUpscale = usingFal && isUpscaleModel && isTextToImage;
-    const requiresSelectedImageForVideo = usingFal && isVideoMode && !isHappyWan && !isKlingV4 && !isKlingV3SmartVideoModel && !isMiniMaxH3VideoModel && !isFlux3VideoModel && !isSeedance2VideoModel && !isSeedance25VideoModel && !isWan27VideoModel && !isVideoInputMode && !hasPrimaryImage && !isGrokImagineVideoEditMode;
+    const requiresSelectedImageForVideo = usingFal && isVideoMode && !isHappyWan && !isKlingV4 && !isKlingV45 && !isMuseVideo2 && !isKlingV3SmartVideoModel && !isMiniMaxH3VideoModel && !isFlux3VideoModel && !isSeedance2VideoModel && !isSeedance25VideoModel && !isWan27VideoModel && !isVideoInputMode && !hasPrimaryImage && !isGrokImagineVideoEditMode;
     const requiresSelectedImageForWanAnimate = usingFal && isWanAnimateVideoModel && !hasWanAnimateStillImage;
     const requiresSelectedImageForKlingV3Control = usingFal && isKlingV3ControlVideoModel && !hasKlingV3ControlStillImage;
     const requiresSelectedImageForScail = usingFal && isScailVideoModel && !hasScailStillImage;
     const requiresSourceVideoForVideoInput = usingFal && isVideoMode && (isVideoInputMode || isFlux3ExtendMode) && !hasSourceVideo;
     const requiresSourceAudioForVideoInput = usingFal && isVideoMode && isAudioInputMode && !hasSourceAudio;
-    const editConstraintsActive = !isVideoMode && !isTextToImage && !isUpscaleModel && (
+    const nb3SkipsEditToolConstraint = Boolean(nb3Guard) && (nb3Settings?.mode !== 'create' || nb3Guard?.isVideoRoute === true);
+    const editConstraintsActive = !isVideoMode && !isTextToImage && !isUpscaleModel && !nb3SkipsEditToolConstraint && (
       appMode === 'CANVAS' && !isCanvasGenerationTool
     );
 
-    const submitDisabled = isPromptMissing ||
+    const retiredModelReason = usingFal && falModelId === INFINITALK_VIDEO_MODEL_ID ? t('generation.videoModelRetired') : null;
+    const submitDisabled = retiredModelReason !== null || isPromptMissing ||
       (shouldValidateFalOptions && isNumImagesInvalid) ||
+      ideogram46ValidationError !== null ||
+      nanoBanana3ValidationError !== null ||
       (usingFal && isMiniMaxH3ReferenceMode && miniMaxH3ReferenceAssetCount === 0) ||
       (usingFal && isSeedance2ReferenceMode && seedance2ReferenceAssetCount === 0) ||
       (usingFal && isSeedance2EditMode && seedance2ReferenceVideoCount === 0) ||
@@ -401,6 +507,8 @@ export function useGenerationGuards({
       hasFlux3SmartUnsupportedSelection ||
       hasWan27SmartUnsupportedSelection ||
       hasKlingV3UnsupportedSelection ||
+      hasKlingV45UnsupportedSelection ||
+      klingV45PromptTooLong ||
       requiresSelectedImageForUpscale ||
       requiresSelectedImageForVideo ||
       requiresSelectedImageForWanAnimate ||
@@ -413,10 +521,23 @@ export function useGenerationGuards({
     const promptPlaceholderText = (() => {
       if (isVideoMode) {
         if (isHappyWan) return t(HAPPY_WAN_PLACEHOLDERS[happyWanAction]);
+        if (isKlingV45) {
+          if (hasKlingV45UnsupportedSelection) {
+            return t('prompt.klingV45Still');
+          }
+          return hasPrimaryImage || hasVideoLastFrameImage
+            ? t('prompt.klingV45Frames')
+            : t('prompt.klingV45Text');
+        }
         if (isKlingV4) {
           return isKlingV4EditMode
             ? t('prompt.klingEditSource')
             : t('prompt.klingIntro');
+        }
+        if (isMuseVideo2) {
+          return isMuseVideo2ContinueMode
+            ? t('prompt.museVideo2Continue')
+            : t('prompt.museVideo2Generate');
         }
         if (flux3SmartUnsupportedSelectionReason) {
           return selectedMediaCount > 1
@@ -544,18 +665,14 @@ export function useGenerationGuards({
           return t('prompt.motionFromImage');
         }
         if (isVideoInputMode) {
-          const hasAllInputs = hasSourceVideo && (!isInfinitalkVideoModel || hasSourceAudio);
           if (isFlux3ExtendMode) {
             return hasSourceVideo
               ? t('prompt.extendVideo')
               : t('prompt.selectToExtend');
           }
-          if (hasAllInputs) {
+          if (hasSourceVideo) {
             if (isWanVideoInputMode) {
               return t('prompt.enhanceVideo');
-            }
-            if (isInfinitalkVideoModel) {
-              return t('prompt.avatar');
             }
             if (isKlingO3EditMode) {
               return t('prompt.videoEdit');
@@ -567,9 +684,6 @@ export function useGenerationGuards({
           }
           if (isWanVideoInputMode) {
             return t('prompt.selectToEnhance');
-          }
-          if (isInfinitalkVideoModel) {
-            return t('prompt.selectAvatarMedia');
           }
           if (isKlingO3EditMode) {
             return t('prompt.selectToEdit');
@@ -584,6 +698,9 @@ export function useGenerationGuards({
         }
         return t('prompt.selectImageDescribeVideo');
       }
+      if (nb3Guard) {
+        return renderUiMessage(nb3Guard.placeholder, t);
+      }
       if (usingFal && isUpscaleModel) {
         return t('prompt.upscaleInputs', { model: getFalModelLabel(falModelId as FalModelId) });
       }
@@ -591,15 +708,26 @@ export function useGenerationGuards({
         ? t('prompt.textToImage')
         : t('prompt.describeEdit');
     })();
-    const disablePromptInput = usingFal && (isUpscaleModel || isLipsyncVideoModel || isWanAnimateVideoModel);
+    const disablePromptInput = usingFal && (isUpscaleModel || Boolean(nb3Guard?.disablePromptInput) || isLipsyncVideoModel || isWanAnimateVideoModel);
+
+    const generationBlockedReason = retiredModelReason ?? ideogram46ValidationError ?? nanoBanana3ValidationError ?? flux3SmartUnsupportedSelectionReason
+      ?? (usingFal && isHappyWan && happyWanInputConflict ? t(happyWanInputConflict) : null)
+      ?? (usingFal && isKlingV4EditMode && !hasSourceVideo ? t('prompt.klingSourceRequired') : null)
+      ?? (usingFal && isMuseVideo2ContinueMode && !hasSourceVideo ? t('prompt.museVideo2SourceRequired') : null)
+      ?? (hasKlingV45UnsupportedSelection ? t('prompt.klingV45Still') : null)
+      ?? (klingV45PromptTooLong ? t('generation.klingV45PromptLimit') : null)
+      ?? (hasSeedance2SmartUnsupportedSelection ? t('prompt.seedanceStill', { model: seedance2VolcengineLabel }) : null)
+      ?? (hasSeedance25SmartUnsupportedSelection ? t('prompt.seedance25Still') : null)
+      ?? (hasMiniMaxH3StandardUnsupportedSelection ? t('prompt.h3StillOnly') : null)
+      ?? (hasWan27SmartUnsupportedSelection ? t('prompt.wanStill') : null)
+      ?? (hasKlingV3UnsupportedSelection ? t('prompt.klingStill') : null)
+      ?? (usingFal && isFlux3VideoModel ? flux3ValidationError : null)
+      ?? jimengMultiframeDisabledReason;
 
     return {
       submitDisabled,
-      submitDisabledReason: flux3SmartUnsupportedSelectionReason
-        ?? (usingFal && isHappyWan && happyWanInputConflict ? t(happyWanInputConflict) : null)
-        ?? (usingFal && isKlingV4EditMode && !hasSourceVideo ? t('prompt.klingSourceRequired') : null)
-        ?? (usingFal && isFlux3VideoModel ? flux3ValidationError : null)
-        ?? jimengMultiframeDisabledReason,
+      generationBlockedReason,
+      submitDisabledReason: !prompt && nb3Guard?.placeholderExplainsError ? null : generationBlockedReason,
       promptPlaceholderText,
       disablePromptInput,
       shouldValidateFalOptions,

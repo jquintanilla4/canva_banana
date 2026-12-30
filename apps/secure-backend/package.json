@@ -1,13 +1,14 @@
 {
   "name": "@canva-banana/secure-backend",
   "private": true,
-  "version": "0.3.3",
+  "version": "0.3.4",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "node src/server.mjs",
     "test": "npm -w @canva-banana/runtime test"
   },
   "dependencies": {
-    "@canva-banana/runtime": "0.3.3"
+    "@canva-banana/runtime": "0.3.4"
   }
 }

@@ -198,3 +198,36 @@ describe('settings-secret-store', () => {
     await expect(store.load()).resolves.toEqual({ values: {}, unreadableKeys: [], lockedKeys: [] });
   });
 });
+
+it('encrypts inactive credentials with the active key and keeps them out of runtime values', async () => {
+  const store = createStore();
+  const updates = { FAL_API_KEY: 'active-key' };
+  const profiles = { FAL_API_KEY: { activeId: 'work', entries: [
+    { id: 'work', name: 'Studio', values: updates },
+    { id: 'home', name: 'Personal', values: { FAL_API_KEY: 'inactive-key' } },
+  ] } };
+  await store.apply({ updates: { FAL_API_KEY: 'legacy-key' } });
+  await store.apply({ profiles });
+  const content = await readFile(storePath, 'utf8');
+  expect(content).not.toMatch(/active-key|Studio|Personal/);
+  expect(Object.keys(JSON.parse(content).secrets)).toEqual(['profiles:FAL_API_KEY']);
+  await store.apply({ updates: { ARK_API_KEY: 'unrelated' } });
+  await expect(createStore().load()).resolves.toMatchObject({ values: { ...updates, ARK_API_KEY: 'unrelated' }, profiles });
+  await store.apply({ profiles: { FAL_API_KEY: null } });
+  await expect(store.load()).resolves.toEqual({ values: { ARK_API_KEY: 'unrelated' }, unreadableKeys: [], lockedKeys: [] });
+});
+
+it('protects named keys when storage is locked and restores the list after unlock', async () => {
+  const safeStorage = createFakeSafeStorage();
+  const store = createStore(safeStorage);
+  const updates = { VOLCENGINE_ACCESS_KEY: 'private-access' };
+  const restored = { ...updates, ARK_API_KEY: '', VOLCENGINE_SECRET_KEY: '' };
+  const profiles = { ARK_API_KEY: { activeId: 'work', entries: [{ id: 'work', name: 'Uploads', values: updates }] } };
+  await store.apply({ profiles });
+  safeStorage.available = false;
+  expect(await store.load()).toMatchObject({ values: {}, lockedKeys: ['ARK_API_KEY'] });
+  safeStorage.available = true;
+  safeStorage.reEncryptAll = true;
+  expect(await store.load()).toMatchObject({ values: restored, profiles });
+  expect(await createStore().load()).toMatchObject({ values: restored, profiles });
+});

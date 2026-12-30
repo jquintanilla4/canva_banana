@@ -1,8 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dismissJimengCanvasJob } from '../../services/jimengCanvasService';
 import { rememberJimengCanvasJob } from '../../services/jimengCanvasRecovery';
 import { SEEDREAM_55_JIMENG_CANVAS_MODEL_ID } from '../../services/seedream55Config';
 import { FAL_QUEUE_COMPLETED_AUTO_DISMISS_MS, useFalQueueJobs } from '../useFalQueueJobs';
+
+vi.mock('../../services/jimengCanvasService', () => ({ dismissJimengCanvasJob: vi.fn(async () => {}) }));
 
 describe('useFalQueueJobs', () => {
   afterEach(() => {
@@ -10,7 +13,7 @@ describe('useFalQueueJobs', () => {
     vi.useRealTimers();
   });
 
-  it('restores a placed Canvas job on remount until the user dismisses it', () => {
+  it('restores a placed Canvas job until the backend acknowledges dismissal', async () => {
     vi.useFakeTimers();
     const id = '01234567-89ab-4cde-8fab-0123456789ab';
     const inputs = {
@@ -32,9 +35,29 @@ describe('useFalQueueJobs', () => {
       id, providerJobId: id, jimengCanvasDocumentName: 'Original.bcsnap',
       status: 'FAILED', retryInputs: expect.objectContaining(inputs),
     })]);
-    act(() => restored.result.current.dismissFalJob(id));
+    vi.mocked(dismissJimengCanvasJob).mockRejectedValueOnce(new Error('Offline'));
+    await act(async () => { await restored.result.current.dismissFalJob(id); });
+    expect(restored.result.current.falJobs).toHaveLength(1);
     restored.unmount();
+    const retry = renderHook(() => useFalQueueJobs());
+    expect(retry.result.current.falJobs).toHaveLength(1);
+    await act(async () => { await retry.result.current.dismissFalJob(id); });
+    expect(dismissJimengCanvasJob).toHaveBeenCalledWith(id);
+    expect(retry.result.current.falJobs).toEqual([]);
+    retry.unmount();
     expect(renderHook(() => useFalQueueJobs()).result.current.falJobs).toEqual([]);
+  });
+
+  it('keeps a failed preparation until its attempt ID can be dismissed', async () => {
+    const { result } = renderHook(() => useFalQueueJobs());
+    act(() => result.current.setFalJobs([{
+      id: 'row', provider: 'jimeng', jimengCanvasAttemptId: 'attempt', status: 'FAILED',
+      prompt: '', modelId: SEEDREAM_55_JIMENG_CANVAS_MODEL_ID, modelLabel: 'Seedream 5.5', logs: [], createdAt: 1, updatedAt: 1,
+    }]));
+    vi.mocked(dismissJimengCanvasJob).mockRejectedValueOnce(new Error('Offline'));
+    await act(async () => { await result.current.dismissFalJob('row'); });
+    expect(dismissJimengCanvasJob).toHaveBeenCalledWith('attempt');
+    expect(result.current.falJobs).toHaveLength(1);
   });
 
   it('permits results to load when storage fails after approval', () => {

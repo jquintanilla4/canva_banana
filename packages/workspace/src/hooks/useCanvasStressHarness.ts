@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import type { CanvasImage } from '../types';
+import { GPT_IMAGE_26_MODEL_ID } from '../services/gptImage26Config';
+import type { CanvasImage, GenerationInputs } from '../types';
 import type { CommitOverrides } from './useCanvasHistory';
 
 const DEFAULT_STRESS_ITEM_COUNT = 500;
@@ -7,6 +8,7 @@ const STRESS_SOURCE_POOL_LIMIT = 8;
 const STRESS_ITEM_WIDTH = 2048;
 const STRESS_ITEM_HEIGHT = 1152;
 const STRESS_ITEM_GAP = 100;
+const STRESS_CHAIN_LENGTH = 5;
 // ~1.5 KB, matching the long generation prompts real documents carry, so the metadata
 // overlay's per-item text cost is reproducible with the stress harness.
 const STRESS_PROMPT = 'Cinematic wide shot of a rain-soaked neon city at night, reflective asphalt, volumetric fog rolling between elevated train tracks, dramatic rim lighting on a lone figure under a transparent umbrella, shallow depth of field, heavy film grain, anamorphic lens flares, ultra detailed, 8k. '.repeat(6);
@@ -32,8 +34,20 @@ const createStressSources = (sourceCount: number): HTMLImageElement[] => (
     }
     Object.defineProperty(tile, 'naturalWidth', { value: tile.width }); // The LOD cache reads image-like dimensions.
     Object.defineProperty(tile, 'naturalHeight', { value: tile.height });
+    Object.defineProperty(tile, 'complete', { value: true });
     return tile as unknown as HTMLImageElement; // Canvas is drawable anywhere the stress-only image source is used.
   })
+);
+
+const createStressGeneration = (index: number): GenerationInputs | undefined => (
+  index % STRESS_CHAIN_LENGTH === 0 ? undefined : {
+    kind: 'image_edit',
+    prompt: `${STRESS_PROMPT} #${index}`,
+    provider: 'fal',
+    modelId: GPT_IMAGE_26_MODEL_ID,
+    modelMode: 'image',
+    referenceImageIds: [`stress-${index - 1}`],
+  }
 );
 
 const createStressImages = (count: number): CanvasImage[] => {
@@ -57,6 +71,7 @@ const createStressImages = (count: number): CanvasImage[] => {
       source: 'generated',
       modelLabel: 'Stress Harness',
       prompt: `${STRESS_PROMPT} #${index}`, // Distinct per item, like real generations.
+      generation: createStressGeneration(index),
     },
   } as CanvasImage));
 };

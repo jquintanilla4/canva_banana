@@ -9,6 +9,7 @@ const server = createSecureBackendServer({
   env: {
     FAL_API_KEY: process.env.FAL_API_KEY,
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+    DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
     MOONSHOT_API_KEY: process.env.MOONSHOT_API_KEY,
     TOKENHUB_API_KEY: process.env.TOKENHUB_API_KEY,
     TOKENHUB_BASE_URL: process.env.TOKENHUB_BASE_URL,
@@ -24,7 +25,7 @@ Use the host's existing authentication/secret storage and explicit allowed origi
 | Features | Required runtime/configuration |
 | --- | --- |
 | Fal image/video models, uploads and asset fetching | This Node server, `FAL_API_KEY`, and the browser `secureBackendApiBaseUrl`/optional proxy override. Supported model changes travel with the shared renderer/provider code. |
-| Prompt chat | Node server plus `OPENROUTER_API_KEY`. |
+| Prompt chat | Node server plus `OPENROUTER_API_KEY` for OpenRouter or `DEEPSEEK_API_KEY` for direct DeepSeek Flash. The selected route requires its own key. |
 | TokenHub GPT Image 2.5 and NanoBanana 2.1 generation and edits | Node server and `TOKENHUB_API_KEY`. Set `TOKENHUB_BASE_URL` to override `https://tokenhub.ctclouds.com/v1`. |
 | HeyGen timing intent assistance | Node server plus `MOONSHOT_API_KEY`. |
 | Gemini | Browser library's explicit `geminiApiKey`/`apiKey` configuration (user-supplied key); the Node proxy does not currently proxy Gemini. |

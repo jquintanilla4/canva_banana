@@ -38,7 +38,7 @@ it('keeps a saved guide in place when the viewport shrinks and grows', () => {
       ratioLabel="16:9"
       images={[]}
       notes={[]}
-      promptAreas={[]}
+
       isToolActive={false}
       canDraw={false}
       regions={[{ label: 'subject', description: 'An owl', box: { xMin: 0.1, yMin: 0.2, xMax: 0.4, yMax: 0.7 } }]}
@@ -87,7 +87,7 @@ const renderResizableGuide = ({ scale = 1, canDraw = true, maxWidth = 800, frame
     <BoundingBoxesGuide
       containerRef={containerRef} promptFooterRef={promptFooterRef} scale={scale} pan={{ x: 25, y: 15 }}
       ratio={2} ratioLabel="2:1" maxWidth={maxWidth}
-      images={[]} notes={[]} promptAreas={[]} isToolActive={canDraw} canDraw={canDraw}
+      images={[]} notes={[]} isToolActive={canDraw} canDraw={canDraw}
       regions={regions} frame={{ x: 100, y: frameY, width: 400, height: 200 }}
       onChangeFrame={onChangeFrame} onMoveFrame={onMoveFrame} onChangeBounds={onChangeBounds}
       onSave={vi.fn()} onDelete={vi.fn()} onDeleteLayout={vi.fn()}

@@ -42,6 +42,7 @@ import {
 import { generateImageToVideo } from '../falService';
 
 const retiredModelIds = [
+  INFINITALK_VIDEO_MODEL_ID,
   KLING_VIDEO_MODEL_ID,
   KLING_VIDEO_STANDARD_MODEL_ID,
   KLING_VIDEO_PRO_MODEL_ID,
@@ -166,7 +167,6 @@ describe('falService retired video models', () => {
   });
 
   it.each([
-    INFINITALK_VIDEO_MODEL_ID,
     SYNC_LIPSYNC_MODEL_ID,
     HEYGEN_V3_LIPSYNC_MODEL_ID,
     WAN_VISION_ENHANCER_MODEL_ID,

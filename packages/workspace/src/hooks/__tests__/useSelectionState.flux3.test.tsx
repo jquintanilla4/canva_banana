@@ -33,7 +33,6 @@ const createFalStub = (
   isKlingO3EditMode: false,
   isLipsyncVideoModel: false,
   isHeygenV3LipsyncVideoModel: false,
-  isInfinitalkVideoModel: false,
   isWan27VideoModel: false,
   isSeedance15VideoModel: false,
   isSeedance2VideoModel: false,
