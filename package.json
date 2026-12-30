@@ -77,7 +77,7 @@
       "minimatch": "^11.0.10"
     },
     "node-gyp": {
-      "tar": "^8.0.0"
+      "tar": "^8.1.9"
     },
     "electron-winstaller": {
       "temp": {
